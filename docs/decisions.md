@@ -1,0 +1,289 @@
+# Architecture decisions
+
+One entry per decision that would otherwise be re-litigated. Newest last.
+Format: decision, reason, cost of reversing.
+
+## ADR-0001 — One planar face at a time (for now) · superseded by ADR-0012
+
+`selectFace` returns a single `FaceSelection`; every downstream function assumes
+one frame. Multi-face would change the state shape, body naming and export
+payload together.
+
+*Reason:* the owner's surfaces are single-sided panels; multi-face is P1 and
+better designed once the single-face export is right.
+*Reversing:* moderate — see spec 0004 for the migration shape.
+
+## ADR-0002 — "Inward" means *inside the material*, not a negative part
+
+`geometry.ts`: outward does `prism.subtract(solid)`, inward does
+`prism.intersect(solid)`. Inward therefore yields a positive body that sits in the
+material and follows the surface's true curve at a constant depth from the
+surface plane.
+
+*Reason:* this is exactly the owner's requirement — extrude in the flat plane,
+then intersect with the STL, so the insert conforms to a chamfer while its depth
+stays constant.
+*Cost of a slicer-side negative part instead:* the file is no longer portable
+across slicers, and every consumer has to re-do the boolean.
+
+## ADR-0003 — Export includes the source body
+
+`output()` returns `[{name:'Source'}, ...bodies]`. The source is what carries the
+part's identity; inserts alone are not a file you can slice.
+
+*Reason:* the 3MF must be openable and printable as-is. Pocket export (spec 0002)
+changes the source's geometry, not this decision.
+
+## ADR-0004 — Draft preview skips clipping entirely
+
+Drag frames render the raw extrusion moved by one matrix; no booleans.
+*Reason:* initial sizing/positioning of a 400-object SVG is the slow part
+(44 ms/frame → 60 fps). Exact clipping runs on release and on generate.
+*Cost of reversing:* responsiveness only.
+
+## ADR-0005 — Stroke-only artwork fills its silhouette by default
+
+Paths with `fill="none"` are treated as a region, ignoring the stroke, because an
+inlay needs area. A selector switches to stroke-outline extrusion for fidelity.
+Stroke colour is preserved.
+*Reason:* a line drawing otherwise becomes 212 hairline slivers that look
+"scattered" and cannot be printed.
+*Cost of reversing:* per-file user choice via the selector.
+
+## ADR-0006 — New artwork is auto-fitted to the face
+
+Import sets the shared placement scale to 90% of the face extent; the first drag
+or typed value takes over. *Reason:* SVG user units are hundreds of millimetres,
+which dwarfs the part and hides whether the artwork is correct.
+
+## ADR-0007 — Placement is layered: per-group under a shared transform
+
+Each group has its own `placement`; a `shared` placement is composed on top
+(`effectivePlacement`). "All groups" scope edits the shared layer; "Active group"
+edits one group.
+
+*Reason:* lets the whole artwork move as a unit without destroying per-group
+adjustments. *Cost of reversing:* low, but it is the basis of multi-face.
+
+## ADR-0008 — No clearance by default
+
+The owner's prints need no gap, so geometry is generated at nominal size.
+`docs/specs/0005-clearance.md` adds an optional offset rather than changing the
+default.
+
+## ADR-0009 — Groups are contiguous bodies; disjoint parts become multi-solid
+
+A group whose objects do not touch produces several solids. 3MF carries them as
+one object per group, with all disjoint shells in one mesh.
+
+*Reason:* grouping by colour naturally yields scattered parts; refusing to export
+them was a bug, not a policy.
+
+## ADR-0010 — Pocketed export is the default
+
+Export cuts each inward insert's volume out of the source, so the 3MF is printable
+without a CAD boolean. A raw toggle remains for slicers that prefer negative
+parts (BambuStudio supports them).
+
+*Reason:* the owner's stated pain is the per-object intersection boolean; leaving
+the pocket to CAD keeps half of it.
+*Cost of reversing:* none; the raw path is unchanged and switchable.
+
+## ADR-0011 — No seat allowance in pockets
+
+The pocket is exactly the insert's volume. No clearance film, no deeper floor.
+
+*Reason:* a multicolour print fuses insert and pocket; any gap becomes a void or
+an unsupported overhang. The goal is one solid part.
+*Cost of reversing:* a per-project `seatAllowance` field, already sketched in
+open questions; additive only.
+
+## ADR-0012 — Several faces, each owning its artwork; one source, one pocket cut
+
+`state.faces: FaceWork[]` replaces the single selection (spec 0004). Each face
+owns its SVG, objects, groups, shared placement and stroke mode; the geometry
+functions are unchanged and run once per face. Export names bodies
+`Face label: group` and suffixes repeats, and every face's inward inserts union
+into one cut from the same source. Artwork can only be loaded onto a face, so a
+version 1 project saved before a face was picked is refused, not half-opened.
+
+*Reason:* a knife pair is one job with art on both sides; per-face ownership
+keeps fitting or regrouping one side from touching the other.
+*Cost of reversing:* high; project files are version 2.
+
+## ADR-0013 — Undo is snapshots of authoring state
+
+Undo restores copies of the face list (groups, placements, labels, active face),
+not inverse commands. Snapshots share artwork objects and face geometry, which
+nothing mutates after import, so a snapshot is cheap enough to take at the start
+of a drag. Continuous edits coalesce by key (one drag, one field edit, one held
+arrow key). Generated bodies are not part of it (see "Won't do").
+
+*Reason:* every edit already mutates plain data, so one restore path covers all
+of them and cannot drift as edits are added.
+*Cost of reversing:* low; the history is self-contained in `src/core/history.ts`.
+
+## ADR-0014 — Orientation nav in the viewport
+
+A top-right button strip (ISO/T/B/F/BK/L/R) jumps the camera to an axis view.
+
+*Reason:* adding a face re-frames the camera perpendicular to it, which makes every
+other face unreachable by mouse until the user orbits by hand. Two real face picks
+were impossible to perform deterministically until this existed.
+*Cost of reversing:* none.
+
+**Superseded by ADR-0021.** The button strip is gone; the cube carries the same
+jump-to-axis behaviour plus orientation feedback.
+
+## ADR-0015 — A test-only projection hook for e2e
+
+`window.inlayr` exposes the screen point of a face-plane coordinate, the face list,
+and the canvas rectangle.
+
+*Reason:* guessing pixel coordinates cannot distinguish a broken face pick from a
+mis-aimed click. It made the multi-face flow untestable and hid the stale-status bug.
+*Cost of reversing:* e2e specs would have to hard-code pixels again.
+
+## ADR-0016 — Text via opentype.js and one bundled OFL font
+
+Typed text is laid out and outlined by **opentype.js** (MIT, no dependencies of
+its own, ~245 kB minified), the one dependency spec 0006 adds. It reads TrueType
+and CFF outlines, applies kerning and standard ligatures, and runs in node, so
+`src/core/text.ts` stays UI-free and tested without a browser. It ships no types;
+`src/opentype.d.ts` declares the slice inlayr uses, and the ESM build is imported
+by path because the package's `main` is a UMD bundle without named exports.
+
+The bundled font is **Atkinson Hyperlegible Bold** (Braille Institute, SIL Open
+Font License 1.1, no Reserved Font Name), unmodified, 55 kB, at
+`src/assets/fonts/` with its licence text beside it. The OFL allows bundling and
+redistribution with software, including commercial software, as long as the font
+is not sold on its own and the licence travels with it; that fits a public open
+source release. Bold, open counters and distinct letterforms survive extrusion at
+small sizes better than a regular weight.
+
+*Reason:* rasterise-and-trace loses quality, and "convert in Inkscape" is the
+papercut the spec removes. *Cost of reversing:* low; only `text.ts` imports it.
+
+## ADR-0017 — Text is stored as parameters and re-rendered; glyphs are objects
+
+A face's `texts` hold the string, font id, size (cap height, mm), spacing (mm) and
+alignment; project files (version 3) store exactly that, never outlines, and
+re-render on open. Each glyph is one `Artwork` with its own region, so glyphs
+union and counters stay holes; the group defaults to the non-zero fill rule,
+which is how fonts define their fill. Text objects follow the SVG's objects in
+`face.objects`, so group indexes stay valid. A loaded font file is embedded in
+the project, keyed by a hash of its bytes; the bundled font is referenced by id.
+A new text is placed at true size under the face's shared layer, and replacing a
+face's SVG keeps text-only groups where they were on the face.
+
+*Reason:* a baked path dump cannot be edited and would silently drift from the
+font. *Cost of reversing:* moderate; project files are version 3, and version 2
+files open with no texts.
+
+## ADR-0018 — Filament slots travel as standard 3MF materials; inlayr never poses as a slicer · proposed (spec 0009)
+
+Each filament slot exports as one `<base>` in `<basematerials>`, named
+`Filament N · …` with the slot's colour, plus a legend in the standard
+`Description` metadata. inlayr does not write BambuStudio's private
+`Metadata/model_settings.config` by default, and never sets `Application` to a
+slicer's name to get its project metadata read.
+
+*Reason:* the 3MF standard has no slot, extruder or plate. BambuStudio's
+documented import path for standard files maps materials to filaments by colour.
+Its per-object `extruder` lives in a private format that it reportedly skips for
+files it did not write. Faking the application name would tie every export to
+one slicer's undocumented loader.
+*Cost of reversing:* low. The private metadata is an extra archive part behind a
+flag (spec 0009 AC11). Record the owner's BambuStudio result here when AC10/AC11
+are run.
+
+## ADR-0019 — A V profile is defined by distance to the edge and built from erosion slabs · proposed (spec 0010)
+
+A V group is cut to `min(depth, dist(p, edge) / tan(angle/2))` from the face
+plane, the surface a real V-bit leaves (conical at inside corners, not a mitred
+roof). It is built as stacked extrusions of `CrossSection.offset` erosions at a
+sub-layer step, and the pocket is the clipped insert subtracted from the source,
+as for flat inserts.
+
+*Reason:* manifold's tapered `extrude` scales about the origin, which is wrong
+for lettering. Erosion slabs stay within the existing 2D-then-extrude pipeline
+and approximate the V below print resolution. A flat pocket under a V insert
+would leave a void (ADR-0011).
+*Cost of reversing:* low. The builder is one function, and an exact Minkowski
+construction can replace it without changing the model.
+
+## ADR-0020 — Hover and press share one 2D hit test in the face plane · proposed (spec 0011)
+
+Which group is under the pointer is decided by point-in-region on the placed
+contours in face-plane millimetres, topmost by group order. Hover feedback, click
+selection and the picker's row order all use it, so they cannot disagree about
+which group is under the pointer. The old 3D raycast against preview meshes is
+retired.
+
+**Deliberate divergence from the drag grab area (ADR-0022).** Whether a press
+*starts* a drag is still decided by ADR-0022's projected bounding quadrilateral:
+gaps between a group's objects remain grabbable, as in drawing tools, while
+hover, click and the picker answer "which group" with the tighter point-in-region
+test. The two answer different questions and are allowed to differ on that gap —
+hovering there shows one group while the drag still grabs the bounding box. In
+Active-group scope the divergence is invisible in practice, because a move-press
+on artwork makes the pressed group active before the drag is built (spec 0011
+AC6), so the drag always moves the group `groupsAt` named.
+
+Choosing among overlapping groups is a **click-and-hold picker at the pointer**, not
+a modal and not a modifier cycle: one press becomes drag (moved >4 px), picker
+(350 ms, >1 group) or click (released first). Owner's suggestion, 2026-12-12,
+following Fusion's Select Other. A modal was rejected because it hides the model the
+choice is about; a modifier cycle because it gives no list and no names.
+
+*Reason:* if hover and press used different tests they could disagree, and the
+highlight would show one group while the drag moved another. The 2D test needs
+no manifold work, behaves the same in draft and exact preview, and is unit
+testable in node.
+*Cost of reversing:* low; one function in `src/core/groups.ts`.
+
+## ADR-0021 — A camera-synchronised cube replaces the text nav
+
+A small cube drawn in a second viewport, top-right, mirrors the main camera's
+orientation and takes the click: a face for that axis, a corner for the nearest
+isometric, an edge for the 45 degrees between, plus a home button and an orbit ring.
+It supersedes the seven text buttons of ADR-0014.
+
+*Reason:* the buttons answered "jump to an axis" but never showed where the camera
+already was, so the user read the model to find out. The owner asked for a Fusion-style
+cube by name.
+*Cost of reversing:* low; `Viewport.setView` remains the single entry point, so the
+keyboard, the cube and any future widget agree.
+
+## ADR-0022 — Artwork is grabbed by its projected bounding box
+
+A drag moves artwork when it starts inside the active group's projected bounding
+quadrilateral, otherwise the same drag orbits the camera. The grab does not raycast
+the preview meshes.
+
+*Reason:* the preview is re-clipped asynchronously, so its mesh matrices lag the
+placement and a raycast against them was unreliable (a body drag silently did
+nothing). A projected quad is cheap, needs no matrix upkeep, and is directly
+assertable in e2e. The trade is that the gaps between a group's objects are part of
+its grab area, which matches how selection bounds behave in drawing tools; the sidebar
+hint says so.
+*Cost of reversing:* low.
+
+## ADR-0023 — A group's depth is signed, and its sign is the direction
+
+`Group.depth` is millimetres along the face normal: negative carves inward as a
+pocket, positive extrudes outward, zero excludes the group from export. There is
+no independent direction that can contradict it. `direction` survives on the
+group as a **derived** field (`directionOf(depth)`) so rows, pickers and status
+lines can name it without re-deriving, and `flattenGroups` translates the sign
+into geometry's positive-distance-plus-direction contract in exactly one place.
+The direction selector flips the sign rather than setting a second state.
+
+*Reason:* with an unsigned depth and a separate direction there were two truths,
+and the default shipped as `depth: 1, direction: 'outward'` while a pocket is what
+the owner almost always wants. One signed number makes "which way, how far" a
+single edit, and makes a negative an error the geometry cannot silently ignore —
+the old code accepted `-1.5` in the box and dropped it.
+*Cost of reversing:* project files are version 5; `migrateV4` signs an earlier
+file's inward groups so they stay pockets. Reverting means reintroducing the
+second field and un-signing every depth.

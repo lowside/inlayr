@@ -1,0 +1,660 @@
+/**
+ * Artwork grouping and placement state.
+ *
+ * Deliberately UI-free: the app renders this state, tests drive it directly,
+ * and export reads the same flattened result so preview and 3MF cannot drift.
+ */
+
+import type { Vec2 } from 'manifold-3d';
+import type { Artwork, Bounds2 } from './svg-artwork.js';
+
+export interface Group {
+  id: string;
+  name: string;
+  color: string;
+  objects: Artwork[];
+  /**
+   * Millimetres along the face normal, signed: positive extrudes outward from the
+   * surface, negative carves inward as a pocket, zero excludes the group. The sign
+   * is the direction, so the two can never disagree.
+   */
+  depth: number;
+  /** Derived from the sign of `depth`; kept in step so rows and geometry agree. */
+  direction: 'inward' | 'outward';
+  visible: boolean;
+  /** Per-group override of the artwork's contour fill rule. */
+  fillRule: 'evenodd' | 'nonzero';
+  /** Where this group sits on the face plane; each group transforms on its own. */
+  placement: Placement;
+  /**
+   * Clearance offset in millimetres applied to the 2D cross-section before
+   * extrusion. Positive = loose (insert grows); negative = tight. Default 0.
+   * Zero never calls offset(), so the mesh is byte-identical to pre-clearance.
+   */
+  clearance: number;
+}
+
+export interface Placement {
+  /** Millimetres on the face plane. */
+  x: number;
+  y: number;
+  /** Degrees, counter-clockwise around the face normal. */
+  rotation: number;
+  /** Millimetres per SVG unit along the artwork's own x axis. */
+  scaleX: number;
+  /** Millimetres per SVG unit along the artwork's own y axis. */
+  scaleY: number;
+}
+
+export const defaultPlacement = (): Placement => ({ x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 });
+
+
+let nextGroup = 1;
+
+/** The direction a signed depth means: negative carves in, positive builds out. */
+export function directionOf(depth: number): 'inward' | 'outward' {
+  return depth < 0 ? 'inward' : 'outward';
+}
+
+export function createGroup(name: string, objects: Artwork[], color: string): Group {
+  return {
+    id: `group-${nextGroup++}`, name, color, objects, depth: -0.5, direction: 'inward',
+    visible: true, fillRule: 'evenodd', placement: defaultPlacement(), clearance: 0,
+  };
+}
+
+function dominantColor(objects: Artwork[]): string {
+  const counts = new Map<string, number>();
+  for (const object of objects) counts.set(object.color, (counts.get(object.color) ?? 0) + 1);
+  let best = '#ffffff', bestCount = 0;
+  for (const [color, count] of counts) if (count > bestCount) { best = color; bestCount = count; }
+  return best;
+}
+
+/**
+ * One group per `<g>` from the SVG, named groups first in document order, with
+ * objects no group claims collected under "Ungrouped".
+ */
+
+/**
+ * Even-odd fill spans of every ring along `axis`, sampled on rows across the
+ * other axis at `v0 + (r + 0.5) * step`. Returns one flat [start, end, ...]
+ * list per row; rings are filled one at a time, so overlapping rings union.
+ */
+function scanSpans(objects: Artwork[], axis: 0 | 1, v0: number, step: number, rows: number): number[][] {
+  const spans: number[][] = Array.from({ length: rows }, () => []);
+  const other = axis === 0 ? 1 : 0;
+  const crossings: number[] = [];
+  for (const object of objects) for (const ring of object.contours) {
+    if (ring.length < 3) continue;
+    let lo = Infinity, hi = -Infinity;
+    for (const point of ring) { lo = Math.min(lo, point[other]); hi = Math.max(hi, point[other]); }
+    const first = Math.max(0, Math.ceil((lo - v0) / step - 0.5));
+    const last = Math.min(rows - 1, Math.floor((hi - v0) / step - 0.5));
+    for (let r = first; r <= last; r++) {
+      const v = v0 + (r + 0.5) * step;
+      crossings.length = 0;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const a = ring[j], b = ring[i];
+        if ((a[other] <= v) !== (b[other] <= v)) {
+          crossings.push(a[axis] + ((v - a[other]) * (b[axis] - a[axis])) / (b[other] - a[other]));
+        }
+      }
+      crossings.sort((x, y) => x - y);
+      for (let k = 0; k + 1 < crossings.length; k += 2) spans[r].push(crossings[k], crossings[k + 1]);
+    }
+  }
+  return spans;
+}
+
+/**
+ * Translation along one axis that best lines a layer up with the artwork.
+ *
+ * Bounding boxes cannot do this: a layer holds only its own colour, so its box is
+ * narrower and off-centre by a different amount than the others. Nor can matching
+ * points, because each layer is traced separately and shares no path data with
+ * the artwork. What the layers do share is filled area, so the right shift is the
+ * one that puts the most of the layer's fill on the artwork's fill.
+ *
+ * Both are scanned on rows `step` units apart across the other axis. Along the
+ * shift axis the artwork is kept at one-unit columns as per-row prefix counts, so
+ * each candidate shift scores exactly in one pass over the layer's spans, and
+ * every integer shift that makes the two overlap is tried.
+ */
+function bestShift(reference: Artwork[], layer: Artwork[], axis: 0 | 1): number {
+  const step = 4;
+  const other = axis === 0 ? 1 : 0;
+  const target = artworkBounds(reference), source = artworkBounds(layer);
+  const u0 = Math.floor(target.min[axis]);
+  const width = Math.ceil(target.max[axis]) - u0 + 1;
+  const v0 = target.min[other];
+  const rows = Math.max(1, Math.ceil((target.max[other] - v0) / step));
+  // Columns are unit cells whose centres sit at u0 + c + 0.5.
+  const column = (u: number) => Math.min(width, Math.max(0, Math.ceil(u - u0 - 0.5)));
+  const stride = width + 1;
+  const prefix = new Int32Array(rows * stride);
+  const filled = new Uint8Array(width);
+  const referenceSpans = scanSpans(reference, axis, v0, step, rows);
+  for (let r = 0; r < rows; r++) {
+    filled.fill(0);
+    const spans = referenceSpans[r];
+    for (let k = 0; k < spans.length; k += 2) filled.fill(1, column(spans[k]), column(spans[k + 1]));
+    const base = r * stride;
+    for (let c = 0; c < width; c++) prefix[base + c + 1] = prefix[base + c] + filled[c];
+  }
+  const layerSpans = scanSpans(layer, axis, v0, step, rows);
+  const low = Math.floor(target.min[axis] - source.max[axis]);
+  const high = Math.ceil(target.max[axis] - source.min[axis]);
+  let best = 0, bestScore = 0;
+  for (let shift = low; shift <= high; shift++) {
+    let score = 0;
+    for (let r = 0; r < rows; r++) {
+      const spans = layerSpans[r];
+      const base = r * stride;
+      for (let k = 0; k < spans.length; k += 2) {
+        score += prefix[base + column(spans[k + 1] + shift)] - prefix[base + column(spans[k] + shift)];
+      }
+    }
+    if (score > bestScore) { bestScore = score; best = shift; }
+  }
+  return best;
+}
+
+/**
+ * Axis along which off-canvas copies are laid out.
+ *
+ * Compares how far the copies spread against the artwork's own size on each axis;
+ * a row of duplicates spreads many artwork-widths sideways but stays within one
+ * artwork-height vertically.
+ */
+function layoutAxis(artwork: Artwork[], copies: Group[]): 0 | 1 {
+  if (!copies.length) return 0;
+  const reference = artworkBounds(artwork);
+  const sizes = [reference.max[0] - reference.min[0], reference.max[1] - reference.min[1]];
+  let bestAxis: 0 | 1 = 0, bestRatio = -Infinity;
+  for (const axis of [0, 1] as const) {
+    const centres = copies.map((group) => { const b = artworkBounds(group.objects); return (b.min[axis] + b.max[axis]) / 2; });
+    const spread = Math.max(...centres) - Math.min(...centres);
+    const ratio = sizes[axis] > 0 ? spread / sizes[axis] : spread;
+    if (ratio > bestRatio) { bestRatio = ratio; bestAxis = axis; }
+  }
+  return bestAxis;
+}
+
+/** Moves an object's contours and bounds in place. */
+function translateObjects(objects: Artwork[], dx: number, dy: number): void {
+  for (const object of objects) {
+    for (const ring of object.contours) for (const point of ring) { point[0] += dx; point[1] += dy; }
+    object.bounds.min[0] += dx; object.bounds.min[1] += dy;
+    object.bounds.max[0] += dx; object.bounds.max[1] += dy;
+  }
+}
+
+export function groupsFromSvg(objects: Artwork[], order: string[], offCanvas: string[] = [], canvas?: Bounds2 | null): Group[] {
+  const byName = new Map<string, Artwork[]>();
+  for (const object of objects) {
+    if (!object.group) continue;
+    const list = byName.get(object.group);
+    if (list) list.push(object); else byName.set(object.group, [object]);
+  }
+  const groups: Group[] = [];
+  const claimed = new Set<Artwork>();
+  for (const name of order) {
+    const members = byName.get(name);
+    if (!members?.length) continue;
+    for (const object of members) claimed.add(object);
+    groups.push(createGroup(name, members, dominantColor(members)));
+  }
+  for (const [name, members] of byName) {
+    if (order.includes(name)) continue;
+    for (const object of members) claimed.add(object);
+    groups.push(createGroup(name, members, dominantColor(members)));
+  }
+  const loose = objects.filter((object) => !claimed.has(object));
+  if (loose.length) groups.push(createGroup('Ungrouped', loose, dominantColor(loose)));
+  // Files from drawing apps often keep per-colour copies parked beside the
+  // artboard. Those copies are the pieces that compose the artwork, so align each
+  // one back onto the artwork it belongs to.
+  const reference = groups.filter((group) => !offCanvas.includes(group.name) && group.objects.length);
+  if (canvas && reference.length) {
+    const artwork = reference.flatMap((entry) => entry.objects);
+    const laidOut = groups.filter((group) => offCanvas.includes(group.name) && group.objects.length);
+    const axis = layoutAxis(artwork, laidOut);
+    for (const group of laidOut) {
+      // Only the axis along which the copies are spread may move; the other one
+      // already matches the artwork and shifting it would offset the layer.
+      const shift = bestShift(artwork, group.objects, axis);
+      translateObjects(group.objects, axis === 0 ? shift : 0, axis === 1 ? shift : 0);
+    }
+  }
+  for (const group of groups) {
+    if (offCanvas.includes(group.name) && !(canvas && reference.length)) group.visible = false;
+  }
+  return groups;
+}
+
+/** Groups objects by fill colour, leaving objects of single-colour groups alone. */
+export function groupsByColor(objects: Artwork[], hidden: Artwork[] = []): Group[] {
+  const byColor = new Map<string, Artwork[]>();
+  for (const object of objects) {
+    const list = byColor.get(object.color);
+    if (list) list.push(object); else byColor.set(object.color, [object]);
+  }
+  return [...byColor].map(([color, members]) => {
+    const group = createGroup(colorName(color), members, color);
+    group.visible = !members.every((member) => hidden.includes(member));
+    return group;
+  });
+}
+
+const COLOR_NAMES: Record<string, string> = {
+  '#000000': 'Black', '#ffffff': 'White', '#ff0000': 'Red', '#00ff00': 'Lime',
+  '#0000ff': 'Blue', '#ffff00': 'Yellow', '#00ffff': 'Cyan', '#ff00ff': 'Magenta',
+  '#808080': 'Gray', '#c0c0c0': 'Silver', '#800000': 'Maroon', '#808000': 'Olive',
+  '#008000': 'Green', '#000080': 'Navy', '#800080': 'Purple', '#008080': 'Teal',
+  '#ffa500': 'Orange', '#ffc0cb': 'Pink', '#a52a2a': 'Brown',
+};
+
+/** Human-readable name for a hex fill; unknown colours become `Color #abcdef`. */
+export function colorName(color: string): string {
+  return COLOR_NAMES[color.toLowerCase()] ?? `Color ${color.toLowerCase()}`;
+}
+
+/** Moves objects from their current groups into `target`, dropping emptied groups. */
+export function moveObjects(groups: Group[], target: Group, moving: Artwork[]): Group[] {
+  const movingSet = new Set(moving);
+  const next = groups.map((group) => ({ ...group, objects: group.objects.filter((object) => !movingSet.has(object)) }));
+  const destination = next.find((group) => group.id === target.id)!;
+  destination.objects = [...destination.objects, ...moving];
+  destination.color = dominantColor(destination.objects);
+  return next.filter((group) => group.objects.length > 0);
+}
+
+/** Merges the selected groups into one, in first-selected order. */
+export function mergeGroups(groups: Group[], selected: string[], name: string): Group[] {
+  const chosen = groups.filter((group) => selected.includes(group.id));
+  if (chosen.length < 2) return groups;
+  const objects = chosen.flatMap((group) => group.objects);
+  const merged = { ...chosen[0], name, objects, color: dominantColor(objects) };
+  return [merged, ...groups.filter((group) => !selected.includes(group.id))];
+}
+
+export function deleteGroup(groups: Group[], id: string): Group[] {
+  return groups.filter((group) => group.id !== id);
+}
+
+/** True when a group contributes a body: visible and a depth that is not zero. */
+export function exportsGroup(group: Group): boolean {
+  return group.visible && Number.isFinite(group.depth) && group.depth !== 0;
+}
+
+/** Objects whose group is hidden or zero-depth, which export will skip. */
+export function excludedObjects(groups: Group[]): { group: Group; objects: Artwork[] }[] {
+  return groups.filter((group) => !exportsGroup(group)).map((group) => ({ group, objects: group.objects }));
+}
+
+/** Applies placement (SVG y-down space) to one contour. */
+export function placeContour(contour: Vec2[], placement: Placement): Vec2[] {
+  const angle = (placement.rotation * Math.PI) / 180;
+  const cos = Math.cos(angle), sin = Math.sin(angle);
+  const { x, y, scaleX, scaleY } = placement;
+  return contour.map(([px, py]) => [x + scaleX * px * cos - scaleY * py * sin, y + scaleX * px * sin + scaleY * py * cos]);
+}
+
+/** Flattened groups ready for clipping: one entry per exported group. */
+export interface ExportGroup {
+  name: string;
+  color: string;
+  contours: Vec2[][];
+  regions: Vec2[][][];
+  fillRule: 'evenodd' | 'nonzero';
+  direction: 'inward' | 'outward';
+  depth: number;
+  clearance: number;
+  group: Group;
+}
+
+export function flattenGroups(groups: Group[], shared: Placement = defaultPlacement()): ExportGroup[] {
+  return groups.filter(exportsGroup).map((group) => {
+    const placement = effectivePlacement(group.placement, shared);
+    const contours: Vec2[][] = [];
+    const regions: Vec2[][][] = [];
+    for (const object of group.objects) {
+      const placed = object.contours.map((contour) => placeContour(contour, placement));
+      contours.push(...placed);
+      regions.push(placed);
+    }
+    // Geometry takes a positive distance plus a direction; the sign is translated
+    // here, once, so every caller cannot interpret a negative depth differently.
+    return { name: group.name, color: group.color, contours, regions, fillRule: group.fillRule, direction: directionOf(group.depth), depth: Math.abs(group.depth), clearance: group.clearance, group };
+  });
+}
+
+/**
+ * Layers the shared placement over a group's own placement.
+ *
+ * Every drag with scope "all groups" edits the shared placement, so groups keep
+ * their relative layout and a single group can still be nudged on its own.
+ */
+export function effectivePlacement(placement: Placement, shared: Placement): Placement {
+  const radians = (shared.rotation * Math.PI) / 180;
+  const cos = Math.cos(radians), sin = Math.sin(radians);
+  return {
+    x: shared.x + shared.scaleX * placement.x * cos - shared.scaleY * placement.y * sin,
+    y: shared.y + shared.scaleX * placement.x * sin + shared.scaleY * placement.y * cos,
+    rotation: placement.rotation + shared.rotation,
+    scaleX: placement.scaleX * shared.scaleX,
+    scaleY: placement.scaleY * shared.scaleY,
+  };
+}
+
+/**
+ * Face-plane millimetres expressed in the units of one placement layer.
+ *
+ * The two layers do not share units: the shared placement's x/y are face
+ * millimetres, while a group's own x/y are shared-local units (the shared layer
+ * scales and rotates them). Every conversion between the two goes through here,
+ * so a drag cannot move the artwork 1/scale times as far as the pointer.
+ *
+ * The conversion is exact while the shared layer is isotropic (`scaleX === scaleY`).
+ * A stretched shared layer has no single face-plane-to-units map, so its anisotropy
+ * is dropped and its mean scale is used — acceptable because a stretch on the
+ * shared layer is rare and its units are still self-consistent within the layer.
+ */
+export function toLayerUnits(shared: Placement, layer: 'shared' | 'group', du: number, dv: number): [number, number] {
+  if (layer === 'shared') return [du, dv];
+  const radians = (-shared.rotation * Math.PI) / 180;
+  const cos = Math.cos(radians), sin = Math.sin(radians);
+  const scale = (shared.scaleX + shared.scaleY) / 2 || 1;
+  return [(du * cos - dv * sin) / scale, (du * sin + dv * cos) / scale];
+}
+
+/**
+ * The group placement that lands at `absolute` once `shared` is layered over it,
+ * so a group keeps its spot on the face while the shared layer changes.
+ *
+ * A placement is a point plus its own rotation and scale, so all three carry
+ * through the conversion; `toLayerUnits` is the translation part on its own.
+ */
+export function relativePlacement(absolute: Placement, shared: Placement): Placement {
+  const [x, y] = toLayerUnits(shared, 'group', absolute.x - shared.x, absolute.y - shared.y);
+  return {
+    x,
+    y,
+    rotation: absolute.rotation - shared.rotation,
+    scaleX: absolute.scaleX / shared.scaleX,
+    scaleY: absolute.scaleY / shared.scaleY,
+  };
+}
+
+/** Untransformed bounds of a group's objects, used to place its transform handles. */
+export function localBounds(group: Group): { min: Vec2; max: Vec2 } {
+  const min: Vec2 = [Infinity, Infinity], max: Vec2 = [-Infinity, -Infinity];
+  for (const object of group.objects) {
+    if (object.bounds.min[0] < min[0]) min[0] = object.bounds.min[0];
+    if (object.bounds.min[1] < min[1]) min[1] = object.bounds.min[1];
+    if (object.bounds.max[0] > max[0]) max[0] = object.bounds.max[0];
+    if (object.bounds.max[1] > max[1]) max[1] = object.bounds.max[1];
+  }
+  return { min, max };
+}
+
+/**
+ * Scale that fits the given objects inside a face extent (millimetres).
+ *
+ * Keeps the artwork centred and a little inside the face, so a new SVG lands at
+ * a workable size instead of at SVG user units (often hundreds of millimetres).
+ * Pass only the visible objects: hidden, off-canvas duplicates would otherwise
+ * shrink the artwork that does render.
+ */
+export function fitScale(objects: Artwork[], faceExtent: number): number {
+  const { min, max } = artworkBounds(objects);
+  const width = max[0] - min[0], height = max[1] - min[1];
+  const widest = Math.max(width, height);
+  if (!(widest > 0) || !Number.isFinite(widest) || !(faceExtent > 0)) return 1;
+  return (faceExtent * 0.9) / widest;
+}
+
+/** Radius of the selected face's contour extremes, in face-plane millimetres. */
+export function faceExtent(contours: Vec2[][]): number {
+  let extent = 0;
+  for (const ring of contours) {
+    for (const [x, y] of ring) extent = Math.max(extent, Math.abs(x), Math.abs(y));
+  }
+  return extent;
+}
+
+/** Bounds of every placed group, for one set of handles around the whole artwork. */
+export function placedBounds(groups: Group[], shared: Placement = defaultPlacement()): { min: Vec2; max: Vec2 } {
+  const min: Vec2 = [Infinity, Infinity], max: Vec2 = [-Infinity, -Infinity];
+  for (const group of groups) {
+    const placement = effectivePlacement(group.placement, shared);
+    for (const object of group.objects) {
+      for (const [x, y] of [object.bounds.min, object.bounds.max, [object.bounds.min[0], object.bounds.max[1]], [object.bounds.max[0], object.bounds.min[1]]]) {
+        const [px, py] = placeContour([[x, y]], placement)[0];
+        if (px < min[0]) min[0] = px;
+        if (py < min[1]) min[1] = py;
+        if (px > max[0]) max[0] = px;
+        if (py > max[1]) max[1] = py;
+      }
+    }
+  }
+  return { min, max };
+}
+
+/** Union bounds of all objects, for framing the camera and the preview grid. */
+export function artworkBounds(objects: Artwork[]): { min: Vec2; max: Vec2 } {
+  const min: Vec2 = [Infinity, Infinity], max: Vec2 = [-Infinity, -Infinity];
+  for (const object of objects) {
+    if (object.bounds.min[0] < min[0]) min[0] = object.bounds.min[0];
+    if (object.bounds.min[1] < min[1]) min[1] = object.bounds.min[1];
+    if (object.bounds.max[0] > max[0]) max[0] = object.bounds.max[0];
+    if (object.bounds.max[1] > max[1]) max[1] = object.bounds.max[1];
+  }
+  return { min, max };
+}
+
+/**
+ * Centres object coordinates on the artwork box, so placements start centred.
+ *
+ * `reference` bounds decide the centre and default to all of `objects`. Pass the
+ * visible subset so hidden, off-canvas duplicates do not pull the artwork aside.
+ */
+export function centerArtwork(objects: Artwork[], reference: Artwork[] = objects): void {
+  const { min, max } = artworkBounds(reference);
+  if (!Number.isFinite(min[0])) return;
+  const cx = (min[0] + max[0]) / 2, cy = (min[1] + max[1]) / 2;
+  for (const object of objects) {
+    for (const ring of object.contours) for (const point of ring) { point[0] -= cx; point[1] -= cy; }
+    object.bounds.min[0] -= cx; object.bounds.min[1] -= cy;
+    object.bounds.max[0] -= cx; object.bounds.max[1] -= cy;
+  }
+}
+
+/**
+ * Nonzero winding number of `contours` at `(u, v)`.
+ *
+ * Crossing direction matters here, which is what makes `nonzero` usable with the
+ * opposite-wound holes SVG can produce.
+ */
+function windingNumber(contours: Vec2[][], u: number, v: number): number {
+  let winding = 0;
+  for (const contour of contours) {
+    for (let i = 0, j = contour.length - 1; i < contour.length; j = i++) {
+      const [xi, yi] = contour[i]!;
+      const [xj, yj] = contour[j]!;
+      if (yi <= v) {
+        if (yj > v && (xj - xi) * (v - yi) - (u - xi) * (yj - yi) > 0) winding++;
+      } else if (yj <= v && (xj - xi) * (v - yi) - (u - xi) * (yj - yi) < 0) winding--;
+    }
+  }
+  return winding;
+}
+
+/** Even-odd crossing parity of `contours` at `(u, v)`. */
+function insideEvenOdd(contours: Vec2[][], u: number, v: number): boolean {
+  let inside = false;
+  for (const contour of contours) {
+    for (let i = 0, j = contour.length - 1; i < contour.length; j = i++) {
+      const [xi, yi] = contour[i]!;
+      const [xj, yj] = contour[j]!;
+      if ((yi > v) !== (yj > v) && u < ((xj - xi) * (v - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+/**
+ * Whether a point is inside one region under its fill rule.
+ *
+ * Strok-ed artwork needs no special case: `strokeOutlines` emits the closed band of
+ * the stroke, so a stroke is an ordinary polygon region whether it is extruded as a
+ * silhouette or as its outline.
+ */
+function regionContains(
+  region: Vec2[][], fillRule: 'evenodd' | 'nonzero', u: number, v: number,
+): boolean {
+  return fillRule === 'nonzero' ? windingNumber(region, u, v) !== 0 : insideEvenOdd(region, u, v);
+}
+
+interface Box2 { min: Vec2; max: Vec2 }
+
+function contourBox(contours: Vec2[][]): Box2 | null {
+  if (!contours.length) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const contour of contours) for (const [x, y] of contour) {
+    if (x < minX) minX = x; if (x > maxX) maxX = x;
+    if (y < minY) minY = y; if (y > maxY) maxY = y;
+  }
+  return Number.isFinite(minX) ? { min: [minX, minY], max: [maxX, maxY] } : null;
+}
+
+const insideBox = (box: Box2, u: number, v: number): boolean =>
+  u >= box.min[0] && u <= box.max[0] && v >= box.min[1] && v <= box.max[1];
+
+/**
+ * Snapshot of a face's authoring layout: the shared placement and per-group
+ * configuration that determines where artwork sits and how it exports. Object
+ * identity and colour are not included; those are the face's own business.
+ *
+ * Used as the clipboard payload for copy / paste / paste+mirror (spec 0014).
+ */
+export interface FaceLayoutGroup {
+  name: string;
+  placement: Placement;
+  /** Signed mm; the sign is the direction. */
+  depth: number;
+  clearance: number;
+  visible: boolean;
+  fillRule: 'evenodd' | 'nonzero';
+}
+
+export interface FaceLayout {
+  shared: Placement;
+  groups: FaceLayoutGroup[];
+}
+
+/**
+ * Reflects a placement about one face-plane axis (spec 0014).
+ *
+ * Mirror-X (reflect about the Y axis, flipping left↔right):
+ *   x → −x, rotation → −rotation, scaleX → −scaleX; y and scaleY unchanged.
+ * Mirror-Y (reflect about the X axis, flipping top↔bottom):
+ *   y → −y, rotation → −rotation, scaleY → −scaleY; x and scaleX unchanged.
+ *
+ * The derivation is in spec 0014. Negative scaleX/Y are intentional: `placeContour`
+ * multiplies by scaleX directly, so a negative value flips the artwork on that axis.
+ */
+export function mirrorPlacement(p: Placement, axis: 'x' | 'y'): Placement {
+  if (axis === 'x') {
+    return { x: -p.x, y: p.y, rotation: -p.rotation, scaleX: -p.scaleX, scaleY: p.scaleY };
+  }
+  return { x: p.x, y: -p.y, rotation: -p.rotation, scaleX: p.scaleX, scaleY: -p.scaleY };
+}
+
+/**
+ * Captures the authoring layout of a face as a clipboard-ready snapshot.
+ *
+ * Pure: no side-effects.
+ */
+export function copyFaceLayout(face: { groups: Group[]; shared: Placement }): FaceLayout {
+  return {
+    shared: { ...face.shared },
+    groups: face.groups.map((group) => ({
+      name: group.name,
+      placement: { ...group.placement },
+      depth: group.depth,
+      clearance: group.clearance,
+      visible: group.visible,
+      fillRule: group.fillRule,
+    })),
+  };
+}
+
+/**
+ * Applies a captured layout onto a target face, matching groups by name.
+ *
+ * - `target.shared` receives `layout.shared`, then mirrored when `mirror` is set.
+ * - Each group in `target.groups` whose name appears in `layout.groups` receives
+ *   that group's placement, depth, clearance, visible and fillRule.
+ * - Groups on the target with no name match keep their current placement unchanged.
+ * - Groups in the layout not found on the target are silently ignored.
+ *
+ * Returns how many target groups were matched.
+ */
+export function pasteFaceLayout(
+  target: { groups: Group[]; shared: Placement },
+  layout: FaceLayout,
+  mirror?: 'x' | 'y',
+): number {
+  target.shared = mirror ? mirrorPlacement(layout.shared, mirror) : { ...layout.shared };
+  const byName = new Map(layout.groups.map((entry) => [entry.name, entry]));
+  let matched = 0;
+  for (const group of target.groups) {
+    const source = byName.get(group.name);
+    if (!source) continue;
+    group.placement = { ...source.placement };
+    group.depth = source.depth;
+    group.direction = directionOf(source.depth);
+    group.clearance = source.clearance;
+    group.visible = source.visible;
+    group.fillRule = source.fillRule;
+    matched++;
+  }
+  return matched;
+}
+
+/**
+ * Ids of the groups whose artwork contains a face-plane point, topmost first.
+ *
+ * This is the single answer to "what is under the pointer": hover, click selection,
+ * the picker's row order and the press-to-drag test all call it, so they cannot
+ * disagree (ADR-0020). Topmost is last in the array, the SVG paint order, so the
+ * group drawn over the others comes first.
+ *
+ * Costs one point-in-polygon per object that passes its bounding box, and no
+ * manifold call, so it is safe on every pointer move.
+ */
+export function groupsAt(
+  groups: Group[], shared: Placement, u: number, v: number,
+): string[] {
+  const hits: string[] = [];
+  for (let index = groups.length - 1; index >= 0; index--) {
+    const group = groups[index]!;
+    if (!exportsGroup(group)) continue;
+    const placement = effectivePlacement(group.placement, shared);
+    let hit = false;
+    for (const object of group.objects) {
+      if (hit) break;
+      const regions = object.regions ?? [object.contours];
+      for (const region of regions) {
+        const placed = region.map((contour) => placeContour(contour, placement));
+        const box = contourBox(placed);
+        if (!box || !insideBox(box, u, v)) continue;
+        if (regionContains(placed, group.fillRule, u, v)) { hit = true; break; }
+      }
+    }
+    if (hit) hits.push(group.id);
+  }
+  return hits;
+}

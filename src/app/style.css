@@ -1,0 +1,157 @@
+/* Brand tokens (docs/branding.md). The app stays dark, so the dark values of
+   --inlayr-text / --surface-bg are used; the lockup wordmark reads --inlayr-text. */
+:root{
+  font-family:system-ui,sans-serif;color:#e9eef6;background:var(--surface-bg);
+  --cube-top:#545B66;--cube-left:#3E444D;--cube-right:#2E323A;
+  --inlay-top:#B8F200;--inlay-side:#99CC00;
+  --inlayr-text:#F6F6F5;--surface-bg:#111215;
+  /* Derived: the brand lime dimmed for borders/tints on dark surfaces. */
+  --accent:#B8F200;--accent-soft:#B8F2003b;
+}
+*{box-sizing:border-box}
+body{margin:0}
+#app{display:grid;grid-template-columns:360px 1fr;height:100vh}
+/* aside splits into a scrollable content pane and a pinned export footer (item 4). */
+aside{background:var(--cube-right);display:flex;flex-direction:column;overflow:hidden}
+/* Header lockup: the bundled SVG wordmark follows --inlayr-text (dark here). */
+h1.app-logo{margin:0;line-height:0}
+h1.app-logo svg{width:150px;height:auto;display:block}
+h1.app-logo .inlayr-wordmark{fill:var(--inlayr-text)}
+#sidebarContent{flex:1;min-height:0;overflow:auto;padding:20px;display:flex;flex-direction:column;gap:12px}
+h1{font-size:1.3rem;margin:0}
+p{font-size:.9rem;line-height:1.4;color:#c5cfdd;margin:0}
+/* "How to use" collapsed hint (item 4, R8): instruction and vectorizer hint behind a summary. */
+#howToUse>summary{cursor:pointer;list-style:none;font-size:.85rem;color:#9fb0c6;display:flex;align-items:center;gap:6px;user-select:none;padding:3px 0}
+#howToUse>summary::-webkit-details-marker{display:none}
+#howToUse[open]>summary{margin-bottom:6px}
+/* Collapsible sidebar sections with live counts (item 4). */
+.sidebar-section>summary{cursor:pointer;list-style:none;font-size:.8rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:#9fb0c6;display:flex;align-items:center;gap:6px;user-select:none;padding:4px 0}
+.sidebar-section>summary::-webkit-details-marker{display:none}
+.section-count{font-size:.75rem;color:var(--cube-top);font-weight:400;text-transform:none;letter-spacing:0}
+/* When groups section is open show its children as a column with gap. */
+#groupsSection[open]{display:flex;flex-direction:column;gap:8px}
+#facesSection[open]>#faces{margin-top:4px}
+label{display:flex;flex-direction:column;gap:4px;font-size:.85rem}
+/* A checkbox sits on the line of its own words, wherever the toggle lives. */
+label.toggle{flex-direction:row;align-items:center;gap:6px}
+input,select,button{font:inherit;padding:7px;border-radius:4px;border:1px solid var(--cube-top);background:var(--cube-left);color:white}
+input[type=file]{width:100%;font-size:.8rem}
+/* The native "No file chosen" text is hidden (font-size 0) because it is wrong
+   after a project open; .loaded beside the button says what is actually loaded. */
+.picker{display:flex;align-items:center;gap:8px;min-width:0}
+.picker input[type=file]{width:auto;flex:none;font-size:0;padding:0;border:0;background:none}
+.picker input[type=file]::file-selector-button{font:inherit;font-size:.8rem;padding:6px 10px;margin:0;border-radius:4px;border:1px solid var(--cube-top);background:var(--cube-left);color:white;cursor:pointer}
+.picker input[type=file]:disabled::file-selector-button{opacity:.45;cursor:default}
+.loaded{font-size:.78rem;color:var(--accent);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0}
+.loaded.reason{color:#ffd479}
+input[type=checkbox]{width:auto}
+input[type=color]{padding:2px;height:32px}
+.transform{display:grid;gap:8px;border:1px solid var(--cube-right);border-radius:5px;padding:10px;background:var(--cube-left)}
+.transform h2{font-size:.8rem;margin:0;text-transform:uppercase;letter-spacing:.06em;color:#9fb0c6;display:flex;gap:6px;align-items:baseline}
+.transform h2 span{font-size:.78rem;text-transform:none;letter-spacing:0;color:var(--accent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.transform .grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.transform input{width:100%;padding:5px 6px}
+.strokeMode[hidden]{display:none}
+.strokeMode{color:#ffd479}
+/* The Text block is collapsed by default (spec 0012): text is one artwork source
+   among several, so its form lives under a toolbar row, not in the main flow. */
+details.text summary{cursor:pointer;font-size:.85rem;list-style:none;display:flex;align-items:center;gap:8px;padding:7px 8px;border:1px solid var(--cube-top);border-radius:4px;background:var(--cube-left)}
+details.text summary::-webkit-details-marker{display:none}
+details.text summary::before{content:"＋";color:#9fb0c6}
+details.text[open] summary::before{content:"－"}
+details.text[open] summary{border-color:var(--cube-right);background:var(--cube-left);margin-bottom:8px}
+details.text summary .loaded{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+details.text summary .loaded.reason{color:#ffd479}
+/* Sidebar sections: Faces and Groups are now collapsible <details> (item 4); Export has a heading. */
+section.export h2{font-size:.8rem;margin:0;text-transform:uppercase;letter-spacing:.06em;color:#9fb0c6}
+/* Export section is pinned to the bottom of the sidebar (item 4), never scrolls out of view. */
+section.export{display:grid;gap:8px;padding:12px 20px;border-top:1px solid var(--cube-right);flex-shrink:0}
+/* Folded card: the legend's summary (name, count, transform) stays; the form rows
+   and the object list collapse. Scoping to the fieldset keeps the group picker's
+   own .row rule from being caught by a bare .folded match. */
+fieldset.group.folded>.row,fieldset.group.folded>.objects{display:none}
+fieldset.group.folded{padding:4px 10px}
+fieldset.group.folded .transform{margin:0}
+fieldset.group .fold{width:1.5rem;height:1.5rem;padding:0;font-size:.85rem;line-height:1;flex:none}
+fieldset.group .fold::before{content:"▸"}
+fieldset.group.expanded .fold::before,fieldset.group:not(.folded) .fold::before{content:"▾"}
+.transform .scopeTag{font-size:.7rem;color:#8fa0b6;font-weight:400}
+.transform .scope{display:flex;gap:14px;align-items:center}
+.transform label.toggle.draft{color:#ffd479}
+.transform label.toggle.draft input{width:auto}
+
+.transform .scope label{flex-direction:row;align-items:center;gap:5px}
+.transform .scope input{width:auto}
+.toolbar{display:grid;gap:6px}
+button{cursor:pointer}
+button:hover{background:#33404f}
+/* min-width:0 overrides the fieldset default of min-content, which let the number
+   inputs push a card wider than the sidebar. */
+fieldset{border:1px solid var(--cube-top);border-radius:4px;display:grid;gap:8px;margin:0 0 8px;padding:10px;min-width:0}
+fieldset.group{cursor:pointer}
+fieldset.group.selected{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+fieldset.group.excluded{opacity:.55}
+fieldset.group.drop{border-style:dashed;border-color:#7cf29c}
+fieldset.group legend{padding:0 4px;font-size:.85rem;display:flex;gap:6px;align-items:center}
+fieldset.group legend .name{width:9rem;padding:3px 5px}
+fieldset.group .count{color:#8fa0b6;font-size:.75rem}
+fieldset.group .row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:end}
+fieldset.group .row.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+fieldset.group .row input,fieldset.group .row select{width:100%;min-width:0}
+fieldset.group .row input[type=checkbox]{width:auto}
+fieldset.group .row>select,fieldset.group .row>button{font-size:.85rem;padding:6px}
+fieldset.group .activeTag{font-size:.72rem;color:var(--accent)}
+fieldset.group .objects{font-size:.75rem;color:#8fa0b6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+fieldset.group .transform{font-size:.72rem;color:var(--accent);font-variant-numeric:tabular-nums;border:0;background:none;padding:0;margin:0}
+fieldset.group .delete{border-color:#a05050}
+.hint{font-size:.78rem;color:#8fa0b6}
+main{position:relative;min-width:0}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+.readout{position:absolute;z-index:2;pointer-events:none;padding:4px 7px;border:1px solid var(--cube-top);border-radius:4px;background:var(--cube-right);color:#fff;font-size:.8rem;white-space:nowrap;font-variant-numeric:tabular-nums}
+.readout[hidden]{display:none}
+/* Status sits under the title, not at the bottom of a scrolling sidebar: it was the
+   only feedback line and sat below the fold at 1280x900. */
+#status{white-space:pre-wrap;font-size:.82rem;color:#9fe3b0;border-left:3px solid #3f6b52;padding:6px 8px;background:var(--cube-right);border-radius:4px;margin:0}
+#status[data-tone=error]{color:#ff9a8a;border-left-color:#a04a3a;background:#241b1b}
+#status[data-tone=info]{color:#ffd479;border-left-color:#7a6520;background:#231f0e}
+#status[data-preview=draft]::after{content:" · draft preview";color:#ffd479}
+/* Persistent warnings area: live wall warnings + last non-watertight bodies (R2). */
+#warnings{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+#warnings li{font-size:.8rem;color:#ffd479;border-left:3px solid #7a6520;padding:4px 8px;background:#231f0e;border-radius:4px}
+.toolbar.history{grid-template-columns:1fr 1fr}
+/* View-result toggle: visually distinct from Generate so the two actions read
+   differently at a glance. The active (result mode) state uses the same accent
+   colour as a selected face, since both indicate "you are looking at this thing". */
+#viewResult{border-color:var(--accent-soft);color:var(--accent)}
+#viewResult:hover{background:var(--cube-left)}
+button:disabled{opacity:.45;cursor:default}
+button:disabled:hover{background:var(--cube-left)}
+/* #faces is now the grid container inside #facesSection (item 4). */
+#faces{display:grid;gap:6px}
+.face{display:grid;grid-template-columns:1fr auto auto auto;gap:6px;align-items:center;border:1px solid var(--cube-right);border-radius:4px;padding:6px}
+.face.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.face .label{min-width:0;padding:4px 6px}
+.face .count{color:#8fa0b6;font-size:.72rem;white-space:nowrap}
+.face button{padding:4px 8px;font-size:.8rem}
+.face .delete{border-color:#a05050}
+/* Layout clipboard row spans the full card width, keeping the main row compact. */
+.face .layout-row{grid-column:1/-1;display:flex;gap:6px;flex-wrap:wrap}
+.face .layout-row button{font-size:.78rem;padding:3px 7px}
+.face .copy-layout{border-color:#3b6b4a;color:#9fe3b0}
+.face .paste-layout,.face .paste-mirror{border-color:var(--cube-top);color:var(--accent)}
+.text{display:grid;gap:8px;border:1px solid var(--cube-right);border-radius:5px;padding:10px;background:var(--cube-left)}
+.text h2{font-size:.8rem;margin:0;text-transform:uppercase;letter-spacing:.06em;color:#9fb0c6}
+.text textarea{font:inherit;padding:7px;border-radius:4px;border:1px solid var(--cube-top);background:var(--cube-left);color:white;resize:vertical}
+.text .grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.text .grid .wide{grid-column:1/-1}
+.text input,.text select{width:100%;padding:5px 6px}
+
+/* Click-and-hold group picker (spec 0011). Sits at the pointer, takes no focus from
+   the canvas and leaves the model visible, so the choice it offers is visible too. */
+.group-picker{position:fixed;z-index:20;min-width:200px;padding:4px;border:1px solid var(--cube-top);border-radius:5px;background:var(--cube-left);box-shadow:0 6px 18px #0008;display:flex;flex-direction:column;gap:1px}
+.group-picker[hidden]{display:none}
+.group-picker .row{display:flex;align-items:center;gap:8px;padding:4px 7px;border:0;border-radius:3px;background:transparent;color:#dbe3ee;font:inherit;font-size:.8rem;text-align:left;cursor:pointer}
+.group-picker .row.highlight{background:var(--accent-soft)}
+.group-picker .row .swatch{width:11px;height:11px;border-radius:2px;border:1px solid #0006;flex:none}
+.group-picker .row .name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.group-picker .row .depth{color:#8fa0b6;font-size:.72rem;white-space:nowrap}

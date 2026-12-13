@@ -1,0 +1,365 @@
+/**
+ * Project save/open.
+ *
+ * One JSON document holding the model and, per selected face, the SVG text, the
+ * typed texts and the authoring state (groups, placements, stroke mode).
+ * Geometry is never stored: a face's SVG text and text parameters are the single
+ * source of truth for its artwork, and groups reference objects by index into
+ * them (SVG objects first, then each text's glyphs), so a project re-renders to
+ * exactly the state that was saved. Loaded font files are embedded; the bundled
+ * font is referenced by id.
+ *
+ * Pure: no DOM, no filesystem. The app supplies the bytes to embed.
+ */
+
+import { directionOf } from './groups.js';
+import type { Group, Placement } from './groups.js';
+import type { StrokeMode } from './svg-artwork.js';
+import type { TextParams } from './text.js';
+
+/**
+ * 6: placement scale is per axis (`scaleX`/`scaleY`), so artwork can stretch.
+ * 5: group depth is signed (negative carves inward), so the sign is the direction.
+ * 4: per-group clearance offset.
+ * 3: faces carry typed texts and the project embeds loaded fonts.
+ * 2: several faces, each with its own artwork. Older versions migrate on open.
+ */
+export const PROJECT_VERSION = 6;
+
+export interface ProjectModel {
+  name: string;
+  /** Base64 of the model file, so a project does not depend on a path. */
+  data: string;
+  /** SHA-256 of the decoded model bytes, to detect a corrupt or edited file. */
+  sha256: string;
+}
+
+export interface ProjectArtwork {
+  name: string;
+  /** The SVG source text, unchanged. */
+  text: string;
+}
+
+/** A typed text: the parameters it renders from, never its outlines. */
+export type ProjectText = TextParams;
+
+/** A font file the user loaded, embedded so the project opens on any machine. */
+export interface ProjectFont {
+  id: string;
+  name: string;
+  /** Base64 of the font file. */
+  data: string;
+}
+
+export interface ProjectGroup {
+  id: string;
+  name: string;
+  color: string;
+  /** Signed: negative carves into the part, positive stands proud of it. */
+  depth: number;
+  /** Written for older readers; always agrees with the sign of `depth`. */
+  direction: Group['direction'];
+  visible: boolean;
+  fillRule: Group['fillRule'];
+  placement: Placement;
+  /** Indexes into the parsed artwork's object list. */
+  objectIndexes: number[];
+  /** Clearance offset in mm; absent in v3 files, default 0. */
+  clearance?: number;
+}
+
+export interface ProjectFace {
+  id: string;
+  label: string;
+  /**
+   * The triangle the face was picked from. The model is hash-checked, so the
+   * coplanar region and its frame re-derive exactly from this one index; storing
+   * every triangle would only bloat the file.
+   */
+  triangle: number;
+  /** Each face embeds its own SVG, since faces may use different files; null before any is loaded. */
+  artwork: ProjectArtwork | null;
+  strokeMode: StrokeMode;
+  shared: Placement;
+  groups: ProjectGroup[];
+  /** Texts in the order they were added; their glyphs follow the SVG's objects. */
+  texts: ProjectText[];
+}
+
+export interface Project {
+  version: number;
+  model: ProjectModel;
+  faces: ProjectFace[];
+  activeFaceId: string | null;
+  /** Loaded fonts some text uses; the bundled font is never embedded. */
+  fonts: ProjectFont[];
+}
+
+/** The per-face state the app holds; `FaceWork` satisfies it. */
+export interface SerializeFace {
+  id: string;
+  label: string;
+  triangles: number[];
+  svgName: string;
+  svgText: string | null;
+  strokeMode: StrokeMode;
+  shared: Placement;
+  objects: Group['objects'];
+  groups: Group[];
+  texts: { params: TextParams }[];
+}
+
+export interface SerializeInput {
+  model: { name: string; bytes: Uint8Array };
+  faces: SerializeFace[];
+  activeFaceId: string | null;
+  /** Loaded font files available to embed; only those a text uses are written. */
+  fonts?: { id: string; name: string; bytes: Uint8Array }[];
+}
+
+/**
+ * Serializes state to a canonical JSON string.
+ *
+ * Fields are written in a fixed order and numbers are rounded, so saving the same
+ * state twice produces byte-identical output and project files diff cleanly.
+ */
+export async function serialize(input: SerializeInput): Promise<string> {
+  const used = new Set(input.faces.flatMap((face) => face.texts.map((text) => text.params.fontId)));
+  const project: Project = {
+    version: PROJECT_VERSION,
+    model: {
+      name: input.model.name,
+      data: base64(input.model.bytes),
+      sha256: await sha256(input.model.bytes),
+    },
+    faces: input.faces.map((face) => ({
+      id: face.id,
+      label: face.label,
+      triangle: face.triangles[0],
+      artwork: face.svgText === null ? null : { name: face.svgName, text: face.svgText },
+      strokeMode: face.strokeMode,
+      shared: roundPlacement(face.shared),
+      groups: face.groups.map((group) => ({
+        id: group.id,
+        name: group.name,
+        color: group.color,
+        depth: round(group.depth),
+        // Derived on write, so a file can never record a direction its depth denies.
+        direction: directionOf(group.depth),
+        visible: group.visible,
+        fillRule: group.fillRule,
+        placement: roundPlacement(group.placement),
+        objectIndexes: group.objects.map((object) => face.objects.indexOf(object)),
+        clearance: round(group.clearance),
+      })),
+      texts: face.texts.map(({ params }) => ({
+        text: params.text,
+        fontId: params.fontId,
+        size: round(params.size),
+        spacing: round(params.spacing),
+        align: params.align,
+      })),
+    })),
+    activeFaceId: input.activeFaceId,
+    fonts: (input.fonts ?? []).filter((font) => used.has(font.id)).map((font) => ({ id: font.id, name: font.name, data: base64(font.bytes) })),
+  };
+  return `${JSON.stringify(project, null, 2)}\n`;
+}
+
+export interface ParsedProject {
+  project: Project;
+  modelBytes: Uint8Array;
+  /** Embedded font files, decoded, for the caller to parse before restoring texts. */
+  fonts: { id: string; name: string; bytes: Uint8Array }[];
+}
+
+/** Version 1 layout: one artwork and its groups, on at most one face. */
+interface ProjectV1 {
+  version: 1;
+  model: ProjectModel;
+  artwork: ProjectArtwork;
+  strokeMode: StrokeMode;
+  shared: Placement;
+  groups: ProjectGroup[];
+  /** Triangle index of the selected face, or null when none was selected. */
+  face: number | null;
+}
+
+/**
+ * Lifts a version 1 project into one face labelled "Face 1".
+ *
+ * Artwork now belongs to a face, so a version 1 file saved before any face was
+ * picked has nowhere to put its artwork; refusing it says so instead of
+ * silently opening an empty project.
+ */
+function migrateV1(project: ProjectV1): Project {
+  if (project.face === null) {
+    throw new Error('This version 1 project was saved before a face was selected; open its model and SVG directly');
+  }
+  return {
+    version: PROJECT_VERSION,
+    model: project.model,
+    faces: [{
+      id: 'face-1',
+      label: 'Face 1',
+      triangle: project.face,
+      artwork: project.artwork,
+      strokeMode: project.strokeMode,
+      shared: project.shared,
+      groups: project.groups,
+      texts: [],
+    }],
+    activeFaceId: 'face-1',
+    fonts: [],
+  };
+}
+
+/** Version 2 had no texts and no fonts. */
+function migrateV2(project: Project): Project {
+  return { ...project, faces: project.faces.map((face) => ({ ...face, texts: face.texts ?? [] })), fonts: project.fonts ?? [] };
+}
+
+/** Version 3 had no per-group clearance. */
+function migrateV3(project: Project): Project {
+  return {
+    ...project,
+    faces: project.faces.map((face) => ({
+      ...face,
+      groups: face.groups.map((group) => ({ ...group, clearance: group.clearance ?? 0 })),
+    })),
+  };
+}
+
+/**
+ * Version 4 kept direction in its own field beside an unsigned depth. The sign now
+ * carries the direction, so an old inward group has to become a negative depth or
+ * it would silently flip to an outward block on open.
+ */
+function migrateV4(project: Project): Project {
+  return {
+    ...project,
+    version: PROJECT_VERSION,
+    faces: project.faces.map((face) => ({
+      ...face,
+      groups: face.groups.map((group) => ({
+        ...group,
+        depth: group.direction === 'inward' ? -Math.abs(group.depth) : Math.abs(group.depth),
+        clearance: group.clearance ?? 0,
+      })),
+    })),
+  };
+}
+
+/**
+ * Version 5 placements carried one `scale`. Version 6 scales each axis on its
+ * own, so an old placement becomes `scaleX = scaleY = scale`.
+ */
+function migrateV5(project: ProjectV5): Project {
+  return {
+    ...project,
+    version: PROJECT_VERSION,
+    faces: project.faces.map((face) => ({
+      ...face,
+      shared: splitScale(face.shared),
+      groups: face.groups.map((group) => ({ ...group, placement: splitScale(group.placement) })),
+    })),
+  };
+}
+
+/** Old layout: one `scale` beside x/y/rotation. */
+interface PlacementV5 extends Omit<Placement, 'scaleX' | 'scaleY'> {
+  scale: number;
+}
+
+/** Old layout: a group placement carrying the single `scale`. */
+interface ProjectGroupV5 extends Omit<ProjectGroup, 'placement'> {
+  placement: PlacementV5;
+}
+
+/** A version 5 file: every placement still carries the single `scale`. */
+interface ProjectV5 {
+  version: number;
+  model: ProjectModel;
+  faces: (Omit<ProjectFace, 'shared' | 'groups'> & { shared: PlacementV5; groups: ProjectGroupV5[] })[];
+  activeFaceId: string | null;
+  fonts: ProjectFont[];
+}
+
+function splitScale(placement: PlacementV5): Placement {
+  const { scale, ...rest } = placement;
+  return { ...rest, scaleX: scale, scaleY: scale };
+}
+
+/**
+ * Parses and validates a project, migrating older versions to the current one.
+ *
+ * Refuses a newer version outright rather than loading part of it, and rejects a
+ * model whose bytes do not match the recorded hash.
+ */
+export async function parse(text: string): Promise<ParsedProject> {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (err) {
+    throw new Error(`Not a project file: ${(err as Error).message}`);
+  }
+  const stored = raw as Partial<Project & ProjectV1>;
+  if (typeof stored.version !== 'number') throw new Error('Project has no version');
+  if (stored.version > PROJECT_VERSION) {
+    throw new Error(`Project was saved by a newer version (${stored.version} > ${PROJECT_VERSION})`);
+  }
+  if (stored.version === 1) {
+    if (!stored.model || !stored.artwork || !Array.isArray(stored.groups)) {
+      throw new Error('Project is missing the model, artwork or groups');
+    }
+  } else if (!stored.model || !Array.isArray(stored.faces)) {
+    throw new Error('Project is missing the model or faces');
+  }
+  const modelBytes = decodeBase64(stored.model.data ?? '');
+  if (await sha256(modelBytes) !== stored.model.sha256) {
+    throw new Error('Project model data does not match its recorded hash');
+  }
+  const migrated = stored.version === 1 ? migrateV1(stored as ProjectV1) : migrateV2(stored as Project);
+  const cleared = stored.version < 4 ? migrateV3(migrated) : migrated;
+  const signed = stored.version < 5 ? migrateV4(cleared) : cleared;
+  // Every branch above may still hold a v5 placement, and the cast is safe because
+  // a v6 file is the only one that reaches here unmigrated, and it has no `scale`.
+  const project = stored.version < 6 ? migrateV5(signed as unknown as ProjectV5) : signed;
+  const fonts = project.fonts.map((font) => ({ id: font.id, name: font.name, bytes: decodeBase64(font.data) }));
+  return { project, modelBytes, fonts };
+}
+
+function round(value: number): number {
+  return Number.isFinite(value) ? Math.round(value * 1e6) / 1e6 : 0;
+}
+
+function roundPlacement(placement: Placement): Placement {
+  return {
+    x: round(placement.x),
+    y: round(placement.y),
+    rotation: round(placement.rotation),
+    scaleX: round(placement.scaleX),
+    scaleY: round(placement.scaleY),
+  };
+}
+
+function base64(bytes: Uint8Array): string {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunk));
+  }
+  return btoa(binary);
+}
+
+function decodeBase64(text: string): Uint8Array {
+  const binary = atob(text);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return bytes;
+}
+
+export async function sha256(bytes: Uint8Array): Promise<string> {
+  const digest = await crypto.subtle.digest('SHA-256', bytes as unknown as ArrayBuffer);
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+}

@@ -1,0 +1,127 @@
+/**
+ * The click-and-hold group picker (spec 0011).
+ *
+ * A Fusion-style Select Other: one press that becomes a still hold offers the groups
+ * under the pointer, topmost first, so an overlapping group can be chosen by name
+ * instead of dug out with repeated clicks. Deliberately not a modal — it sits at the
+ * pointer, takes no focus from the canvas and leaves the model visible, because the
+ * choice is about what you can see.
+ */
+
+import type { Group } from '../core/groups';
+
+export interface PickerRow {
+  group: Group;
+  /** Called on hover so the model can outline the candidate. */
+  onHover(): void;
+}
+
+export interface GroupPicker {
+  /** Opens the list at a client point. `groups` is topmost first. */
+  open(groups: Group[], anchor: { x: number; y: number }, onPick: (id: string) => void, onHover: (id: string) => void): void;
+  close(): void;
+  /** Ids currently offered, topmost first; empty when closed. */
+  rows(): string[];
+  /** True while the list is on screen. */
+  isOpen(): boolean;
+  /** Moves the highlighted row; used by the keyboard handler. */
+  move(delta: number): void;
+  /** Picks the highlighted row as if clicked. */
+  commit(): void;
+}
+
+const ROW_HEIGHT = 26;
+
+export function createGroupPicker(host: HTMLElement): GroupPicker {
+  const list = document.createElement('div');
+  list.className = 'group-picker';
+  list.hidden = true;
+  list.setAttribute('role', 'listbox');
+  list.setAttribute('aria-label', 'Groups under the pointer');
+  host.appendChild(list);
+
+  let pick: ((id: string) => void) | null = null;
+  let hover: ((id: string) => void) | null = null;
+  let entries: Group[] = [];
+  let highlighted = 0;
+
+  const paint = (): void => {
+    for (const [index, row] of [...list.children].entries()) {
+      const element = row as HTMLElement;
+      element.classList.toggle('highlight', index === highlighted);
+      element.setAttribute('aria-selected', String(index === highlighted));
+    }
+  };
+
+  const choose = (index: number): void => {
+    const group = entries[index];
+    if (!group || !pick) return;
+    const callback = pick;
+    close();
+    callback(group.id);
+  };
+
+  const highlight = (index: number): void => {
+    if (!entries.length) return;
+    highlighted = ((index % entries.length) + entries.length) % entries.length;
+    paint();
+    hover?.(entries[highlighted]!.id);
+  };
+
+  function close(): void {
+    list.hidden = true;
+    list.replaceChildren();
+    entries = [];
+    pick = null;
+    hover = null;
+  }
+
+  // A click inside the list must not reach the canvas and start a drag or a face pick.
+  list.addEventListener('pointerdown', (event) => event.stopPropagation());
+  list.addEventListener('pointerup', (event) => event.stopPropagation());
+  list.addEventListener('wheel', (event) => event.stopPropagation());
+
+  return {
+    open(groups, anchor, onPick, onHover) {
+      close();
+      if (!groups.length) return;
+      entries = groups;
+      pick = onPick;
+      hover = onHover;
+      highlighted = 0;
+      list.replaceChildren(...groups.map((group, index) => {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'row';
+        row.setAttribute('role', 'option');
+        const swatch = document.createElement('span');
+        swatch.className = 'swatch';
+        swatch.style.background = group.color;
+        const name = document.createElement('span');
+        name.className = 'name';
+        name.textContent = group.name;
+        const depth = document.createElement('span');
+        depth.className = 'depth';
+        depth.textContent = `${group.depth.toFixed(1)} mm ${group.direction}`;
+        row.append(swatch, name, depth);
+        row.addEventListener('pointerenter', () => highlight(index));
+        row.addEventListener('click', (event) => { event.stopPropagation(); choose(index); });
+        return row;
+      }));
+      list.hidden = false;
+      // Keep the list inside the window: flip left/up when it would overflow.
+      const width = 210, height = groups.length * ROW_HEIGHT + 8;
+      const left = anchor.x + width > window.innerWidth ? anchor.x - width : anchor.x;
+      const top = anchor.y + height > window.innerHeight ? anchor.y - height : anchor.y;
+      list.style.left = `${Math.max(4, left)}px`;
+      list.style.top = `${Math.max(4, top)}px`;
+      paint();
+      hover?.(entries[0]!.id);
+    },
+    close,
+    rows: () => entries.map((group) => group.id),
+    isOpen: () => !list.hidden,
+    move(delta) { highlight(highlighted + delta); },
+    commit() { choose(highlighted); },
+  };
+}

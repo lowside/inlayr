@@ -1,0 +1,86 @@
+# 0012 — Sidebar layout: text behind its own row, foldable group cards, labelled sections
+
+**Status:** implemented (`src/app/main.ts`, `src/app/group-rows.ts`, `style.css`) · **Horizon:** P1.5b · **Owner need:** the
+sidebar is one long scroll where the Text form sits in the main flow, every
+group card shows its full form at once, and the group and export blocks have no
+headings at all — the export block sits below the fold at 1280×900 on the
+first 15-group file and the eye has no anchors.
+
+## Current state
+
+- The Text section renders as a full form between the artwork picker and the
+  Placement panel, before any group exists and before it is wanted.
+- Every group card renders colour, visibility, depth, clearance, direction,
+  move-to and delete at once. In All groups scope the Placement panel already
+  edits the shared transform, so the per-card form is a second copy of the
+  state — and `n` cards of form push Generate/Export below the fold.
+- The grouping buttons, the export toolbar and the project toolbar are three
+  stacked `.toolbar` divs with no headings; Faces has a heading, nothing below
+  does.
+
+## Story
+
+As the maker, I want the sidebar to show what I need next — artwork, placement,
+the list of groups, export — not every control there is, so I stop scrolling to
+reach Generate.
+
+## Design
+
+**The Text block is a collapsed row, not a section.** A `<details class="text">`
+whose summary is a toolbar row ("＋ Add text · onto Face 1") holding the same
+controls that were there. Collapsed by default; opening it shows the form;
+placing a text folds it again. The summary ends with the same "what is loaded"
+line the artwork picker has, so a returning user can still see what a project
+carries without opening it.
+
+**Group cards fold in All groups scope.** In `groupScope === 'all'` with more
+than one group, each card renders as its legend (name, number, count) plus the
+one-line transform summary and a ▸ fold button. The fold opens one card at a
+time and folds the previous one; switching to Active group scope renders every
+card unfolded, because there the Placement panel edits that one group and the
+card's depth/clearance are the fields being mirrored. A single group is never
+folded: with one card there is nothing to compress.
+
+**Sections, not toolbars.** GROUPS (heading, three grouping buttons, the hint,
+the list) and EXPORT (heading, raw toggle, generate/export buttons, project
+save/open). Labels are shortened — "By fill colour", "One per object", "From
+selection" — the hint and titles still carry the full meaning.
+
+## Acceptance criteria
+
+- **AC1** — Before any text is placed, `details.text` exists and is not `open`;
+  opening the summary reveals the form; after Add text succeeds it is collapsed
+  again.
+- **AC2** — In All groups scope with ≥ 2 groups, every card has the `folded`
+  class and no visible Clearance label; clicking one card's fold button leaves
+  exactly one unfolded card with its full form; folding it again restores the
+  overview.
+- **AC3** — In Active group scope no card is folded.
+- **AC4** — The sidebar has GROUPS and EXPORT section headings, and the export
+  block (Generate bodies) appears without scrolling the full card forms.
+- **AC5** — Existing behaviour is unchanged: depth typed into a folded row's
+  input (tests drive it programmatically) still updates the group, the summary
+  line and the Placement panel; row click, drag-to-move and delete work through
+  the same handlers.
+
+## Test mapping
+
+AC1 is in `test/e2e/text.test.ts`, AC2–AC3 in the card-layout spec in
+`test/e2e/open-state.test.ts` (which already measures the card against the
+sidebar edge — it now expands a card before measuring). AC5 is covered by the
+depth/generate/persistence specs, which type into `.depth` inputs
+programmatically and pass unchanged.
+
+## Non-goals
+
+- Persisting fold state across sessions; the fold is a view, and a fresh page
+  starts from the overview.
+- A modal or side panel for text; the block must stay in the same column the
+  other artwork source uses.
+- Folding the Placement panel: it is the panel the scope switch is about.
+
+## Seams touched
+
+`src/app/main.ts` (markup, `textLoaded`, fold after Add text,
+`GroupRowContext.summaryOnly`), `src/app/group-rows.ts` (folded cards, the
+`expanded` set), `style.css` (details summary, folded rules, section headings).

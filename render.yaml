@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: inlayr
+    runtime: docker
+    repo: https://github.com/lowside/inlayr
+    plan: free
+    branch: main
+    healthCheckPath: /
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production

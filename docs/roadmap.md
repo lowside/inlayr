@@ -1,0 +1,150 @@
+# inlayr roadmap
+
+Living document. Ordering is the owner's call; scope and acceptance criteria live
+in `docs/specs/`. Architecture decisions are recorded in `docs/decisions.md`.
+
+## Who this is for
+
+Primary: a single maker producing **custom inlay knife scales for an Etsy shop**
+(Bambu H2C, BambuStudio, 2–4 colours). The job to remove: *"having to do the
+intersection boolean operations between each object and the knife scale body."*
+inlayr already performs that intersection; the value is finishing the job without
+opening CAD.
+
+Secondary, later: other makers inlaying flat-ish parts. That is why clearance
+offset exists as a spec even though the owner does not need it.
+
+## Horizons
+
+### P0 — finish the current job (ship-quality for one user)
+
+| # | Item | Spec | Why |
+|---|------|------|-----|
+| 1 | **Pocket export** — cut each inward insert's volume out of the source and emit inserts, so the 3MF is print-ready (no seat gap: the print fuses into one solid) · **done** | [0002](specs/0002-pocket-export.md) | Today the source and inserts overlap; the pocket subtraction still happens in CAD |
+| 2 | **Project file** — save/open model + SVG + groups + placement · **done** | [0003](specs/0003-project-file.md) | Every reload destroys the work; reopening a job weeks later is impossible |
+| 3 | **Baseline lock** — pin existing behaviour with tests so P0 work cannot regress it, including curved-edge overlap · **done** (AC1–AC5 all asserted in `test/geometry.test.ts`) | [0001](specs/0001-baseline-inlay.md) | The tool's core (intersect to follow a chamfer) already works; it must not silently change |
+
+### P1 — the next real jobs
+
+| # | Item | Spec | Why |
+|---|------|------|-----|
+| 4 | **Multi-face with different artwork per face** · **done** (project files are version 2; version 1 opens as one face) | [0004](specs/0004-multi-face.md) | Owner selected "different faces"; a knife comes in pairs, and both sides often need art |
+| 5 | **Clearance offset** — per-group outward/inward gap in mm · **done** | [0005](specs/0005-clearance.md) | Not needed by the owner; makes the tool useful for wood/acrylic inlays and other makers |
+| 6 | **Undo/redo** for placement, group and face edits · **done** | — | Needed before multi-face made mistakes expensive |
+
+### P1.5 — UI polish (owner request, 2026-12-12)
+
+Two things are unintuitive in daily use. Both are about *seeing* the tool state
+rather than about geometry, so they can be built and verified without touching
+the clipper.
+
+| # | Item | Spec | Why |
+|---|------|------|-----|
+| 10 | **View cube** — a real orientation widget: a labelled cube with FRONT/TOP/LEFT faces, click a face to look at it, arrows for 90° turns, home to fit the model · **done** | [0007](specs/0007-view-cube.md) | The current nav is seven text buttons (`ISO/T/B/F/BK/L/R`). Fusion's cube answers "which way am I looking, and where is the face I want" at a glance; nine letters do not |
+| 11 | **Transform handles that read as handles** — larger grab targets, distinct cursor per operation, visible anchor for rotate, live readout while dragging. Per-axis stretch on Alt+edge via `Placement.scaleX`/`scaleY`, project version 6 · **done** | [0008](specs/0008-handles.md) | Corners are 9 px squares with an 11 px hit radius, all three operations share one grab area, and nothing says which control you are over. Every mis-grab reads as a bug |
+
+### P1.5b — found by the 2026-12-12 play review
+
+Two walks (first-run, edit-and-export) produced 20 findings; five were defects and are
+fixed. These are the ones that are design work rather than bugs.
+
+| # | Item | Why |
+|---|------|-----|
+| 13 | **Face-pick affordance** — highlight the planar face under the cursor, and say why the artwork picker is disabled · **done** | Walkers could not tell whether any click worked or a specific "flat face" had to be found, and the disabled picker gave no reason |
+| 14 | **Copy in the user's words** — "free edges" → "watertight", "source"/"clipping" → plain terms, status that says what to do next · **done** (the 3MF body is still named `Source`) | Walk steps 14–15: the status described mesh internals and never named the next step |
+| 15 | **Show what is open** — loaded model and artwork names beside their pickers, project name in the title · **done** (`test/e2e/open-state.test.ts`) | A returning user could not confirm which project was loaded; the name lived only in a status line that scrolled away |
+| 16 | **Export naming** — name the download after the open project or model, not `artwork.3mf` · **done**: `<project or model>-pocketed.3mf` or `-inlay.3mf`; Save proposes the same name | Both walks asked whether the file held the model with the inlay or only the artwork |
+
+### Fixed after the same review
+
+- **Z-fighting on a flush insert** — fixed with `polygonOffset` on the preview
+  material, verified in an ISO screenshot. The exported mesh was never affected;
+  only the viewport depth test was.
+
+| # | Item | Spec | Why |
+|---|------|------|-----|
+| 17 | **Sidebar layout** — the Text form behind a collapsed row, group cards folded in All groups scope, labelled GROUPS/EXPORT sections · **done** | [0012](specs/0012-sidebar-layout.md) | Both walks scrolled a sidebar where Text sat in the main flow and every group card showed its full form; Generate dropped below the fold |
+
+### P2 — later
+
+| # | Item | Spec | Why |
+|---|------|------|-----|
+| 7 | **Text support** (via font-to-path) · **done** (opentype.js, bundled Atkinson Hyperlegible Bold under OFL 1.1; project files are version 3) | [0006](specs/0006-text.md) | Most common artwork people have; currently "convert to paths first" |
+| 12 | **Hover preview / selection highlight** for a group under the pointer · **done**, including the click-and-hold picker for overlapping groups | [0011](specs/0011-hover-and-selection.md) | With several groups overlapping, a drag currently grabs *the active group*, whichever that is. Hover feedback would make the target unambiguous |
+| 8 | **Print-ready material mapping** — filament slots rather than hex · stays on the roadmap (owner, 2026-12-12) | [0009](specs/0009-material-mapping.md) (proposed) | BambuStudio reads 3MF colour, but per-plate filament intent is not carried |
+| 9 | **V-bit / chamfer profile** for engraved lettering · **deferred, out of scope** (owner, 2026-12-12) | [0010](specs/0010-vbit-profile.md) (deferred) | Engraving is a secondary job and wants a V floor, not a flat one |
+
+### Won't do (deliberately)
+
+- **Full wrap onto cylinders / strong curvature.** Planar projection onto the
+  face plus clipping against the solid covers the owner's surfaces. Recorded so
+  it stops being re-proposed.
+- **Mesh editing** (moving vertices, sculpting). Groups are SVG-level.
+- **A hosted multi-user service.** Open source is the more likely release; the
+  hosted variant is not on the roadmap until the single-user tool is finished.
+- **Undo for boolean results.** Generating bodies is deterministic and cheap to
+  re-run; undo is for authoring state, not derived meshes.
+
+### Test layers
+
+| Layer | Command | Covers |
+|---|---|---|
+| Unit / geometry | `npm test` (fast, no browser) | group state, clipping, pockets, projects, workspace, undo, text outlines |
+| Browser (e2e) | `npm run test:e2e` (Playwright Chromium) | face picking, multi-face artwork, drag, undo, typed text — the flows unit tests cannot see |
+
+Clicks in e2e target a spot on a named face through the app's own projection
+(`window.inlayr`), so a failure means broken behaviour rather than a mis-aimed pixel.
+
+## Consolidation after the parallel features (2026-12-12)
+
+Five features were built in parallel and merged. The merge surfaced real overlap:
+
+- `relativePlacement` and `faceDeltaToLayer` were the same rotate-then-divide
+  maths for two intents. Now `toLayerUnits`, with `relativePlacement` composing it.
+- The group list had become the densest UI in the app. It lives in
+  `src/app/group-rows.ts` behind a `GroupRowContext`; `main.ts` went 1291 → 1166.
+- Five test files had each grown the same frame, rectangle, face and box. One
+  `test/fixtures.ts` now owns them.
+
+Left deliberately, with reasons:
+
+- **The export path** (`output()`, `download()` and the two export handlers) moved
+  to `src/app/export.ts` when export naming (R16) changed it; `main.ts` is 1232 lines.
+- **Project files have four version hops** (v1→v2→v3→v4). That is correct, not
+  debt: each hop has a test and none was renumbered.
+
+## Current state (2026-12-12)
+
+Owner's workflow is covered end to end: place artwork on one or more faces,
+generate, export a pocketed print-ready 3MF, save and reopen the job, undo
+mistakes. Verified by 148 unit tests across 14 files and 70 browser tests, plus browser checks on a real
+stroked SVG (`Ruby-Aviator-white-top - stroked.svg`), a 15-group synthetic file,
+and a two-face box (separate SVGs per face, face-prefixed 3MF body names,
+version 2 project round-trip, undo of drags, field edits, group and face
+deletes).
+
+Clearance (0005) is done: project files are version 4, and per-group clearance
+survives save/open. Next up is the P1.5 UI work (0007, 0008) and the P1.5b fixes
+from the play review (R13-R16).
+
+## Deferred
+
+Deferred findings from the 2026-12-13 UI/UX review, judged real but not
+blocking; recorded for later implementation:
+
+- **R4** — depth/direction expressed as three separate controls; a redesign, to revisit after the scope-tag and multi-open-card changes settle.
+- **R6** — result-view mode is signalled only by the export button label; add a mode chip on the viewport.
+- **R7** — draft preview could re-clip exactly on release instead of asking for a manual draft toggle; needs performance measurement first.
+- **R9** — the face-row buttons form a wall at higher face counts, and Mirror Y is reachable only by keyboard; expose it when the row menu is refactored.
+- **R10** — replace the native `window.prompt` group naming with an in-app dialog.
+- **C1** — "raw export" is jargon; add a one-line hint explaining what it does.
+- **C2** — the sidebar is a fixed 360px; make it responsive or collapsible on narrow screens.
+
+## How features get added
+
+1. A need shows up in use, not in a wish list.
+2. Write or update a spec in `docs/specs/` with testable acceptance criteria.
+3. Add it to a horizon here with a one-line reason.
+4. Implement, with the ACs as tests where the behaviour is pure state or geometry.
+
+Anything not on this page is not planned, however reasonable.
