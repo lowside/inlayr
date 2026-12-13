@@ -92,7 +92,7 @@ fieldset.group{cursor:pointer}
 fieldset.group.selected{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 fieldset.group.excluded{opacity:.55}
 fieldset.group.drop{border-style:dashed;border-color:#7cf29c}
-fieldset.group legend{padding:0 4px;font-size:.85rem;display:flex;gap:6px;align-items:center}
+fieldset.group legend{padding:0 4px;font-size:.85rem;display:flex;gap:6px;align-items:center;background:var(--cube-right)}
 fieldset.group legend .name{width:9rem;padding:3px 5px}
 fieldset.group .count{color:#8fa0b6;font-size:.75rem}
 fieldset.group .row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:end}
