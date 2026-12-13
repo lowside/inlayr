@@ -1,8 +1,15 @@
 name: Test & Build
 
 on:
+  push:
+    branches: [main]
   pull_request:
     branches: [main]
+
+# A newer run on the same ref supersedes an in-flight one.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
@@ -12,9 +19,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
       - run: npm ci
+      - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - run: bash .agents/play-probes.sh
 
   e2e:
     runs-on: ubuntu-latest
@@ -23,6 +33,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
       - run: npm ci
       # The browser is the only thing the suite needs beyond npm ci.
       - run: npx playwright install --with-deps chromium
