@@ -20,5 +20,25 @@
   },
   "observability": {
     "enabled": true
+  },
+  // Preview deployments (non-production branches) do not inherit production
+  // settings, so observability is declared explicitly here. Logs are on for
+  // debugging branch builds; traces stay off to keep preview traffic cheap.
+  // (Cloudflare's suggested snippet also lists `issue_detection`, which
+  // wrangler 4.173.1 rejects as an unknown field, so it is omitted.)
+  "previews": {
+    "observability": {
+      "logs": {
+        "enabled": true,
+        "head_sampling_rate": 1,
+        "invocation_logs": true,
+        "persist": true
+      },
+      "traces": {
+        "enabled": false,
+        "head_sampling_rate": 1,
+        "persist": true
+      }
+    }
   }
 }
