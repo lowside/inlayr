@@ -22,7 +22,7 @@ Apply SVG artwork onto the flat surface of an STL or 3MF model and export separa
 
 **Loading models**
 - Load STL (binary and ASCII) and 3MF models with a full 3D viewport (orbit, zoom, pan).
-- **Load example** button in the empty state loads a bundled slab model and two-colour artwork for an instant demo.
+- **Load example** button in the Welcome dialog loads a bundled slab model and two-colour artwork for an instant demo.
 
 **Faces and artwork**
 - Click any connected coplanar region to add it as a face. Add several faces — each holds its own artwork, groups, shared placement and stroke mode.
@@ -65,7 +65,7 @@ Apply SVG artwork onto the flat surface of an STL or 3MF model and export separa
 
 ## Usage
 
-1. Click **Load example** to try the app instantly, or choose an STL / 3MF file.
+1. Click **Load example** in the Welcome dialog (also linked from Help) to try the app instantly, or choose an STL / 3MF file.
 2. Click a flat face on the 3D model to add it. Spin the view by dragging the background.
 3. Load an SVG for the active face, or type text in the **Add text** section.
 4. Set the **Depth** (mm) for each group: negative = pocket, positive = proud of surface.

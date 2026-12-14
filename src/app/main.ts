@@ -127,13 +127,11 @@ root.innerHTML = `
     <h1 class="app-logo" aria-label="inlayr">${lockupRaw}</h1>
     <p id="status" role="status">Load an STL or 3MF to start.</p>
     <ul id="warnings" role="list" aria-label="Warnings" hidden></ul>
-    <button id="loadExample" type="button" class="example-btn">▶ Load example</button>
     <label>Model <span class="picker"><input id="model" type="file" accept=".stl,.3mf"><span class="loaded" id="modelLoaded"></span></span></label>
     <details id="howToUse">
       <summary>How to use</summary>
       <p>Click a flat face to add it, then load artwork. Drag inside the artwork's bounding box to move it; drag the background outside the box to orbit. Squares scale, the centre dot moves and the ring rotates. Hold Shift to constrain movement or snap rotation to 15°; hold Alt on an edge square to stretch that axis alone. Arrow keys nudge (⇧ = 1 mm), R resets, 0–9 toggle groups, ⌘/Ctrl+Z undoes. Press and hold on overlapping artwork to choose which group you move.</p>
       <p class="hint">If you traced artwork with <strong>vectorizer.ai</strong>, disable its <em>Fill gaps</em> option before exporting. Fill gaps can produce overlapping regions between adjacent colour groups, which causes incorrect colour blending in the preview and wrong bodies on export.</p>
-      <button type="button" class="example-btn-inline" id="howToExample">▶ Load example model and artwork</button>
     </details>
     <div class="toolbar history">
       <button id="undo" type="button" title="Undo (⌘/Ctrl+Z)" disabled>Undo</button>
@@ -642,7 +640,6 @@ let projectName: string | null = null;
  * status line that named the file is overwritten by the next action.
  */
 function syncOpenState(): void {
-  get<HTMLButtonElement>('loadExample').hidden = !!source;
   get('modelLoaded').textContent = source ? modelName : 'None loaded';
   const face = current();
   // The picker is disabled until a face exists; say so beside it, not only in the
@@ -1454,8 +1451,6 @@ function findTopFaceTri(mesh: MeshData): number {
   return best;
 }
 
-get<HTMLButtonElement>('loadExample').addEventListener('click', () => { void loadExample(); });
-
 async function loadExample(): Promise<void> {
   try {
     status('Loading example…', 'info');
@@ -1568,13 +1563,12 @@ get<HTMLButtonElement>('welcomeHelp').addEventListener('click', () => {
 
 if (!welcomeAlreadyDismissed()) get<HTMLDialogElement>('welcome').showModal();
 
-// "Load example" links inside Help and the How-to-use block.
-for (const buttonId of ['howToExample', 'helpExample']) {
-  get<HTMLButtonElement>(buttonId).addEventListener('click', () => {
-    if (get<HTMLDialogElement>('help').open) get<HTMLDialogElement>('help').close();
-    get<HTMLButtonElement>('loadExample').click();
-  });
-}
+// The Help dialog's inline example link. The left panel has no example trigger:
+// the welcome dialog and Help are the two entry points.
+get<HTMLButtonElement>('helpExample').addEventListener('click', () => {
+  get<HTMLDialogElement>('help').close();
+  void loadExample();
+});
 
 // Close dialogs on backdrop click.
 for (const id of ['help', 'privacy', 'feedback', 'welcome']) {

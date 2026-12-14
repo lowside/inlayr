@@ -54,7 +54,8 @@ describe('privacy — no cross-origin requests', () => {
   });
 
   it('makes no cross-origin requests when loading example', async () => {
-    await harness.page.locator('#loadExample').click();
+    await harness.page.locator('#openHelp').click();
+    await harness.page.locator('#helpExample').click();
     await waitStatus('Example loaded');
     await harness.page.waitForLoadState('networkidle');
     expect(crossOriginRequests).toHaveLength(0);
