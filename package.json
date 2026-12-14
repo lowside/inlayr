@@ -1,7 +1,7 @@
 {
   "name": "inlayr",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "module",
   "description": "Project SVG artwork onto a flat face of an STL or 3MF model and export separate, clipped 3D bodies.",
   "license": "AGPL-3.0-only",
