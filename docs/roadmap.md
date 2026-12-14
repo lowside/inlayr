@@ -65,6 +65,15 @@ fixed. These are the ones that are design work rather than bugs.
 |---|------|------|-----|
 | 17 | **Sidebar layout** — the Text form behind a collapsed row, group cards folded in All groups scope, labelled GROUPS/EXPORT sections · **done** | [0012](specs/0012-sidebar-layout.md) | Both walks scrolled a sidebar where Text sat in the main flow and every group card showed its full form; Generate dropped below the fold |
 
+### P1.6 — Units (owner request, 2026-12-14)
+
+Two rows, in this order: the second needs the first's single stored document.
+
+| # | Item | Spec | Why |
+|---|------|------|-----|
+| 22 | **Preferences object** — one versioned `localStorage` document behind one read/write API with change events, absorbing the `welcomeDismissed` flag · prerequisite of 23 | [0022](specs/0022-preferences-store.md) (proposed) | Each remembered setting otherwise adds its own key, its own read/write path and its own sentence in the privacy dialog |
+| 23 | **Units toggle** — millimetres or inches on every user-visible dimension, persisted; geometry, project files and exports stay in millimetres | [0023](specs/0023-unit-preference.md) (proposed) | Calipers and print notes arrive in inches, so every number is converted by hand before it is typed |
+
 ### P2 — later
 
 | # | Item | Spec | Why |
@@ -131,7 +140,7 @@ from the play review (R13-R16).
 
 | # | Item | Spec | Done |
 |---|------|------|------|
-| 18 | **Example loader** — bundled slab STL + two-colour SVG; Load example button in empty state and Help; same code path as user upload | [0018](specs/0018-example-loader.md) | ✓ |
+| 18 | **Example loader** — bundled slab STL + two-colour SVG; Load example button in the Welcome dialog and Help (not the left panel); same code path as user upload | [0018](specs/0018-example-loader.md) | ✓ |
 | 19 | **Help / Footer / Feedback** — Help dialog (5-step quick start, concepts, limitations, shortcuts), slim footer with Beta badge + version string injected at build, feedback form → GitHub issue via a Worker route, SHOW_SOURCE_LINK for AGPL compliance | [0019](specs/0019-help-footer-feedback.md) | ✓ |
 | 20 | **Browser support** — WebGL2/WASM/Fetch detection at startup; full-page panel naming what is missing; WebGL context-loss + WASM-init-failure handlers; dismissible small-viewport notice (< 1000 px or coarse pointer) | [0020](specs/0020-browser-support.md) | ✓ |
 | 21 | **Privacy** — network audit (zero cross-origin requests); privacy dialog stating facts (local processing, no cookies, sessionStorage only, optional analytics); no-cross-origin e2e test | [0021](specs/0021-privacy.md) | ✓ |

@@ -43,3 +43,13 @@ No external CDN, tracking pixel, font CDN, or analytics beacon is loaded unless
 
 AC1–AC4: `test/e2e/privacy.test.ts`. AC4's ticked-dismissal half also runs in
 `test/e2e/welcome.test.ts`.
+
+## Pending change (spec 0022)
+
+Spec 0022 replaces the single `welcomeDismissed` key with one versioned
+`inlayr.preferences` object holding every remembered setting, and spec 0023 adds
+the units field to it. When 0022 is implemented, this spec's `localStorage` row
+and AC4 change wording and name the new key; the invariants do not — still one
+key, still written only on a user action, still nothing on a read. The dialog copy
+in `src/app/main.ts` changes in the same commit, because it states the storage
+facts as prose and would otherwise be false.

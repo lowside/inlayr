@@ -9,8 +9,11 @@ SVG ready, so I can see what inlayr does before preparing my own files.
 
 ## What it does
 
-A "Load example" button is visible in the empty state (no model loaded). Clicking
-it fetches a bundled slab model (`/examples/slab.stl`, ~60×25×6 mm) and a
+A "Load example" button lives in the first-run **Welcome** dialog and an inline
+"▶ Load example" link in the **Help** dialog. The left control panel has no
+example trigger — it is not an empty-state fixture of the sidebar, so a returning
+user is not offered the demo beside their own model picker. Clicking either
+trigger fetches a bundled slab model (`/examples/slab.stl`, ~60×25×6 mm) and a
 two-colour SVG artwork (`/examples/artwork.svg`) from the same origin, then
 routes them through the identical code path as a user upload:
 
@@ -18,21 +21,24 @@ routes them through the identical code path as a user upload:
 2. `findTopFaceTri(source)` → `pickFace(tri)` to auto-select the topmost flat face.
 3. `loadArtwork(face, svgText, 'artwork.svg', 'fill')` to place the two artwork groups.
 
-The button is hidden once a model is loaded (via `syncOpenState()`). A secondary
-inline link in the **How to use** details block and in the **Help** dialog also
-triggers the same function.
+The welcome dialog closes on click and hands off to the loader (`#welcomeExample`);
+the Help dialog closes the same way (`#helpExample`). Both call the one
+`loadExample()` function, so there is no second code path.
 
 ## Acceptance criteria
 
-- **AC1** — On page load the button `#loadExample` is visible (not hidden).
-- **AC2** — After clicking, the status line contains "Example loaded", the
-  `#modelLoaded` text shows the filename, and at least one face with at least one
-  group exists (`window.inlayr.faces()[0].groups.length > 0`).
+- **AC1** — The left panel contains no example trigger: no `#loadExample` button
+  and no `.example-btn`/`.example-btn-inline` element inside `aside`. The **How to
+  use** block has no example link either.
+- **AC2** — After triggering the example, the status line contains "Example
+  loaded", the `#modelLoaded` text shows the filename, and at least one face with
+  at least one group exists (`window.inlayr.faces()[0].groups.length > 0`).
 - **AC3** — `window.inlayr.handles()` is non-null after loading (artwork is placed
   and the preview is showing).
 - **AC4** — `harness.failures` is empty (no page errors or console errors).
-- **AC5** — The button is hidden (`#loadExample[hidden]`) after a model loads.
-- **AC6** — The Help dialog contains an inline example trigger.
+- **AC5** — The Welcome dialog shows `#welcomeExample` on a fresh visit; clicking
+  it closes the dialog and loads the example without writing the dismissal flag.
+- **AC6** — The Help dialog contains the inline `#helpExample` trigger.
 
 ## Non-goals
 
