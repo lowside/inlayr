@@ -17,6 +17,10 @@
  * Status contract (kept from the Cloudflare Pages implementation):
  *   201 {ok, issue, url} · 400 {error} · 403 {error} · 502 {error} · 503 {error}
  *
+ * 502 means GitHub itself failed; 503 means this endpoint is misconfigured or
+ * the token is not accepted. `GITHUB_TOKEN` unset, or GitHub answering 401/403/
+ * 404, both land on 503 so the UI shows the same "Copy report" advice.
+ *
  * Turnstile verification follows Cloudflare's canonical pattern
  * (https://developers.cloudflare.com/turnstile/get-started/server-side-validation/):
  * a siteverify response is only accepted when `success` is true, the `action`
@@ -49,6 +53,15 @@ interface FeedbackBody {
 
 const MAX_BODY_BYTES = 32_768; // 32 KB hard limit
 const SITEVERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+const GITHUB_ISSUES_URL = 'https://api.github.com/repos/lowside/inlayr/issues';
+/**
+ * GitHub's REST API rejects any request without a `User-Agent` with
+ * `403 Request forbidden by administrative rules`, whatever the credentials.
+ * The Workers runtime does not add one to outbound requests, so it is set here
+ * explicitly; leaving it off made every submission fail with a 502.
+ */
+const GITHUB_USER_AGENT = 'inlayr-feedback (+https://github.com/lowside/inlayr)';
+const GITHUB_TIMEOUT_MS = 10_000;
 const SITEVERIFY_TIMEOUT_MS = 10_000;
 const MAX_MESSAGE = 4000;
 const MAX_CONTACT = 200;
@@ -195,25 +208,49 @@ export async function handleFeedbackPost(request: Request, env: Env): Promise<Re
     : '';
   const issueBody = `${message}\n${contactBlock}${diagnosticsBlock}\n---\n*Submitted via inlayr beta feedback form.*`;
 
-  const ghRes = await fetch('https://api.github.com/repos/lowside/inlayr/issues', {
-    method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${env.GITHUB_TOKEN}`,
-      'Accept': 'application/vnd.github+json',
-      'Content-Type': 'application/json',
-      'X-GitHub-Api-Version': '2022-11-28',
-    },
-    body: JSON.stringify({
-      title: issueTitle,
-      body: issueBody,
-      labels: [issueLabel],
-    }),
-  });
+  let ghRes: Response;
+  try {
+    ghRes = await fetch(GITHUB_ISSUES_URL, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${env.GITHUB_TOKEN}`,
+        'Accept': 'application/vnd.github+json',
+        'Content-Type': 'application/json',
+        'User-Agent': GITHUB_USER_AGENT,
+        'X-GitHub-Api-Version': '2022-11-28',
+      },
+      body: JSON.stringify({
+        title: issueTitle,
+        body: issueBody,
+        labels: [issueLabel],
+      }),
+      signal: AbortSignal.timeout(GITHUB_TIMEOUT_MS),
+    });
+  } catch (err) {
+    console.error('GitHub issue request failed:', err instanceof Error ? err.message : err);
+    return json({ error: 'Failed to reach GitHub; please use "Copy report"' }, 502);
+  }
 
   if (!ghRes.ok) {
-    const err = await ghRes.text();
+    let err = '';
+    try {
+      err = await ghRes.text();
+    } catch {
+      err = '(unreadable body)';
+    }
     console.error('GitHub issue creation failed:', ghRes.status, err);
-    return json({ error: 'Failed to create issue' }, 502);
+    // Credential and repository-access faults are the operator's to fix (expired
+    // token, missing Issues permission, wrong repo), so they answer 503 like an
+    // unset token and the UI shows its "Copy report" advice. Everything else is
+    // a transient upstream failure: 502. GitHub overloads 403 for both, so a
+    // spent rate-limit budget stays a 502 rather than posing as misconfiguration.
+    const rateLimited = ghRes.status === 429
+      || ghRes.headers.get('x-ratelimit-remaining') === '0'
+      || /rate limit/i.test(err);
+    if (!rateLimited && (ghRes.status === 401 || ghRes.status === 403 || ghRes.status === 404)) {
+      return json({ error: `Feedback endpoint not configured (GitHub ${ghRes.status})` }, 503);
+    }
+    return json({ error: `Failed to create issue (GitHub ${ghRes.status})` }, 502);
   }
 
   const rawIssue: unknown = await ghRes.json();
