@@ -66,7 +66,7 @@ jobs:
           git add package.json package-lock.json
           git commit -m "release: v$NEW"
           git tag "$TAG"
-          git push origin staging
+          git push origin HEAD:staging
           git push origin "$TAG"
 
       - name: Open staging -> main PR
