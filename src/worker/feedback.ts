@@ -2,7 +2,9 @@
  * POST /api/feedback — creates a GitHub issue from the in-app feedback form.
  *
  * Verifies a Turnstile token, enforces body-size and honeypot, then creates a
- * GitHub issue in lowside/inlayr labelled "beta-feedback".
+ * GitHub issue in lowside/inlayr labelled by category — `bug` for Bug,
+ * `enhancement` for Idea, `question` for Question (those labels pre-exist on
+ * the repo; nothing here creates them).
  *
  * Runtime secrets (Workers → Settings → Variables and Secrets, i.e. `wrangler
  * secret put`; never `VITE_*`, which would be inlined into the public bundle):
@@ -51,6 +53,13 @@ const SITEVERIFY_TIMEOUT_MS = 10_000;
 const MAX_MESSAGE = 4000;
 const MAX_CONTACT = 200;
 const MAX_DIAGNOSTICS = 4000;
+
+/** GitHub label applied per category. These three labels already exist on the repo. */
+const CATEGORY_LABELS: Record<FeedbackBody['category'], string> = {
+  bug: 'bug',
+  idea: 'enhancement',
+  question: 'question',
+};
 
 /** Action rendered into the widget by the client (src/app/main.ts). */
 export const DEFAULT_TURNSTILE_ACTION = 'feedback';
@@ -176,6 +185,7 @@ export async function handleFeedbackPost(request: Request, env: Env): Promise<Re
 
   // Build issue title and body.
   const categoryLabel = body.category === 'bug' ? '🐛 Bug' : body.category === 'idea' ? '💡 Idea' : '❓ Question';
+  const issueLabel = CATEGORY_LABELS[body.category];
   const firstLine = message.split('\n')[0]!.slice(0, 100);
   const issueTitle = `[${categoryLabel}] ${firstLine}`;
 
@@ -196,7 +206,7 @@ export async function handleFeedbackPost(request: Request, env: Env): Promise<Re
     body: JSON.stringify({
       title: issueTitle,
       body: issueBody,
-      labels: ['beta-feedback'],
+      labels: [issueLabel],
     }),
   });
 
