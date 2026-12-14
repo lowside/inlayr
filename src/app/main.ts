@@ -1,3 +1,11 @@
+// Build-time constants injected by Vite define (see vite.config.ts).
+declare const __APP_VERSION__: string;
+declare const __GIT_SHA__: string;
+declare const __BUILD_DATE__: string;
+/** When true, a "Source" link to the repo appears in the footer (flip for AGPL compliance when public). */
+declare const SHOW_SOURCE_LINK: boolean;
+
+import { checkFeatures, readBrowserEnv } from './feature-detect';
 import { parseStl } from '../core/stl';
 import { parse3mf, mergeMeshes } from '../core/threemf';
 import { selectFace } from '../core/faces';
@@ -32,6 +40,50 @@ import { download, wireExportButtons } from './export';
 import type { TransformHandles } from './viewport';
 import './style.css';
 
+/* ---- browser support panel (Commit 4) ---- */
+(function checkBrowserSupport() {
+  const env = readBrowserEnv();
+  const result = checkFeatures(env);
+  if (!result.ok) {
+    document.body.innerHTML = `
+<div id="unsupported" style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;padding:2rem;text-align:center;background:#111215;color:#e9eef6;font-family:system-ui,sans-serif;gap:1rem">
+  <svg width="56" height="56" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg"><rect width="120" height="120" rx="40" fill="#18191C"/><polygon points="60,18 102,96 18,96" fill="#B8F200" opacity=".15"/><text x="60" y="88" text-anchor="middle" font-size="56" fill="#B8F200">⚠</text></svg>
+  <h1 style="font-size:1.4rem;margin:0">Your browser can't run inlayr</h1>
+  <p style="color:#9fb0c6;max-width:420px;margin:0">inlayr needs <strong style="color:#e9eef6">${result.missing.join(', ')}</strong>. Please open it in a current version of Chrome, Edge, Firefox, or Safari on a desktop computer.</p>
+  <details style="text-align:left;max-width:420px;width:100%"><summary style="cursor:pointer;color:#9fb0c6;font-size:.85rem">Diagnostics</summary>
+  <pre id="diagBlock" style="font-size:.78rem;background:#1a1d22;padding:12px;border-radius:4px;overflow:auto;color:#b0bfcf;margin:8px 0">${[
+    `WebAssembly: ${env.hasWasm}`,
+    `WebGL2: ${env.hasWebGL2}`,
+    `Fetch: ${env.hasFetch}`,
+    `User agent: ${navigator.userAgent}`,
+  ].join('\n')}</pre>
+  <button onclick="navigator.clipboard?.writeText(document.getElementById('diagBlock').textContent??'')" style="font:inherit;padding:6px 12px;border-radius:4px;border:1px solid #545B66;background:#3E444D;color:#e9eef6;cursor:pointer;font-size:.82rem">Copy diagnostics</button>
+  </details>
+  <button onclick="location.reload()" style="font:inherit;padding:9px 20px;border-radius:4px;border:0;background:#B8F200;color:#111215;font-weight:600;cursor:pointer;margin-top:.5rem">Retry</button>
+</div>`;
+    throw new Error('Browser not supported');
+  }
+})();
+
+/* ---- small viewport notice (Commit 4) ---- */
+(function checkViewport() {
+  const narrow = window.innerWidth < 1000;
+  const coarse = window.matchMedia('(pointer: coarse)').matches;
+  if ((narrow || coarse) && !sessionStorage.getItem('vpNoticeShown')) {
+    const bar = document.createElement('div');
+    bar.id = 'viewport-notice';
+    bar.setAttribute('role', 'alert');
+    bar.innerHTML = `<span>inlayr works best on a desktop-sized screen.</span><button type="button" aria-label="Dismiss" onclick="sessionStorage.setItem('vpNoticeShown','1');this.parentElement.remove()">✕</button>`;
+    document.body.prepend(bar);
+  }
+})();
+
+/* ---- version string (Commit 2) ---- */
+const appVersion = `v${__APP_VERSION__} (${__GIT_SHA__}, ${__BUILD_DATE__})`;
+const sourceLink = SHOW_SOURCE_LINK
+  ? `<a href="https://github.com/lowside/inlayr" target="_blank" rel="noopener">Source</a>`
+  : '';
+
 const root = document.querySelector<HTMLDivElement>('#app')!;
 root.innerHTML = `
 <aside>
@@ -39,11 +91,13 @@ root.innerHTML = `
     <h1 class="app-logo" aria-label="inlayr">${lockupRaw}</h1>
     <p id="status" role="status">Load an STL or 3MF to start.</p>
     <ul id="warnings" role="list" aria-label="Warnings" hidden></ul>
+    <button id="loadExample" type="button" class="example-btn">▶ Load example</button>
     <label>Model <span class="picker"><input id="model" type="file" accept=".stl,.3mf"><span class="loaded" id="modelLoaded"></span></span></label>
     <details id="howToUse">
       <summary>How to use</summary>
       <p>Click a flat face to add it, then load artwork. Drag inside the artwork's bounding box to move it; drag the background outside the box to orbit. Squares scale, the centre dot moves and the ring rotates. Hold Shift to constrain movement or snap rotation to 15°; hold Alt on an edge square to stretch that axis alone. Arrow keys nudge (⇧ = 1 mm), R resets, 0–9 toggle groups, ⌘/Ctrl+Z undoes. Press and hold on overlapping artwork to choose which group you move.</p>
       <p class="hint">If you traced artwork with <strong>vectorizer.ai</strong>, disable its <em>Fill gaps</em> option before exporting. Fill gaps can produce overlapping regions between adjacent colour groups, which causes incorrect colour blending in the preview and wrong bodies on export.</p>
+      <button type="button" class="example-btn-inline" onclick="document.getElementById('loadExample').click()">▶ Load example model and artwork</button>
     </details>
     <div class="toolbar history">
       <button id="undo" type="button" title="Undo (⌘/Ctrl+Z)" disabled>Undo</button>
@@ -120,9 +174,141 @@ root.innerHTML = `
       <p class="loaded" id="projectLoaded"></p>
     </div>
   </section>
+  <footer class="sidebar-footer">
+    <span class="beta-badge">Beta</span>
+    <span class="footer-version" title="${appVersion}">${appVersion}</span>
+    <nav class="footer-links" aria-label="Footer links">
+      <button type="button" id="openHelp">Help</button>
+      <button type="button" id="openFeedback">Feedback</button>
+      <button type="button" id="openPrivacy">Privacy</button>
+      <a href="/licenses/" target="_blank" rel="noopener">Licenses</a>
+      ${sourceLink}
+    </nav>
+  </footer>
 </aside>
 <main id="view">
-</main>`;
+</main>
+<dialog id="help" aria-modal="true" aria-label="inlayr Help">
+  <div class="dialog-header">
+    <h2>Help</h2>
+    <button type="button" class="dialog-close" aria-label="Close help" id="closeHelp">✕</button>
+  </div>
+  <div class="dialog-body">
+    <section>
+      <h3>Quick start</h3>
+      <ol>
+        <li><strong>Load a model</strong> — click "Choose file" next to Model and pick an STL or 3MF, or click <em>Load example</em> to try a sample. <button type="button" class="example-btn-inline" onclick="document.getElementById('closeHelp').click();document.getElementById('loadExample').click()">▶ Load example</button></li>
+        <li><strong>Click a flat face</strong> on the 3D model to add it. Spin the view by dragging the background.</li>
+        <li><strong>Load artwork</strong> — pick an SVG file for the active face, or type text in the Add text section.</li>
+        <li><strong>Place and size</strong> the artwork using the handles on screen, the arrow keys, or the X/Y/Rotation/Scale/Depth fields. Depth (mm) controls how deep the inlay cuts or how proud it stands: negative = inward pocket, positive = proud of surface.</li>
+        <li><strong>Generate bodies</strong>, then <strong>Export 3MF</strong>. Each colour group becomes a separate body in the file.</li>
+      </ol>
+    </section>
+    <section>
+      <h3>Key concepts</h3>
+      <dl>
+        <dt>Faces</dt><dd>A flat region of your model that you click to add. Each face holds its own artwork, groups, and placement.</dd>
+        <dt>Colour groups</dt><dd>Regions from your SVG grouped by &lt;g&gt; elements (or by fill colour). Each group exports as one body with one colour.</dd>
+        <dt>Depth — inward / outward</dt><dd>Negative depth (e.g. −0.5 mm) carves a pocket into the part. Positive depth (e.g. +0.5 mm) stands the artwork proud of the surface. Zero excludes the group from export.</dd>
+        <dt>Clearance</dt><dd>An optional per-group gap (mm) that makes an inlay slightly smaller so it fits a printed pocket.</dd>
+        <dt>One body per group</dt><dd>All objects inside a group are unioned into one body. Use separate groups for separate colours in the slicer.</dd>
+      </dl>
+    </section>
+    <section>
+      <h3>Supported inputs</h3>
+      <ul>
+        <li><strong>Models:</strong> STL (binary and ASCII), 3MF</li>
+        <li><strong>Artwork:</strong> SVG (paths, shapes, nested groups). Text as SVG requires conversion to paths first, or use the built-in Add text section.</li>
+      </ul>
+    </section>
+    <section>
+      <h3>Limitations</h3>
+      <ul>
+        <li>SVG features not supported: &lt;text&gt; elements, filters, masks, gradients, clipping paths, percentage viewport dimensions.</li>
+        <li><strong>vectorizer.ai "Fill gaps":</strong> disable this option before exporting from vectorizer.ai. It produces overlapping regions between adjacent colour groups, causing incorrect blending and wrong bodies on export.</li>
+        <li>Text layout: horizontal left-to-right only; one font per text block.</li>
+        <li>One colour per group — mixed fills use the group's dominant fill unless you change it.</li>
+      </ul>
+    </section>
+    <section>
+      <h3>Keyboard shortcuts</h3>
+      <table class="shortcuts">
+        <tbody>
+          <tr><td>⌘/Ctrl+Z</td><td>Undo</td></tr>
+          <tr><td>⌘/Ctrl+⇧+Z&nbsp;/ Ctrl+Y</td><td>Redo</td></tr>
+          <tr><td>Arrow keys</td><td>Nudge artwork 0.1 mm (hold ⇧ for 1 mm)</td></tr>
+          <tr><td>R</td><td>Reset placement</td></tr>
+          <tr><td>0 – 9</td><td>Toggle group visibility</td></tr>
+          <tr><td>⌘/Ctrl+⇧+C</td><td>Copy face layout</td></tr>
+          <tr><td>⌘/Ctrl+⇧+V</td><td>Paste face layout</td></tr>
+          <tr><td>⌘/Ctrl+⇧+M</td><td>Paste + Mirror X</td></tr>
+        </tbody>
+      </table>
+    </section>
+    <section class="dialog-footer-links">
+      <button type="button" onclick="document.getElementById('help').close();document.getElementById('openFeedback').click()">Send feedback</button>
+      <button type="button" onclick="document.getElementById('help').close();document.getElementById('openPrivacy').click()">Privacy</button>
+    </section>
+  </div>
+</dialog>
+<dialog id="privacy" aria-modal="true" aria-label="Privacy">
+  <div class="dialog-header">
+    <h2>Privacy</h2>
+    <button type="button" class="dialog-close" aria-label="Close privacy dialog" id="closePrivacy">✕</button>
+  </div>
+  <div class="dialog-body">
+    <p>inlayr is a tool that runs entirely in your browser. Here is what happens with your data.</p>
+    <dl>
+      <dt>Your files stay on your device</dt>
+      <dd>STL, 3MF, and SVG files are opened and processed locally. Nothing is uploaded to any server. The exported 3MF is downloaded directly to your device.</dd>
+      <dt>No accounts or sign-in</dt>
+      <dd>inlayr has no user accounts and requires no sign-in of any kind.</dd>
+      <dt>No cookies</dt>
+      <dd>inlayr does not set cookies.</dd>
+      <dt>Local storage</dt>
+      <dd>A single session flag is written to <code>sessionStorage</code> to remember that you dismissed the small-screen notice. It is cleared when you close the tab. No data is written to <code>localStorage</code> or IndexedDB.</dd>
+      <dt>Analytics</dt>
+      <dd>When enabled by the site operator, Cloudflare Web Analytics collects aggregate page-view counts. It is cookieless and does not track individuals. Analytics are disabled when no token is configured (the default for self-hosted deployments).</dd>
+      <dt>Feedback</dt>
+      <dd>If you use the Send feedback form, your message, category, and any diagnostics you choose to include are sent to the site operator. The diagnostics contain your browser version, viewport size, and a summary of what model and artwork you have loaded — never the files themselves.</dd>
+    </dl>
+    <p class="hint">Questions? Use the <button type="button" onclick="document.getElementById('privacy').close();document.getElementById('openFeedback').click()" style="all:unset;cursor:pointer;color:#B8F200;text-decoration:underline">feedback form</button>.</p>
+  </div>
+</dialog>
+<dialog id="feedback" aria-modal="true" aria-label="Send feedback">
+  <div class="dialog-header">
+    <h2>Send feedback</h2>
+    <button type="button" class="dialog-close" aria-label="Close feedback dialog" id="closeFeedback">✕</button>
+  </div>
+  <div class="dialog-body">
+    <form id="feedbackForm" novalidate>
+      <fieldset>
+        <legend>Category</legend>
+        <label><input type="radio" name="category" value="bug" required> 🐛 Bug</label>
+        <label><input type="radio" name="category" value="idea"> 💡 Idea</label>
+        <label><input type="radio" name="category" value="question"> ❓ Question</label>
+      </fieldset>
+      <label>Message <span class="req">*</span>
+        <textarea id="feedbackMessage" name="message" rows="5" maxlength="4000" required placeholder="Describe the bug, idea, or question…"></textarea>
+        <span class="char-count"><span id="feedbackCount">0</span>/4000</span>
+      </label>
+      <label>Contact (optional)
+        <input type="text" id="feedbackContact" name="contact" maxlength="200" placeholder="Email or GitHub username — we'll only use it to follow up">
+      </label>
+      <label class="toggle">
+        <input type="checkbox" id="feedbackDiag" checked> Include diagnostics
+        <span class="hint">(browser, viewport, version, model summary — no file contents)</span>
+      </label>
+      <input type="text" name="website" id="feedbackHoneypot" autocomplete="off" tabindex="-1" aria-hidden="true" style="display:none">
+      <div id="turnstileWidget"></div>
+      <div class="feedback-actions">
+        <button type="submit" id="feedbackSubmit">Send feedback</button>
+        <button type="button" id="feedbackCopy">Copy report</button>
+      </div>
+      <p id="feedbackStatus" role="status"></p>
+    </form>
+  </div>
+</dialog>`;
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -138,8 +324,10 @@ const status = (message: string, tone: 'info' | 'ok' | 'error' = 'ok') => {
   delete node.dataset.preview;
 };
 
+/** Last error message shown by statusError; exposed to the feedback diagnostics builder. */
+let lastError = '';
 /** status() variant that always uses error tone; routes all catch-site errors. */
-const statusError = (message: string) => status(message, 'error');
+const statusError = (message: string) => { lastError = message; status(message, 'error'); };
 
 /**
  * Status with draft-preview suffix — only called from preview-related paths (C3).
@@ -393,6 +581,7 @@ let projectName: string | null = null;
  * status line that named the file is overwritten by the next action.
  */
 function syncOpenState(): void {
+  get<HTMLButtonElement>('loadExample').hidden = !!source;
   get('modelLoaded').textContent = source ? modelName : 'None loaded';
   const face = current();
   // The picker is disabled until a face exists; say so beside it, not only in the
@@ -1185,6 +1374,197 @@ async function loadArtwork(face: FaceWork, text: string, name: string, strokeMod
   }
 }
 
+/* ---------- example loader (Commit 1) ---------- */
+
+/**
+ * Returns the triangle index of the upward-facing face with the highest Z normal.
+ * Used to auto-pick the top face of the example slab.
+ */
+function findTopFaceTri(mesh: MeshData): number {
+  const p = mesh.vertProperties, t = mesh.triVerts;
+  let best = 0, bestNz = -Infinity;
+  for (let i = 0; i < t.length / 3; i++) {
+    const a = t[i * 3] * 3, b = t[i * 3 + 1] * 3, c = t[i * 3 + 2] * 3;
+    const ex = p[b] - p[a], ey = p[b + 1] - p[a + 1];
+    const fx = p[c] - p[a], fy = p[c + 1] - p[a + 1];
+    const nz = ex * fy - ey * fx; // z-component of cross product (unnormalised)
+    if (nz > bestNz) { bestNz = nz; best = i; }
+  }
+  return best;
+}
+
+get<HTMLButtonElement>('loadExample').addEventListener('click', () => { void loadExample(); });
+
+async function loadExample(): Promise<void> {
+  try {
+    status('Loading example…', 'info');
+    const [stlResponse, svgResponse] = await Promise.all([
+      fetch('/examples/slab.stl'),
+      fetch('/examples/artwork.svg'),
+    ]);
+    if (!stlResponse.ok || !svgResponse.ok) throw new Error('Example files not found');
+    const stlBuffer = await stlResponse.arrayBuffer();
+    const svgText = await svgResponse.text();
+    const mesh = parseStl(stlBuffer);
+    if (!mesh.triVerts.length) throw new Error('Example model has no triangles');
+    modelBytes = new Uint8Array(stlBuffer);
+    modelName = 'example-slab.stl';
+    projectName = null;
+    await setSource(mesh, { faces: [], activeFaceId: null });
+    // Auto-pick the topmost flat face, same as a user click.
+    if (source) pickFace(findTopFaceTri(source));
+    // Load artwork onto the face that was just added.
+    const face = current();
+    if (face) await loadArtwork(face, svgText, 'artwork.svg', 'fill');
+    status('Example loaded. Place the artwork, set depths, then Generate bodies.');
+  } catch (err) {
+    statusError(`Example: ${String(err)}`);
+  }
+}
+
+/* ---------- dialogs (Commits 2, 3, 5, 6) ---------- */
+
+/** Opens a <dialog> as a modal; Esc closes it natively. Returns focus to trigger on close. */
+function openDialog(id: string, trigger?: HTMLElement): void {
+  const dialog = get<HTMLDialogElement>(id);
+  dialog.showModal();
+  dialog.addEventListener('close', () => { trigger?.focus(); }, { once: true });
+}
+
+get<HTMLButtonElement>('openHelp').addEventListener('click', (e) => openDialog('help', e.currentTarget as HTMLElement));
+get<HTMLButtonElement>('openPrivacy').addEventListener('click', (e) => openDialog('privacy', e.currentTarget as HTMLElement));
+get<HTMLButtonElement>('openFeedback').addEventListener('click', (e) => { openDialog('feedback', e.currentTarget as HTMLElement); resetFeedbackForm(); });
+get<HTMLButtonElement>('closeHelp').addEventListener('click', () => get<HTMLDialogElement>('help').close());
+get<HTMLButtonElement>('closePrivacy').addEventListener('click', () => get<HTMLDialogElement>('privacy').close());
+get<HTMLButtonElement>('closeFeedback').addEventListener('click', () => get<HTMLDialogElement>('feedback').close());
+
+// Close dialogs on backdrop click.
+for (const id of ['help', 'privacy', 'feedback']) {
+  get<HTMLDialogElement>(id).addEventListener('click', (e) => {
+    if (e.target === e.currentTarget) (e.currentTarget as HTMLDialogElement).close();
+  });
+}
+
+/* ---------- feedback form (Commit 6) ---------- */
+
+/** Collect diagnostics from the current app state. */
+function collectDiagnostics(): string {
+  const face = current();
+  const modelSummary = source
+    ? `Model: ${modelName} (${(source.triVerts.length / 3).toLocaleString()} tri)`
+    : 'No model loaded';
+  const artworkSummary = face
+    ? `Face: ${face.label}, ${face.groups.length} groups from ${face.svgName || '(none)'}`
+    : 'No face active';
+  const env = readBrowserEnv();
+  return [
+    `Version: ${appVersion}`,
+    `User agent: ${navigator.userAgent}`,
+    `Viewport: ${window.innerWidth}×${window.innerHeight}`,
+    `WebGL2: ${env.hasWebGL2}`,
+    `WebAssembly: ${env.hasWasm}`,
+    modelSummary,
+    artworkSummary,
+    lastError ? `Last error: ${lastError}` : '',
+  ].filter(Boolean).join('\n');
+}
+
+/** Builds the full feedback report text (also used for the "Copy report" fallback). */
+function buildFeedbackReport(message: string, category: string, contact: string, diag: boolean): string {
+  const parts = [`[${category}] ${message}`];
+  if (contact) parts.push(`Contact: ${contact}`);
+  if (diag) parts.push('\n--- Diagnostics ---\n' + collectDiagnostics());
+  return parts.join('\n');
+}
+
+/** Wire up the character counter. */
+get<HTMLTextAreaElement>('feedbackMessage').addEventListener('input', () => {
+  get('feedbackCount').textContent = String(get<HTMLTextAreaElement>('feedbackMessage').value.length);
+});
+
+/** Load Turnstile widget if the site key is configured. */
+const tsKeyRaw = import.meta.env['VITE_TURNSTILE_SITE_KEY'];
+const turnstileSiteKey = typeof tsKeyRaw === 'string' ? tsKeyRaw : '';
+if (turnstileSiteKey) {
+  const script = document.createElement('script');
+  script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onTurnstileLoad';
+  script.defer = true;
+  document.head.appendChild(script);
+  window.onTurnstileLoad = () => {
+    window.turnstile?.render('#turnstileWidget', { sitekey: turnstileSiteKey });
+  };
+}
+
+function resetFeedbackForm(): void {
+  get<HTMLFormElement>('feedbackForm').reset();
+  get('feedbackCount').textContent = '0';
+  get('feedbackStatus').textContent = '';
+}
+
+get<HTMLFormElement>('feedbackForm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const form = e.target as HTMLFormElement;
+  const data = new FormData(form);
+  const message = (data.get('message') as string | null)?.trim() ?? '';
+  const category = data.get('category') as string | null;
+  const contact = ((data.get('contact') as string | null) ?? '').trim();
+  const diag = get<HTMLInputElement>('feedbackDiag').checked;
+
+  if (!message) { get('feedbackStatus').textContent = 'Please enter a message.'; return; }
+  if (!category) { get('feedbackStatus').textContent = 'Please choose a category.'; return; }
+
+  const statusEl = get('feedbackStatus');
+  statusEl.textContent = 'Sending…';
+  get<HTMLButtonElement>('feedbackSubmit').disabled = true;
+
+  const turnstileToken = window.turnstile?.getResponse() ?? undefined;
+
+  try {
+    const res = await fetch('/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message,
+        category,
+        contact: contact || undefined,
+        diagnostics: diag ? collectDiagnostics() : undefined,
+        turnstileToken,
+        website: (data.get('website') as string | null) ?? '',
+      }),
+    });
+    if (res.ok) {
+      statusEl.textContent = '✓ Feedback sent — thank you!';
+      setTimeout(() => get<HTMLDialogElement>('feedback').close(), 2000);
+    } else {
+      const rawBody: unknown = await res.json();
+      let errorMsg = res.statusText;
+      if (rawBody && typeof rawBody === 'object' && 'error' in rawBody) {
+        // After 'error' in rawBody, TypeScript narrows rawBody to include the key.
+        const error: unknown = rawBody.error;
+        if (typeof error === 'string') errorMsg = error;
+      }
+      statusEl.textContent = `Error: ${errorMsg}. Use "Copy report" to save your feedback.`;
+    }
+  } catch {
+    statusEl.textContent = 'Could not send. Use "Copy report" to save your feedback.';
+  } finally {
+    get<HTMLButtonElement>('feedbackSubmit').disabled = false;
+  }
+});
+
+get<HTMLButtonElement>('feedbackCopy').addEventListener('click', () => {
+  const data = new FormData(get<HTMLFormElement>('feedbackForm'));
+  const message = (data.get('message') as string | null)?.trim() ?? '';
+  const category = data.get('category') as string ?? 'question';
+  const contact = ((data.get('contact') as string | null) ?? '').trim();
+  const diag = get<HTMLInputElement>('feedbackDiag').checked;
+  const report = buildFeedbackReport(message, category, contact, diag);
+  void navigator.clipboard.writeText(report).then(
+    () => { get('feedbackStatus').textContent = '✓ Copied to clipboard.'; },
+    () => { get('feedbackStatus').textContent = 'Could not access clipboard.'; },
+  );
+});
+
 /* ---------- text ---------- */
 
 /** Fonts by id: the bundled one, plus any file loaded this session or embedded in an opened project. */
@@ -1592,6 +1972,35 @@ get<HTMLInputElement>('projectFile').addEventListener('change', async (event) =>
 showActiveFace();
 syncExportButtons();
 
+/* ---- WebGL context loss + WASM init failure (Commit 4) ---- */
+function showRuntimeSupportPanel(reason: string): void {
+  const diag = [
+    `Reason: ${reason}`,
+    `Version: ${appVersion}`,
+    `User agent: ${navigator.userAgent}`,
+  ].join('\n');
+  document.body.innerHTML = `
+<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;padding:2rem;text-align:center;background:#111215;color:#e9eef6;font-family:system-ui,sans-serif;gap:1rem">
+  <h1 style="font-size:1.4rem;margin:0">Something went wrong</h1>
+  <p style="color:#9fb0c6;max-width:420px;margin:0">${reason}. Try reloading, or open inlayr in a current version of Chrome, Edge, Firefox, or Safari.</p>
+  <pre id="rtDiag" style="font-size:.78rem;background:#1a1d22;padding:12px;border-radius:4px;overflow:auto;color:#b0bfcf;text-align:left;max-width:420px;width:100%">${diag}</pre>
+  <button onclick="navigator.clipboard?.writeText(document.getElementById('rtDiag')?.textContent??'')" style="font:inherit;padding:6px 12px;border-radius:4px;border:1px solid #545B66;background:#3E444D;color:#e9eef6;cursor:pointer;font-size:.82rem">Copy diagnostics</button>
+  <button onclick="location.reload()" style="font:inherit;padding:9px 20px;border-radius:4px;border:0;background:#B8F200;color:#111215;font-weight:600;cursor:pointer">Reload</button>
+</div>`;
+}
+
+// Catch WebGL context loss.
+get('view').addEventListener('webglcontextlost', (e) => {
+  e.preventDefault();
+  showRuntimeSupportPanel('The WebGL context was lost');
+});
+
+// Catch WASM init failure.
+kernelReady.catch((err: unknown) => {
+  const msg = err instanceof Error ? err.message : String(err);
+  showRuntimeSupportPanel(`3D engine failed to initialise: ${msg}`);
+});
+
 /**
  * Test hook for the end-to-end suite.
  *
@@ -1602,6 +2011,13 @@ syncExportButtons();
  */
 declare global {
   interface Window {
+    /** Cloudflare Turnstile widget API (loaded on demand from challenges.cloudflare.com). */
+    turnstile?: {
+      render(el: string | HTMLElement, opts: { sitekey: string }): void;
+      getResponse(): string | undefined;
+    };
+    /** Callback invoked by the Turnstile script once it has loaded. */
+    onTurnstileLoad?(): void;
     inlayr: {
       faceScreenPoint(faceId: string | null, u: number, v: number): { x: number; y: number } | null;
       faces(): { id: string; label: string; triangles: number; groups: string[] }[];
