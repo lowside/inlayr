@@ -1,15 +1,21 @@
 /**
- * Cloudflare Pages Function: POST /api/feedback
+ * POST /api/feedback — creates a GitHub issue from the in-app feedback form.
  *
  * Verifies a Turnstile token, enforces body-size and honeypot, then creates a
  * GitHub issue in lowside/inlayr labelled "beta-feedback".
  *
- * Env secrets (set in Cloudflare Pages → Settings → Environment variables):
+ * Runtime secrets (Workers → Settings → Variables and Secrets, i.e. `wrangler
+ * secret put`; never `VITE_*`, which would be inlined into the public bundle):
  *   TURNSTILE_SECRET   — Turnstile secret key (required in production)
  *   GITHUB_TOKEN       — Fine-grained PAT with Issues read/write on lowside/inlayr
+ *
+ * Status contract (kept from the Cloudflare Pages implementation):
+ *   201 {ok, issue, url} · 400 {error} · 403 {error} · 502 {error} · 503 {error}
  */
 
-interface Env {
+import { API_SECURITY_HEADERS } from './security-headers';
+
+export interface Env {
   TURNSTILE_SECRET?: string;
   GITHUB_TOKEN?: string;
 }
@@ -37,16 +43,12 @@ function truncate(s: string | undefined, max: number): string {
 function json(body: unknown, status: number): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { ...API_SECURITY_HEADERS, 'Content-Type': 'application/json' },
   });
 }
 
-type PagesFunction = (context: {
-  request: Request;
-  env: Env;
-}) => Promise<Response>;
-
-export const onRequestPost: PagesFunction = async ({ request, env }) => {
+/** Handles the feedback POST. The caller has already matched the path and method. */
+export async function handleFeedbackPost(request: Request, env: Env): Promise<Response> {
   // Body-size cap: reject before parsing to avoid memory abuse.
   const contentLength = Number(request.headers.get('content-length') ?? 0);
   if (contentLength > MAX_BODY_BYTES) {
@@ -134,4 +136,4 @@ export const onRequestPost: PagesFunction = async ({ request, env }) => {
   const issueUrl = rawIssue && typeof rawIssue === 'object' && 'html_url' in rawIssue
     && typeof rawIssue.html_url === 'string' ? rawIssue.html_url : '';
   return json({ ok: true, issue: issueNum, url: issueUrl }, 201);
-};
+}

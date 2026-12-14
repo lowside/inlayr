@@ -1,71 +1,103 @@
-# Deploying inlayr on Cloudflare Pages
+# Deploying inlayr on Cloudflare Workers
 
-inlayr is a mostly-static Vite bundle. Cloudflare Pages serves the `dist/`
-output and also runs one small Pages Function (`functions/api/feedback.ts`) that
-turns the in-app feedback form into a GitHub issue.
+inlayr is a mostly-static Vite bundle. Cloudflare Workers serves the `dist/`
+output through its static-assets router and runs one small Worker script
+(`src/worker/index.ts`) that turns the in-app feedback form into a GitHub issue.
+Deployment uses **Workers Builds**, not Pages.
 
-> Deploy on **Cloudflare Pages**, not **Workers Builds**. The Workers Builds
-> flow deploys a Worker and would need the feedback endpoint converted to a
-> Worker route and the `_headers` CSP re-verified; Pages supports both
-> `functions/` and `_headers` natively.
+> This replaces the previous Pages project. The Pages Function at
+> `functions/api/feedback.ts` is now `src/worker/feedback.ts`; `functions/` is
+> gone, so an old Pages project would deploy the bundle without a feedback
+> endpoint until it is retargeted. Deploy one project (Workers), not both.
 
-## Creating the Pages project
-
-The dashboard no longer has a "Create -> Pages -> Connect to Git" entry. The
-current flow is:
+## Creating the Worker
 
 1. Dashboard -> **Workers & Pages** -> **Create application**.
-2. Scroll to the bottom and select **"Continue to Pages"** (or "Get started").
-3. Select **Import an existing Git repository** -> `lowside/inlayr`.
+2. Select **GitHub** (or **GitLab**) and authenticate if prompted.
+3. Pick the repository `lowside/inlayr`.
 4. Configure the build settings below and select **Save and Deploy**.
+5. The Worker goes live on its `workers.dev` subdomain.
 
-## Cloudflare Pages settings
+The Worker name in the dashboard must match `name` in `wrangler.jsonc`
+(`inlayr`), or the build fails.
+
+## Workers Builds settings
 
 | Setting | Value |
 |---|---|
-| Framework preset | None |
 | Build command | `npm run build` |
-| Build output directory | `dist` |
+| Deploy command | `npx wrangler deploy` (the default) |
 | Root directory | (leave blank — repo root) |
-| Node.js version | **24** (set `NODE_VERSION=24` in environment variables) |
+| Node.js version | **24** (set the build variable `NODE_VERSION=24`) |
 
-Enable **Preview builds** so push-to-branch gives a preview URL. Leave
+Enable **Preview builds** so push-to-branch gives a Preview URL. Leave
 **Protect with Cloudflare Access** off for an open beta.
 
 > The build command runs `scripts/copy-licenses.mjs` (copies license texts into
-> `public/licenses/`), then `tsc --noEmit`, then `vite build`. Cloudflare Pages
-> caches `node_modules` between builds automatically.
+> `public/licenses/`), then `tsc --noEmit`, then `vite build`, which writes
+> `dist/`. Workers Builds caches `node_modules` between builds automatically.
+> `wrangler.jsonc` points `assets.directory` at `dist`, so the deploy step uploads
+> exactly what the build produced.
 
-## Environment variables
+`WORKERS_CI_COMMIT_SHA` is injected by Workers Builds; the footer's version
+string uses it for the short SHA (falling back to `git rev-parse` locally).
 
-Set these in the Cloudflare Pages project → Settings → Environment variables.
+## Build variables and Worker secrets
 
-| Variable | Required | Description |
+Two different scopes are involved and they are not interchangeable.
+
+**Build variables** (Settings → Build → Build variables and secrets) are
+available to the build command. `VITE_*` values are inlined into the public
+bundle at build time.
+
+| Variable | Required | Scope | Description |
+|---|---|---|---|
+| `NODE_VERSION` | Yes | Build | `24` — selects Node 24 for the build container |
+| `VITE_SITE_URL` | Optional | Build | Absolute site URL without a trailing slash. Defaults to `https://inlayr3d.com` (set in `.env`). Override for Preview builds. |
+| `VITE_CF_ANALYTICS_TOKEN` | Optional | Build | Cloudflare Web Analytics token. When set, the cookieless beacon is injected into `index.html` and the beacon hosts are added to the Content-Security-Policy. Leave unset to disable analytics entirely. |
+| `VITE_TURNSTILE_SITE_KEY` | Optional | Build | Turnstile **site** key. Public by design; enables the widget and adds `challenges.cloudflare.com` to the policy. |
+| `VITE_SHOW_SOURCE_LINK` | Optional | Build | `true` reveals the AGPL §13 source link. Leave unset while private. |
+
+**Worker secrets** (Settings → Variables and Secrets, or `npx wrangler secret
+put NAME`) are read at request time via `env` in `src/worker/index.ts`. They are
+never bundled and must never use a `VITE_` prefix.
+
+| Secret | Required | Description |
 |---|---|---|
-| `NODE_VERSION` | Yes | `24` — selects Node 24 for the build worker |
-| `VITE_SITE_URL` | Optional | Absolute site URL without a trailing slash. Defaults to `https://inlayr3d.com` (set in `.env`). Override here when testing on a preview deployment. |
-| `VITE_CF_ANALYTICS_TOKEN` | Optional | Cloudflare Web Analytics token. When set, the cookieless beacon script is injected into `index.html` and the beacon host is added to the Content-Security-Policy. Leave unset to disable analytics entirely. |
-
-`VITE_*` variables are embedded into the bundle at build time by Vite; they are
-**not** runtime secrets. Never put secrets in `VITE_*` variables.
+| `GITHUB_TOKEN` | Yes | Fine-grained PAT with **Issues** read/write on `lowside/inlayr` |
+| `TURNSTILE_SECRET` | Yes in production | Turnstile **secret** key |
 
 ## Attaching inlayr3d.com
 
 1. Buy the domain (e.g. via Cloudflare Registrar or any registrar).
-2. In the Cloudflare Pages project → Custom domains → Add a domain → `inlayr3d.com`.
-3. Follow the DNS instructions (a CNAME or proxied A record pointing at Pages).
-4. Set `VITE_SITE_URL=https://inlayr3d.com` in production environment variables
-   (the `.env` default already has this; the Pages env var overrides it for
-   preview branches if needed).
+2. In the Worker → Settings → Domains & Routes → Add custom domain → `inlayr3d.com`.
+3. Follow the DNS instructions (a proxied record pointing at the Worker).
+4. Set `VITE_SITE_URL=https://inlayr3d.com` in production build variables (the
+   `.env` default already has this; the build variable overrides it for Preview
+   branches if needed).
 5. Trigger a new deploy so the OG/meta URLs are built with the production domain.
 
-## Content-Security-Policy
+## Security headers and caching
 
-The `_headers` file is generated at build time by the `cfPagesHeadersPlugin` in
-`vite.config.ts`. It applies:
+Two mechanisms are involved, and Cloudflare documents that they do not overlap
+([Headers](https://developers.cloudflare.com/workers/static-assets/headers/)):
+`_headers` applies to responses served by the **static-asset router**, and it is
+**not** applied to responses generated by Worker code.
+
+| Response | Header source |
+|---|---|
+| `index.html`, SPA fallbacks, `/assets/*`, `public/` files | `dist/_headers`, written at build time by `cfHeadersPlugin` in `vite.config.ts` |
+| `/api/feedback` | `API_SECURITY_HEADERS` in `src/worker/index.ts` |
+| Asset pass-through that reaches the Worker script | `withSecurityHeaders` in `src/worker/index.ts` |
+
+All three read `src/worker/security-headers.ts`, so the policy cannot drift
+between them. `_headers` is generated from that module rather than hand-written;
+never edit `dist/_headers` directly.
+
+The policy is:
 
 - `Cache-Control: public, max-age=31536000, immutable` on `/assets/*` (Vite
-  content-hashes all asset filenames, so this is safe).
+  content-hashes every asset filename, so it can never change in place).
 - `X-Content-Type-Options: nosniff`
 - `Referrer-Policy: strict-origin-when-cross-origin`
 - `Content-Security-Policy` with:
@@ -74,6 +106,22 @@ The `_headers` file is generated at build time by the `cfPagesHeadersPlugin` in
   - If `VITE_CF_ANALYTICS_TOKEN` is set, `https://static.cloudflareinsights.com`
     is added to `script-src` and `https://cloudflareinsights.com` to
     `connect-src`.
+  - If `VITE_TURNSTILE_SITE_KEY` is set, `https://challenges.cloudflare.com` is
+    added to `script-src` and `frame-src`.
+- API responses additionally send `Cache-Control: no-store` and a closed
+  `default-src 'none'` policy.
+
+## Routing
+
+`wrangler.jsonc` sets:
+
+- `assets.directory: "dist"` — the bundle the build command writes.
+- `assets.not_found_handling: "single-page-application"` — unmatched navigation
+  requests get `index.html` with a `200`.
+- `assets.run_worker_first: ["/api/*"]` — only API routes invoke the Worker
+  script first. Everything else is served by the asset router, which keeps asset
+  requests free and unlimited
+  ([pricing](https://developers.cloudflare.com/workers/platform/pricing/)).
 
 ## Third-party license notices
 
@@ -91,33 +139,49 @@ When adding a dependency:
 
 ## Feedback form setup (optional)
 
-The in-app feedback form (`/api/feedback`) uses:
+The in-app feedback form posts to `/api/feedback`, handled by
+`src/worker/feedback.ts`:
 
 1. **GitHub fine-grained PAT** — go to GitHub → Settings → Developer settings →
    Personal access tokens → Fine-grained tokens. Create a token scoped to the
-   `lowside/inlayr` repository with **Issues** read/write. Set the secret
-   `GITHUB_TOKEN` in Cloudflare Pages → Settings → Environment variables.
+   `lowside/inlayr` repository with **Issues** read/write, then set the Worker
+   secret `GITHUB_TOKEN` (`npx wrangler secret put GITHUB_TOKEN`).
 
 2. **Cloudflare Turnstile** — go to Cloudflare Dashboard → Turnstile → Add site.
-   Choose Invisible or Managed. Copy the site key into the Pages env var
-   `VITE_TURNSTILE_SITE_KEY` (embedded in the bundle at build time). Copy the
-   secret key into the Pages env var `TURNSTILE_SECRET` (server-side only).
+   Choose Invisible or Managed. Put the site key in the **build** variable
+   `VITE_TURNSTILE_SITE_KEY` (public, embedded in the bundle) and the secret key
+   in the **Worker secret** `TURNSTILE_SECRET`. Rebuild after changing a
+   `VITE_*` value; secrets take effect on the next deploy without a rebuild.
 
-3. **Rate limiting** — in the Cloudflare dashboard for the Pages domain, add a
-   Rate Limiting rule on `POST /api/feedback` capped at ~10 requests per minute
-   per IP to prevent abuse before Turnstile activates.
+3. **Rate limiting** — add a Cloudflare WAF Rate Limiting rule on
+   `POST /api/feedback` capped at ~10 requests per minute per IP to prevent
+   abuse before Turnstile activates.
 
 When `GITHUB_TOKEN` is not set the endpoint returns `503` and the UI shows the
 "Copy report" fallback so no feedback is lost. When `TURNSTILE_SECRET` is not
 set (e.g. dev), Turnstile verification is skipped.
 
+## Local development
+
+```sh
+npm run dev            # Vite dev server on :5173; /api/feedback returns 404
+npm run build
+npx wrangler dev       # serves the built assets + the real Worker on :8787
+npx wrangler deploy --dry-run   # validates config and bundles without uploading
+```
+
+`npm run dev` is the fast inner loop and does not run the Worker, so the feedback
+endpoint is unavailable there (the UI falls back to "Copy report"). Use
+`wrangler dev` to exercise the endpoint locally; it reads `.dev.vars` for the two
+secrets.
+
 ## Before making the repository public
 
-- [ ] **AGPL source link**: set `VITE_SHOW_SOURCE_LINK=true` in the Cloudflare
-  Pages production environment variables. This reveals the "Source" link in the
-  app footer pointing to `https://github.com/lowside/inlayr`, satisfying
-  AGPL-3.0 § 13 for network use. The constant defaults to `false` for private
-  operation; do not ship it `true` before the repo is public.
+- [ ] **AGPL source link**: set `VITE_SHOW_SOURCE_LINK=true` in the Workers
+  Builds build variables. This reveals the "Source" link in the app footer
+  pointing to `https://github.com/lowside/inlayr`, satisfying AGPL-3.0 § 13 for
+  network use. The constant defaults to `false` for private operation; do not
+  ship it `true` before the repo is public.
 - [ ] **Remove private-only docs**: audit `docs/` for any notes that reference
   private systems, internal tooling, or unreleased plans that should not be
   public. The current `docs/` directory is safe to publish as-is; check again
@@ -125,7 +189,8 @@ set (e.g. dev), Turnstile verification is skipped.
 - [ ] **Confirm license compliance**: every runtime dependency is listed in
   `THIRD_PARTY_LICENSES.md` and its license text is in `public/licenses/`.
   Run `npm test` to verify the automated check passes.
-- [ ] **Rotate any tokens**: if `VITE_CF_ANALYTICS_TOKEN` or any other token
-  was ever committed to the repository, rotate it before making the repo public.
+- [ ] **Rotate any tokens**: if `VITE_CF_ANALYTICS_TOKEN`, `TURNSTILE_SECRET`,
+  `GITHUB_TOKEN`, or any other token was ever committed to the repository,
+  rotate it before making the repo public.
 - [ ] **Verify no STEP/private-service references**: search the codebase for any
   mention of internal or paid services before publishing.

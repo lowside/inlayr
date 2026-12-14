@@ -15,7 +15,7 @@ below the export section, always visible at 1280×900. Contains:
 - **Beta** badge (yellow on lime)
 - **Version string**: `v<package.version> (<git-short-sha>, <build-date>)`,
   injected at build time via Vite `define` (`__APP_VERSION__`, `__GIT_SHA__`,
-  `__BUILD_DATE__`). Git SHA falls back to `CF_PAGES_COMMIT_SHA` env then `'dev'`.
+  `__BUILD_DATE__`). Git SHA falls back to `WORKERS_CI_COMMIT_SHA` env then `'dev'`.
 - **Links**: Help · Feedback · Privacy · Licenses (`/licenses/`)
 - **SHOW_SOURCE_LINK**: driven by `VITE_SHOW_SOURCE_LINK` env (default `false`);
   when `true`, a "Source" link to `https://github.com/lowside/inlayr` appears for
@@ -48,7 +48,8 @@ Also contains a "▶ Load example" inline button.
 - Honeypot `<input>` (hidden, `aria-hidden`, `tabindex="-1"`)
 - Cloudflare Turnstile widget (loaded from `challenges.cloudflare.com` only when
   `VITE_TURNSTILE_SITE_KEY` is set; skipped in dev)
-- **Send feedback** submits POST `/api/feedback`
+- **Send feedback** submits POST `/api/feedback`, served by the Worker in
+  `src/worker/feedback.ts` (Turnstile + honeypot + 32 KB cap → GitHub issue)
 - **Copy report** copies the full report to clipboard (fallback when endpoint unavailable)
 
 ## Acceptance criteria

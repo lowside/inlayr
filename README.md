@@ -106,8 +106,10 @@ inlayr/
 │   ├── examples/            # Bundled example model (slab.stl) and artwork (artwork.svg)
 │   ├── licenses/            # Third-party license texts served at /licenses/
 │   └── *.svg *.png *.ico    # Favicons, app icons, OG image, site manifest
-├── functions/
-│   └── api/feedback.ts      # Cloudflare Pages Function: POST /api/feedback
+├── src/worker/
+│   ├── index.ts             # Worker entry: POST /api/feedback, asset pass-through
+│   ├── feedback.ts          # Feedback route: Turnstile + honeypot + GitHub issue
+│   └── security-headers.ts  # CSP + base headers, shared with dist/_headers
 ├── test/
 │   ├── e2e/                 # Playwright browser tests (npm run test:e2e)
 │   └── *.test.ts            # Vitest unit tests (npm test)
@@ -116,7 +118,7 @@ inlayr/
 │   ├── decisions.md         # Architecture decisions (ADRs)
 │   ├── roadmap.md           # Planned and deferred work
 │   ├── branding.md          # Visual identity, colour tokens, logo assets
-│   └── deploy.md            # Cloudflare Pages setup, CSP, pre-publication checklist
+│   └── deploy.md            # Cloudflare Workers setup, CSP, pre-publication checklist
 ├── scripts/
 │   └── copy-licenses.mjs    # Copies license texts into public/licenses/ at build time
 ├── vite.config.ts           # Build config: CSP headers plugin, analytics plugin, defines
@@ -167,8 +169,9 @@ The bundled font Atkinson Hyperlegible Bold is © Braille Institute under SIL OF
 
 ## Deploy
 
-Hosted on Cloudflare Pages. See [`docs/deploy.md`](docs/deploy.md) for
-Cloudflare Pages settings, environment variables, and the pre-publication checklist.
+Hosted on Cloudflare Workers (Workers Builds). See [`docs/deploy.md`](docs/deploy.md)
+for build settings, environment variables and secrets, the CSP mechanism, and the
+pre-publication checklist.
 
 ## License
 

@@ -2,7 +2,7 @@
  * copy-licenses.mjs
  *
  * Copies license texts into public/licenses/ so they are reachable at
- * /licenses/ in the deployed Cloudflare Pages site.
+ * /licenses/ in the deployed Cloudflare Workers site.
  *
  * Run automatically as part of `npm run build`. Re-run manually when
  * adding a dependency or updating a license file. Commit the result.

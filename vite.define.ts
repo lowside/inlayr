@@ -10,10 +10,12 @@ import { execSync } from 'child_process';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-/** Short git SHA; falls back to the Cloudflare Pages commit env, then 'dev'. */
+/** Short git SHA; falls back to the Cloudflare build commit env, then 'dev'. */
 export function gitSha(): string {
-  const cf = process.env['CF_PAGES_COMMIT_SHA'];
-  if (cf) return cf.slice(0, 7);
+  // WORKERS_CI_COMMIT_SHA is injected by Workers Builds; CF_PAGES_COMMIT_SHA was
+  // the Pages equivalent, kept for any rollback build still running on Pages.
+  const ci = process.env['WORKERS_CI_COMMIT_SHA'] ?? process.env['CF_PAGES_COMMIT_SHA'];
+  if (ci) return ci.slice(0, 7);
   try {
     return execSync('git rev-parse --short HEAD', {
       encoding: 'utf8',
@@ -35,7 +37,7 @@ export function buildDefines(): Record<string, string | boolean> {
     __APP_VERSION__: JSON.stringify(appVersion()),
     __GIT_SHA__: JSON.stringify(gitSha()),
     __BUILD_DATE__: JSON.stringify(new Date().toISOString().slice(0, 10)),
-    // Set VITE_SHOW_SOURCE_LINK=true in Cloudflare Pages env when the repo goes public (AGPL §13).
+    // Set VITE_SHOW_SOURCE_LINK=true in the Workers Builds build variables when the repo goes public (AGPL §13).
     SHOW_SOURCE_LINK: process.env['VITE_SHOW_SOURCE_LINK'] === 'true',
   };
 }
