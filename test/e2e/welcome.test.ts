@@ -61,7 +61,7 @@ describe('welcome dialog', () => {
     // A three-step TLDR, no more: the dialog stays uncluttered.
     expect(await harness.page.locator('#welcome .welcome-steps li').count()).toBe(3);
     // The example carries its own one-line description.
-    expect(body).toContain('slab with a two-colour pocketed inlay');
+    expect(body).toContain('the inlayr logo inlay');
     // The repo link stays in the footer only; this build has SHOW_SOURCE_LINK off.
     expect(await harness.page.locator('#welcome a').count()).toBe(0);
     // Help is a secondary text link, not a competing button in the action row.

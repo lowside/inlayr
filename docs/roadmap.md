@@ -131,7 +131,7 @@ from the play review (R13-R16).
 
 | # | Item | Spec | Done |
 |---|------|------|------|
-| 18 | **Example loader** — bundled slab STL + two-colour SVG; Load example button in the Welcome dialog and Help (not the left panel); same code path as user upload | [0018](specs/0018-example-loader.md) | ✓ |
+| 18 | **Example loader** — bundled slab STL + the inlayr logo lockup SVG (six fill groups); Load example button in the Welcome dialog and Help (not the left panel); same code path as user upload | [0018](specs/0018-example-loader.md) | ✓ |
 | 19 | **Help / Footer / Feedback** — Help dialog (5-step quick start, concepts, limitations, shortcuts), slim footer with Beta badge + version string injected at build, feedback form → GitHub issue via a Worker route, SHOW_SOURCE_LINK for AGPL compliance | [0019](specs/0019-help-footer-feedback.md) | ✓ |
 | 20 | **Browser support** — WebGL2/WASM/Fetch detection at startup; full-page panel naming what is missing; WebGL context-loss + WASM-init-failure handlers; dismissible small-viewport notice (< 1000 px or coarse pointer) | [0020](specs/0020-browser-support.md) | ✓ |
 | 21 | **Privacy** — network audit (zero cross-origin requests); privacy dialog stating facts (local processing, no cookies, sessionStorage only, optional analytics); no-cross-origin e2e test | [0021](specs/0021-privacy.md) | ✓ |
