@@ -61,6 +61,14 @@ pockets split the source (spec 0002 AC5). The warning is advice, not a gate.
 - **AC6** — The warning text names the face and the group and gives both
   measurements, so the fix (lower the depth) is obvious without opening CAD.
 
+## Pending change (spec 0025)
+
+`groupRisk` measures one depth per group. Spec
+[0025](0025-underprint-layers.md) adds base layers past that depth, so the test
+runs on the total (`|depth| + Σ thickness`) and the message states the breakdown.
+The judgement rule, the reporting paths, the warning list and "advice, not a gate"
+do not change; AC2–AC5 keep their meaning with `total` substituted for `depth`.
+
 ## Non-goals
 
 Sampling exact contour interiors beyond ring/centroid points (fine strokes are

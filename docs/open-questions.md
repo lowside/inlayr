@@ -26,3 +26,17 @@ Questions that block or shape a spec. Answered ones move into
    the device, so a shared `.inlayr` opens in the reader's unit. The alternative is
    a project-file field and a version bump, which makes the file state how it was
    drawn. See ADR-0025.
+8. **May an underprint layer be wider or narrower than its group?** Spec 0025
+   gives the base the group's footprint exactly, so the rim of a translucent
+   insert has only the part's material behind it. An inset base hides the stack; an
+   outset base is a white keyline. Both are one rule about the shared footprint, so
+   it wants answering before the geometry is written. See spec
+   [0025](specs/0025-underprint-layers.md) open question 1.
+9. **Which edge does an outline default to?** Spec 0026 defaults to `outer`
+   because it leaves the group's own body untouched; `both` would never grow a mark
+   past its drawn edge but changes what an existing group exports the moment the
+   box is ticked. See spec [0026](specs/0026-group-outline.md) open question 1.
+10. **One border between two neighbouring groups, or one per group?** Per-group
+    borders overlap where groups abut, and a slicer decides which colour wins.
+    A single shared band is a boolean between sections plus a rule for its colour.
+    See spec [0026](specs/0026-group-outline.md) open question 2.
