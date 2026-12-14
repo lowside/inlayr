@@ -10,7 +10,7 @@ import { parseStl } from '../core/stl';
 import { parse3mf, mergeMeshes } from '../core/threemf';
 import { selectFace } from '../core/faces';
 import { edgeCounts, groupRisk, kernelReady, manifoldKernel, previewArtwork, solidFromMesh } from '../core/geometry';
-import type { StrokeMode } from '../core/svg-artwork';
+import type { Artwork, StrokeMode } from '../core/svg-artwork';
 import { parse as parseProject, serialize as serializeProject } from '../core/project';
 import { fileStem, safeStem } from '../core/file-name';
 import { BUNDLED_FONT_ID, fontIdOf, loadFont } from '../core/text';
@@ -20,8 +20,8 @@ import lockupRaw from '../assets/images/logo-lockup.svg?raw';
 import appIconUrl from '../assets/images/app-icon.svg?url';
 import type { Group, Placement } from '../core/groups';
 import {
-  copyFaceLayout, createGroup, defaultPlacement, deleteGroup, effectivePlacement, toLayerUnits,
-  directionOf, exportsGroup, flattenGroups, groupsAt, groupsByColor, localBounds,
+  contoursBounds, copyFaceLayout, createGroup, defaultPlacement, deleteGroup, effectivePlacement, toLayerUnits,
+  directionOf, exportsGroup, fitScaleInBox, flattenGroups, groupsAt, groupsByColor, localBounds,
   mergeGroups, pasteFaceLayout, placeContour, placedBounds,
 } from '../core/groups';
 import type { FaceLayout } from '../core/groups';
@@ -130,7 +130,7 @@ root.innerHTML = `
     <label>Model <span class="picker"><input id="model" type="file" accept=".stl,.3mf"><span class="loaded" id="modelLoaded"></span></span></label>
     <details id="howToUse">
       <summary>How to use</summary>
-      <p>Click a flat face to add it, then load artwork. Drag inside the artwork's bounding box to move it; drag the background outside the box to orbit. Squares scale, the centre dot moves and the ring rotates. Hold Shift to constrain movement or snap rotation to 15°; hold Alt on an edge square to stretch that axis alone. Arrow keys nudge (⇧ = 1 mm), R resets, 0–9 toggle groups, ⌘/Ctrl+Z undoes. Press and hold on overlapping artwork to choose which group you move.</p>
+      <p>Click a flat face to add it, then load artwork. Drag inside the artwork's bounding box to move it; drag the background outside the box to orbit. Squares scale, the centre dot moves and the ring rotates. Hold Shift to constrain movement or snap rotation to 15°; hold Alt on an edge square to stretch that axis alone. Arrow keys nudge (⇧ = 1 mm), R resets, the number keys 1–9 and 0 toggle groups by their card number, ⌘/Ctrl+Z undoes. Press and hold on overlapping artwork to choose which group you move. Every shortcut is listed in Help.</p>
       <p class="hint">If you traced artwork with <strong>vectorizer.ai</strong>, disable its <em>Fill gaps</em> option before exporting. Fill gaps can produce overlapping regions between adjacent colour groups, which causes incorrect colour blending in the preview and wrong bodies on export.</p>
     </details>
     <div class="toolbar history">
@@ -235,8 +235,12 @@ root.innerHTML = `
         <li><strong>Click a flat face</strong> on the 3D model to add it. Spin the view by dragging the background.</li>
         <li><strong>Load artwork</strong> — pick an SVG file for the active face, or type text in the Add text section.</li>
         <li><strong>Place and size</strong> the artwork using the handles on screen, the arrow keys, or the X/Y/Rotation/Scale/Depth fields. Depth (mm) controls how deep the inlay cuts or how proud it stands: negative = inward pocket, positive = proud of surface.</li>
-        <li><strong>Generate bodies</strong>, then <strong>Export 3MF</strong>. Each colour group becomes a separate body in the file.</li>
+        <li><strong>Generate bodies</strong>, then <strong>Export 3MF</strong>. Each colour group becomes a separate body in the file. After generating, the viewport shows the generated bodies; <strong>← Edit placement</strong> switches back to editing, and any edit returns to it automatically.</li>
       </ol>
+    </section>
+    <section>
+      <h3>Saving your work</h3>
+      <p><strong>Save project…</strong> writes one <code>.inlayr</code> file: the model (embedded), each face's SVG or typed text, groups, placements, depths and clearances. <strong>Open project…</strong> restores all of it, so a job can be finished weeks later. Nothing leaves your browser.</p>
     </section>
     <section>
       <h3>Key concepts</h3>
@@ -244,7 +248,7 @@ root.innerHTML = `
         <dt>Faces</dt><dd>A flat region of your model that you click to add. Each face holds its own artwork, groups, and placement.</dd>
         <dt>Colour groups</dt><dd>Regions from your SVG grouped by &lt;g&gt; elements (or by fill colour). Each group exports as one body with one colour.</dd>
         <dt>Depth — inward / outward</dt><dd>Negative depth (e.g. −0.5 mm) carves a pocket into the part. Positive depth (e.g. +0.5 mm) stands the artwork proud of the surface. Zero excludes the group from export.</dd>
-        <dt>Clearance</dt><dd>An optional per-group gap (mm) that makes an inlay slightly smaller so it fits a printed pocket.</dd>
+        <dt>Clearance</dt><dd>An optional per-group offset in mm. Positive grows the insert for a looser fit; negative shrinks it for a tighter one.</dd>
         <dt>One body per group</dt><dd>All objects inside a group are unioned into one body. Use separate groups for separate colours in the slicer.</dd>
       </dl>
     </section>
@@ -253,15 +257,18 @@ root.innerHTML = `
       <ul>
         <li><strong>Models:</strong> STL (binary and ASCII), 3MF</li>
         <li><strong>Artwork:</strong> SVG (paths, shapes, nested groups). Text as SVG requires conversion to paths first, or use the built-in Add text section.</li>
+        <li><strong>Fonts:</strong> Atkinson Hyperlegible Bold is bundled; you can also load a local <code>.ttf</code> or <code>.otf</code>.</li>
       </ul>
     </section>
     <section>
       <h3>Limitations</h3>
       <ul>
-        <li>SVG features not supported: &lt;text&gt; elements, filters, masks, gradients, clipping paths, percentage viewport dimensions.</li>
+        <li>SVG features not supported: &lt;text&gt; elements, filters, masks, gradients, clipping paths, an SVG whose root uses <code>slice</code>, percentage viewport dimensions. Strokes are supported as outline extrusion or filled silhouette; dash patterns and markers are ignored.</li>
         <li><strong>vectorizer.ai "Fill gaps":</strong> disable this option before exporting from vectorizer.ai. It produces overlapping regions between adjacent colour groups, causing incorrect blending and wrong bodies on export.</li>
         <li>Text layout: horizontal left-to-right only; one font per text block.</li>
         <li>One colour per group — mixed fills use the group's dominant fill unless you change it.</li>
+        <li>Nested groups: an object belongs to its innermost group, and a parent group exports only the objects it owns directly.</li>
+        <li>In raw export mode inward bodies overlap the model; designate them as negative parts in the slicer.</li>
       </ul>
     </section>
     <section>
@@ -272,12 +279,16 @@ root.innerHTML = `
           <tr><td>⌘/Ctrl+⇧+Z&nbsp;/ Ctrl+Y</td><td>Redo</td></tr>
           <tr><td>Arrow keys</td><td>Nudge artwork 0.1 mm (hold ⇧ for 1 mm)</td></tr>
           <tr><td>R</td><td>Reset placement</td></tr>
-          <tr><td>0 – 9</td><td>Toggle group visibility</td></tr>
+          <tr><td>1 – 9, 0</td><td>Toggle group visibility by its card number: <kbd>1</kbd> is the first group, <kbd>2</kbd> the second, … <kbd>9</kbd> the ninth, <kbd>0</kbd> the tenth</td></tr>
           <tr><td>⌘/Ctrl+⇧+C</td><td>Copy face layout</td></tr>
           <tr><td>⌘/Ctrl+⇧+V</td><td>Paste face layout</td></tr>
           <tr><td>⌘/Ctrl+⇧+M</td><td>Paste + Mirror X</td></tr>
+          <tr><td>⇧ (while dragging)</td><td>Constrain the move, or snap rotation to 15°</td></tr>
+          <tr><td>Alt (edge square)</td><td>Stretch that axis alone</td></tr>
+          <tr><td>Esc / ↑ / ↓ / Enter</td><td>Close the group picker / previous / next / choose</td></tr>
         </tbody>
       </table>
+      <p class="hint">Shortcuts are ignored while you are typing in a field.</p>
     </section>
     <section class="dialog-footer-links">
       <button type="button" id="helpToFeedback">Send feedback</button>
@@ -294,7 +305,7 @@ root.innerHTML = `
     <p>inlayr is a tool that runs entirely in your browser. Here is what happens with your data.</p>
     <dl>
       <dt>Your files stay on your device</dt>
-      <dd>STL, 3MF, and SVG files are opened and processed locally. Nothing is uploaded to any server. The exported 3MF is downloaded directly to your device.</dd>
+      <dd>STL, 3MF, and SVG files are opened and processed locally. Your files are never uploaded to any server. The exported 3MF is downloaded directly to your device.</dd>
       <dt>No accounts or sign-in</dt>
       <dd>inlayr has no user accounts and requires no sign-in of any kind.</dd>
       <dt>No cookies</dt>
@@ -303,6 +314,8 @@ root.innerHTML = `
       <dd>A single session flag is written to <code>sessionStorage</code> to remember that you dismissed the small-screen notice; it is cleared when you close the tab. One further flag is written to <code>localStorage</code> — the key <code>welcomeDismissed</code> — and only when you tick “Do not show this again” in the welcome dialog and close it, so the welcome does not return. Nothing else is stored, and no IndexedDB database is created.</dd>
       <dt>Analytics</dt>
       <dd>When enabled by the site operator, Cloudflare Web Analytics collects aggregate page-view counts. It is cookieless and does not track individuals. Analytics are disabled when no token is configured (the default for self-hosted deployments).</dd>
+      <dt>Feedback CAPTCHA</dt>
+      <dd>When the site operator enables it, the page loads Cloudflare Turnstile from <code>challenges.cloudflare.com</code> to check that a person is sending the feedback form. It sets no cookie; it runs only when a site key is configured, and its only job is the feedback form's human check.</dd>
       <dt>Feedback</dt>
       <dd>If you use the Send feedback form, your message, category, and any diagnostics you choose to include are sent to the site operator. The diagnostics contain your browser version, viewport size, and a summary of what model and artwork you have loaded — never the files themselves.</dd>
     </dl>
@@ -360,7 +373,7 @@ root.innerHTML = `
     </ol>
     <div class="welcome-example">
       <button type="button" class="example-btn" id="welcomeExample">▶ Load example</button>
-      <p class="hint">A slab with a two-colour pocketed inlay, so you can try every step straight away.</p>
+      <p class="hint">A slab with the inlayr logo inlay — six colour groups, pocketed, so you can try every step straight away.</p>
     </div>
     <div class="welcome-footer">
       <label class="toggle"><input type="checkbox" id="welcomeDismiss"> Do not show this again</label>
@@ -1435,6 +1448,31 @@ async function loadArtwork(face: FaceWork, text: string, name: string, strokeMod
 /* ---------- example loader (Commit 1) ---------- */
 
 /**
+ * Sizes the example artwork to the face's own rectangle.
+ *
+ * `importArtwork` fits to `faceExtent`, the radius of the face's contour extremes,
+ * which suits artwork whose aspect ratio is close to the face's. A 2.9 : 1 lockup
+ * on a 2.4 : 1 slab is instead limited by the short side and lands at about half
+ * the slab's width, so the demo's own loader re-fits its bounding box. A user's
+ * own artwork keeps the import fit.
+ */
+function fitExampleToFace(face: FaceWork): void {
+  const exported = face.groups.filter(exportsGroup);
+  const objects: Artwork[] = (exported.length ? exported : face.groups).flatMap((group) => group.objects);
+  if (!objects.length) return;
+  const faceBox = contoursBounds(face.contours);
+  const scale = fitScaleInBox(objects, {
+    width: faceBox.max[0] - faceBox.min[0],
+    height: faceBox.max[1] - faceBox.min[1],
+  });
+  face.shared.scaleX = scale;
+  face.shared.scaleY = scale;
+  syncTransformInputs();
+  renderGroups();
+  queuePreview();
+}
+
+/**
  * Returns the triangle index of the upward-facing face with the highest Z normal.
  * Used to auto-pick the top face of the example slab.
  */
@@ -1456,7 +1494,7 @@ async function loadExample(): Promise<void> {
     status('Loading example…', 'info');
     const [stlResponse, svgResponse] = await Promise.all([
       fetch('/examples/slab.stl'),
-      fetch('/examples/artwork.svg'),
+      fetch('/examples/inlayr-lockup.svg'),
     ]);
     if (!stlResponse.ok || !svgResponse.ok) throw new Error('Example files not found');
     const stlBuffer = await stlResponse.arrayBuffer();
@@ -1471,7 +1509,10 @@ async function loadExample(): Promise<void> {
     if (source) pickFace(findTopFaceTri(source));
     // Load artwork onto the face that was just added.
     const face = current();
-    if (face) await loadArtwork(face, svgText, 'artwork.svg', 'fill');
+    if (face) {
+      await loadArtwork(face, svgText, 'inlayr-lockup.svg', 'fill');
+      fitExampleToFace(face);
+    }
     status('Example loaded. Place the artwork, set depths, then Generate bodies.');
   } catch (err) {
     statusError(`Example: ${String(err)}`);
@@ -1947,7 +1988,10 @@ window.addEventListener('keydown', (event) => {
     return;
   }
   if (/^[0-9]$/.test(event.key)) {
-    const target = current()?.groups[Number(event.key)];
+    // Group cards number themselves `index + 1`, so key `1` toggles the first
+    // group, …, `9` the ninth, and `0` the tenth. Keys past the group count do
+    // nothing.
+    const target = current()?.groups[(Number(event.key) + 9) % 10];
     if (!target) return;
     checkpoint();
     target.visible = !target.visible;

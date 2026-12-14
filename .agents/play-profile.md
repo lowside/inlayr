@@ -66,6 +66,11 @@ Deliberate behaviour. Out of scope for a play review.
 | project | `#save` `#open` | `grep -q 'id="save"' src/app/main.ts` |
 | status line | `#status` | `grep -q 'id="status"' src/app/main.ts` |
 | load example button (Help) | `#helpExample` | `grep -q 'id="helpExample"' src/app/main.ts` |
+| load example button (Welcome) | `#welcomeExample` | `grep -q 'id="welcomeExample"' src/app/main.ts` |
+| welcome → Help hand-off | `#welcomeHelp` | `grep -q 'id="welcomeHelp"' src/app/main.ts` |
+| welcome opt-out checkbox | `#welcomeDismiss` | `grep -q 'id="welcomeDismiss"' src/app/main.ts` |
+| privacy open button | `#openPrivacy` | `grep -q 'id="openPrivacy"' src/app/main.ts` |
+| result-view toggle | `#viewResult` | `grep -q 'id="viewResult"' src/app/main.ts` |
 | footer | `.sidebar-footer` | `grep -q 'sidebar-footer' src/app/main.ts` |
 | help dialog | `#help` | `grep -q 'id="help"' src/app/main.ts` |
 | help open button | `#openHelp` | `grep -q 'id="openHelp"' src/app/main.ts` |

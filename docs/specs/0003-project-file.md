@@ -10,13 +10,65 @@ set of knife scales weeks after the first session.
 
 ## Format
 
-One `.inlayr` file — JSON, zipped only if the model is embedded:
+One `.inlayr` file — **plain UTF-8 JSON with the model base64-embedded. It is
+never zipped**, which is what makes AC5's byte-identical second save possible
+(a zip carries timestamps and compression choices). `src/core/project.ts` has no
+compression dependency at all: `serialize()` returns
+`JSON.stringify(project, null, 2) + '\n'` and `parse()` is `JSON.parse`.
+
+The current writer emits **version 6** (`PROJECT_VERSION`, `src/core/project.ts`).
+This is a real `serialize()` output, elided only in the two base64 blobs:
+
+```jsonc
+{
+  "version": 6,
+  "model": {
+    "name": "scales.stl",
+    "data": "…base64 of the model file…",
+    "sha256": "…SHA-256 of the decoded bytes…"
+  },
+  "faces": [
+    {
+      "id": "face-1",
+      "label": "Face 1",
+      "triangle": 4021,               // the picked face's first triangle
+      "artwork": { "name": "ruby.svg", "text": "<svg …>" },  // or null before any SVG
+      "strokeMode": "fill",
+      "shared": { "x": 0, "y": 0, "rotation": 0, "scaleX": 1.2, "scaleY": 1.2 },
+      "groups": [
+        {
+          "id": "group-1", "name": "Skin", "color": "#feb994",
+          "depth": -0.5,              // signed: negative pocket, positive proud
+          "direction": "inward",      // written for older readers; derives from the sign
+          "visible": true,
+          "fillRule": "evenodd",
+          "placement": { "x": 0, "y": 0, "rotation": 0, "scaleX": 1, "scaleY": 1 },
+          "objectIndexes": [0],
+          "clearance": 0
+        }
+      ],
+      "texts": []                     // typed texts: text, fontId, size, spacing, align
+    }
+  ],
+  "activeFaceId": "face-1",
+  "fonts": []                         // only user-loaded font files a text uses, base64
+}
+```
+
+Objects are referenced by index into the parsed artwork, not duplicated: the SVG
+text is the single source of truth for geometry. Object indexes are stable across
+a save because typed-text glyphs are appended after the SVG's objects.
+
+### Version 1 — the oldest file the app still opens
+
+Kept as documentation of the migration chain (`migrateV1`..`migrateV5`); the app
+never writes it:
 
 ```jsonc
 {
   "version": 1,
-  "model": { "name": "scales.stl", "sha256": "…", "bytes": "…base64…" }, // embedded
-  "artwork": { "name": "ruby.svg", "text": "<svg …>" },                  // embedded
+  "model": { "name": "scales.stl", "sha256": "…", "data": "…base64…" },
+  "artwork": { "name": "ruby.svg", "text": "<svg …>" },
   "strokeMode": "fill",
   "shared": { "x": 0, "y": 0, "rotation": 0, "scale": 1.2 },
   "groups": [
@@ -26,12 +78,13 @@ One `.inlayr` file — JSON, zipped only if the model is embedded:
       "placement": { "x": 0, "y": 0, "rotation": 0, "scale": 1 },
       "objectIndexes": [3, 7, 11] }
   ],
-  "face": { "triangleIndex": 4021 }
+  "face": 4021
 }
 ```
 
-Objects are referenced by index into the parsed SVG, not duplicated: the SVG text
-is the single source of truth for geometry.
+Version history: 2 added several faces (v1 lifts to one face labelled `Face 1`),
+3 added typed texts and embedded fonts, 4 added per-group `clearance`, 5 made
+`depth` signed, 6 split the single placement `scale` into `scaleX`/`scaleY`.
 
 ## Acceptance criteria
 
@@ -60,5 +113,5 @@ the mechanism; it may be added later as a crash guard only.
 
 ## Seams touched
 
-New `src/core/project.ts` (serialize/deserialize, pure, tested), `main.ts` wiring,
-file input/output.
+`src/core/project.ts` (serialize/deserialize, pure, tested), the Save/Open buttons
+in `src/app/main.ts`, and the hidden `#projectFile` input.

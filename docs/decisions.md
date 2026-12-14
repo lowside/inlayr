@@ -28,8 +28,9 @@ across slicers, and every consumer has to re-do the boolean.
 
 ## ADR-0003 — Export includes the source body
 
-`output()` returns `[{name:'Source'}, ...bodies]`. The source is what carries the
-part's identity; inserts alone are not a file you can slice.
+`output()` (in `src/app/export.ts`) returns `{ bodies: [{name:'Source'}, ...bodies],
+name, summary }`. The source is what carries the part's identity; inserts alone
+are not a file you can slice.
 
 *Reason:* the 3MF must be openable and printable as-is. Pocket export (spec 0002)
 changes the source's geometry, not this decision.
@@ -38,7 +39,8 @@ changes the source's geometry, not this decision.
 
 Drag frames render the raw extrusion moved by one matrix; no booleans.
 *Reason:* initial sizing/positioning of a 400-object SVG is the slow part
-(44 ms/frame → 60 fps). Exact clipping runs on release and on generate.
+(44 ms/frame → 60 fps). Exact clipping runs on release only when draft preview is
+off, and always on generate.
 *Cost of reversing:* responsiveness only.
 
 ## ADR-0005 — Stroke-only artwork fills its silhouette by default
@@ -212,7 +214,7 @@ would leave a void (ADR-0011).
 *Cost of reversing:* low. The builder is one function, and an exact Minkowski
 construction can replace it without changing the model.
 
-## ADR-0020 — Hover and press share one 2D hit test in the face plane · proposed (spec 0011)
+## ADR-0020 — Hover and press share one 2D hit test in the face plane
 
 Which group is under the pointer is decided by point-in-region on the placed
 contours in face-plane millimetres, topmost by group order. Hover feedback, click

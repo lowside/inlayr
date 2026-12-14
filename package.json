@@ -1,9 +1,9 @@
 {
   "name": "inlayr",
   "private": true,
-  "version": "0.1.1",
+  "version": "0.1.2",
   "type": "module",
-  "description": "Apply SVG artwork onto the surface of an STL or 3MF as separate, clipped 3D bodies.",
+  "description": "Project SVG artwork onto a flat face of an STL or 3MF model and export separate, clipped 3D bodies.",
   "license": "AGPL-3.0-only",
   "engines": {
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"

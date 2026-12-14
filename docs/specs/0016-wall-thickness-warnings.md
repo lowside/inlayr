@@ -33,7 +33,14 @@ shared placement, and produces one warning per risky group:
 appends these to a status message with a `⚠` separator, or returns the message
 unchanged when there are none. Warnings appear on the depth-related edits that
 `withWarnings` wraps: the Generate status line, group-card depth and direction
-changes, and the Placement-panel depth edit when it targets more than one group.
+changes, and **every** Placement-panel depth edit — single-group scope included,
+which `test/e2e/status.test.ts` asserts.
+
+The same messages also appear in a persistent warning list below the status
+line (`#warnings`, `persistentWarnings`, `syncWarnings`): wall warnings are
+keyed by group id and removed when the risk resolves; generate-time
+non-watertight bodies join the same list. That list was a P1.5b result (R2), so
+it is part of the shipped behaviour, not a non-goal.
 
 Generation itself is never blocked: the clip still runs, `prism ∩ solid` clamps
 the insert to the actual material, and the export reports a piece count when
@@ -57,9 +64,9 @@ pockets split the source (spec 0002 AC5). The warning is advice, not a gate.
 ## Non-goals
 
 Sampling exact contour interiors beyond ring/centroid points (fine strokes are
-covered by ring sampling at 8 points per ring); a persistent warning panel (the
-messages ride the status line); blocking export (the piece-count report in spec
-0002 remains the post-hoc check).
+covered by ring sampling at 8 points per ring); blocking export (the piece-count
+report in spec 0002 remains the post-hoc check). A persistent warning panel was
+a non-goal in the original design; R2 shipped one, described under "Model".
 
 ## Seams touched
 
