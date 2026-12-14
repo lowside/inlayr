@@ -59,13 +59,16 @@ function makeRequest(
   });
 }
 
-function mockFetch(responses: Array<{ ok: boolean; status?: number; body: unknown }>) {
+function mockFetch(
+  responses: Array<{ ok: boolean; status?: number; body: unknown; headers?: Record<string, string> }>,
+) {
   let call = 0;
   return vi.fn(async () => {
     const r = responses[call++] ?? responses.at(-1)!;
     return {
       ok: r.ok,
       status: r.status ?? (r.ok ? 200 : 400),
+      headers: new Headers(r.headers ?? {}),
       json: async () => r.body,
       text: async () => JSON.stringify(r.body),
     } as unknown as Response;
@@ -287,6 +290,68 @@ describe('POST /api/feedback', () => {
       { ok: true, body: tsOk },
       { ok: false, status: 422, body: { message: 'Validation Failed' } },
     ]);
+    const res = await worker.fetch(makeRequest(validBody), makeEnv());
+    expect(res.status).toBe(502);
+  });
+
+  it('sends a User-Agent to the GitHub API', async () => {
+    // GitHub answers 403 "Request forbidden by administrative rules" to any
+    // request without this header, so its absence fails every submission.
+    let ghHeaders: HeadersInit | undefined;
+    globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes('siteverify')) {
+        return { ok: true, status: 200, json: async () => tsOk, text: async () => '' } as unknown as Response;
+      }
+      ghHeaders = init?.headers;
+      return {
+        ok: true,
+        status: 201,
+        json: async () => ({ number: 1, html_url: 'u' }),
+        text: async () => '',
+      } as unknown as Response;
+    }) as unknown as typeof fetch;
+
+    const res = await worker.fetch(makeRequest(validBody), makeEnv());
+    expect(res.status).toBe(201);
+    const sent = new Headers(ghHeaders);
+    expect(sent.get('User-Agent')).toContain('inlayr');
+    expect(sent.get('Authorization')).toBe('Bearer test-token');
+  });
+
+  it.each([401, 403, 404])('returns 503 (not 502) when GitHub answers %i', async (status) => {
+    globalThis.fetch = mockFetch([
+      { ok: true, body: tsOk },
+      { ok: false, status, body: { message: 'nope' } },
+    ]);
+    const res = await worker.fetch(makeRequest(validBody), makeEnv());
+    expect(res.status).toBe(503);
+    const rawData: unknown = await res.json();
+    const error = rawData && typeof rawData === 'object' && 'error' in rawData ? rawData.error : '';
+    expect(String(error)).toContain(`GitHub ${status}`);
+  });
+
+  it('keeps 403 rate-limit responses as 502, not a config error', async () => {
+    globalThis.fetch = mockFetch([
+      { ok: true, body: tsOk },
+      {
+        ok: false,
+        status: 403,
+        body: { message: 'API rate limit exceeded' },
+        headers: { 'x-ratelimit-remaining': '0' },
+      },
+    ]);
+    const res = await worker.fetch(makeRequest(validBody), makeEnv());
+    expect(res.status).toBe(502);
+  });
+
+  it('returns 502 when the GitHub request itself throws', async () => {
+    let call = 0;
+    globalThis.fetch = vi.fn(async () => {
+      if (call++ === 0) {
+        return { ok: true, status: 200, json: async () => tsOk, text: async () => '' } as unknown as Response;
+      }
+      throw new TypeError('network down');
+    }) as unknown as typeof fetch;
     const res = await worker.fetch(makeRequest(validBody), makeEnv());
     expect(res.status).toBe(502);
   });

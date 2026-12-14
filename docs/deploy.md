@@ -284,6 +284,22 @@ When `GITHUB_TOKEN` is not set the endpoint returns `503` and the UI shows the
 set (e.g. dev), Turnstile verification is skipped entirely — including the
 hostname and action checks — so the form stays usable without a widget.
 
+Status codes worth knowing when feedback fails:
+
+- `503` — this Worker is misconfigured: `GITHUB_TOKEN` unset, or GitHub rejected
+  the token (`401`), the token's repository permissions (`403`), or the repo
+  itself (`404`). Nothing will be delivered until an operator fixes it.
+- `502` — GitHub failed transiently: `5xx`, a spent rate-limit budget (`403`/`429`
+  with `x-ratelimit-remaining: 0`), a validation error (`422`), or no response
+  within 10 s.
+
+The issue-creation request always sends a `User-Agent`
+(`inlayr-feedback (+https://github.com/lowside/inlayr)`). GitHub's REST API
+answers `403 Request forbidden by administrative rules` to *any* request without
+one, regardless of credentials, and the Workers runtime does not add one to
+inbound `fetch` calls — omitting it made every submission fail. Keep the header
+when editing that call.
+
 ## Local development
 
 ```sh
