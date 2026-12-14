@@ -1,6 +1,9 @@
 /**
- * End-to-end: Load example button fetches bundled STL + SVG, runs through the
+ * End-to-end: the bundled example fetches the slab STL + SVG, runs through the
  * same code path as a user upload, and leaves the app ready to generate.
+ *
+ * The trigger lives in the Help dialog and the first-run welcome dialog only;
+ * the left control panel has no example button of its own.
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -17,28 +20,30 @@ const waitStatus = (needle: string) =>
     { timeout: 60_000 },
   );
 
+/** Opens Help and clicks its inline example trigger. */
+async function loadFromHelp(): Promise<void> {
+  const { page } = harness;
+  await page.locator('#openHelp').click();
+  await page.waitForSelector('#help[open]', { timeout: 5_000 });
+  await page.locator('#helpExample').click();
+  await waitStatus('Example loaded');
+}
+
 describe('example loader', () => {
-  it('shows Load example button in empty state and hides it after loading', async () => {
+  it('is absent from the left panel and present in Help', async () => {
     const { page } = harness;
-    // Button is visible in the empty state.
-    await page.waitForSelector('#loadExample:not([hidden])', { timeout: 10_000 });
-    expect(await page.locator('#loadExample').isVisible()).toBe(true);
+    // No example trigger anywhere in the sidebar: not the old standalone button
+    // and not an inline link in the How-to-use block.
+    expect(await page.locator('aside .example-btn, aside .example-btn-inline, #loadExample').count()).toBe(0);
 
-    await page.locator('#loadExample').click();
-    await waitStatus('Example loaded');
-
-    // Button hides once a model is loaded (waitForSelector defaults to "visible").
-    await page.waitForFunction(
-      () => (document.getElementById('loadExample') as HTMLButtonElement).hidden,
-      undefined,
-      { timeout: 10_000 },
-    );
+    await page.locator('#openHelp').click();
+    await page.waitForSelector('#help[open]', { timeout: 5_000 });
+    expect(await page.locator('#helpExample').isVisible()).toBe(true);
   });
 
   it('loads a model, picks the top face, and loads artwork', async () => {
     const { page } = harness;
-    await page.locator('#loadExample').click();
-    await waitStatus('Example loaded');
+    await loadFromHelp();
 
     // Model loaded → modelLoaded shows file name.
     expect(await page.locator('#modelLoaded').innerText()).toContain('example-slab.stl');
@@ -50,27 +55,20 @@ describe('example loader', () => {
   });
 
   it('leaves the app ready to generate (handles visible)', async () => {
-    const { page } = harness;
-    await page.locator('#loadExample').click();
-    await waitStatus('Example loaded');
+    await loadFromHelp();
     // Handles appear when artwork is placed on a face.
-    await page.waitForFunction(() => window.inlayr.handles() !== null, undefined, { timeout: 60_000 });
-    expect(await page.evaluate(() => window.inlayr.handles())).not.toBeNull();
+    await harness.page.waitForFunction(() => window.inlayr.handles() !== null, undefined, { timeout: 60_000 });
+    expect(await harness.page.evaluate(() => window.inlayr.handles())).not.toBeNull();
   });
 
   it('reports no failures during load', async () => {
-    const { page } = harness;
-    await page.locator('#loadExample').click();
-    await waitStatus('Example loaded');
+    await loadFromHelp();
     expect(harness.failures).toHaveLength(0);
   });
 
-  it('Help dialog also has a Load example button', async () => {
+  it('the How to use block has no example trigger', async () => {
     const { page } = harness;
-    await page.locator('#openHelp').click();
-    await page.waitForSelector('#help[open]', { timeout: 5_000 });
-    // The help dialog contains an inline example button.
-    const helpExampleBtn = page.locator('#help .example-btn-inline').first();
-    expect(await helpExampleBtn.isVisible()).toBe(true);
+    await page.locator('#howToUse > summary').click();
+    expect(await page.locator('#howToUse .example-btn-inline').count()).toBe(0);
   });
 });
