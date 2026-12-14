@@ -65,6 +65,13 @@ Deliberate behaviour. Out of scope for a play review.
 | export | `#generate` `#export3mf` | `grep -q 'id="export3mf"' src/app/main.ts` |
 | project | `#save` `#open` | `grep -q 'id="save"' src/app/main.ts` |
 | status line | `#status` | `grep -q 'id="status"' src/app/main.ts` |
+| load example button | `#loadExample` | `grep -q 'id="loadExample"' src/app/main.ts` |
+| footer | `.sidebar-footer` | `grep -q 'sidebar-footer' src/app/main.ts` |
+| help dialog | `#help` | `grep -q 'id="help"' src/app/main.ts` |
+| help open button | `#openHelp` | `grep -q 'id="openHelp"' src/app/main.ts` |
+| privacy dialog | `#privacy` | `grep -q 'id="privacy"' src/app/main.ts` |
+| feedback dialog | `#feedback` | `grep -q 'id="feedback"' src/app/main.ts` |
+| feedback open button | `#openFeedback` | `grep -q 'id="openFeedback"' src/app/main.ts` |
 
 A walker may also call `window.inlayr` in the page for coordinates and state:
 `faces()`, `activeFaceId()`, `handles()`, `pointOnFace`-style projections via

@@ -70,11 +70,35 @@ When adding a dependency:
    file name mapping.
 4. Run `node scripts/copy-licenses.mjs` and commit the updated `public/licenses/`.
 
+## Feedback form setup (optional)
+
+The in-app feedback form (`/api/feedback`) uses:
+
+1. **GitHub fine-grained PAT** — go to GitHub → Settings → Developer settings →
+   Personal access tokens → Fine-grained tokens. Create a token scoped to the
+   `lowside/inlayr` repository with **Issues** read/write. Set the secret
+   `GITHUB_TOKEN` in Cloudflare Pages → Settings → Environment variables.
+
+2. **Cloudflare Turnstile** — go to Cloudflare Dashboard → Turnstile → Add site.
+   Choose Invisible or Managed. Copy the site key into the Pages env var
+   `VITE_TURNSTILE_SITE_KEY` (embedded in the bundle at build time). Copy the
+   secret key into the Pages env var `TURNSTILE_SECRET` (server-side only).
+
+3. **Rate limiting** — in the Cloudflare dashboard for the Pages domain, add a
+   Rate Limiting rule on `POST /api/feedback` capped at ~10 requests per minute
+   per IP to prevent abuse before Turnstile activates.
+
+When `GITHUB_TOKEN` is not set the endpoint returns `503` and the UI shows the
+"Copy report" fallback so no feedback is lost. When `TURNSTILE_SECRET` is not
+set (e.g. dev), Turnstile verification is skipped.
+
 ## Before making the repository public
 
-- [ ] **AGPL source link**: add a link to the public source repository in the
-  app's UI (e.g. footer or About dialog) so AGPL-3.0 § 13 is satisfied for
-  network use. The URL is typically `https://github.com/lowside/inlayr`.
+- [ ] **AGPL source link**: set `VITE_SHOW_SOURCE_LINK=true` in the Cloudflare
+  Pages production environment variables. This reveals the "Source" link in the
+  app footer pointing to `https://github.com/lowside/inlayr`, satisfying
+  AGPL-3.0 § 13 for network use. The constant defaults to `false` for private
+  operation; do not ship it `true` before the repo is public.
 - [ ] **Remove private-only docs**: audit `docs/` for any notes that reference
   private systems, internal tooling, or unreleased plans that should not be
   public. The current `docs/` directory is safe to publish as-is; check again
