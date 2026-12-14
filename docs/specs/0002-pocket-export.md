@@ -10,7 +10,8 @@ each insert, so I can slice the file without subtracting anything in CAD.
 
 ## Model
 
-For each exported group (visible, depth > 0):
+For each exported group (`exportsGroup`: visible and a non-zero depth — negative
+carves a pocket inward, positive stands proud, zero is skipped):
 
 - **Insert body** — today's `clipArtwork` result: the prism intersected with the
   solid (inward) or subtracted from it (outward). Unchanged.
@@ -51,8 +52,9 @@ group.
 
 ## Seams touched
 
-`src/core/geometry.ts` (new `cutPockets`), `src/core/threemf.ts` (unchanged
-writer, new body input), `src/app/main.ts` (`output()`).
+`src/core/geometry.ts` (`cutPockets`), `src/core/threemf.ts` (unchanged writer,
+new body input), `src/app/export.ts` — `output()` lives there, is `async`, and
+returns `{ bodies, name, summary }` rather than a bare body array.
 
 ## Risks
 

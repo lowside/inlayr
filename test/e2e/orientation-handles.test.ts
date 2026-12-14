@@ -238,8 +238,19 @@ describe('orientation and placement', () => {
     expect(Number(await h.page.locator('#x').inputValue())).toBeCloseTo(0.1, 1);
     await h.page.keyboard.press('ControlOrMeta+z');
     expect(Number(await h.page.locator('#x').inputValue())).toBeCloseTo(0, 1);
+    // Digit keys match the numbers on the group cards: '1' is the first group and
+    // '2' the second, so each card's number toggles that card, not the next one.
+    const visible = () => h.page.evaluate(() =>
+      [...document.querySelectorAll<HTMLInputElement>('#groups input[type=checkbox]')].map((box) => box.checked));
+    await h.page.keyboard.press('1');
+    expect(await visible()).toEqual([false, true]);
+    await h.page.keyboard.press('2');
+    expect(await visible()).toEqual([false, false]);
+    // '0' is the tenth group; with two groups it toggles nothing.
     await h.page.keyboard.press('0');
-    expect(await h.page.locator('#groups input[type=checkbox]').first().isChecked()).toBe(false);
+    expect(await visible()).toEqual([false, false]);
+    await h.page.keyboard.press('1');
+    expect(await visible()).toEqual([true, false]);
   });
 
   it('moves and rotates from the artwork body but not empty canvas', async () => {

@@ -4,7 +4,7 @@
   <a href="https://inlayr3d.com"><strong>Live at inlayr3d.com</strong></a>
 </p>
 
-Apply SVG artwork onto the flat surface of an STL or 3MF model and export separate, coloured inlay bodies ready to slice — entirely in your browser, nothing uploaded.
+Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, coloured inlay bodies ready to slice — entirely in your browser. Your models and artwork never leave your browser; only feedback you choose to send does.
 
 **Author:** Lloyd Engebretsen ([GitHub: lowside](https://github.com/lowside))
 
@@ -13,7 +13,7 @@ Apply SVG artwork onto the flat surface of an STL or 3MF model and export separa
 - **Load example** — try the app instantly with a bundled slab model and two-colour artwork
 - **Help dialog** — quick start, keyboard shortcuts, and concept explanations
 - **Footer** — Beta badge, version string, and links to Help · Feedback · Privacy · Licenses
-- **Browser support check** — clear guidance when WebGL 2 or WebAssembly is unavailable
+- **Browser support check** — clear guidance when WebGL 2, WebAssembly, or the Fetch API is unavailable
 - **Privacy dialog** — full statement; local processing confirmed by an automated network audit
 - **Feedback form** — message + diagnostics → GitHub issue, with optional Turnstile CAPTCHA
 - Multi-face artwork, copy/paste layouts, hover preview, wall thickness warnings, 3MF model import
@@ -39,7 +39,8 @@ Apply SVG artwork onto the flat surface of an STL or 3MF model and export separa
 - **Export:** one body per visible, non-zero-depth group on every face; objects inside a group union into one body.
 
 **Export**
-- **Generate bodies** clips every visible non-zero-depth group at its depth across every face.
+- **Generate bodies** clips every visible non-zero-depth group at its depth across every face, then switches the viewport to the generated bodies.
+- **View the result** — after generating, the viewport shows the real bodies. **← Edit placement** (the same button) toggles back; any edit returns to editing automatically, and a generate that produced nothing leaves you in placement view.
 - **Pocketed export** (default): inward inserts are cut from the source; prints without CAD booleans. Toggle **Raw export** for slicers that use negative parts.
 - One body per group; named `Face label: group` and unique. 3MF download named after the open project or model.
 
@@ -50,17 +51,22 @@ Apply SVG artwork onto the flat surface of an STL or 3MF model and export separa
 | ⌘/Ctrl+⇧+Z or Ctrl+Y | Redo |
 | Arrow keys | Nudge 0.1 mm (⇧ = 1 mm) |
 | R | Reset placement |
-| 0–9 | Toggle groups 1–10 |
+| 1–9, 0 | Toggle group visibility by its card number — `1` toggles the first group, `2` the second, … `9` the ninth, `0` the tenth |
 | ⌘/Ctrl+⇧+C | Copy face layout |
 | ⌘/Ctrl+⇧+V | Paste face layout |
 | ⌘/Ctrl+⇧+M | Paste + Mirror X |
+
+The **Help dialog** in the app is the authoritative list of shortcuts: it also
+covers hold-⇧ (constrain movement, 15° rotation snap), hold-Alt (per-axis stretch
+on an edge square), Esc/↑/↓/Enter in the group picker, and the rule that
+shortcuts are ignored while you are typing in a field.
 
 **Other**
 - **Save / open project** (`.inlayr`): embedded model, SVG, typed texts, groups, placements, depths, clearances.
 - **Undo / redo** up to 50 steps for all authoring edits.
 - Text onto a face: Atkinson Hyperlegible Bold (bundled, OFL 1.1) or any local `.ttf`/`.otf`.
 - Wall thickness warnings when a pocket is deeper than the remaining material.
-- Watertightness report: open edges listed after generate.
+- **Watertightness report**: after generate, any body that is not a closed solid is named in the status line and added to the warning list. A clean generate says "All watertight."
 - Scope defaults to **All groups**: one set of handles moves, rotates, and scales every group together.
 
 ## Usage
@@ -69,9 +75,16 @@ Apply SVG artwork onto the flat surface of an STL or 3MF model and export separa
 2. Click a flat face on the 3D model to add it. Spin the view by dragging the background.
 3. Load an SVG for the active face, or type text in the **Add text** section.
 4. Set the **Depth** (mm) for each group: negative = pocket, positive = proud of surface.
-5. Click **Generate bodies**, then **Export 3MF**.
+5. Click **Generate bodies**, then **Export 3MF**. The viewport switches to the generated bodies; the button in the Export section now reads **← Edit placement** to go back, and any edit returns to editing automatically.
 
-> Everything runs entirely in your browser — nothing is uploaded to any server.
+> Model and artwork processing runs entirely in your browser: your files are never uploaded. Only feedback you choose to submit is sent, as a GitHub issue.
+
+## Saving your work
+
+**Save project…** writes one `.inlayr` file holding the model (embedded), each
+face's SVG or typed text, groups, placements, depths and clearances — everything
+needed to reopen the job weeks later with **Open project…**. See
+[docs/specs/0003-project-file.md](docs/specs/0003-project-file.md).
 
 ## Project structure
 
@@ -86,6 +99,7 @@ inlayr/
 │   │   ├── export.ts        # 3MF download and export button wiring
 │   │   ├── group-rows.ts    # Group card UI builder
 │   │   ├── group-picker.ts  # Click-and-hold group picker
+│   │   ├── planar-regions.ts# Coplanar region extraction for face picking
 │   │   └── view-cube.ts     # Orientation nav cube
 │   ├── core/
 │   │   ├── geometry.ts      # manifold-3d booleans, face clipping, preview
@@ -93,35 +107,42 @@ inlayr/
 │   │   ├── workspace.ts     # Face list, body generation, project snapshots
 │   │   ├── stl.ts           # Binary/ASCII STL parser
 │   │   ├── threemf.ts       # 3MF reader and writer
+│   │   ├── xml.ts           # Minimal XML parser shared by the 3MF reader
 │   │   ├── svg-artwork.ts   # SVG path → polygon flattening, group import
+│   │   ├── svg-viewport.ts  # SVG viewBox and width/height resolution
 │   │   ├── text.ts          # opentype.js glyph layout and flattening
 │   │   ├── project.ts       # .inlayr project file serialisation (v6)
 │   │   ├── faces.ts         # Coplanar face selection from triangle index
+│   │   ├── file-name.ts     # Download-name stems and safe filenames
 │   │   ├── history.ts       # Bounded snapshot undo stack
 │   │   └── mesh.ts          # MeshData type and mesh utilities
-│   └── assets/
-│       ├── fonts/           # Atkinson Hyperlegible Bold (OFL 1.1)
-│       └── images/          # Logo SVGs (bundled)
+│   ├── assets/
+│   │   ├── fonts/           # Atkinson Hyperlegible Bold (OFL 1.1)
+│   │   └── images/          # Logo SVGs (bundled)
+│   └── worker/
+│       ├── index.ts         # Worker entry: POST /api/feedback, asset pass-through
+│       ├── feedback.ts      # Feedback route: Turnstile + honeypot + GitHub issue
+│       └── security-headers.ts  # CSP + base headers, shared with dist/_headers
 ├── public/
 │   ├── examples/            # Bundled example model (slab.stl) and artwork (artwork.svg)
 │   ├── licenses/            # Third-party license texts served at /licenses/
 │   └── *.svg *.png *.ico    # Favicons, app icons, OG image, site manifest
-├── src/worker/
-│   ├── index.ts             # Worker entry: POST /api/feedback, asset pass-through
-│   ├── feedback.ts          # Feedback route: Turnstile + honeypot + GitHub issue
-│   └── security-headers.ts  # CSP + base headers, shared with dist/_headers
 ├── test/
 │   ├── e2e/                 # Playwright browser tests (npm run test:e2e)
 │   └── *.test.ts            # Vitest unit tests (npm test)
 ├── docs/
-│   ├── specs/               # Testable acceptance criteria per feature (0001–0021)
+│   ├── specs/               # Testable acceptance criteria per feature (0001–0014, 0016–0024)
 │   ├── decisions.md         # Architecture decisions (ADRs)
 │   ├── roadmap.md           # Planned and deferred work
 │   ├── branding.md          # Visual identity, colour tokens, logo assets
-│   └── deploy.md            # Cloudflare Workers setup, CSP, pre-publication checklist
+│   ├── deploy.md            # Cloudflare Workers setup, CSP, repository visibility
+│   └── history/             # Spent one-off plans, kept for reference
 ├── scripts/
 │   └── copy-licenses.mjs    # Copies license texts into public/licenses/ at build time
 ├── vite.config.ts           # Build config: CSP headers plugin, analytics plugin, defines
+├── vite.define.ts           # Build-time constants shared with the e2e harness
+├── vitest.e2e.config.ts     # Vitest config for the Playwright suites
+├── wrangler.jsonc           # Worker config: static assets, run_worker_first
 ├── index.html
 └── package.json
 ```
@@ -135,14 +156,26 @@ npm run dev
 
 App runs at <http://127.0.0.1:5173/>.
 
+## Requirements
+
+Node 24 ([`.nvmrc`](.nvmrc)); `package.json`'s `engines` also accepts 22.22+ and
+26+.
+
 ## Tests
 
+CI runs four checks, available locally as four commands:
+
 ```sh
+npm run typecheck          # tsc --noEmit
 npm test                   # Unit tests (Vitest, no browser required)
+npm run build              # copy-licenses → tsc --noEmit → vite build
 npm run test:e2e           # Browser tests (Playwright Chromium)
-npm run test:all           # Both
 npx playwright install chromium  # Install browser once before e2e
+npm run test:all           # Unit then browser tests
 ```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch model and the
+documentation phrases `.agents/play-probes.sh` pins in CI.
 
 ## Dependencies
 
@@ -170,13 +203,14 @@ The bundled font Atkinson Hyperlegible Bold is © Braille Institute under SIL OF
 ## Deploy
 
 Hosted on Cloudflare Workers (Workers Builds). See [`docs/deploy.md`](docs/deploy.md)
-for build settings, environment variables and secrets, the CSP mechanism, and the
-pre-publication checklist.
+for the branch model, the release flow, build settings, environment variables and
+secrets, the CSP mechanism, and the repository-visibility checklist.
 
 ## License
 
 [GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only). If you run a
 modified version as a network service, you must make its source available to users
 under the same license. Third-party dependency licenses are in
-[`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md). Contributors agree to
-[`CLA.md`](CLA.md).
+[`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md). Read
+[`CONTRIBUTING.md`](CONTRIBUTING.md) before opening a pull request; contributors
+agree to [`CLA.md`](CLA.md).

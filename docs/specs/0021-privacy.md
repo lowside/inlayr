@@ -14,7 +14,24 @@ load→generate flow on the dev server (no analytics token configured).
 - manifold-3d WebAssembly module (`/assets/manifold-*.wasm`)
 
 No external CDN, tracking pixel, font CDN, or analytics beacon is loaded unless
-`VITE_CF_ANALYTICS_TOKEN` is set at build time.
+one of two build-time opt-ins is set:
+
+| Opt-in | When it loads | Origin |
+|---|---|---|
+| `VITE_CF_ANALYTICS_TOKEN` | On every page load, when set | `static.cloudflareinsights.com` (script), `cloudflareinsights.com` (beacon) |
+| `VITE_TURNSTILE_SITE_KEY` | On every page load, when set (`src/app/main.ts` appends `turnstile/v0/api.js` at module load); the rendered widget is what uses it | `challenges.cloudflare.com` (script + iframe) |
+
+Both are on in production, and the live CSP allows both
+(`script-src … static.cloudflareinsights.com https://challenges.cloudflare.com`,
+`frame-src 'self' https://challenges.cloudflare.com`). The network audit above
+runs on the dev server with neither variable set, which is why it reports zero
+cross-origin requests; it is a check on the app's own code, not on a
+configured deployment.
+
+**Cookies.** Turnstile was checked in a real browser against production on
+2026-12-14: loading the page and opening the feedback form left
+`context.cookies()` empty, so the "No cookies" claim below still holds. Re-check
+the same way before keeping it if either opt-in's provider changes behaviour.
 
 ## Privacy dialog
 
@@ -30,6 +47,7 @@ No external CDN, tracking pixel, font CDN, or analytics beacon is loaded unless
 | IndexedDB | Not used |
 | Analytics | Cloudflare Web Analytics (cookieless, aggregate page-views) only when operator sets a token; disabled by default |
 | Feedback | Only what the user submits + optional diagnostics (never file contents) |
+| Feedback CAPTCHA | When the operator sets `VITE_TURNSTILE_SITE_KEY`, the page loads Cloudflare Turnstile from `challenges.cloudflare.com` to gate the feedback form's human check; it sets no cookie |
 
 ## Acceptance criteria
 
@@ -37,11 +55,12 @@ No external CDN, tracking pixel, font CDN, or analytics beacon is loaded unless
 - **AC2** — No cross-origin network requests when loading the example.
 - **AC3** — No cross-origin network requests during the full upload→generate flow.
 - **AC4** — A visitor who never ticks "Do not show this again" ends the session with `localStorage.length === 0`, including one who dismisses the welcome with Esc or ✕. A ticked dismissal writes exactly one key, `welcomeDismissed`, and nothing else.
-- **AC5** — The Privacy dialog opens from the footer link.
+- **AC5** — The Privacy dialog opens from the footer link (`#openPrivacy`) and
+  states the storage, analytics, Turnstile and feedback facts.
 
 ## Test mapping
 
-AC1–AC4: `test/e2e/privacy.test.ts`. AC4's ticked-dismissal half also runs in
+AC1–AC5: `test/e2e/privacy.test.ts`. AC4's ticked-dismissal half also runs in
 `test/e2e/welcome.test.ts`.
 
 ## Pending change (spec 0022)

@@ -56,4 +56,7 @@ so it does not reappear within the tab session.
 
 ## Test mapping
 
-AC1–AC3: `test/feature-detect.test.ts`.
+AC1–AC3: `test/feature-detect.test.ts` (pure detection).
+AC4–AC6: `test/e2e/support.test.ts` (a real page at a narrow and a desktop
+viewport; AC5/AC6 load, dismiss and reload). AC4's "no support panel" half is
+also implied by every other e2e spec, each of which requires a rendered app.

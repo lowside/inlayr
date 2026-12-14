@@ -1,5 +1,11 @@
 # Merge plan for the five parallel feature branches
 
+> **Historical, not maintained.** This was the checklist for merging five
+> parallel feature branches in December 2026; that work is finished and recorded
+> in [`docs/roadmap.md`](../roadmap.md). It is kept only as a record of how the
+> merges were sequenced, and its commit hash and line counts are no longer
+> verifiable against the tree.
+
 Branched from `223264e`. Four features plus one review. This file is the checklist
 for merging them, and for the refactor pass afterwards.
 
@@ -48,16 +54,13 @@ Both wall guard and 0005 add geometry tests with their own fixtures (box, cylind
 tapered solid). After merging, lift shared fixtures into `test/fixtures.ts` rather
 than duplicating a tapered box three times.
 
-## Measured before the merges
+## Measured before the merges (as of 2026-12-12, not current)
 
-- `src/app/main.ts` is **1107 lines** with eight labelled sections. Two of them are
-  already large enough to move once the merges settle: faces UI (~80 lines) and
-  groups UI (~135 lines).
-- `current()` (the active face) is called in **21 places**, with the
-  `const face = current(); if (!face) return;` guard repeated **13 times**. That is
-  enough repetition to justify one helper, and it will grow: 0005 adds a clearance
-  input, 0006 adds a text section, the wall guard adds a warning on the generate
-  path — all inside guards that already exist.
+At the time, `src/app/main.ts` was around 1,100 lines with eight labelled
+sections; two of them were already large enough to move once the merges settled
+(faces UI, groups UI). `current()` (the active face) was called in roughly 21
+places. Both numbers have moved several times since and are not a claim about the
+current file; measure the tree if you need today's figure.
 
 ## Refactor pass, after the merges land
 
