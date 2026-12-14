@@ -1,0 +1,81 @@
+name: Release
+
+# Cut a release: bump the app version, tag it, and fast-forward `release` to
+# it. Workers Builds then deploys `release` to production (inlayr3d.com).
+#
+# Branch model: `main` is latest, `release` is production. See docs/deploy.md.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release (patch | minor | major | explicit like 1.2.0)'
+        required: true
+        default: 'patch'
+      prerelease:
+        description: 'Mark the GitHub Release as a pre-release'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Configure git identity
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+      - name: Bump version
+        id: bump
+        run: |
+          # npm version accepts patch|minor|major or an explicit semver, and
+          # keeps package-lock.json in sync. --no-git-tag-version leaves the
+          # commit and tag to us so the release is a single commit.
+          npm version "${{ inputs.version }}" --no-git-tag-version
+          NEW="$(node -p "require('./package.json').version")"
+          echo "new=$NEW" >> "$GITHUB_OUTPUT"
+          echo "tag=v$NEW" >> "$GITHUB_OUTPUT"
+
+      - name: Commit, tag, and push
+        env:
+          NEW: ${{ steps.bump.outputs.new }}
+          TAG: ${{ steps.bump.outputs.tag }}
+        run: |
+          git add package.json package-lock.json
+          git commit -m "release: v$NEW"
+          git tag "$TAG"
+          git push origin main
+          # Fast-forward release to the new main tip; Workers Builds deploys it.
+          git push origin main:release
+          git push origin "$TAG"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.bump.outputs.tag }}
+        run: |
+          PRERELEASE_FLAG=${{ inputs.prerelease == 'true' && '--prerelease' || '' }}
+          gh release create "$TAG" \
+            --generate-notes \
+            --target main \
+            $PRERELEASE_FLAG \
+            --title "$TAG"
