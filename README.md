@@ -131,7 +131,7 @@ inlayr/
 │   ├── e2e/                 # Playwright browser tests (npm run test:e2e)
 │   └── *.test.ts            # Vitest unit tests (npm test)
 ├── docs/
-│   ├── specs/               # Testable acceptance criteria per feature (0001–0014, 0016–0026)
+│   ├── specs/               # Testable acceptance criteria per feature (0001–0014, 0016–0027)
 │   ├── decisions.md         # Architecture decisions (ADRs)
 │   ├── roadmap.md           # Planned and deferred work
 │   ├── branding.md          # Visual identity, colour tokens, logo assets

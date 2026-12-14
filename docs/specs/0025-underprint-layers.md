@@ -190,6 +190,18 @@ panel's scope is a transform. Preview shows the stack — draft as raw bands in
 their own colours, exact after the clip — so depth and colour are judged before
 Generate.
 
+## Layer formulation (spec 0027)
+
+Spec [0027](0027-extrusion-layer-form.md) makes a depth expressible as printer
+layer height × count. The stack follows it so one printer describes the whole
+group: each `UnderLayer.thickness` is entered as `height × count` in that form
+(default `2 × 0.2 mm`, which is this spec's 0.4 mm default), the group's height is
+the band's default ruler, and a band may override it. The product is what is
+stored; nothing about the bands' geometry, abutting or pocket rule changes, and the
+stack's total (`|depth| + Σ thickness`) is displayed as a whole count when every
+part lands on the grid. **`UnderLayer.thickness` stays a millimetre double in the
+project file** — spec 0027 stores no count anywhere.
+
 ## Persistence
 
 - **Project file: version 7.** `groups[].underprint?: UnderLayer[]`; absent means

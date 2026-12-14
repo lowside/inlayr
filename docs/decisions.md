@@ -392,3 +392,31 @@ export exactly, since `null` and `width: 0` are the pre-spec path. The accepted
 cost is neighbour overlap — two `outer` bands on abutting groups intersect and the
 slicer decides — which is warned about and recorded as an open question, not
 solved by a boolean here.
+
+## ADR-0028 — A depth is stored in millimetres and may be *entered* as printer layers · proposed (spec 0027)
+
+`Group.depth` stays one signed millimetre double. A `DepthForm`
+(`'distance'` | `'printer-layers'`) decides how that depth is typed and shown, per
+group with a device default, and a layer height (device default 0.2 mm, per-group
+override on the group) is the ruler a count is expressed against. Only a typed
+count moves the stored value: it becomes `±count × height`. A value already off
+the grid is shown as a fractional count with its millimetres beside it and an
+explicit **Snap** action, and is never moved by a display switch. The count is
+never stored; it is derived from the millimetres and the height.
+
+*Reason:* this is ADR-0025's rule for a second axis. A slicer deposits whole
+layers, so the useful unit of a pocket floor is a layer, but the useful unit of a
+wall comparison, a pocket boolean, an export coordinate and a project file is a
+millimetre. Converting on entry and formatting on display keeps one stored truth,
+keeps every existing rule (`depth >= wall`, `pocketDepth = insertDepth`, the depth
+cap, byte-identical geometry when untouched) literally unchanged, and makes the
+feature verifiable without touching the clipper. Storing both a count and a
+height would reintroduce exactly the two-truths defect ADR-0023 removed from depth
+and direction. The layer height is a user setting rather than a read of slicer
+metadata because the only place a file carries one is BambuStudio's private
+config, the same format ADR-0018 refuses to write.
+
+*Cost of reversing:* low. Two pure functions and two preference fields; the stored
+geometry never depended on them. The accepted cost is that the formulation is
+device-level, so the same project reads in counts on one machine and millimetres on
+another while generating identical meshes — the same trade ADR-0025 took for units.

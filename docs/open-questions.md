@@ -40,3 +40,9 @@ Questions that block or shape a spec. Answered ones move into
     borders overlap where groups abut, and a slicer decides which colour wins.
     A single shared band is a boolean between sections plus a rule for its colour.
     See spec [0026](specs/0026-group-outline.md) open question 2.
+11. **Should inlayr read a layer height from the loaded 3MF?** Spec 0027 takes
+    the height from a user setting (device default, per-group override), because
+    the only layer height a file carries is BambuStudio's private
+    `Metadata/model_settings.config`, which ADR-0018 already refuses to write.
+    Reading it would tie authoring to one slicer's undocumented format. See spec
+    [0027](specs/0027-extrusion-layer-form.md) open question 1.

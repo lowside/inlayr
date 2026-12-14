@@ -175,6 +175,13 @@ formats it and stores it in mm.
 The Placement panel does not edit the outline: it is a group property, not a
 transform.
 
+## Layer formulation (spec 0027)
+
+The border takes its group's depth, so it needs no formulation of its own: when
+spec [0027](0027-extrusion-layer-form.md) puts a depth in layer form, the border's
+card row shows the group's depth in that form and the band is built from the same
+millimetre value. The border has no height of its own to express.
+
 ## Persistence
 
 - **Project file: version 7.** `groups[].outline?: Outline | null`; absent means
