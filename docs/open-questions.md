@@ -15,3 +15,11 @@ Questions that block or shape a spec. Answered ones move into
 5. **Where do projects live?** A single `.inlayr` file (JSON + embedded SVG +
    model path) is assumed in spec 0003. Does the model need to be embedded, or is
    a path reference acceptable (file could move)?
+6. **Fractional inches.** Spec 0023 shows decimal inches (0.500 in). Makers also
+   read `3/8"` off a rule: does the display need fractions (with a denominator set
+   and a tolerance), or is decimal enough? It decides the formatter's shape, so it
+   wants answering before that code is written.
+7. **Should a project remember its authoring unit?** Spec 0023 stores the unit on
+   the device, so a shared `.inlayr` opens in the reader's unit. The alternative is
+   a project-file field and a version bump, which makes the file state how it was
+   drawn. See ADR-0025.
