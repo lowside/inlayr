@@ -287,3 +287,50 @@ the old code accepted `-1.5` in the box and dropped it.
 *Cost of reversing:* project files are version 5; `migrateV4` signs an earlier
 file's inward groups so they stay pockets. Reverting means reintroducing the
 second field and un-signing every depth.
+
+## ADR-0024 — Preferences are one versioned document, read lazily and written only on a user action · proposed (spec 0022)
+
+Every remembered setting lives as a field of one JSON object under one
+`localStorage` key, `inlayr.preferences`, behind one read/write API with change
+events. The object carries a schema `version` that gates the whole document:
+absent, unreadable or newer than known means defaults, not a partially applied
+merge. Parsing is field-by-field against typed defaults, so one mistyped field
+costs that field only, and unknown keys from a later build are dropped without
+marking the document repaired. Reads never write; the legacy `welcomeDismissed`
+key is folded in on the first user write and removed only after that write
+succeeds.
+
+*Reason:* the unit setting (spec 0023) would otherwise be a second key with its
+own read path, its own `try`/`catch` and its own sentence in the privacy dialog,
+and the privacy dialog's copy plus three e2e assertions already have to name the
+first key exactly. Reads never writing is what keeps spec 0021 AC4 true (a
+visitor who never opts in ends with empty `localStorage`), and version gating
+over per-field salvage is the same stance project files take on a newer
+`version` (spec 0003 AC3).
+
+*Cost of reversing:* low. One module reads and writes the key; reverting means
+splitting fields back into keys and teaching the privacy copy the new names. The
+real cost is the accepted ones: a corrupt document loses every setting at once,
+and a downgrade resets the document.
+
+## ADR-0025 — Units are a display setting; millimetres remain the only stored and exported unit · proposed (spec 0023)
+
+`UnitSystem` (`metric` | `imperial`) selects how dimensions are formatted and
+parsed. Stored authoring state, geometry, thresholds, project files and the 3MF's
+`unit` attribute stay millimetres. Two pure functions, `toDisplay` and
+`toMillimetres`, with `1 in = 25.4 mm` exactly, are the only conversions in the
+app; imperial formats to 3 decimals with half-away-from-zero rounding and never
+renders a non-zero value as zero. The setting is device-level, in the preferences
+object (ADR-0024), not a project field.
+
+*Reason:* a unit that reached the model would have to reach every contour, the
+pocket boolean, the wall raycast, the `depth >= wall` comparison and the project
+format, and it would make a saved file's meaning depend on the reader's setting.
+Keeping it presentational makes the change verifiable without touching the
+clipper, keeps a project portable between a metric and an inch user, and leaves
+`unit="millimeter"` in an export that carries millimetre coordinates — writing
+`inch` there would rescale the part by 25.4 in every slicer.
+
+*Cost of reversing:* low for the conversion layer, higher for the decision. A
+project-level unit is a project-file field and version bump; a fractional-inch
+display (`docs/open-questions.md` item 6) changes the formatter only.

@@ -65,6 +65,15 @@ fixed. These are the ones that are design work rather than bugs.
 |---|------|------|-----|
 | 17 | **Sidebar layout** — the Text form behind a collapsed row, group cards folded in All groups scope, labelled GROUPS/EXPORT sections · **done** | [0012](specs/0012-sidebar-layout.md) | Both walks scrolled a sidebar where Text sat in the main flow and every group card showed its full form; Generate dropped below the fold |
 
+### P1.6 — Units (owner request, 2026-12-14)
+
+Two rows, in this order: the second needs the first's single stored document.
+
+| # | Item | Spec | Why |
+|---|------|------|-----|
+| 22 | **Preferences object** — one versioned `localStorage` document behind one read/write API with change events, absorbing the `welcomeDismissed` flag · prerequisite of 23 | [0022](specs/0022-preferences-store.md) (proposed) | Each remembered setting otherwise adds its own key, its own read/write path and its own sentence in the privacy dialog |
+| 23 | **Units toggle** — millimetres or inches on every user-visible dimension, persisted; geometry, project files and exports stay in millimetres | [0023](specs/0023-unit-preference.md) (proposed) | Calipers and print notes arrive in inches, so every number is converted by hand before it is typed |
+
 ### P2 — later
 
 | # | Item | Spec | Why |
