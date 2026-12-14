@@ -6,17 +6,32 @@
  *
  * Runtime secrets (Workers → Settings → Variables and Secrets, i.e. `wrangler
  * secret put`; never `VITE_*`, which would be inlined into the public bundle):
- *   TURNSTILE_SECRET   — Turnstile secret key (required in production)
- *   GITHUB_TOKEN       — Fine-grained PAT with Issues read/write on lowside/inlayr
+ *   TURNSTILE_SECRET     — Turnstile secret key (required in production)
+ *   TURNSTILE_ACTION     — expected widget action (default "feedback")
+ *   TURNSTILE_HOSTNAMES  — comma-separated allowlist of hostnames the widget may
+ *                          be solved on (required whenever the secret is set)
+ *   GITHUB_TOKEN         — Fine-grained PAT with Issues read/write on lowside/inlayr
  *
  * Status contract (kept from the Cloudflare Pages implementation):
  *   201 {ok, issue, url} · 400 {error} · 403 {error} · 502 {error} · 503 {error}
+ *
+ * Turnstile verification follows Cloudflare's canonical pattern
+ * (https://developers.cloudflare.com/turnstile/get-started/server-side-validation/):
+ * a siteverify response is only accepted when `success` is true, the `action`
+ * matches this form, and the `hostname` is in the allowlist. Tokens solved on
+ * another site (or through another widget action) are therefore useless here.
+ * A secret without an allowlist fails closed: misconfiguration must not open the
+ * endpoint.
  */
 
 import { API_SECURITY_HEADERS } from './security-headers';
 
 export interface Env {
   TURNSTILE_SECRET?: string;
+  /** Expected Turnstile widget action. Defaults to {@link DEFAULT_TURNSTILE_ACTION}. */
+  TURNSTILE_ACTION?: string;
+  /** Comma-separated allowlist of hostnames the token may have been solved on. */
+  TURNSTILE_HOSTNAMES?: string;
   GITHUB_TOKEN?: string;
 }
 
@@ -31,9 +46,14 @@ interface FeedbackBody {
 }
 
 const MAX_BODY_BYTES = 32_768; // 32 KB hard limit
+const SITEVERIFY_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+const SITEVERIFY_TIMEOUT_MS = 10_000;
 const MAX_MESSAGE = 4000;
 const MAX_CONTACT = 200;
 const MAX_DIAGNOSTICS = 4000;
+
+/** Action rendered into the widget by the client (src/app/main.ts). */
+export const DEFAULT_TURNSTILE_ACTION = 'feedback';
 
 function truncate(s: string | undefined, max: number): string {
   if (!s) return '';
@@ -45,6 +65,71 @@ function json(body: unknown, status: number): Response {
     status,
     headers: { ...API_SECURITY_HEADERS, 'Content-Type': 'application/json' },
   });
+}
+
+/** Parses `TURNSTILE_HOSTNAMES`; empty entries dropped, names lowercased. */
+function allowlist(raw: string | undefined): Set<string> {
+  return new Set(
+    (raw ?? '')
+      .split(',')
+      .map((h) => h.trim().toLowerCase())
+      .filter(Boolean),
+  );
+}
+
+/** Client address for siteverify's `remoteip`. */
+function clientIp(request: Request): string | undefined {
+  const cf = request.headers.get('cf-connecting-ip')?.trim();
+  if (cf) return cf;
+  const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+  return forwarded || undefined;
+}
+
+/**
+ * Calls siteverify and applies the three checks. Any transport failure, timeout,
+ * or malformed response is a verification failure (403), never a 5xx.
+ */
+async function verifyTurnstile(
+  request: Request,
+  env: Env,
+  token: string,
+): Promise<boolean> {
+  const expectedAction = env.TURNSTILE_ACTION?.trim() || DEFAULT_TURNSTILE_ACTION;
+  const hostnames = allowlist(env.TURNSTILE_HOSTNAMES);
+  // Fail closed: a secret with no allowlist cannot validate anything.
+  if (hostnames.size === 0) {
+    console.error('TURNSTILE_HOSTNAMES is unset; rejecting all Turnstile tokens');
+    return false;
+  }
+
+  const form = new URLSearchParams({
+    secret: env.TURNSTILE_SECRET!,
+    response: token,
+  });
+  const ip = clientIp(request);
+  if (ip) form.set('remoteip', ip);
+
+  let raw: unknown;
+  try {
+    const res = await fetch(SITEVERIFY_URL, {
+      method: 'POST',
+      body: form,
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      signal: AbortSignal.timeout(SITEVERIFY_TIMEOUT_MS),
+    });
+    raw = await res.json();
+  } catch (err) {
+    console.error('Turnstile siteverify request failed:', err instanceof Error ? err.message : err);
+    return false;
+  }
+
+  if (!raw || typeof raw !== 'object') return false;
+  const result = raw as { success?: unknown; action?: unknown; hostname?: unknown };
+  if (result.success !== true) return false;
+  // A token solved with another action (or on another hostname) is not ours.
+  if (result.action !== expectedAction) return false;
+  const hostname = typeof result.hostname === 'string' ? result.hostname.toLowerCase() : '';
+  return hostnames.has(hostname);
 }
 
 /** Handles the feedback POST. The caller has already matched the path and method. */
@@ -80,18 +165,9 @@ export async function handleFeedbackPost(request: Request, env: Env): Promise<Re
   // Turnstile verification (skip if secret not configured, e.g. dev mode).
   if (env.TURNSTILE_SECRET) {
     if (!body.turnstileToken) return json({ error: 'Missing CAPTCHA token' }, 400);
-    const verify = await fetch(
-      'https://challenges.cloudflare.com/turnstile/v0/siteverify',
-      {
-        method: 'POST',
-        body: `secret=${encodeURIComponent(env.TURNSTILE_SECRET)}&response=${encodeURIComponent(body.turnstileToken)}`,
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-      },
-    );
-    const rawVerify: unknown = await verify.json();
-    const tsSuccess = rawVerify && typeof rawVerify === 'object' && 'success' in rawVerify
-      && rawVerify.success === true;
-    if (!tsSuccess) return json({ error: 'CAPTCHA verification failed' }, 403);
+    if (!(await verifyTurnstile(request, env, body.turnstileToken))) {
+      return json({ error: 'CAPTCHA verification failed' }, 403);
+    }
   }
 
   if (!env.GITHUB_TOKEN) {

@@ -77,12 +77,16 @@ bundle at build time.
 
 **Worker secrets** (Settings → Variables and Secrets, or `npx wrangler secret
 put NAME`) are read at request time via `env` in `src/worker/index.ts`. They are
-never bundled and must never use a `VITE_` prefix.
+never bundled and must never use a `VITE_` prefix. `TURNSTILE_HOSTNAMES` and
+`TURNSTILE_ACTION` are configuration rather than credentials, so they can be
+plain variables instead of secrets.
 
-| Secret | Required | Description |
+| Name | Required | Description |
 |---|---|---|
 | `GITHUB_TOKEN` | Yes | Fine-grained PAT with **Issues** read/write on `lowside/inlayr` |
 | `TURNSTILE_SECRET` | Yes in production | Turnstile **secret** key |
+| `TURNSTILE_HOSTNAMES` | Yes whenever `TURNSTILE_SECRET` is set | Comma-separated allowlist of hostnames a token may have been solved on. Production: `inlayr3d.com`. **Never** include `localhost`/`127.0.0.1` in production. Unset/empty while the secret is set makes every submission fail with `403`. |
+| `TURNSTILE_ACTION` | Optional | Expected widget action; defaults to `feedback`. Must match the `action` passed to `window.turnstile.render` when the widget renders on the client. |
 
 ## Attaching inlayr3d.com
 
@@ -170,13 +174,38 @@ The in-app feedback form posts to `/api/feedback`, handled by
    in the **Worker secret** `TURNSTILE_SECRET`. Rebuild after changing a
    `VITE_*` value; secrets take effect on the next deploy without a rebuild.
 
+   Then set the **Worker variable** `TURNSTILE_HOSTNAMES` to the hostname(s) the
+   widget is served from — `inlayr3d.com` in production (add `www.inlayr3d.com`
+   too only if that host actually serves the form). Do **not** list
+   `localhost`/`127.0.0.1` in production: the allowlist is what stops a token
+   minted anywhere else from being replayed here. Local development is covered
+   by the separate `.dev.vars` file below, where
+   `TURNSTILE_HOSTNAMES=localhost,127.0.0.1` is fine.
+
+   `TURNSTILE_ACTION` is optional and defaults to `feedback`; it must equal the
+   `action` the client passes to `window.turnstile.render` in
+   `src/app/main.ts`. A token's action is baked in at render time, so changing
+   one side without the other rejects every submission with `403`.
+
+   Server-side validation is not success-only, and any failure is treated as a
+   verification failure rather than a server error:
+
+   - `success === true`,
+   - `action` equals `TURNSTILE_ACTION` (default `feedback`),
+   - `hostname` is in `TURNSTILE_HOSTNAMES` (fail closed when the list is empty),
+   - a 10 s timeout bounds the `siteverify` call, and the client IP
+     (`CF-Connecting-IP`, else the first `X-Forwarded-For` value) is sent as
+     `remoteip`. Network errors, timeouts, and malformed responses all return
+     `403`, never `5xx`.
+
 3. **Rate limiting** — add a Cloudflare WAF Rate Limiting rule on
    `POST /api/feedback` capped at ~10 requests per minute per IP to prevent
    abuse before Turnstile activates.
 
 When `GITHUB_TOKEN` is not set the endpoint returns `503` and the UI shows the
 "Copy report" fallback so no feedback is lost. When `TURNSTILE_SECRET` is not
-set (e.g. dev), Turnstile verification is skipped.
+set (e.g. dev), Turnstile verification is skipped entirely — including the
+hostname and action checks — so the form stays usable without a widget.
 
 ## Local development
 
@@ -189,8 +218,15 @@ npx wrangler deploy --dry-run   # validates config and bundles without uploading
 
 `npm run dev` is the fast inner loop and does not run the Worker, so the feedback
 endpoint is unavailable there (the UI falls back to "Copy report"). Use
-`wrangler dev` to exercise the endpoint locally; it reads `.dev.vars` for the two
-secrets.
+`wrangler dev` to exercise the endpoint locally; it reads `.dev.vars` for the
+secrets and the Turnstile allowlist, for example:
+
+```sh
+# .dev.vars — git-ignored, never committed
+TURNSTILE_SECRET=...
+TURNSTILE_HOSTNAMES=localhost,127.0.0.1
+GITHUB_TOKEN=...
+```
 
 ## Before making the repository public
 

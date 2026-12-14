@@ -13,8 +13,15 @@ import worker, { type Env } from '../src/worker/index';
 
 const secrets = {
   TURNSTILE_SECRET: 'test-secret',
+  TURNSTILE_HOSTNAMES: 'inlayr3d.com',
   GITHUB_TOKEN: 'test-token',
 };
+
+/**
+ * A siteverify response that passes every check: `success`, the expected
+ * `action`, and an allowlisted `hostname`.
+ */
+const tsOk = { success: true, action: 'feedback', hostname: 'inlayr3d.com' };
 
 /** Stub `ASSETS` binding; records the requests the Worker passed through. */
 function makeEnv(overrides: Partial<Env> = {}): Env & { passedThrough: Request[] } {
@@ -35,13 +42,18 @@ function makeEnv(overrides: Partial<Env> = {}): Env & { passedThrough: Request[]
   return env as Env & { passedThrough: Request[] };
 }
 
-function makeRequest(body: unknown, contentLength?: number): Request {
+function makeRequest(
+  body: unknown,
+  contentLength?: number,
+  headers: Record<string, string> = {},
+): Request {
   const json = JSON.stringify(body);
   return new Request('http://localhost/api/feedback', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       ...(contentLength !== undefined ? { 'Content-Length': String(contentLength) } : {}),
+      ...headers,
     },
     body: json,
   });
@@ -75,7 +87,7 @@ describe('POST /api/feedback', () => {
 
   it('creates a GitHub issue on success', async () => {
     globalThis.fetch = mockFetch([
-      { ok: true, body: { success: true } },
+      { ok: true, body: tsOk },
       { ok: true, status: 201, body: { number: 42, html_url: 'https://github.com/lowside/inlayr/issues/42' } },
     ]);
     const res = await worker.fetch(makeRequest(validBody), makeEnv());
@@ -109,9 +121,142 @@ describe('POST /api/feedback', () => {
     expect(res.status).toBe(403);
   });
 
+  it('returns 403 when the siteverify hostname is not allowlisted', async () => {
+    globalThis.fetch = mockFetch([
+      { ok: true, body: { ...tsOk, hostname: 'evil.example' } },
+    ]);
+    const res = await worker.fetch(makeRequest(validBody), makeEnv());
+    expect(res.status).toBe(403);
+    // Rejected before the GitHub call: only siteverify was attempted.
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns 403 when the siteverify action does not match', async () => {
+    globalThis.fetch = mockFetch([
+      { ok: true, body: { ...tsOk, action: 'login' } },
+    ]);
+    const res = await worker.fetch(makeRequest(validBody), makeEnv());
+    expect(res.status).toBe(403);
+  });
+
+  it('returns 403 when a response omits the action or hostname', async () => {
+    globalThis.fetch = mockFetch([{ ok: true, body: { success: true } }]);
+    const res = await worker.fetch(makeRequest(validBody), makeEnv());
+    expect(res.status).toBe(403);
+  });
+
+  it('accepts a non-default TURNSTILE_ACTION when it matches', async () => {
+    globalThis.fetch = mockFetch([
+      { ok: true, body: { ...tsOk, action: 'beta' } },
+      { ok: true, status: 201, body: { number: 7, html_url: 'u' } },
+    ]);
+    const res = await worker.fetch(makeRequest(validBody), makeEnv({ TURNSTILE_ACTION: 'beta' }));
+    expect(res.status).toBe(201);
+  });
+
+  it('fails closed when TURNSTILE_HOSTNAMES is unset and a secret is configured', async () => {
+    const fetchSpy = mockFetch([
+      { ok: true, body: tsOk },
+      { ok: true, status: 201, body: { number: 1, html_url: 'x' } },
+    ]);
+    globalThis.fetch = fetchSpy;
+    const env = makeEnv({ TURNSTILE_HOSTNAMES: undefined });
+    const res = await worker.fetch(makeRequest(validBody), env);
+    expect(res.status).toBe(403);
+    // Fail closed means no siteverify round trip at all.
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('allows a comma-separated hostname allowlist including dev hosts', async () => {
+    globalThis.fetch = mockFetch([
+      { ok: true, body: { ...tsOk, hostname: 'localhost' } },
+      { ok: true, status: 201, body: { number: 9, html_url: 'u' } },
+    ]);
+    const res = await worker.fetch(
+      makeRequest(validBody),
+      makeEnv({ TURNSTILE_HOSTNAMES: 'inlayr3d.com, localhost' }),
+    );
+    expect(res.status).toBe(201);
+  });
+
+  it('returns 403 (not 500) when siteverify throws', async () => {
+    globalThis.fetch = vi.fn(async () => {
+      throw new TypeError('network down');
+    }) as unknown as typeof fetch;
+    const res = await worker.fetch(makeRequest(validBody), makeEnv());
+    expect(res.status).toBe(403);
+  });
+
+  it('returns 403 when siteverify times out', async () => {
+    globalThis.fetch = vi.fn(async () => {
+      throw new DOMException('The operation timed out.', 'TimeoutError');
+    }) as unknown as typeof fetch;
+    const res = await worker.fetch(makeRequest(validBody), makeEnv());
+    expect(res.status).toBe(403);
+  });
+
+  it('returns 403 when siteverify returns non-JSON', async () => {
+    globalThis.fetch = vi.fn(async () => ({
+      ok: false,
+      status: 502,
+      json: async () => {
+        throw new SyntaxError('Unexpected token');
+      },
+      text: async () => 'bad gateway',
+    })) as unknown as typeof fetch;
+    const res = await worker.fetch(makeRequest(validBody), makeEnv());
+    expect(res.status).toBe(403);
+  });
+
+  it('sends secret, response, remoteip and a timeout signal to siteverify', async () => {
+    let sentUrl = '';
+    let sentBody = '';
+    let sentSignal: AbortSignal | null | undefined;
+    globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('siteverify')) {
+        sentUrl = url;
+        sentBody = typeof init?.body === 'string' ? init.body : String(init?.body);
+        sentSignal = init?.signal;
+        return { ok: true, status: 200, json: async () => tsOk, text: async () => '' } as unknown as Response;
+      }
+      return { ok: true, status: 201, json: async () => ({ number: 1, html_url: 'u' }), text: async () => '' } as unknown as Response;
+    }) as unknown as typeof fetch;
+
+    const res = await worker.fetch(
+      makeRequest(validBody, undefined, { 'CF-Connecting-IP': '203.0.113.7' }),
+      makeEnv(),
+    );
+    expect(res.status).toBe(201);
+    expect(sentUrl).toBe('https://challenges.cloudflare.com/turnstile/v0/siteverify');
+    const params = new URLSearchParams(sentBody);
+    expect(params.get('secret')).toBe('test-secret');
+    expect(params.get('response')).toBe('valid-token');
+    expect(params.get('remoteip')).toBe('203.0.113.7');
+    expect(sentSignal).toBeInstanceOf(AbortSignal);
+  });
+
+  it('falls back to the first X-Forwarded-For address for remoteip', async () => {
+    let sentBody = '';
+    globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (url.includes('siteverify')) {
+        sentBody = typeof init?.body === 'string' ? init.body : String(init?.body);
+        expect(init?.headers).toMatchObject({ 'Content-Type': 'application/x-www-form-urlencoded' });
+        return { ok: true, status: 200, json: async () => tsOk, text: async () => '' } as unknown as Response;
+      }
+      return { ok: true, status: 201, json: async () => ({ number: 1, html_url: 'u' }), text: async () => '' } as unknown as Response;
+    }) as unknown as typeof fetch;
+
+    const res = await worker.fetch(
+      makeRequest(validBody, undefined, { 'X-Forwarded-For': '198.51.100.4, 10.0.0.1' }),
+      makeEnv(),
+    );
+    expect(res.status).toBe(201);
+    expect(new URLSearchParams(sentBody).get('remoteip')).toBe('198.51.100.4');
+  });
+
   it('returns 502 when GitHub API fails', async () => {
     globalThis.fetch = mockFetch([
-      { ok: true, body: { success: true } },
+      { ok: true, body: tsOk },
       { ok: false, status: 422, body: { message: 'Validation Failed' } },
     ]);
     const res = await worker.fetch(makeRequest(validBody), makeEnv());
@@ -131,7 +276,7 @@ describe('POST /api/feedback', () => {
         capturedBody = typeof init?.body === 'string' ? init.body : '';
         return { ok: true, status: 201, json: async () => ({ number: 1, html_url: 'x' }), text: async () => '' } as unknown as Response;
       }
-      return { ok: true, json: async () => ({ success: true }), text: async () => '' } as unknown as Response;
+      return { ok: true, json: async () => tsOk, text: async () => '' } as unknown as Response;
     }) as typeof fetch;
     await worker.fetch(makeRequest({ ...validBody, message: longMessage }), makeEnv());
     const parsed: unknown = JSON.parse(capturedBody);
@@ -156,7 +301,7 @@ describe('POST /api/feedback', () => {
 
   it('returns 503 when GitHub token not configured', async () => {
     // Turnstile passes, no GitHub token
-    globalThis.fetch = mockFetch([{ ok: true, body: { success: true } }]);
+    globalThis.fetch = mockFetch([{ ok: true, body: tsOk }]);
     const res = await worker.fetch(makeRequest(validBody), makeEnv({ GITHUB_TOKEN: undefined }));
     expect(res.status).toBe(503);
   });

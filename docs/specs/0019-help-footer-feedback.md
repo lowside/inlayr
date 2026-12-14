@@ -50,6 +50,9 @@ Also contains a "▶ Load example" inline button.
   `VITE_TURNSTILE_SITE_KEY` is set; skipped in dev)
 - **Send feedback** submits POST `/api/feedback`, served by the Worker in
   `src/worker/feedback.ts` (Turnstile + honeypot + 32 KB cap → GitHub issue)
+- The widget is rendered with `action: 'feedback'`; server-side validation
+  requires `success`, that matching `action`, and a `hostname` in the
+  `TURNSTILE_HOSTNAMES` allowlist (empty allowlist fails closed)
 - **Copy report** copies the full report to clipboard (fallback when endpoint unavailable)
 
 ## Acceptance criteria

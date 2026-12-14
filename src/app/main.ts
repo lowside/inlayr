@@ -1629,7 +1629,9 @@ if (turnstileSiteKey) {
   script.defer = true;
   document.head.appendChild(script);
   window.onTurnstileLoad = () => {
-    window.turnstile?.render('#turnstileWidget', { sitekey: turnstileSiteKey });
+    // `action` must match the Worker's expected action (TURNSTILE_ACTION,
+    // default "feedback"); the server rejects tokens with any other action.
+    window.turnstile?.render('#turnstileWidget', { sitekey: turnstileSiteKey, action: 'feedback' });
   };
 }
 
@@ -2142,7 +2144,7 @@ declare global {
   interface Window {
     /** Cloudflare Turnstile widget API (loaded on demand from challenges.cloudflare.com). */
     turnstile?: {
-      render(el: string | HTMLElement, opts: { sitekey: string }): void;
+      render(el: string | HTMLElement, opts: { sitekey: string; action?: string }): void;
       getResponse(): string | undefined;
     };
     /** Callback invoked by the Turnstile script once it has loaded. */
