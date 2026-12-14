@@ -55,14 +55,19 @@ is not created either.
    account → **Only select repositories** → `lowside/inlayr`.
 4. **Set the variable and secret** in `lowside/inlayr` → Settings → Secrets and
    variables → Actions:
-   - Variable `RELEASE_APP_ID`: the app's numeric **App ID** (on the app's
-     General page).
+   - Variable `RELEASE_APP_CLIENT_ID`: the app's **Client ID** (on the app's
+     General page; it starts with `Iv`). This is not the numeric App ID shown
+     beside it: the workflow passes it to `actions/create-github-app-token`'s
+     `client-id` input.
    - Secret `RELEASE_APP_PRIVATE_KEY`: the full contents of the `.pem` file,
      including the `BEGIN`/`END` lines. Then delete the local `.pem`.
 5. **Add a ruleset on `staging`.** Repo → Settings → Rules → Rulesets → New
    branch ruleset:
    - Enforcement status: **Active**. Target branches: include `staging`.
-   - Bypass list: add the release app, mode **Always allow**.
+   - Bypass list: add the release app, mode **Always allow**. The UI picks the
+     app by name. Through the REST API the bypass actor is
+     `{"actor_type": "Integration", "actor_id": <numeric App ID>}`: the
+     numeric App ID, not the Client ID used in step 4.
    - Rules: **Require status checks to pass** with `test` and `e2e` (the
      `ci.yml` job names); also **Block force pushes** and **Restrict
      deletions**. Add **Require a pull request before merging** if feature work
