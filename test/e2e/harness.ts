@@ -27,7 +27,17 @@ export interface Harness {
   close(): Promise<void>;
 }
 
-export async function startHarness(): Promise<Harness> {
+export interface HarnessOptions {
+  /**
+   * Pre-set the persistent welcome-dialog opt-out before the app script runs, so
+   * the first-run modal does not cover the page. Default true: only the welcome
+   * and privacy specs are about that dialog. Pass false to see it.
+   */
+  welcomeDismissed?: boolean;
+}
+
+export async function startHarness(options: HarnessOptions = {}): Promise<Harness> {
+  const { welcomeDismissed = true } = options;
   const dir = await mkdtemp(join(tmpdir(), 'inlayr-e2e-'));
   const server: ViteDevServer = await createServer({
     configFile: false,
@@ -45,6 +55,11 @@ export async function startHarness(): Promise<Harness> {
 
   const browser: Browser = await chromium.launch();
   const context: BrowserContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  // addInitScript runs before the page's own scripts on every navigation, so the
+  // flag is already there when main.ts decides whether to open the welcome.
+  if (welcomeDismissed) {
+    await context.addInitScript(() => localStorage.setItem('welcomeDismissed', '1'));
+  }
   const page = await context.newPage();
   const failures: string[] = [];
   page.on('pageerror', (error) => failures.push(String(error)));

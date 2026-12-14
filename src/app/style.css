@@ -201,6 +201,9 @@ dialog::backdrop{background:#0009}
 .dialog-footer-links{flex-direction:row;gap:8px;flex-wrap:wrap}
 .dialog-footer-links button{font:inherit;padding:6px 12px;border-radius:4px;border:1px solid var(--cube-top);background:var(--cube-right);color:#e9eef6;cursor:pointer;font-size:.82rem}
 .dialog-footer-links button:hover{background:var(--cube-left)}
+/* Welcome dialog (first run): short steps, the example as the one action. */
+.welcome-steps{padding-left:1.2rem}
+.welcome-example{display:flex;flex-direction:column;gap:6px}
 
 /* ---- Feedback form (Commit 6) ---- */
 #feedbackForm{display:flex;flex-direction:column;gap:12px}

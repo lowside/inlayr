@@ -16,7 +16,9 @@ let harness: Harness;
 const crossOriginRequests: string[] = [];
 
 beforeEach(async () => {
-  harness = await startHarness();
+  // Leave the first-run welcome dialog in play: these specs must prove the
+  // no-interaction path writes nothing, and that path includes dismissing it.
+  harness = await startHarness({ welcomeDismissed: false });
   crossOriginRequests.length = 0;
   // Record every request; exclude the test-server origin.
   harness.page.on('request', (req) => {
@@ -25,6 +27,10 @@ beforeEach(async () => {
       crossOriginRequests.push(req.url());
     }
   });
+  // Esc closes the welcome without ticking "Do not show this again", so no
+  // localStorage flag is written and nothing blocks the page underneath.
+  await harness.page.waitForSelector('#welcome[open]');
+  await harness.page.keyboard.press('Escape');
 }, 180_000);
 
 afterEach(async () => { await harness?.close(); }, 60_000);
@@ -73,7 +79,9 @@ describe('privacy — no cross-origin requests', () => {
     expect(crossOriginRequests).toHaveLength(0);
   });
 
-  it('no localStorage or IndexedDB is written during load+generate', async () => {
+  it('no localStorage or IndexedDB is written when the welcome is dismissed unticked', async () => {
+    // The welcome was closed with Esc above, never with "Do not show this again".
+    expect(await harness.page.evaluate(() => localStorage.getItem('welcomeDismissed'))).toBeNull();
     await put('#model', 'box.stl', boxStl());
     await waitStatus('Click a flat face to add it');
     await harness.page.mouse.click(900, 450);
@@ -84,5 +92,28 @@ describe('privacy — no cross-origin requests', () => {
       idbDatabases: typeof indexedDB.databases === 'function' ? 'available' : 'unavailable',
     }));
     expect(storageResult.localStorageLen).toBe(0);
+  });
+
+  it('writes only the welcome flag, and only when the box is ticked', async () => {
+    // Re-open the welcome on the same page the way a returning visitor sees it:
+    // clear the flag, reload, tick the box, close with ✕.
+    await harness.page.evaluate(() => localStorage.clear());
+    await harness.page.reload();
+    await harness.page.waitForSelector('#welcome[open]');
+    await harness.page.locator('#welcomeDismiss').check();
+    await harness.page.locator('#closeWelcome').click();
+    // `open` clears synchronously but the `close` event is a queued task; wait for
+    // the write instead of sampling storage on the next line.
+    await harness.page.waitForFunction(() => localStorage.getItem('welcomeDismissed') === '1');
+    const stored = await harness.page.evaluate(() => ({
+      length: localStorage.length,
+      flag: localStorage.getItem('welcomeDismissed'),
+    }));
+    expect(stored).toEqual({ length: 1, flag: '1' });
+    // And it stays closed after a reload, with no second key added.
+    await harness.page.reload();
+    await harness.page.waitForSelector('#view canvas');
+    expect(await harness.page.evaluate(() => localStorage.length)).toBe(1);
+    expect(await harness.page.locator('#welcome').evaluate((d) => (d as HTMLDialogElement).open)).toBe(false);
   });
 });

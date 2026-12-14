@@ -26,7 +26,7 @@ No external CDN, tracking pixel, font CDN, or analytics beacon is loaded unless
 | No accounts | No sign-in required |
 | No cookies | None set |
 | sessionStorage | One flag (`vpNoticeShown`) written when the small-screen notice is dismissed; cleared on tab close |
-| localStorage | Not used |
+| localStorage | One flag (`welcomeDismissed` = `1`) written only when the user ticks "Do not show this again" in the welcome dialog and closes it; nothing is written on any other path |
 | IndexedDB | Not used |
 | Analytics | Cloudflare Web Analytics (cookieless, aggregate page-views) only when operator sets a token; disabled by default |
 | Feedback | Only what the user submits + optional diagnostics (never file contents) |
@@ -36,9 +36,10 @@ No external CDN, tracking pixel, font CDN, or analytics beacon is loaded unless
 - **AC1** — No cross-origin network requests during app load.
 - **AC2** — No cross-origin network requests when loading the example.
 - **AC3** — No cross-origin network requests during the full upload→generate flow.
-- **AC4** — `localStorage.length === 0` throughout the session.
+- **AC4** — A visitor who never ticks "Do not show this again" ends the session with `localStorage.length === 0`, including one who dismisses the welcome with Esc or ✕. A ticked dismissal writes exactly one key, `welcomeDismissed`, and nothing else.
 - **AC5** — The Privacy dialog opens from the footer link.
 
 ## Test mapping
 
-AC1–AC4: `test/e2e/privacy.test.ts`.
+AC1–AC4: `test/e2e/privacy.test.ts`. AC4's ticked-dismissal half also runs in
+`test/e2e/welcome.test.ts`.

@@ -114,8 +114,9 @@ function getById(id: string): HTMLElement {
 
 /* ---- version string (Commit 2) ---- */
 const appVersion = `v${__APP_VERSION__} (${__GIT_SHA__}, ${__BUILD_DATE__})`;
+const REPO_URL = 'https://github.com/lowside/inlayr';
 const sourceLink = SHOW_SOURCE_LINK
-  ? `<a href="https://github.com/lowside/inlayr" target="_blank" rel="noopener">Source</a>`
+  ? `<a href="${REPO_URL}" target="_blank" rel="noopener">Source</a>`
   : '';
 
 const root = document.querySelector<HTMLDivElement>('#app')!;
@@ -300,7 +301,7 @@ root.innerHTML = `
       <dt>No cookies</dt>
       <dd>inlayr does not set cookies.</dd>
       <dt>Local storage</dt>
-      <dd>A single session flag is written to <code>sessionStorage</code> to remember that you dismissed the small-screen notice. It is cleared when you close the tab. No data is written to <code>localStorage</code> or IndexedDB.</dd>
+      <dd>A single session flag is written to <code>sessionStorage</code> to remember that you dismissed the small-screen notice; it is cleared when you close the tab. One further flag is written to <code>localStorage</code> — the key <code>welcomeDismissed</code> — and only when you tick “Do not show this again” in the welcome dialog and close it, so the welcome does not return. Nothing else is stored, and no IndexedDB database is created.</dd>
       <dt>Analytics</dt>
       <dd>When enabled by the site operator, Cloudflare Web Analytics collects aggregate page-view counts. It is cookieless and does not track individuals. Analytics are disabled when no token is configured (the default for self-hosted deployments).</dd>
       <dt>Feedback</dt>
@@ -341,6 +342,26 @@ root.innerHTML = `
       </div>
       <p id="feedbackStatus" role="status"></p>
     </form>
+  </div>
+</dialog>
+<dialog id="welcome" aria-modal="true" aria-label="Welcome to inlayr">
+  <div class="dialog-header">
+    <h2>Welcome to inlayr</h2>
+    <button type="button" class="dialog-close" aria-label="Close welcome dialog" id="closeWelcome">✕</button>
+  </div>
+  <div class="dialog-body">
+    <p>inlayr cuts SVG artwork into the flat face of a 3D model and exports separate, coloured inlay bodies ready to slice.</p>
+    <ol class="welcome-steps">
+      <li>Load an STL or 3MF model, or the example below.</li>
+      <li>Click a face, then place and size your SVG artwork on it.</li>
+      <li>Set the depth and Generate bodies, then export a 3MF.</li>
+    </ol>
+    <div class="welcome-example">
+      <button type="button" class="example-btn" id="welcomeExample">▶ Load example</button>
+      <p class="hint">A slab with a two-colour pocketed inlay, so you can try every step straight away.</p>
+    </div>
+    <label class="toggle"><input type="checkbox" id="welcomeDismiss"> Do not show this again</label>
+    <p class="hint">New here? <button type="button" class="link-button" id="welcomeHelp">Learn more</button></p>
   </div>
 </dialog>`;
 
@@ -1498,6 +1519,48 @@ closeThenOpen('privacy', 'privacyToFeedback', 'feedback');
 get<HTMLButtonElement>('closeHelp').addEventListener('click', () => get<HTMLDialogElement>('help').close());
 get<HTMLButtonElement>('closePrivacy').addEventListener('click', () => get<HTMLDialogElement>('privacy').close());
 get<HTMLButtonElement>('closeFeedback').addEventListener('click', () => get<HTMLDialogElement>('feedback').close());
+get<HTMLButtonElement>('closeWelcome').addEventListener('click', () => get<HTMLDialogElement>('welcome').close());
+
+/* ---------- welcome dialog (first run) ---------- */
+
+/**
+ * Persistent opt-out of the welcome dialog. The only localStorage key the app
+ * writes, and only when the user ticks "Do not show this again" and closes it
+ * (spec 0021 AC4 pins the no-interaction path to zero writes).
+ */
+const WELCOME_KEY = 'welcomeDismissed';
+
+/** True when the visitor asked not to see the welcome again; false if storage is blocked. */
+function welcomeAlreadyDismissed(): boolean {
+  try {
+    return localStorage.getItem(WELCOME_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+// Esc and the ✕ both end as a `close` event; the checkbox alone decides persistence.
+get<HTMLDialogElement>('welcome').addEventListener('close', () => {
+  if (!get<HTMLInputElement>('welcomeDismiss').checked) return;
+  try {
+    localStorage.setItem(WELCOME_KEY, '1');
+  } catch {
+    // Storage blocked (private mode, disabled site data): the welcome simply returns.
+  }
+});
+
+get<HTMLButtonElement>('welcomeExample').addEventListener('click', () => {
+  get<HTMLDialogElement>('welcome').close();
+  void loadExample();
+});
+
+get<HTMLButtonElement>('welcomeHelp').addEventListener('click', () => {
+  get<HTMLDialogElement>('welcome').close();
+  // The welcome button is hidden once closed, so focus returns to the footer Help.
+  openDialog('help', get('openHelp'));
+});
+
+if (!welcomeAlreadyDismissed()) get<HTMLDialogElement>('welcome').showModal();
 
 // "Load example" links inside Help and the How-to-use block.
 for (const buttonId of ['howToExample', 'helpExample']) {
@@ -1508,7 +1571,7 @@ for (const buttonId of ['howToExample', 'helpExample']) {
 }
 
 // Close dialogs on backdrop click.
-for (const id of ['help', 'privacy', 'feedback']) {
+for (const id of ['help', 'privacy', 'feedback', 'welcome']) {
   get<HTMLDialogElement>(id).addEventListener('click', (e) => {
     if (e.target === e.currentTarget) (e.currentTarget as HTMLDialogElement).close();
   });
