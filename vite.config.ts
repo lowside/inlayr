@@ -1,7 +1,21 @@
 import { defineConfig, type Plugin } from 'vitest/config';
 import { createHash } from 'crypto';
+import { execSync } from 'child_process';
 import { readFileSync, writeFileSync } from 'fs';
 import { join } from 'path';
+
+/** Read package version from package.json. */
+const pkg = JSON.parse(readFileSync(join(process.cwd(), 'package.json'), 'utf8')) as { version: string };
+
+/** Short git SHA for the version string; falls back gracefully in Cloudflare Pages and dev. */
+function getGitSha(): string {
+  if (process.env['CF_PAGES_COMMIT_SHA']) return process.env['CF_PAGES_COMMIT_SHA'].slice(0, 7);
+  try {
+    return execSync('git rev-parse --short HEAD', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return 'dev';
+  }
+}
 
 /** SHA-256 hash of the textContent of a <style> element, in CSP hash format. */
 function cspStyleHash(text: string): string {
@@ -44,16 +58,22 @@ function cfPagesHeadersPlugin(): Plugin {
       const cfConnect = analyticsToken
         ? ' https://cloudflareinsights.com'
         : '';
+      const turnstileKey = process.env['VITE_TURNSTILE_SITE_KEY'];
+      const tsScript = turnstileKey ? ' https://challenges.cloudflare.com' : '';
+      const tsFrameSrc = turnstileKey
+        ? `frame-src 'self' https://challenges.cloudflare.com`
+        : `frame-src 'none'`;
 
       const styleHashes = svgStyleHashes().join(' ');
       const csp = [
         "default-src 'self'",
-        `script-src 'self' 'wasm-unsafe-eval'${cfScript}`,
+        `script-src 'self' 'wasm-unsafe-eval'${cfScript}${tsScript}`,
         `style-src 'self'${styleHashes ? ' ' + styleHashes : ''}`,
         "img-src 'self' data: blob:",
         "font-src 'self'",
         `connect-src 'self'${cfConnect}`,
         "object-src 'none'",
+        tsFrameSrc,
         "frame-ancestors 'none'",
       ].join('; ');
 
@@ -103,6 +123,14 @@ export default defineConfig({
     // in the Content-Security-Policy. Modern browsers (all beta targets) support
     // modulepreload natively.
     modulePreload: { polyfill: false },
+  },
+  define: {
+    // Injected at build time; declared as `declare const` in main.ts.
+    __APP_VERSION__: JSON.stringify(pkg.version),
+    __GIT_SHA__: JSON.stringify(getGitSha()),
+    __BUILD_DATE__: JSON.stringify(new Date().toISOString().slice(0, 10)),
+    // Set VITE_SHOW_SOURCE_LINK=true in Cloudflare Pages env when the repo goes public (AGPL §13).
+    SHOW_SOURCE_LINK: process.env['VITE_SHOW_SOURCE_LINK'] === 'true',
   },
   plugins: [cfPagesHeadersPlugin(), cfAnalyticsPlugin()],
   // The default run is the pure unit suite; browser specs live in test/e2e and
