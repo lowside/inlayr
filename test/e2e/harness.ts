@@ -12,6 +12,7 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { buildDefines } from '../../vite.define';
 
 export interface Harness {
   page: Page;
@@ -33,6 +34,9 @@ export async function startHarness(): Promise<Harness> {
     root: process.cwd(),
     server: { host: '127.0.0.1', port: 0 },
     assetsInclude: ['**/*.wasm'],
+    // The production config declares these; without them the app throws on the
+    // first `__APP_VERSION__` read and nothing renders.
+    define: buildDefines(),
   });
   await server.listen();
   const address = server.httpServer!.address();
