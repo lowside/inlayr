@@ -27,6 +27,56 @@ Releases are fast-forward-only from `staging` to `main` (the release workflow
 bumps the version on `staging` and opens a `staging -> main` PR; merging that PR
 deploys to production). CI runs on both branches and on PRs targeting either.
 
+## Release GitHub App (one-time setup)
+
+The Release workflow (`.github/workflows/release.yml`) does not use
+`GITHUB_TOKEN`. It authenticates as a dedicated GitHub App, for two reasons:
+
+- `staging` is protected by a ruleset, and the app is that ruleset's only bypass
+  actor, so the version-bump commit and tag can be pushed straight to `staging`.
+- A PR opened with `GITHUB_TOKEN` does not trigger workflows, so the
+  `staging -> main` release PR would never get the `test` and `e2e` checks that
+  `main` requires. A PR opened with the app's token does.
+
+The commit is authored by the app's bot user (`<app-slug>[bot]`). Commit and tag
+are pushed with `git push --atomic`, so if the branch push is rejected the tag
+is not created either.
+
+1. **Create the app.** GitHub → Settings → Developer settings → GitHub Apps →
+   New GitHub App (create it under the account that owns `lowside/inlayr`).
+   - Name: anything unique, e.g. `inlayr-release`. Homepage URL: the repo URL.
+   - Webhook: untick **Active** (no webhook URL or secret).
+   - Repository permissions: **Contents** read and write, **Pull requests**
+     read and write. Metadata read-only is added automatically. Nothing else.
+   - Where can this app be installed: **Only on this account**.
+2. **Generate a private key.** On the app's page → Private keys → Generate a
+   private key. A `.pem` file downloads; keep it only until step 4.
+3. **Install the app on this repo only.** App page → Install App → the owner
+   account → **Only select repositories** → `lowside/inlayr`.
+4. **Set the variable and secret** in `lowside/inlayr` → Settings → Secrets and
+   variables → Actions:
+   - Variable `RELEASE_APP_CLIENT_ID`: the app's **Client ID** (on the app's
+     General page; it starts with `Iv`). This is not the numeric App ID shown
+     beside it: the workflow passes it to `actions/create-github-app-token`'s
+     `client-id` input.
+   - Secret `RELEASE_APP_PRIVATE_KEY`: the full contents of the `.pem` file,
+     including the `BEGIN`/`END` lines. Then delete the local `.pem`.
+5. **Add a ruleset on `staging`.** Repo → Settings → Rules → Rulesets → New
+   branch ruleset:
+   - Enforcement status: **Active**. Target branches: include `staging`.
+   - Bypass list: add the release app, mode **Always allow**. The UI picks the
+     app by name. Through the REST API the bypass actor is
+     `{"actor_type": "Integration", "actor_id": <numeric App ID>}`: the
+     numeric App ID, not the Client ID used in step 4.
+   - Rules: **Require status checks to pass** with `test` and `e2e` (the
+     `ci.yml` job names); also **Block force pushes** and **Restrict
+     deletions**. Add **Require a pull request before merging** if feature work
+     should only reach `staging` through PRs; the app bypasses it either way.
+
+To check the setup, run the Release workflow and confirm that the `release:`
+commit on `staging` is authored by `<app-slug>[bot]` and that the
+`staging -> main` PR starts the `test` and `e2e` checks.
+
 ## Creating the Worker
 
 1. Dashboard -> **Workers & Pages** -> **Create application**.

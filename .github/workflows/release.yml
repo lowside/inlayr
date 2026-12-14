@@ -20,9 +20,13 @@ on:
         required: false
         default: false
 
+# Every write in this job (the push to `staging`, the PR, the Release) uses the
+# release GitHub App's installation token, not GITHUB_TOKEN: the app is on the
+# `staging` ruleset's bypass list, and a PR opened by GITHUB_TOKEN would not
+# trigger the CI checks `main` requires. GITHUB_TOKEN only needs to read.
+# One-time setup: docs/deploy.md ("Release GitHub App").
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 concurrency:
   group: release
@@ -32,10 +36,22 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
+      - name: Generate release app token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # checkout persists the app token in the git config, so the push below
+      # authenticates as the app.
       - uses: actions/checkout@v4
         with:
           ref: staging
           fetch-depth: 0
+          token: ${{ steps.app-token.outputs.token }}
 
       - uses: actions/setup-node@v4
         with:
@@ -43,9 +59,14 @@ jobs:
           cache: npm
 
       - name: Configure git identity
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
         run: |
-          git config user.name 'github-actions[bot]'
-          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          # Commit as the app's bot user: <id>+<slug>[bot]@users.noreply.github.com
+          USER_ID="$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)"
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${USER_ID}+${APP_SLUG}[bot]@users.noreply.github.com"
 
       - name: Bump version
         id: bump
@@ -66,12 +87,13 @@ jobs:
           git add package.json package-lock.json
           git commit -m "release: v$NEW"
           git tag "$TAG"
-          git push origin HEAD:staging
-          git push origin "$TAG"
+          # Atomic: if the ruleset rejects the branch update, the tag is not
+          # pushed either, so a failed run leaves no stray tag behind.
+          git push --atomic origin HEAD:staging "refs/tags/$TAG"
 
       - name: Open staging -> main PR
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           TAG: ${{ steps.bump.outputs.tag }}
         run: |
           gh pr create \
@@ -82,7 +104,7 @@ jobs:
 
       - name: Create GitHub Release
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
           TAG: ${{ steps.bump.outputs.tag }}
         run: |
           PRERELEASE_FLAG=${{ inputs.prerelease == 'true' && '--prerelease' || '' }}
