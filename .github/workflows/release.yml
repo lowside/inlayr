@@ -1,9 +1,11 @@
 name: Release
 
-# Cut a release: bump the app version, tag it, and fast-forward `release` to
-# it. Workers Builds then deploys `release` to production (inlayr3d.com).
+# Cut a release from `staging`: bump the app version, tag it, and open a PR
+# staging -> main. Merging that PR deploys to production (Workers Builds watches
+# `main`; inlayr3d.com).
 #
-# Branch model: `main` is latest, `release` is production. See docs/deploy.md.
+# Branch model: `main` is production (protected, merge-only), `staging` is the
+# integration branch every PR targets. See docs/deploy.md.
 
 on:
   workflow_dispatch:
@@ -20,6 +22,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 concurrency:
   group: release
@@ -31,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: main
+          ref: staging
           fetch-depth: 0
 
       - uses: actions/setup-node@v4
@@ -55,7 +58,7 @@ jobs:
           echo "new=$NEW" >> "$GITHUB_OUTPUT"
           echo "tag=v$NEW" >> "$GITHUB_OUTPUT"
 
-      - name: Commit, tag, and push
+      - name: Commit, tag, and push to staging
         env:
           NEW: ${{ steps.bump.outputs.new }}
           TAG: ${{ steps.bump.outputs.tag }}
@@ -63,10 +66,19 @@ jobs:
           git add package.json package-lock.json
           git commit -m "release: v$NEW"
           git tag "$TAG"
-          git push origin main
-          # Fast-forward release to the new main tip; Workers Builds deploys it.
-          git push origin main:release
+          git push origin staging
           git push origin "$TAG"
+
+      - name: Open staging -> main PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.bump.outputs.tag }}
+        run: |
+          gh pr create \
+            --base main \
+            --head staging \
+            --title "Release $TAG" \
+            --body "Fast-forward \`main\` to \`staging\` at $TAG. Merging deploys to production (inlayr3d.com)."
 
       - name: Create GitHub Release
         env:
@@ -76,6 +88,6 @@ jobs:
           PRERELEASE_FLAG=${{ inputs.prerelease == 'true' && '--prerelease' || '' }}
           gh release create "$TAG" \
             --generate-notes \
-            --target main \
+            --target staging \
             $PRERELEASE_FLAG \
             --title "$TAG"

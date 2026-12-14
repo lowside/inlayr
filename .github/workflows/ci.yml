@@ -2,9 +2,9 @@ name: Test & Build
 
 on:
   push:
-    branches: [main, release]
+    branches: [main, staging]
   pull_request:
-    branches: [main, release]
+    branches: [main, staging]
 
 # A newer run on the same ref supersedes an in-flight one.
 concurrency:

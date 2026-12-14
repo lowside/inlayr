@@ -10,21 +10,22 @@ Deployment uses **Workers Builds**, not Pages.
 > gone, so an old Pages project would deploy the bundle without a feedback
 > endpoint until it is retargeted. Deploy one project (Workers), not both.
 
-## Branch model: `main` is latest, `release` is production
+## Branch model: `main` is production, `staging` is integration
 
 Workers Builds has exactly one production branch; only that branch runs the
 Deploy command and serves the production custom domain. Every other branch
-(including `main`) builds a Preview instead.
+(including `staging`) builds a Preview instead.
 
-- **`main`** — the latest integrated work. Pushing to it produces a Preview,
-  never a production deploy.
-- **`release`** — the production branch. Set this in the Worker's
-  Builds → Production branch setting. Merging or pushing to `release` deploys
-  to production (`inlayr3d.com`).
+- **`main`** — production. Protected in GitHub (require pull requests); the only
+  thing that merges into it is a `staging` release PR. Set this in the Worker's
+  Builds → Production branch setting.
+- **`staging`** — the integration branch every feature PR targets. Pushing to it
+  (or opening a PR against it) produces a Preview, which the custom-domain
+  preview hostname serves at `staging.test.inlayr3d.com`.
 
-Releases are fast-forward-only from `main` (`git push origin main:release` after
-CI is green), so production is always a known-good `main` commit. CI runs on
-both branches and on PRs targeting either.
+Releases are fast-forward-only from `staging` to `main` (the release workflow
+bumps the version on `staging` and opens a `staging -> main` PR; merging that PR
+deploys to production). CI runs on both branches and on PRs targeting either.
 
 ## Creating the Worker
 
