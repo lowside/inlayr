@@ -27,8 +27,12 @@ describe('example loader', () => {
     await page.locator('#loadExample').click();
     await waitStatus('Example loaded');
 
-    // Button hides once a model is loaded.
-    await page.waitForSelector('#loadExample[hidden]', { timeout: 10_000 });
+    // Button hides once a model is loaded (waitForSelector defaults to "visible").
+    await page.waitForFunction(
+      () => (document.getElementById('loadExample') as HTMLButtonElement).hidden,
+      undefined,
+      { timeout: 10_000 },
+    );
   });
 
   it('loads a model, picks the top face, and loads artwork', async () => {

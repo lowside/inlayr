@@ -40,42 +40,76 @@ import { download, wireExportButtons } from './export';
 import type { TransformHandles } from './viewport';
 import './style.css';
 
+/**
+ * Renders the full-page runtime-problem panel shared by the startup feature
+ * check, WebGL context loss and WASM init failure.
+ *
+ * No inline event handlers or style attributes: the page CSP has neither
+ * `unsafe-inline` nor `unsafe-hashes`, so both would be blocked.
+ */
+function renderSupportPanel(title: string, detail: string, diagnostics: string): void {
+  document.body.innerHTML = `
+<div id="support-panel" role="alert">
+  <svg class="sp-mark" width="56" height="56" viewBox="0 0 120 120" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><rect width="120" height="120" rx="40" fill="#18191C"/><polygon points="60,18 102,96 18,96" fill="#B8F200" opacity=".15"/><text x="60" y="88" text-anchor="middle" font-size="56" fill="#B8F200">⚠</text></svg>
+  <h1>${title}</h1>
+  <p class="sp-detail">${detail}</p>
+  <details class="sp-details"><summary>Diagnostics</summary>
+    <pre id="supportDiagnostics">${diagnostics}</pre>
+    <button type="button" id="supportCopy" class="sp-secondary">Copy diagnostics</button>
+  </details>
+  <button type="button" id="supportRetry" class="sp-primary">Retry</button>
+</div>`;
+  getById('supportCopy').addEventListener('click', () => {
+    void navigator.clipboard?.writeText(getById('supportDiagnostics').textContent ?? '');
+  });
+  getById('supportRetry').addEventListener('click', () => location.reload());
+}
+
+/** Minimal id lookup for the pre-app panels, which render before `get` exists. */
+function getById(id: string): HTMLElement {
+  const node = document.getElementById(id);
+  if (!node) throw new Error(`Missing element #${id}`);
+  return node;
+}
+
 /* ---- browser support panel (Commit 4) ---- */
 (function checkBrowserSupport() {
   const env = readBrowserEnv();
   const result = checkFeatures(env);
-  if (!result.ok) {
-    document.body.innerHTML = `
-<div id="unsupported" style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;padding:2rem;text-align:center;background:#111215;color:#e9eef6;font-family:system-ui,sans-serif;gap:1rem">
-  <svg width="56" height="56" viewBox="0 0 120 120" xmlns="http://www.w3.org/2000/svg"><rect width="120" height="120" rx="40" fill="#18191C"/><polygon points="60,18 102,96 18,96" fill="#B8F200" opacity=".15"/><text x="60" y="88" text-anchor="middle" font-size="56" fill="#B8F200">⚠</text></svg>
-  <h1 style="font-size:1.4rem;margin:0">Your browser can't run inlayr</h1>
-  <p style="color:#9fb0c6;max-width:420px;margin:0">inlayr needs <strong style="color:#e9eef6">${result.missing.join(', ')}</strong>. Please open it in a current version of Chrome, Edge, Firefox, or Safari on a desktop computer.</p>
-  <details style="text-align:left;max-width:420px;width:100%"><summary style="cursor:pointer;color:#9fb0c6;font-size:.85rem">Diagnostics</summary>
-  <pre id="diagBlock" style="font-size:.78rem;background:#1a1d22;padding:12px;border-radius:4px;overflow:auto;color:#b0bfcf;margin:8px 0">${[
-    `WebAssembly: ${env.hasWasm}`,
-    `WebGL2: ${env.hasWebGL2}`,
-    `Fetch: ${env.hasFetch}`,
-    `User agent: ${navigator.userAgent}`,
-  ].join('\n')}</pre>
-  <button onclick="navigator.clipboard?.writeText(document.getElementById('diagBlock').textContent??'')" style="font:inherit;padding:6px 12px;border-radius:4px;border:1px solid #545B66;background:#3E444D;color:#e9eef6;cursor:pointer;font-size:.82rem">Copy diagnostics</button>
-  </details>
-  <button onclick="location.reload()" style="font:inherit;padding:9px 20px;border-radius:4px;border:0;background:#B8F200;color:#111215;font-weight:600;cursor:pointer;margin-top:.5rem">Retry</button>
-</div>`;
-    throw new Error('Browser not supported');
-  }
+  if (result.ok) return;
+  renderSupportPanel(
+    'Your browser cannot run inlayr',
+    `inlayr needs <strong>${result.missing.join(', ')}</strong>. Open it in a current version of Chrome, Edge, Firefox, or Safari on a desktop computer.`,
+    [
+      `WebAssembly: ${env.hasWasm}`,
+      `WebGL2: ${env.hasWebGL2}`,
+      `Fetch: ${env.hasFetch}`,
+      `User agent: ${navigator.userAgent}`,
+    ].join('\n'),
+  );
+  throw new Error('Browser not supported');
 })();
 
 /* ---- small viewport notice (Commit 4) ---- */
 (function checkViewport() {
   const narrow = window.innerWidth < 1000;
   const coarse = window.matchMedia('(pointer: coarse)').matches;
-  if ((narrow || coarse) && !sessionStorage.getItem('vpNoticeShown')) {
-    const bar = document.createElement('div');
-    bar.id = 'viewport-notice';
-    bar.setAttribute('role', 'alert');
-    bar.innerHTML = `<span>inlayr works best on a desktop-sized screen.</span><button type="button" aria-label="Dismiss" onclick="sessionStorage.setItem('vpNoticeShown','1');this.parentElement.remove()">✕</button>`;
-    document.body.prepend(bar);
-  }
+  if ((!narrow && !coarse) || sessionStorage.getItem('vpNoticeShown')) return;
+  const bar = document.createElement('div');
+  bar.id = 'viewport-notice';
+  bar.setAttribute('role', 'alert');
+  const text = document.createElement('span');
+  text.textContent = 'inlayr works best on a desktop-sized screen.';
+  const dismiss = document.createElement('button');
+  dismiss.type = 'button';
+  dismiss.setAttribute('aria-label', 'Dismiss');
+  dismiss.textContent = '✕';
+  dismiss.addEventListener('click', () => {
+    sessionStorage.setItem('vpNoticeShown', '1');
+    bar.remove();
+  });
+  bar.append(text, dismiss);
+  document.body.prepend(bar);
 })();
 
 /* ---- version string (Commit 2) ---- */
@@ -97,7 +131,7 @@ root.innerHTML = `
       <summary>How to use</summary>
       <p>Click a flat face to add it, then load artwork. Drag inside the artwork's bounding box to move it; drag the background outside the box to orbit. Squares scale, the centre dot moves and the ring rotates. Hold Shift to constrain movement or snap rotation to 15°; hold Alt on an edge square to stretch that axis alone. Arrow keys nudge (⇧ = 1 mm), R resets, 0–9 toggle groups, ⌘/Ctrl+Z undoes. Press and hold on overlapping artwork to choose which group you move.</p>
       <p class="hint">If you traced artwork with <strong>vectorizer.ai</strong>, disable its <em>Fill gaps</em> option before exporting. Fill gaps can produce overlapping regions between adjacent colour groups, which causes incorrect colour blending in the preview and wrong bodies on export.</p>
-      <button type="button" class="example-btn-inline" onclick="document.getElementById('loadExample').click()">▶ Load example model and artwork</button>
+      <button type="button" class="example-btn-inline" id="howToExample">▶ Load example model and artwork</button>
     </details>
     <div class="toolbar history">
       <button id="undo" type="button" title="Undo (⌘/Ctrl+Z)" disabled>Undo</button>
@@ -197,7 +231,7 @@ root.innerHTML = `
     <section>
       <h3>Quick start</h3>
       <ol>
-        <li><strong>Load a model</strong> — click "Choose file" next to Model and pick an STL or 3MF, or click <em>Load example</em> to try a sample. <button type="button" class="example-btn-inline" onclick="document.getElementById('closeHelp').click();document.getElementById('loadExample').click()">▶ Load example</button></li>
+        <li><strong>Load a model</strong> — click "Choose file" next to Model and pick an STL or 3MF, or click <em>Load example</em> to try a sample. <button type="button" class="example-btn-inline" id="helpExample">▶ Load example</button></li>
         <li><strong>Click a flat face</strong> on the 3D model to add it. Spin the view by dragging the background.</li>
         <li><strong>Load artwork</strong> — pick an SVG file for the active face, or type text in the Add text section.</li>
         <li><strong>Place and size</strong> the artwork using the handles on screen, the arrow keys, or the X/Y/Rotation/Scale/Depth fields. Depth (mm) controls how deep the inlay cuts or how proud it stands: negative = inward pocket, positive = proud of surface.</li>
@@ -246,8 +280,8 @@ root.innerHTML = `
       </table>
     </section>
     <section class="dialog-footer-links">
-      <button type="button" onclick="document.getElementById('help').close();document.getElementById('openFeedback').click()">Send feedback</button>
-      <button type="button" onclick="document.getElementById('help').close();document.getElementById('openPrivacy').click()">Privacy</button>
+      <button type="button" id="helpToFeedback">Send feedback</button>
+      <button type="button" id="helpToPrivacy">Privacy</button>
     </section>
   </div>
 </dialog>
@@ -272,7 +306,7 @@ root.innerHTML = `
       <dt>Feedback</dt>
       <dd>If you use the Send feedback form, your message, category, and any diagnostics you choose to include are sent to the site operator. The diagnostics contain your browser version, viewport size, and a summary of what model and artwork you have loaded — never the files themselves.</dd>
     </dl>
-    <p class="hint">Questions? Use the <button type="button" onclick="document.getElementById('privacy').close();document.getElementById('openFeedback').click()" style="all:unset;cursor:pointer;color:#B8F200;text-decoration:underline">feedback form</button>.</p>
+    <p class="hint">Questions? Use the <button type="button" class="link-button" id="privacyToFeedback">feedback form</button>.</p>
   </div>
 </dialog>
 <dialog id="feedback" aria-modal="true" aria-label="Send feedback">
@@ -299,7 +333,7 @@ root.innerHTML = `
         <input type="checkbox" id="feedbackDiag" checked> Include diagnostics
         <span class="hint">(browser, viewport, version, model summary — no file contents)</span>
       </label>
-      <input type="text" name="website" id="feedbackHoneypot" autocomplete="off" tabindex="-1" aria-hidden="true" style="display:none">
+      <input type="text" name="website" id="feedbackHoneypot" autocomplete="off" tabindex="-1" aria-hidden="true" class="honeypot">
       <div id="turnstileWidget"></div>
       <div class="feedback-actions">
         <button type="submit" id="feedbackSubmit">Send feedback</button>
@@ -1431,12 +1465,47 @@ function openDialog(id: string, trigger?: HTMLElement): void {
   dialog.addEventListener('close', () => { trigger?.focus(); }, { once: true });
 }
 
-get<HTMLButtonElement>('openHelp').addEventListener('click', (e) => openDialog('help', e.currentTarget as HTMLElement));
-get<HTMLButtonElement>('openPrivacy').addEventListener('click', (e) => openDialog('privacy', e.currentTarget as HTMLElement));
-get<HTMLButtonElement>('openFeedback').addEventListener('click', (e) => { openDialog('feedback', e.currentTarget as HTMLElement); resetFeedbackForm(); });
+/** Click handlers for every dialog trigger; the footer, Help body and Privacy body all cross-link. */
+const dialogTriggers: [string, string][] = [
+  ['openHelp', 'help'],
+  ['openPrivacy', 'privacy'],
+  ['openFeedback', 'feedback'],
+];
+
+function wireDialogOpener(buttonId: string, dialogId: string, before?: () => void): void {
+  get<HTMLButtonElement>(buttonId).addEventListener('click', (event) => {
+    before?.();
+    openDialog(dialogId, event.currentTarget as HTMLElement);
+  });
+}
+
+for (const [buttonId, dialogId] of dialogTriggers) {
+  wireDialogOpener(buttonId, dialogId, dialogId === 'feedback' ? resetFeedbackForm : undefined);
+}
+
+// Cross-links: close the open dialog, then open the linked one.
+function closeThenOpen(sourceDialog: string, buttonId: string, targetDialog: string): void {
+  get<HTMLButtonElement>(buttonId).addEventListener('click', (event) => {
+    const target = event.currentTarget as HTMLElement;
+    get<HTMLDialogElement>(sourceDialog).close();
+    openDialog(targetDialog, target);
+  });
+}
+closeThenOpen('help', 'helpToPrivacy', 'privacy');
+closeThenOpen('help', 'helpToFeedback', 'feedback');
+closeThenOpen('privacy', 'privacyToFeedback', 'feedback');
+
 get<HTMLButtonElement>('closeHelp').addEventListener('click', () => get<HTMLDialogElement>('help').close());
 get<HTMLButtonElement>('closePrivacy').addEventListener('click', () => get<HTMLDialogElement>('privacy').close());
 get<HTMLButtonElement>('closeFeedback').addEventListener('click', () => get<HTMLDialogElement>('feedback').close());
+
+// "Load example" links inside Help and the How-to-use block.
+for (const buttonId of ['howToExample', 'helpExample']) {
+  get<HTMLButtonElement>(buttonId).addEventListener('click', () => {
+    if (get<HTMLDialogElement>('help').open) get<HTMLDialogElement>('help').close();
+    get<HTMLButtonElement>('loadExample').click();
+  });
+}
 
 // Close dialogs on backdrop click.
 for (const id of ['help', 'privacy', 'feedback']) {
@@ -1974,31 +2043,22 @@ syncExportButtons();
 
 /* ---- WebGL context loss + WASM init failure (Commit 4) ---- */
 function showRuntimeSupportPanel(reason: string): void {
-  const diag = [
-    `Reason: ${reason}`,
-    `Version: ${appVersion}`,
-    `User agent: ${navigator.userAgent}`,
-  ].join('\n');
-  document.body.innerHTML = `
-<div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;padding:2rem;text-align:center;background:#111215;color:#e9eef6;font-family:system-ui,sans-serif;gap:1rem">
-  <h1 style="font-size:1.4rem;margin:0">Something went wrong</h1>
-  <p style="color:#9fb0c6;max-width:420px;margin:0">${reason}. Try reloading, or open inlayr in a current version of Chrome, Edge, Firefox, or Safari.</p>
-  <pre id="rtDiag" style="font-size:.78rem;background:#1a1d22;padding:12px;border-radius:4px;overflow:auto;color:#b0bfcf;text-align:left;max-width:420px;width:100%">${diag}</pre>
-  <button onclick="navigator.clipboard?.writeText(document.getElementById('rtDiag')?.textContent??'')" style="font:inherit;padding:6px 12px;border-radius:4px;border:1px solid #545B66;background:#3E444D;color:#e9eef6;cursor:pointer;font-size:.82rem">Copy diagnostics</button>
-  <button onclick="location.reload()" style="font:inherit;padding:9px 20px;border-radius:4px;border:0;background:#B8F200;color:#111215;font-weight:600;cursor:pointer">Reload</button>
-</div>`;
+  renderSupportPanel(
+    'Something went wrong',
+    `${reason}. Reload to try again, or open inlayr in a current version of Chrome, Edge, Firefox, or Safari.`,
+    [`Reason: ${reason}`, `Version: ${appVersion}`, `User agent: ${navigator.userAgent}`].join('\n'),
+  );
 }
 
 // Catch WebGL context loss.
-get('view').addEventListener('webglcontextlost', (e) => {
-  e.preventDefault();
+get('view').addEventListener('webglcontextlost', (event) => {
+  event.preventDefault();
   showRuntimeSupportPanel('The WebGL context was lost');
 });
 
 // Catch WASM init failure.
 kernelReady.catch((err: unknown) => {
-  const msg = err instanceof Error ? err.message : String(err);
-  showRuntimeSupportPanel(`3D engine failed to initialise: ${msg}`);
+  showRuntimeSupportPanel(`the 3D engine failed to initialise: ${err instanceof Error ? err.message : String(err)}`);
 });
 
 /**

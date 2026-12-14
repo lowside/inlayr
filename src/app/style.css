@@ -176,7 +176,11 @@ button:disabled:hover{background:var(--cube-left)}
 #viewport-notice button{all:unset;cursor:pointer;font-size:1rem;line-height:1;color:#ffd479;margin-left:auto;padding:0 4px}
 
 /* ---- Dialogs (Commits 3, 5, 6) ---- */
-dialog{padding:0;border:1px solid var(--cube-top);border-radius:8px;background:var(--cube-left);color:#e9eef6;font-family:inherit;width:min(640px,95vw);max-height:90vh;overflow:hidden;display:flex;flex-direction:column}
+/* `display:flex` must not apply to a closed dialog: it overrides the UA
+   `dialog:not([open]){display:none}` and the invisible dialog then swallows
+   every click over the canvas. */
+dialog[open]{padding:0;border:1px solid var(--cube-top);border-radius:8px;background:var(--cube-left);color:#e9eef6;font-family:inherit;width:min(640px,95vw);max-height:90vh;overflow:hidden;display:flex;flex-direction:column}
+dialog{border:0;padding:0;background:transparent}
 dialog::backdrop{background:#0009}
 .dialog-header{display:flex;align-items:center;justify-content:space-between;padding:14px 18px 10px;border-bottom:1px solid var(--cube-right);flex-shrink:0}
 .dialog-header h2{margin:0;font-size:1rem;font-weight:600}
@@ -215,3 +219,22 @@ dialog::backdrop{background:#0009}
 #feedbackCopy:hover{background:var(--cube-left)}
 #feedbackStatus{font-size:.82rem;color:#9fb0c6;min-height:1.2em;margin:0}
 #turnstileWidget{min-height:0}
+
+/* ---- Support panel (Commit 4): full-page when an API is missing or fails ---- */
+#support-panel{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1rem;height:100vh;padding:2rem;text-align:center;background:var(--surface-bg);color:#e9eef6}
+#support-panel h1{font-size:1.4rem;margin:0}
+#support-panel .sp-detail{max-width:420px;color:#9fb0c6;margin:0}
+#support-panel .sp-details{max-width:420px;width:100%;text-align:left}
+#support-panel .sp-details summary{color:#9fb0c6;font-size:.85rem;cursor:pointer}
+#support-panel pre{font-size:.78rem;background:#1a1d22;padding:12px;border-radius:4px;overflow:auto;color:#b0bfcf;margin:8px 0}
+#support-panel .sp-primary,#support-panel .sp-secondary{font:inherit;border-radius:4px;cursor:pointer;padding:9px 20px}
+#support-panel .sp-primary{border:0;background:var(--accent);color:#111215;font-weight:600}
+#support-panel .sp-primary:hover{background:#d4ff33}
+#support-panel .sp-secondary{font-size:.82rem;padding:6px 12px;border:1px solid var(--cube-top);background:var(--cube-left);color:#e9eef6}
+
+/* Honeypot input: hidden from view and assistive tech, still submitted. */
+.honeypot{display:none}
+
+/* An inline action that reads as a link inside prose. */
+.link-button{all:unset;cursor:pointer;color:var(--accent);text-decoration:underline;font:inherit}
+.link-button:hover{color:#d4ff33}
