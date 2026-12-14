@@ -20,6 +20,7 @@ Primary mark (raster concept sheet):
 | `logo-mark.svg` | 120×120 | Standalone cube mark — headers, avatars, anything ≥ 32px |
 | `favicon-16.svg` | 120×120 (renders 16×16) | Optical browser favicon: widened stem-to-dot gap and brighter lime so the "i" stays legible at 16px |
 | `logo-lockup.svg` | 360×120 | Mark + lowercase "inlayr" wordmark, auto light/dark via `--inlayr-text` and `prefers-color-scheme` |
+| `public/examples/inlayr-lockup.svg` | 350×120 | Lockup grouped for the SVG importer (one `<g>` per fill); the built-in example |
 | `app-icon.svg` | 180×180 | Rounded-square app icon (`rx="40"`) on a `#18191C` charcoal container |
 
 Public assets served at the site root (in `public/`): `favicon-16.svg`,
@@ -29,6 +30,22 @@ Public assets served at the site root (in `public/`): `favicon-16.svg`,
 
 Source-only SVGs (bundled, not root-served) remain in `src/assets/images/`:
 `app-icon.svg`, `logo-lockup.svg`, `logo-lockup_pure_vector.svg`.
+
+### Example artwork
+
+`public/examples/inlayr-lockup.svg` is the lockup built for the app's own SVG
+importer, and doubles as the reference for how to group a file for it:
+
+- One `<g>` per fill colour, with the **literal** `fill` on the group. The
+  importer takes each innermost `<g>` as one app group and reads the colour its
+  shapes inherit, so a group per colour arrives as a group per colour.
+- The wordmark is a single compound path with `fill-rule="evenodd"`, keeping the
+  counter of the "a" a real hole.
+- No `<style>`, `class=`, `var(--…)` or `prefers-color-scheme`: an imported
+  document gets none of the app shell's custom properties, so a themed fill
+  would arrive as a fallback or as white. The wordmark uses `#18191C`, the
+  light-surface value, which reads on the light-grey preview surface; geometry is
+  identical to `logo-lockup_pure_vector.svg`.
 
 ## Color tokens
 

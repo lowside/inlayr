@@ -415,6 +415,42 @@ export function fitScale(objects: Artwork[], faceExtent: number): number {
   return (faceExtent * 0.9) / widest;
 }
 
+/**
+ * Scale that fits the given objects inside a rectangle, keeping a margin.
+ *
+ * `fitScale` measures the face as a radius, which suits artwork whose aspect
+ * ratio is close to the face's own; a wide drawing on a wide face is instead
+ * limited by the short side and lands at a fraction of its width. Passing the
+ * face's real extents fits each axis on its own terms.
+ */
+export function fitScaleInBox(
+  objects: Artwork[],
+  box: { width: number; height: number },
+  margin = 0.9,
+): number {
+  const { min, max } = artworkBounds(objects);
+  const width = max[0] - min[0], height = max[1] - min[1];
+  const scale = Math.min(
+    width > 0 ? (box.width * margin) / width : Infinity,
+    height > 0 ? (box.height * margin) / height : Infinity,
+  );
+  return Number.isFinite(scale) && scale > 0 ? scale : 1;
+}
+
+/** Bounds of a set of contours, which is how a face's extents are measured. */
+export function contoursBounds(contours: Vec2[][]): { min: Vec2; max: Vec2 } {
+  const min: Vec2 = [Infinity, Infinity], max: Vec2 = [-Infinity, -Infinity];
+  for (const ring of contours) {
+    for (const [x, y] of ring) {
+      if (x < min[0]) min[0] = x;
+      if (y < min[1]) min[1] = y;
+      if (x > max[0]) max[0] = x;
+      if (y > max[1]) max[1] = y;
+    }
+  }
+  return { min, max };
+}
+
 /** Radius of the selected face's contour extremes, in face-plane millimetres. */
 export function faceExtent(contours: Vec2[][]): number {
   let extent = 0;

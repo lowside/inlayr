@@ -13,13 +13,27 @@ A "Load example" button lives in the first-run **Welcome** dialog and an inline
 "▶ Load example" link in the **Help** dialog. The left control panel has no
 example trigger — it is not an empty-state fixture of the sidebar, so a returning
 user is not offered the demo beside their own model picker. Clicking either
-trigger fetches a bundled slab model (`/examples/slab.stl`, ~60×25×6 mm) and a
-two-colour SVG artwork (`/examples/artwork.svg`) from the same origin, then
+trigger fetches a bundled slab model (`/examples/slab.stl`, ~60×25×6 mm) and the
+inlayr logo lockup (`/examples/inlayr-lockup.svg`) from the same origin, then
 routes them through the identical code path as a user upload:
 
 1. `parseStl(buffer)` → `setSource(mesh, workspace)` to load the model.
 2. `findTopFaceTri(source)` → `pickFace(tri)` to auto-select the topmost flat face.
-3. `loadArtwork(face, svgText, 'artwork.svg', 'fill')` to place the two artwork groups.
+3. `loadArtwork(face, svgText, 'inlayr-lockup.svg', 'fill')` to place the six
+   artwork groups.
+4. `fitExampleToFace(face)` to size the lockup's bounding box to the face
+   (`importArtwork` fits the face's contour radius, which leaves a 2.9:1 lockup
+   at about half the slab's width).
+
+The artwork is the logo lockup grouped for the importer: one `<g>` per fill
+colour, carrying the literal fill, so each colour arrives as one app group
+(`cube-top`, `cube-left`, `cube-right`, `inlay-top`, `inlay-side`, `wordmark`).
+The wordmark is one compound path with `fill-rule="evenodd"`, so the counter of
+the "a" is a real hole, and it carries a literal `#18191C` fill rather than
+the source lockup's CSS class: an imported file cannot answer a
+`prefers-color-scheme` query, and `--inlayr-text` does not resolve outside the
+app shell's own stylesheet. Dark reads better than the light-mode `#F6F6F5`
+against the slab's `#aab5c4` preview surface.
 
 The welcome dialog closes on click and hands off to the loader (`#welcomeExample`);
 the Help dialog closes the same way (`#helpExample`). Both call the one
@@ -32,13 +46,20 @@ the Help dialog closes the same way (`#helpExample`). Both call the one
   use** block has no example link either.
 - **AC2** — After triggering the example, the status line contains "Example
   loaded", the `#modelLoaded` text shows the filename, and at least one face with
-  at least one group exists (`window.inlayr.faces()[0].groups.length > 0`).
+  at least one group exists (`window.inlayr.faces()[0].groups.length > 0`). The
+  example's face has six groups, one per lockup fill:
+  `['cube-top','cube-left','cube-right','inlay-top','inlay-side','wordmark']`.
 - **AC3** — `window.inlayr.handles()` is non-null after loading (artwork is placed
   and the preview is showing).
 - **AC4** — `harness.failures` is empty (no page errors or console errors).
 - **AC5** — The Welcome dialog shows `#welcomeExample` on a fresh visit; clicking
   it closes the dialog and loads the example without writing the dismissal flag.
 - **AC6** — The Help dialog contains the inline `#helpExample` trigger.
+- **AC7** — Each group carries its own literal fill as the group's colour, and
+  the wordmark is one object whose contours include the counter of the "a": the
+  example file has no CSS class, no `<style>`, and no `var(--…)` fill.
+- **AC8** — Every group imports at the default −0.5 mm depth and the artwork's
+  bounding box covers most of the face, so the lockup reads at a glance on load.
 
 ## Non-goals
 

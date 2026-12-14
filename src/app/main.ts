@@ -10,7 +10,7 @@ import { parseStl } from '../core/stl';
 import { parse3mf, mergeMeshes } from '../core/threemf';
 import { selectFace } from '../core/faces';
 import { edgeCounts, groupRisk, kernelReady, manifoldKernel, previewArtwork, solidFromMesh } from '../core/geometry';
-import type { StrokeMode } from '../core/svg-artwork';
+import type { Artwork, StrokeMode } from '../core/svg-artwork';
 import { parse as parseProject, serialize as serializeProject } from '../core/project';
 import { fileStem, safeStem } from '../core/file-name';
 import { BUNDLED_FONT_ID, fontIdOf, loadFont } from '../core/text';
@@ -20,8 +20,8 @@ import lockupRaw from '../assets/images/logo-lockup.svg?raw';
 import appIconUrl from '../assets/images/app-icon.svg?url';
 import type { Group, Placement } from '../core/groups';
 import {
-  copyFaceLayout, createGroup, defaultPlacement, deleteGroup, effectivePlacement, toLayerUnits,
-  directionOf, exportsGroup, flattenGroups, groupsAt, groupsByColor, localBounds,
+  contoursBounds, copyFaceLayout, createGroup, defaultPlacement, deleteGroup, effectivePlacement, toLayerUnits,
+  directionOf, exportsGroup, fitScaleInBox, flattenGroups, groupsAt, groupsByColor, localBounds,
   mergeGroups, pasteFaceLayout, placeContour, placedBounds,
 } from '../core/groups';
 import type { FaceLayout } from '../core/groups';
@@ -360,7 +360,7 @@ root.innerHTML = `
     </ol>
     <div class="welcome-example">
       <button type="button" class="example-btn" id="welcomeExample">▶ Load example</button>
-      <p class="hint">A slab with a two-colour pocketed inlay, so you can try every step straight away.</p>
+      <p class="hint">A slab with the inlayr logo inlay — six colour groups, pocketed, so you can try every step straight away.</p>
     </div>
     <div class="welcome-footer">
       <label class="toggle"><input type="checkbox" id="welcomeDismiss"> Do not show this again</label>
@@ -1435,6 +1435,31 @@ async function loadArtwork(face: FaceWork, text: string, name: string, strokeMod
 /* ---------- example loader (Commit 1) ---------- */
 
 /**
+ * Sizes the example artwork to the face's own rectangle.
+ *
+ * `importArtwork` fits to `faceExtent`, the radius of the face's contour extremes,
+ * which suits artwork whose aspect ratio is close to the face's. A 2.9 : 1 lockup
+ * on a 2.4 : 1 slab is instead limited by the short side and lands at about half
+ * the slab's width, so the demo's own loader re-fits its bounding box. A user's
+ * own artwork keeps the import fit.
+ */
+function fitExampleToFace(face: FaceWork): void {
+  const exported = face.groups.filter(exportsGroup);
+  const objects: Artwork[] = (exported.length ? exported : face.groups).flatMap((group) => group.objects);
+  if (!objects.length) return;
+  const faceBox = contoursBounds(face.contours);
+  const scale = fitScaleInBox(objects, {
+    width: faceBox.max[0] - faceBox.min[0],
+    height: faceBox.max[1] - faceBox.min[1],
+  });
+  face.shared.scaleX = scale;
+  face.shared.scaleY = scale;
+  syncTransformInputs();
+  renderGroups();
+  queuePreview();
+}
+
+/**
  * Returns the triangle index of the upward-facing face with the highest Z normal.
  * Used to auto-pick the top face of the example slab.
  */
@@ -1456,7 +1481,7 @@ async function loadExample(): Promise<void> {
     status('Loading example…', 'info');
     const [stlResponse, svgResponse] = await Promise.all([
       fetch('/examples/slab.stl'),
-      fetch('/examples/artwork.svg'),
+      fetch('/examples/inlayr-lockup.svg'),
     ]);
     if (!stlResponse.ok || !svgResponse.ok) throw new Error('Example files not found');
     const stlBuffer = await stlResponse.arrayBuffer();
@@ -1471,7 +1496,10 @@ async function loadExample(): Promise<void> {
     if (source) pickFace(findTopFaceTri(source));
     // Load artwork onto the face that was just added.
     const face = current();
-    if (face) await loadArtwork(face, svgText, 'artwork.svg', 'fill');
+    if (face) {
+      await loadArtwork(face, svgText, 'inlayr-lockup.svg', 'fill');
+      fitExampleToFace(face);
+    }
     status('Example loaded. Place the artwork, set depths, then Generate bodies.');
   } catch (err) {
     statusError(`Example: ${String(err)}`);

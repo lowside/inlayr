@@ -10,7 +10,7 @@ Apply SVG artwork onto the flat surface of an STL or 3MF model and export separa
 
 ## What's new
 
-- **Load example** — try the app instantly with a bundled slab model and two-colour artwork
+- **Load example** — try the app instantly with a bundled slab model and the inlayr logo lockup
 - **Help dialog** — quick start, keyboard shortcuts, and concept explanations
 - **Footer** — Beta badge, version string, and links to Help · Feedback · Privacy · Licenses
 - **Browser support check** — clear guidance when WebGL 2 or WebAssembly is unavailable
@@ -22,7 +22,7 @@ Apply SVG artwork onto the flat surface of an STL or 3MF model and export separa
 
 **Loading models**
 - Load STL (binary and ASCII) and 3MF models with a full 3D viewport (orbit, zoom, pan).
-- **Load example** button in the Welcome dialog loads a bundled slab model and two-colour artwork for an instant demo.
+- **Load example** button in the Welcome dialog loads a bundled slab model and the inlayr logo lockup, grouped into one colour group per fill, for an instant demo.
 
 **Faces and artwork**
 - Click any connected coplanar region to add it as a face. Add several faces — each holds its own artwork, groups, shared placement and stroke mode.
@@ -103,7 +103,7 @@ inlayr/
 │       ├── fonts/           # Atkinson Hyperlegible Bold (OFL 1.1)
 │       └── images/          # Logo SVGs (bundled)
 ├── public/
-│   ├── examples/            # Bundled example model (slab.stl) and artwork (artwork.svg)
+│   ├── examples/            # Bundled example model (slab.stl) and artwork (inlayr-lockup.svg)
 │   ├── licenses/            # Third-party license texts served at /licenses/
 │   └── *.svg *.png *.ico    # Favicons, app icons, OG image, site manifest
 ├── src/worker/
