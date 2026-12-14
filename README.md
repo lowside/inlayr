@@ -105,6 +105,12 @@ Outputs to `dist/`.
 - **Pockets deeper than the wall** punch through; the export reports if the part ends up in more than one piece rather than failing silently. The 3MF reader does not preserve all material extensions or per-triangle colors.
 - **Vectorizer.ai "Fill gaps"**: vectorizer.ai's _Fill gaps_ option can produce overlapping stroke and fill regions between adjacent colour groups (confirmed case: Group1 ∩ Group6 overlap ≈ 93,151 mm² in a real export). These overlapping polygons render as incorrect over-filled colour blending in the inlay preview and generate wrong bodies on export. **Disable "Fill gaps"** in vectorizer.ai before tracing artwork, or use _By fill colour_ grouping after import and inspect each group for unexpected area in neighbours.
 
+## Deploy
+
+Hosted on Cloudflare Pages. See [`docs/deploy.md`](docs/deploy.md) for
+Cloudflare Pages settings, environment variables, and the pre-publication
+checklist.
+
 ## Development
 
 - Vite dev server at `:5173`.

@@ -98,8 +98,8 @@ describe('head wiring and root-served assets', () => {
     expect(indexHtml).toContain('rel="manifest" href="/site.webmanifest"');
     expect(indexHtml).toContain('href="/favicon-16.svg"');
     expect(indexHtml).toContain('href="/logo-mark.svg"');
-    expect(indexHtml).toContain('property="og:image" content="/og-image.png"');
-    expect(indexHtml).toContain('name="twitter:image" content="/og-image.png"');
+    expect(indexHtml).toContain('property="og:image" content="%VITE_SITE_URL%/og-image.png"');
+    expect(indexHtml).toContain('name="twitter:image" content="%VITE_SITE_URL%/og-image.png"');
     expect(indexHtml).toContain('name="theme-color" content="#18191C"');
   });
 

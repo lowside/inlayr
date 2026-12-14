@@ -5,11 +5,13 @@
   "type": "module",
   "description": "Apply SVG artwork onto the surface of an STL or 3MF as separate, clipped 3D bodies.",
   "license": "AGPL-3.0-only",
+  "engines": {
+    "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
+  },
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "node scripts/copy-licenses.mjs && tsc --noEmit && vite build",
     "preview": "vite preview",
-    "start": "vite preview --host 0.0.0.0 --port 8080",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "test:e2e": "vitest run --config vitest.e2e.config.ts",
