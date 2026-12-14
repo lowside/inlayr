@@ -201,9 +201,28 @@ dialog::backdrop{background:#0009}
 .dialog-footer-links{flex-direction:row;gap:8px;flex-wrap:wrap}
 .dialog-footer-links button{font:inherit;padding:6px 12px;border-radius:4px;border:1px solid var(--cube-top);background:var(--cube-right);color:#e9eef6;cursor:pointer;font-size:.82rem}
 .dialog-footer-links button:hover{background:var(--cube-left)}
-/* Welcome dialog (first run): short steps, the example as the one action. */
-.welcome-steps{padding-left:1.2rem}
-.welcome-example{display:flex;flex-direction:column;gap:6px}
+/* Welcome dialog (first run): mark + heading, one-line what-it-does, three numbered
+   steps, the example as the one action, then the dismissal row. Narrower than the
+   other dialogs so it reads as a short card rather than a documentation page. */
+#welcome{width:min(540px,95vw)}
+.welcome-title{display:flex;align-items:center;gap:12px;min-width:0}
+.welcome-mark{width:44px;height:44px;flex:0 0 44px;border-radius:10px;display:block}
+.dialog-body p.welcome-intro{font-size:.9rem;color:#e9eef6}
+ol.welcome-steps{list-style:none;padding-left:0;gap:10px;counter-reset:welcome-step}
+ol.welcome-steps li{counter-increment:welcome-step;display:flex;align-items:flex-start;gap:10px}
+ol.welcome-steps li::before{
+  content:counter(welcome-step);flex:0 0 20px;height:20px;margin-top:1px;
+  display:grid;place-items:center;border-radius:50%;
+  border:1px solid var(--accent-soft);background:var(--cube-right);
+  color:var(--accent);font-size:.72rem;font-weight:600;font-variant-numeric:tabular-nums;
+}
+/* The example is the one call to action: a tinted block that groups its button
+   with the line explaining what it loads. */
+.welcome-example{display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--accent-soft);border-radius:6px;background:var(--cube-right)}
+/* Dismissal and the help link are secondary: a quiet row under a hairline. */
+.welcome-footer{display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:1px solid var(--cube-right)}
+.welcome-footer .toggle{font-size:.8rem;color:#9fb0c6;cursor:pointer}
+.welcome-footer .hint{margin:0}
 
 /* ---- Feedback form (Commit 6) ---- */
 #feedbackForm{display:flex;flex-direction:column;gap:12px}

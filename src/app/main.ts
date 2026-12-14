@@ -17,6 +17,7 @@ import { BUNDLED_FONT_ID, fontIdOf, loadFont } from '../core/text';
 import type { TextAlign, TextFont } from '../core/text';
 import bundledFontUrl from '../assets/fonts/AtkinsonHyperlegible-Bold.ttf?url';
 import lockupRaw from '../assets/images/logo-lockup.svg?raw';
+import appIconUrl from '../assets/images/app-icon.svg?url';
 import type { Group, Placement } from '../core/groups';
 import {
   copyFaceLayout, createGroup, defaultPlacement, deleteGroup, effectivePlacement, toLayerUnits,
@@ -345,12 +346,15 @@ root.innerHTML = `
   </div>
 </dialog>
 <dialog id="welcome" aria-modal="true" aria-label="Welcome to inlayr">
-  <div class="dialog-header">
-    <h2>Welcome to inlayr</h2>
+  <div class="dialog-header welcome-header">
+    <div class="welcome-title">
+      <img class="welcome-mark" src="${appIconUrl}" alt="" width="44" height="44">
+      <h2>Welcome to inlayr</h2>
+    </div>
     <button type="button" class="dialog-close" aria-label="Close welcome dialog" id="closeWelcome">✕</button>
   </div>
-  <div class="dialog-body">
-    <p>inlayr cuts SVG artwork into the flat face of a 3D model and exports separate, coloured inlay bodies ready to slice.</p>
+  <div class="dialog-body welcome-body">
+    <p class="welcome-intro">inlayr cuts SVG artwork into the flat face of a 3D model and exports separate, coloured inlay bodies ready to slice.</p>
     <ol class="welcome-steps">
       <li>Load an STL or 3MF model, or the example below.</li>
       <li>Click a face, then place and size your SVG artwork on it.</li>
@@ -360,8 +364,10 @@ root.innerHTML = `
       <button type="button" class="example-btn" id="welcomeExample">▶ Load example</button>
       <p class="hint">A slab with a two-colour pocketed inlay, so you can try every step straight away.</p>
     </div>
-    <label class="toggle"><input type="checkbox" id="welcomeDismiss"> Do not show this again</label>
-    <p class="hint">New here? <button type="button" class="link-button" id="welcomeHelp">Learn more</button></p>
+    <div class="welcome-footer">
+      <label class="toggle"><input type="checkbox" id="welcomeDismiss"> Do not show this again</label>
+      <p class="hint">New here? <button type="button" class="link-button" id="welcomeHelp">Learn more</button></p>
+    </div>
   </div>
 </dialog>`;
 
