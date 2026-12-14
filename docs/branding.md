@@ -28,8 +28,11 @@ Public assets served at the site root (in `public/`): `favicon-16.svg`,
 `apple-touch-icon.png`, `icon-192x192.png`, `icon-512x512.png`, and
 `site.webmanifest`.
 
-Source-only SVGs (bundled, not root-served) remain in `src/assets/images/`:
-`app-icon.svg`, `logo-lockup.svg`, `logo-lockup_pure_vector.svg`.
+Source-only SVGs live in `src/assets/images/`: `app-icon.svg` and
+`logo-lockup.svg` (both bundled — the lockup is imported as raw markup for the
+header, the app icon as a URL for the welcome dialog).
+`logo-lockup_pure_vector.svg` is **design source only**: nothing imports it and
+the build does not include it, so editing or deleting it never changes the app.
 
 ### Example artwork
 

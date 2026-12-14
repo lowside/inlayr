@@ -12,10 +12,13 @@ without leaving the app, so I can get oriented and report issues easily.
 A slim `<footer class="sidebar-footer">` is pinned to the bottom of the sidebar,
 below the export section, always visible at 1280×900. Contains:
 
-- **Beta** badge (yellow on lime)
+- **Beta** badge — dark text (`#111215`) on the lime accent (`--accent` =
+  `--inlay-top` = `#B8F200`), pinned by `test/branding.test.ts`
 - **Version string**: `v<package.version> (<git-short-sha>, <build-date>)`,
   injected at build time via Vite `define` (`__APP_VERSION__`, `__GIT_SHA__`,
-  `__BUILD_DATE__`). Git SHA falls back to `WORKERS_CI_COMMIT_SHA` env then `'dev'`.
+  `__BUILD_DATE__`). The short SHA comes from the first of: `WORKERS_CI_COMMIT_SHA`,
+  `CF_PAGES_COMMIT_SHA` (the Pages-era equivalent, kept for rollback builds),
+  `git rev-parse --short HEAD`, then `'dev'` (`vite.define.ts`).
 - **Links**: Help · Feedback · Privacy · Licenses (`/licenses/`)
 - **SHOW_SOURCE_LINK**: driven by `VITE_SHOW_SOURCE_LINK` env (default `false`);
   when `true`, a "Source" link to `https://github.com/lowside/inlayr` appears for
@@ -27,12 +30,13 @@ Native `<dialog id="help">` opened with `showModal()`. Keyboard Esc closes it
 natively; the ✕ button also closes it; focus returns to the trigger button.
 
 Content:
-1. **Quick start** (5 steps): Load model → Pick face → Load artwork → Place and set depth → Generate + Export
-2. **Key concepts**: Faces, Colour groups, Depth inward/outward, Clearance, One body per group
-3. **Supported inputs**: STL, 3MF, SVG (with notes on `<text>` limitation)
-4. **Limitations**: SVG features not supported, vectorizer.ai Fill gaps warning
-5. **Keyboard shortcuts** table (all shortcuts from the codebase)
-6. Footer links to Feedback and Privacy
+1. **Quick start** (5 steps): Load model → Pick face → Load artwork → Place and set depth → Generate + Export, ending with the result-view toggle ("← Edit placement")
+2. **Saving your work**: what a `.inlayr` project holds and that Save/Open restore it
+3. **Key concepts**: Faces, Colour groups, Depth inward/outward, Clearance, One body per group
+4. **Supported inputs**: STL, 3MF, SVG (with notes on `<text>` limitation), bundled or local `.ttf`/`.otf` fonts
+5. **Limitations**: unsupported SVG features (including a `slice` root viewBox, dash patterns and markers), nested-group ownership, raw-export overlap, vectorizer.ai Fill gaps warning
+6. **Keyboard shortcuts** table — the authoritative list, including the ⇧/Alt drag modifiers, the picker's Esc/↑/↓/Enter, and "shortcuts are ignored while typing in a field"
+7. Footer links to Feedback and Privacy
 
 Also contains a "▶ Load example" inline button.
 
@@ -64,7 +68,18 @@ Also contains a "▶ Load example" inline button.
 - **AC1** — Footer is visible at 1280×900 without scrolling.
 - **AC2** — Help button opens the `#help` dialog in modal mode.
 - **AC3** — Esc closes the help dialog; focus returns to the button.
-- **AC4** — Help dialog contains a 5-step list and a shortcuts table.
+- **AC4** — Help dialog contains a 5-step list, the Saving section, and a
+  shortcuts table.
 - **AC5** — Feedback form validates: message required, category required.
-- **AC6** — Copy report button copies a text block containing the message and diagnostics.
-- **AC7** — Generate/Export buttons remain visible at 1280×900 (existing e2e asserts this).
+  **Verified manually on 2026-12-14**; no automated spec drives the form.
+- **AC6** — Copy report button copies a text block containing the message and
+  diagnostics. **Verified manually on 2026-12-14**; the report *text* is unit
+  tested, the clipboard write is not.
+- **AC7** — Generate/Export buttons remain visible at 1280×900.
+
+## Test mapping
+
+AC1–AC4: `test/e2e/support.test.ts` (footer and buttons in the viewport, Help
+opens modally, Esc returns focus, Help content). AC2/AC3's welcome hand-off also
+runs in `test/e2e/welcome.test.ts`. AC5/AC6 have no browser spec; the feedback
+route's status codes are unit tested in `test/feedback.test.ts`.

@@ -5,10 +5,11 @@ output through its static-assets router and runs one small Worker script
 (`src/worker/index.ts`) that turns the in-app feedback form into a GitHub issue.
 Deployment uses **Workers Builds**, not Pages.
 
-> This replaces the previous Pages project. The Pages Function at
-> `functions/api/feedback.ts` is now `src/worker/feedback.ts`; `functions/` is
-> gone, so an old Pages project would deploy the bundle without a feedback
-> endpoint until it is retargeted. Deploy one project (Workers), not both.
+> **History:** before Workers, the same bundle deployed as a Cloudflare Pages
+> project with the feedback endpoint as a Pages Function
+> (`functions/api/feedback.ts`, now `src/worker/feedback.ts`). Only the Workers
+> project exists today; an old Pages project would serve the bundle without a
+> feedback endpoint.
 
 ## Branch model: `main` is production, `staging` is integration
 
@@ -16,16 +17,66 @@ Workers Builds has exactly one production branch; only that branch runs the
 Deploy command and serves the production custom domain. Every other branch
 (including `staging`) builds a Preview instead.
 
-- **`main`** — production. Protected in GitHub (require pull requests); the only
-  thing that merges into it is a `staging` release PR. Set this in the Worker's
-  Builds → Production branch setting.
+- **`main`** — production. By policy the only thing that merges into it is a
+  `staging` release PR. GitHub protection on `main` requires the `test` and
+  `e2e` checks and an up-to-date branch; it does **not** require a pull request
+  or a review, so a direct push by anyone with write access deploys to
+  production unchecked (see "Main branch protection"). Set `main` as the
+  Worker's Builds → Production branch setting.
 - **`staging`** — the integration branch every feature PR targets. Pushing to it
   (or opening a PR against it) produces a Preview, which the custom-domain
   preview hostname serves at `staging.test.inlayr3d.com`.
 
-Releases are fast-forward-only from `staging` to `main` (the release workflow
-bumps the version on `staging` and opens a `staging -> main` PR; merging that PR
-deploys to production). CI runs on both branches and on PRs targeting either.
+Releases are **`staging`-to-`main` pull requests merged with a merge commit**:
+the release workflow bumps the version on `staging`, tags it, and opens the
+`staging -> main` PR; merging that PR with a merge commit deploys to
+production. The merge commit is not cosmetic — it is what keeps `staging` an
+ancestor of `main`, so the next release PR carries only its own bump commit
+instead of replaying every earlier release. CI runs on both branches and on PRs
+targeting either.
+
+## Main branch protection
+
+As configured today (`branches/main/protection`):
+
+- **Require status checks to pass**: `test` and `e2e`, with **branches must be
+  up to date** on.
+- **No pull-request requirement and no review requirement.**
+
+That is the entire gate for a production deploy, which is also the whole safety
+argument for `auto_merge` below: auto-merge is not a review step, so whatever
+`main` requires is all that stands between an unreviewed branch state and
+production. Enabling **Require a pull request before merging** on `main` closes
+the direct-push path and makes the policy above the only route; until then the
+merge-only rule is a convention every writer has to keep.
+
+## Release history
+
+Merge commits are what make `staging` a strict ancestor of `main` at every
+release. One release broke that: PR #6 ("Release v0.1.1") was squash-merged, so
+`main` gained a single-parent commit, `staging` was no longer an ancestor of
+`main`, and the `v0.1.1` tag pointed at a commit unreachable from production
+history. The trees were identical, so production content was right; only the
+ancestry was broken.
+
+The repair was a **direct `staging`-into-`main` sync merge** — PR #11, merged
+2026-12-14 with a merge commit: it added the ancestry edge without changing a
+file, so `staging` is again an ancestor of `main` and every later release PR
+carries only its own bump commit. Nothing was rewritten: no force-push to either
+branch, no re-tagging. The `v0.1.1` tag still points at `db050e5` on the
+`staging` history, which that merge made reachable from `main`.
+
+## Automated updates
+
+`.github/dependabot.yml` asks Dependabot for grouped npm updates **weekly**,
+targeting **`staging`**. `.github/workflows/dependabot-auto-merge.yml` enables
+auto-merge (`gh pr merge --auto --squash`) for **patch and minor** bumps once CI
+is green; a **major** bump is left open for a human to review. Squash is fine
+here — a dependency bump has no history that a later release PR needs to share.
+
+Three dependency PRs (#1–#3) landed directly on `main` on 2026-12-14, before
+`target-branch` moved to `staging`; they are the only PRs that bypassed the
+branch model above.
 
 ## Releasing
 
@@ -34,7 +85,7 @@ Run **Actions → Release → Run workflow** on `staging`:
 | Input | Default | Meaning |
 |---|---|---|
 | `version` | `patch` | `patch`, `minor`, `major`, or an explicit semver such as `1.2.0`. |
-| `prerelease` | `false` | Mark the GitHub Release as a pre-release. |
+| `prerelease` | `false` | Mark the GitHub Release as a pre-release. Passed to `gh release create` through `env`, so a boolean input never meets a string comparison. |
 | `auto_merge` | `false` | Enable auto-merge on the `staging -> main` PR it opens. |
 
 The workflow commits the bump to `staging`, tags it, opens the
@@ -43,14 +94,19 @@ then runs `gh pr merge --auto --merge` on that PR, authenticated as the Release
 GitHub App (see below), so the PR merges by itself once `main`'s requirements
 are satisfied.
 
-`auto_merge` is only safe while `main` actually requires the `test` and `e2e`
-checks and requires branches to be up to date: auto-merge is not a review step,
-so whatever `main` requires is the entire gate. Remove those requirements and a
-release run with `auto_merge` merges `staging` into production unchecked.
+`auto_merge` is only safe while `main` requires the `test` and `e2e` checks and
+requires branches to be up to date: auto-merge is not a review step, so whatever
+`main` requires is the entire gate. Remove those requirements and a release run
+with `auto_merge` merges `staging` into production unchecked.
 
-Auto-merge uses a **merge commit, not squash**. A squash rewrite would make
-`main` diverge from `staging` and every later release PR conflict; the merge
-commit keeps `staging` an ancestor of `main`.
+The merge must be a **merge commit, not a squash or a rebase**. The workflow
+passes `--merge` to `gh pr merge`, but the merge method is also selected in the
+GitHub UI, and the UI is where a manual squash can undo the invariant (it did,
+for PR #6 — see "Release history"). Because a squash makes `main` diverge from
+`staging`, every later release PR would replay history and conflict; the merge
+commit keeps `staging` an ancestor of `main`, so each release PR carries only
+its bump commit. If squash merges are enabled repository-wide, merge release
+PRs from the workflow or pick "Create a merge commit" by hand.
 
 ## Release GitHub App (one-time setup)
 
@@ -94,9 +150,14 @@ is not created either.
      `{"actor_type": "Integration", "actor_id": <numeric App ID>}`: the
      numeric App ID, not the Client ID used in step 4.
    - Rules: **Require status checks to pass** with `test` and `e2e` (the
-     `ci.yml` job names); also **Block force pushes** and **Restrict
-     deletions**. Add **Require a pull request before merging** if feature work
-     should only reach `staging` through PRs; the app bypasses it either way.
+     `ci.yml` job names). That is the only rule the live ruleset (id 29453792,
+     "staging requires CI") carries today; its bypass list is the release app,
+     always-allow, matching the step above. **Block force pushes** and
+     **Restrict deletions** are recommended and not yet enabled: without them
+     `staging` can be force-pushed or deleted by anyone with write access, which
+     matters because a released tag lives only on that branch. Add **Require a
+     pull request before merging** if feature work should reach `staging` only
+     through PRs; the app bypasses it either way.
 
 To check the setup, run the Release workflow and confirm that the `release:`
 commit on `staging` is authored by `<app-slug>[bot]` and that the
@@ -150,7 +211,7 @@ bundle at build time.
 | `VITE_SITE_URL` | Optional | Build | Absolute site URL without a trailing slash. Defaults to `https://inlayr3d.com` (set in `.env`). Override for Preview builds. |
 | `VITE_CF_ANALYTICS_TOKEN` | Optional | Build | Cloudflare Web Analytics token. When set, the cookieless beacon is injected into `index.html` and the beacon hosts are added to the Content-Security-Policy. Leave unset to disable analytics entirely. |
 | `VITE_TURNSTILE_SITE_KEY` | Optional | Build | Turnstile **site** key. Public by design; enables the widget and adds `challenges.cloudflare.com` to the policy. |
-| `VITE_SHOW_SOURCE_LINK` | Optional | Build | `true` reveals the AGPL §13 source link. Leave unset while private. |
+| `VITE_SHOW_SOURCE_LINK` | Optional | Build | `true` reveals the AGPL §13 source link in the footer. Set in production: the repository is public and the link is part of the licence obligation. |
 
 **Worker secrets** (Settings → Variables and Secrets, or `npx wrangler secret
 put NAME`) are read at request time via `env` in `src/worker/index.ts`. They are
@@ -216,9 +277,11 @@ The policy is:
 - `assets.directory: "dist"` — the bundle the build command writes.
 - `assets.not_found_handling: "single-page-application"` — unmatched navigation
   requests get `index.html` with a `200`.
-- `assets.run_worker_first: ["/api/*"]` — only API routes invoke the Worker
-  script first. Everything else is served by the asset router, which keeps asset
-  requests free and unlimited
+- `assets.run_worker_first: ["/api", "/api/*"]` — only API routes invoke the
+  Worker script first. The bare `/api` is listed separately because, unlike a
+  Pages `_routes.json`, `"/api/*"` does not match `/api` itself; without it
+  `/api` would fall through to the SPA fallback. Everything else is served by
+  the asset router, which keeps asset requests free and unlimited
   ([pricing](https://developers.cloudflare.com/workers/platform/pricing/)).
 
 ## Third-party license notices
@@ -297,7 +360,8 @@ The issue-creation request always sends a `User-Agent`
 (`inlayr-feedback (+https://github.com/lowside/inlayr)`). GitHub's REST API
 answers `403 Request forbidden by administrative rules` to *any* request without
 one, regardless of credentials, and the Workers runtime does not add one to
-inbound `fetch` calls — omitting it made every submission fail. Keep the header
+**outbound** `fetch` calls — the header matters on the request the Worker sends
+to `api.github.com`, and omitting it made every submission fail. Keep the header
 when editing that call.
 
 ## Local development
@@ -321,22 +385,33 @@ TURNSTILE_HOSTNAMES=localhost,127.0.0.1
 GITHUB_TOKEN=...
 ```
 
-## Before making the repository public
+## Repository visibility
 
-- [ ] **AGPL source link**: set `VITE_SHOW_SOURCE_LINK=true` in the Workers
-  Builds build variables. This reveals the "Source" link in the app footer
-  pointing to `https://github.com/lowside/inlayr`, satisfying AGPL-3.0 § 13 for
-  network use. The constant defaults to `false` for private operation; do not
-  ship it `true` before the repo is public.
-- [ ] **Remove private-only docs**: audit `docs/` for any notes that reference
-  private systems, internal tooling, or unreleased plans that should not be
-  public. The current `docs/` directory is safe to publish as-is; check again
-  before flipping visibility.
-- [ ] **Confirm license compliance**: every runtime dependency is listed in
-  `THIRD_PARTY_LICENSES.md` and its license text is in `public/licenses/`.
-  Run `npm test` to verify the automated check passes.
-- [ ] **Rotate any tokens**: if `VITE_CF_ANALYTICS_TOKEN`, `TURNSTILE_SECRET`,
-  `GITHUB_TOKEN`, or any other token was ever committed to the repository,
-  rotate it before making the repo public.
-- [ ] **Verify no STEP/private-service references**: search the codebase for any
-  mention of internal or paid services before publishing.
+The repository is **public** since 2026-12-14 and the AGPL §13 source link is
+live: `VITE_SHOW_SOURCE_LINK=true` is set in the Workers Builds build variables,
+and the deployed bundle carries the footer's "Source" link to
+`https://github.com/lowside/inlayr`.
+
+Already done, recorded so nobody repeats it:
+
+- [x] **AGPL source link** — live since `v0.1.1`; keep it set.
+- [x] **Private-only material removed** from `docs/` — the tree was audited on
+  2026-12-14 and contains no private systems, internal tooling or unreleased
+  plans.
+- [x] **License compliance** — every runtime dependency is listed in
+  `THIRD_PARTY_LICENSES.md` and its text is in `public/licenses/`, pinned by
+  `test/licenses.test.ts`.
+- [x] **No STEP/private-service references** in the published tree (checked
+  2026-12-14).
+
+Still live:
+
+- [ ] **Rotate any token** that was ever committed (`VITE_CF_ANALYTICS_TOKEN`,
+  `TURNSTILE_SECRET`, `GITHUB_TOKEN`, or any other). Public history is
+  permanent, so a leaked value has to be replaced, not just deleted.
+- [ ] **Re-audit new documentation** before adding it: anything describing
+  private systems, internal tooling, credentials or unreleased plans stays out
+  of this repository.
+- [ ] **Contribution guidance is published**: `CONTRIBUTING.md` states the
+  branch model, the four checks CI runs, the pinned documentation phrases, and
+  the CLA. Keep it in step with `ci.yml` and `.agents/play-probes.sh`.

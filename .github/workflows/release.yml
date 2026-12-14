@@ -1,11 +1,11 @@
 name: Release
 
 # Cut a release from `staging`: bump the app version, tag it, and open a PR
-# staging -> main. Merging that PR deploys to production (Workers Builds watches
-# `main`; inlayr3d.com). Set `auto_merge` to let the workflow enable auto-merge
-# on that PR instead of merging it by hand.
+# staging -> main. Merging that PR with a **merge commit** deploys to production
+# (Workers Builds watches `main`; inlayr3d.com). Set `auto_merge` to let the
+# workflow enable auto-merge on that PR instead of merging it by hand.
 #
-# Branch model: `main` is production (protected, merge-only), `staging` is the
+# Branch model: `main` is production (merge commits only), `staging` is the
 # integration branch every PR targets. See docs/deploy.md.
 
 on:
@@ -107,7 +107,7 @@ jobs:
             --base main \
             --head staging \
             --title "Release $TAG" \
-            --body "Fast-forward \`main\` to \`staging\` at $TAG. Merging deploys to production (inlayr3d.com).")"
+            --body "\`main\` to \`staging\` at $TAG. Merge with a **merge commit**, not a squash: the merge commit keeps \`staging\` an ancestor of \`main\` so the next release PR carries only its bump. Merging deploys to production (inlayr3d.com).")"
           echo "url=$PR_URL" >> "$GITHUB_OUTPUT"
 
       # Only safe while `main`'s protection requires the `test` and `e2e` checks
@@ -123,12 +123,19 @@ jobs:
           PR_URL: ${{ steps.pr.outputs.url }}
         run: gh pr merge "$PR_URL" --auto --merge
 
+      # `prerelease` is a boolean workflow_dispatch input, and the `inputs`
+      # context preserves it as a boolean. Comparing it to the string 'true'
+      # coerces both sides to numbers (1 == NaN) and is therefore always false;
+      # the flag is passed through `env` instead, where `inputs` interpolates to
+      # "true"/"false" and bash branches on the value.
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           TAG: ${{ steps.bump.outputs.tag }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
-          PRERELEASE_FLAG=${{ inputs.prerelease == 'true' && '--prerelease' || '' }}
+          PRERELEASE_FLAG=''
+          if [ "$PRERELEASE" = 'true' ]; then PRERELEASE_FLAG='--prerelease'; fi
           gh release create "$TAG" \
             --generate-notes \
             --target staging \

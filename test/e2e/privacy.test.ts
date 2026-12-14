@@ -80,6 +80,20 @@ describe('privacy — no cross-origin requests', () => {
     expect(crossOriginRequests).toHaveLength(0);
   });
 
+  it('opens the Privacy dialog from the footer link and states the storage facts', async () => {
+    await harness.page.locator('#openPrivacy').click();
+    await harness.page.waitForSelector('#privacy[open]');
+    const body = await harness.text('#privacy .dialog-body');
+    // The dialog must name the two storage keys the app writes, the analytics
+    // opt-in and the feedback CAPTCHA — the facts a visitor is owed (AC5).
+    for (const fact of ['sessionStorage', 'welcomeDismissed', 'localStorage', 'Cloudflare Web Analytics', 'challenges.cloudflare.com']) {
+      expect(body).toContain(fact);
+    }
+    expect(body).toContain('Your files are never uploaded');
+    await harness.page.keyboard.press('Escape');
+    expect(await harness.page.locator('#privacy').evaluate((d) => (d as HTMLDialogElement).open)).toBe(false);
+  });
+
   it('no localStorage or IndexedDB is written when the welcome is dismissed unticked', async () => {
     // The welcome was closed with Esc above, never with "Do not show this again".
     expect(await harness.page.evaluate(() => localStorage.getItem('welcomeDismissed'))).toBeNull();

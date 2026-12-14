@@ -24,4 +24,21 @@ check 'id save'                        "grep -q 'id=\"save\"' src/app/main.ts"
 check 'id status'                      "grep -q 'id=\"status\"' src/app/main.ts"
 check 'spec 0007 exists'               "test -f docs/specs/0007-view-cube.md"
 check 'spec 0008 exists'               "test -f docs/specs/0008-handles.md"
+# Dialog and welcome ids the play profile names. `#helpExample` was documented in
+# the profile for a while before it was probed here.
+check 'id helpExample'                 "grep -q 'id=\"helpExample\"' src/app/main.ts"
+check 'id welcomeExample'              "grep -q 'id=\"welcomeExample\"' src/app/main.ts"
+check 'id welcomeHelp'                 "grep -q 'id=\"welcomeHelp\"' src/app/main.ts"
+check 'id welcomeDismiss'              "grep -q 'id=\"welcomeDismiss\"' src/app/main.ts"
+check 'id openPrivacy'                 "grep -q 'id=\"openPrivacy\"' src/app/main.ts"
+check 'id viewResult'                  "grep -q 'id=\"viewResult\"' src/app/main.ts"
+check 'result-view toggle text'        "grep -q 'Edit placement' src/app/main.ts"
+check 'Help documents saving'          "grep -q 'Save project…</strong> writes one' src/app/main.ts"
+check 'digit keys match card numbers'  "grep -q '(Number(event.key) + 9) % 10' src/app/main.ts"
+# The three shortcut strings the README and Help both claim; a reword in one
+# place without the other is exactly the drift the audit found.
+check 'shortcut: group card numbers'   "grep -q 'Toggle group visibility by its card number' src/app/main.ts && grep -q 'Toggle group visibility by its card number' README.md"
+check 'shortcut: paste + mirror X'     "grep -q 'Paste + Mirror X' README.md && grep -q 'Paste + Mirror X' src/app/main.ts"
+check 'shortcut: ignored while typing' "grep -q 'Shortcuts are ignored while you are typing in a field' src/app/main.ts"
+check 'CONTRIBUTING exists'            "test -f CONTRIBUTING.md"
 exit $fail

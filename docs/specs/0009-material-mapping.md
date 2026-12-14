@@ -174,7 +174,8 @@ written into ADR-0018, not asserted in CI.
 `sourceSlot`, default assignment), `src/core/threemf.ts` (`ExportBody` gains
 `slot`, `write3mf` writes per-slot materials and the description),
 `src/core/project.ts` (version bump, migration), `src/app/group-rows.ts` (slot
-selector), `src/app/main.ts` (`output()` source colour from slot 1).
+selector), `src/app/export.ts` (`output()` sets the source body's colour from
+slot 1).
 
 ## Risks
 
@@ -189,5 +190,5 @@ selector), `src/app/main.ts` (`output()` source colour from slot 1).
 - **Slot colour replacing group colour** changes what the group row's swatch
   means. It is the right model for filaments, but it is a visible change to an
   existing control.
-- Project-version collision with specs 0008 and 0010: whichever lands first takes
-  the next number; the others rebase.
+- Project version: 0008 landed and took **6**, so the next free project version
+  is **7**; 0010 rebases onto it.

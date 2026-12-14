@@ -41,7 +41,7 @@ the clipper.
 | # | Item | Spec | Why |
 |---|------|------|-----|
 | 10 | **View cube** — a real orientation widget: a labelled cube with FRONT/TOP/LEFT faces, click a face to look at it, arrows for 90° turns, home to fit the model · **done** | [0007](specs/0007-view-cube.md) | The current nav is seven text buttons (`ISO/T/B/F/BK/L/R`). Fusion's cube answers "which way am I looking, and where is the face I want" at a glance; nine letters do not |
-| 11 | **Transform handles that read as handles** — larger grab targets, distinct cursor per operation, visible anchor for rotate, live readout while dragging. Per-axis stretch on Alt+edge via `Placement.scaleX`/`scaleY`, project version 6 · **done** | [0008](specs/0008-handles.md) | Corners are 9 px squares with an 11 px hit radius, all three operations share one grab area, and nothing says which control you are over. Every mis-grab reads as a bug |
+| 11 | **Transform handles that read as handles** — larger grab targets, distinct cursor per operation, visible anchor for rotate, live readout while dragging. Per-axis stretch on Alt+edge via `Placement.scaleX`/`scaleY`, project version 6 · **done** (shipped: `HANDLE_PIXELS = 12`, `HANDLE_HIT_PIXELS = 14`, `src/app/viewport.ts`) | [0008](specs/0008-handles.md) | At the time, corners were 9 px squares with an 11 px hit radius, all three operations shared one grab area, and nothing said which control you were over. Every mis-grab read as a bug |
 
 ### P1.5b — found by the 2026-12-12 play review
 
@@ -64,6 +64,7 @@ fixed. These are the ones that are design work rather than bugs.
 | # | Item | Spec | Why |
 |---|------|------|-----|
 | 17 | **Sidebar layout** — the Text form behind a collapsed row, group cards folded in All groups scope, labelled GROUPS/EXPORT sections · **done** | [0012](specs/0012-sidebar-layout.md) | Both walks scrolled a sidebar where Text sat in the main flow and every group card showed its full form; Generate dropped below the fold |
+| 0013 | **Result view** — after Generate the viewport shows the generated bodies; "← Edit placement" toggles back, and any edit returns automatically · **done** | [0013](specs/0013-result-view.md) | The user could not see what they had made without exporting and reimporting it elsewhere |
 
 ### P1.6 — Units (owner request, 2026-12-14)
 
@@ -111,30 +112,34 @@ Five features were built in parallel and merged. The merge surfaced real overlap
 - `relativePlacement` and `faceDeltaToLayer` were the same rotate-then-divide
   maths for two intents. Now `toLayerUnits`, with `relativePlacement` composing it.
 - The group list had become the densest UI in the app. It lives in
-  `src/app/group-rows.ts` behind a `GroupRowContext`; `main.ts` went 1291 → 1166.
+  `src/app/group-rows.ts` behind a `GroupRowContext`.
 - Five test files had each grown the same frame, rectangle, face and box. One
   `test/fixtures.ts` now owns them.
 
 Left deliberately, with reasons:
 
 - **The export path** (`output()`, `download()` and the two export handlers) moved
-  to `src/app/export.ts` when export naming (R16) changed it; `main.ts` is 1232 lines.
-- **Project files have four version hops** (v1→v2→v3→v4). That is correct, not
-  debt: each hop has a test and none was renumbered.
+  to `src/app/export.ts` when export naming (R16) changed it.
+- **Project files have a version hop per shipped field change** (v1 through v6
+  today). That is correct, not debt: each hop has a test and none was renumbered.
+
+Line counts and test counts are deliberately not recorded here: they rot within a
+week. Ask the tree instead — `wc -l src/app/main.ts`, `npm test`,
+`npm run test:e2e`.
 
 ## Current state (2026-12-12)
 
 Owner's workflow is covered end to end: place artwork on one or more faces,
 generate, export a pocketed print-ready 3MF, save and reopen the job, undo
-mistakes. Verified by 148 unit tests across 14 files and 70 browser tests, plus browser checks on a real
-stroked SVG (`Ruby-Aviator-white-top - stroked.svg`), a 15-group synthetic file,
-and a two-face box (separate SVGs per face, face-prefixed 3MF body names,
-version 2 project round-trip, undo of drags, field edits, group and face
-deletes).
+mistakes. The suites (`npm test`, `npm run test:e2e`) also cover a real stroked
+SVG (`Ruby-Aviator-white-top - stroked.svg`), a 15-group synthetic file, and a
+two-face box (separate SVGs per face, face-prefixed 3MF body names, project
+round-trip, undo of drags, field edits, group and face deletes).
 
-Clearance (0005) is done: project files are version 4, and per-group clearance
-survives save/open. Next up is the P1.5 UI work (0007, 0008) and the P1.5b fixes
-from the play review (R13-R16).
+Clearance (0005) is done — project files gained `clearance` at version 4, and the
+current writer emits **version 6** (signed depth at 5, per-axis scale at 6);
+per-group clearance survives save/open. The P1.5 UI work (0007, 0008) and the
+P1.5b fixes from the play review (R13-R16) have since shipped.
 
 ## Beta polish (2026-12-13)
 
@@ -143,7 +148,8 @@ from the play review (R13-R16).
 | 18 | **Example loader** — bundled slab STL + the inlayr logo lockup SVG (six fill groups); Load example button in the Welcome dialog and Help (not the left panel); same code path as user upload | [0018](specs/0018-example-loader.md) | ✓ |
 | 19 | **Help / Footer / Feedback** — Help dialog (5-step quick start, concepts, limitations, shortcuts), slim footer with Beta badge + version string injected at build, feedback form → GitHub issue via a Worker route, SHOW_SOURCE_LINK for AGPL compliance | [0019](specs/0019-help-footer-feedback.md) | ✓ |
 | 20 | **Browser support** — WebGL2/WASM/Fetch detection at startup; full-page panel naming what is missing; WebGL context-loss + WASM-init-failure handlers; dismissible small-viewport notice (< 1000 px or coarse pointer) | [0020](specs/0020-browser-support.md) | ✓ |
-| 21 | **Privacy** — network audit (zero cross-origin requests); privacy dialog stating facts (local processing, no cookies, sessionStorage only, optional analytics); no-cross-origin e2e test | [0021](specs/0021-privacy.md) | ✓ |
+| 21 | **Privacy** — network audit (zero cross-origin requests on the unconfigured dev server); privacy dialog stating facts (local processing, no cookies, `sessionStorage` notice flag + `localStorage` welcome flag, optional analytics, Turnstile for feedback); no-cross-origin e2e test | [0021](specs/0021-privacy.md) | ✓ |
+| 0024 | **Welcome dialog** — first-run modal: one-line description, three steps, the example, a Learn-more hand-off to Help, and a "Do not show this again" opt-out; the only storage write is `welcomeDismissed`, and only when the box is ticked | [0024](specs/0024-welcome-dialog.md) | ✓ |
 
 ## Deferred
 
@@ -153,7 +159,7 @@ blocking; recorded for later implementation:
 - **R4** — depth/direction expressed as three separate controls; a redesign, to revisit after the scope-tag and multi-open-card changes settle.
 - **R6** — result-view mode is signalled only by the export button label; add a mode chip on the viewport.
 - **R7** — draft preview could re-clip exactly on release instead of asking for a manual draft toggle; needs performance measurement first.
-- **R9** — the face-row buttons form a wall at higher face counts, and Mirror Y is reachable only by keyboard; expose it when the row menu is refactored.
+- **R9** — the face-row buttons form a wall at higher face counts. Mirror Y exists in the model (`applyLayout(faceId, 'y')`, `mirrorPlacement`/`pasteFaceLayout`) but **no button and no shortcut reaches it** — only Mirror X is wired — so expose both when the row menu is refactored.
 - **R10** — replace the native `window.prompt` group naming with an in-app dialog.
 - **C1** — "raw export" is jargon; add a one-line hint explaining what it does.
 - **C2** — the sidebar is a fixed 360px; make it responsive or collapsible on narrow screens.

@@ -10,10 +10,14 @@ paired set of scales is one project.
 
 ## Model
 
-Replace `selected: FaceSelection | null` with:
+Replace `selected: FaceSelection | null` with a face list. The block below is the
+**original design sketch**, not the shipped interface: the real `FaceWork` (in
+`src/core/workspace.ts`) also carries `label`, `contours`, `objects`, `groups`,
+`shared`, `svgText`, `svgName`, `strokeMode`, `strokeObjects`, `texts` and
+`selectedGroupIds`.
 
 ```ts
-interface FaceWork {
+interface FaceWork {          // design sketch, 2026-12-12
   id: string;                 // stable, for persistence
   triangles: number[];        // chosen coplanar group
   frame: Frame;               // derived from triangles
@@ -30,9 +34,10 @@ interface FaceWork {
   and the group list without losing either.
 - **AC2** — Each face keeps its own shared placement, so fitting one does not
   move the other.
-- **AC3** — Export produces, per face, `Source (pockets for that face)` and that
-  face's inserts, with body names prefixed by a face label (e.g. `Left: Skin`).
-  Pockets from all faces are cut from the same source.
+- **AC3** — Export produces exactly **one** `Source` body, with every face's
+  inward inserts cut out of it (one union, one cut), plus one uniquely-named
+  body per exported group, prefixed by its face label (e.g. `Left: Skin`). See
+  ADR-0012 and `output()` in `src/app/export.ts`.
 - **AC4** — Selecting a third face does not disturb the first two.
 - **AC5** — A project file round-trips every face and the active face.
 - **AC6** — Deleting a face removes its bodies and pockets from export.
