@@ -2,7 +2,8 @@ name: Release
 
 # Cut a release from `staging`: bump the app version, tag it, and open a PR
 # staging -> main. Merging that PR deploys to production (Workers Builds watches
-# `main`; inlayr3d.com).
+# `main`; inlayr3d.com). Set `auto_merge` to let the workflow enable auto-merge
+# on that PR instead of merging it by hand.
 #
 # Branch model: `main` is production (protected, merge-only), `staging` is the
 # integration branch every PR targets. See docs/deploy.md.
@@ -16,6 +17,11 @@ on:
         default: 'patch'
       prerelease:
         description: 'Mark the GitHub Release as a pre-release'
+        type: boolean
+        required: false
+        default: false
+      auto_merge:
+        description: 'Enable auto-merge on the staging to main PR'
         type: boolean
         required: false
         default: false
@@ -92,15 +98,30 @@ jobs:
           git push --atomic origin HEAD:staging "refs/tags/$TAG"
 
       - name: Open staging -> main PR
+        id: pr
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           TAG: ${{ steps.bump.outputs.tag }}
         run: |
-          gh pr create \
+          PR_URL="$(gh pr create \
             --base main \
             --head staging \
             --title "Release $TAG" \
-            --body "Fast-forward \`main\` to \`staging\` at $TAG. Merging deploys to production (inlayr3d.com)."
+            --body "Fast-forward \`main\` to \`staging\` at $TAG. Merging deploys to production (inlayr3d.com).")"
+          echo "url=$PR_URL" >> "$GITHUB_OUTPUT"
+
+      # Only safe while `main`'s protection requires the `test` and `e2e` checks
+      # and up-to-date branches: without them `--auto` merges immediately.
+      # `--merge`, never `--squash`: the merge commit keeps `staging` an
+      # ancestor of `main`, so the next release PR carries only the new bump
+      # commit. A squash would rewrite the release commits and make every later
+      # `staging -> main` PR conflict with itself.
+      - name: Enable auto-merge on the release PR
+        if: inputs.auto_merge
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          PR_URL: ${{ steps.pr.outputs.url }}
+        run: gh pr merge "$PR_URL" --auto --merge
 
       - name: Create GitHub Release
         env:

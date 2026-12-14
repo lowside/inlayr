@@ -27,6 +27,31 @@ Releases are fast-forward-only from `staging` to `main` (the release workflow
 bumps the version on `staging` and opens a `staging -> main` PR; merging that PR
 deploys to production). CI runs on both branches and on PRs targeting either.
 
+## Releasing
+
+Run **Actions → Release → Run workflow** on `staging`:
+
+| Input | Default | Meaning |
+|---|---|---|
+| `version` | `patch` | `patch`, `minor`, `major`, or an explicit semver such as `1.2.0`. |
+| `prerelease` | `false` | Mark the GitHub Release as a pre-release. |
+| `auto_merge` | `false` | Enable auto-merge on the `staging -> main` PR it opens. |
+
+The workflow commits the bump to `staging`, tags it, opens the
+`staging -> main` PR, and creates the GitHub Release. With `auto_merge` set it
+then runs `gh pr merge --auto --merge` on that PR, authenticated as the Release
+GitHub App (see below), so the PR merges by itself once `main`'s requirements
+are satisfied.
+
+`auto_merge` is only safe while `main` actually requires the `test` and `e2e`
+checks and requires branches to be up to date: auto-merge is not a review step,
+so whatever `main` requires is the entire gate. Remove those requirements and a
+release run with `auto_merge` merges `staging` into production unchecked.
+
+Auto-merge uses a **merge commit, not squash**. A squash rewrite would make
+`main` diverge from `staging` and every later release PR conflict; the merge
+commit keeps `staging` an ancestor of `main`.
+
 ## Release GitHub App (one-time setup)
 
 The Release workflow (`.github/workflows/release.yml`) does not use
@@ -75,7 +100,9 @@ is not created either.
 
 To check the setup, run the Release workflow and confirm that the `release:`
 commit on `staging` is authored by `<app-slug>[bot]` and that the
-`staging -> main` PR starts the `test` and `e2e` checks.
+`staging -> main` PR starts the `test` and `e2e` checks. The app also needs
+**Pull requests: read and write** for the `auto_merge` input to enable
+auto-merge on that PR.
 
 ## Creating the Worker
 
