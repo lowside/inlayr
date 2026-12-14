@@ -50,6 +50,10 @@ Also contains a "▶ Load example" inline button.
   `VITE_TURNSTILE_SITE_KEY` is set; skipped in dev)
 - **Send feedback** submits POST `/api/feedback`, served by the Worker in
   `src/worker/feedback.ts` (Turnstile + honeypot + 32 KB cap → GitHub issue)
+- The issue is labelled from the selected category, using labels that already
+  exist on the repo: Bug → `bug`, Idea → `enhancement`, Question → `question`.
+  The emoji category prefix stays in the issue title (`[🐛 Bug] …`); no label
+  creation call and no fallback label are involved
 - The widget is rendered with `action: 'feedback'`; server-side validation
   requires `success`, that matching `action`, and a `hostname` in the
   `TURNSTILE_HOSTNAMES` allowlist (empty allowlist fails closed)

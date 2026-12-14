@@ -105,6 +105,34 @@ describe('POST /api/feedback', () => {
     expect(res.status).toBe(400);
   });
 
+  it.each([
+    ['bug', 'bug'],
+    ['idea', 'enhancement'],
+    ['question', 'question'],
+  ] as const)('labels the issue %s -> %s', async (category, expectedLabel) => {
+    let sentBody = '';
+    globalThis.fetch = vi.fn(async (url: string, init?: RequestInit) => {
+      if (String(url).includes('siteverify')) {
+        return { ok: true, status: 200, json: async () => tsOk, text: async () => '' } as unknown as Response;
+      }
+      sentBody = typeof init?.body === 'string' ? init.body : '';
+      return {
+        ok: true,
+        status: 201,
+        json: async () => ({ number: 5, html_url: 'u' }),
+        text: async () => '',
+      } as unknown as Response;
+    }) as unknown as typeof fetch;
+
+    const res = await worker.fetch(makeRequest({ ...validBody, category }), makeEnv());
+    expect(res.status).toBe(201);
+
+    const parsed: unknown = JSON.parse(sentBody);
+    const labels = parsed && typeof parsed === 'object' && 'labels' in parsed
+      ? parsed.labels : undefined;
+    expect(labels).toEqual([expectedLabel]);
+  });
+
   it('returns 400 when message is missing', async () => {
     const res = await worker.fetch(makeRequest({ category: 'bug', turnstileToken: 'x' }), makeEnv());
     expect(res.status).toBe(400);
