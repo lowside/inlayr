@@ -1,7 +1,23 @@
 # Deploying inlayr on Cloudflare Pages
 
-inlayr is a pure static Vite bundle. No server is required; Cloudflare Pages
-serves the `dist/` output directly.
+inlayr is a mostly-static Vite bundle. Cloudflare Pages serves the `dist/`
+output and also runs one small Pages Function (`functions/api/feedback.ts`) that
+turns the in-app feedback form into a GitHub issue.
+
+> Deploy on **Cloudflare Pages**, not **Workers Builds**. The Workers Builds
+> flow deploys a Worker and would need the feedback endpoint converted to a
+> Worker route and the `_headers` CSP re-verified; Pages supports both
+> `functions/` and `_headers` natively.
+
+## Creating the Pages project
+
+The dashboard no longer has a "Create -> Pages -> Connect to Git" entry. The
+current flow is:
+
+1. Dashboard -> **Workers & Pages** -> **Create application**.
+2. Scroll to the bottom and select **"Continue to Pages"** (or "Get started").
+3. Select **Import an existing Git repository** -> `lowside/inlayr`.
+4. Configure the build settings below and select **Save and Deploy**.
 
 ## Cloudflare Pages settings
 
@@ -12,6 +28,9 @@ serves the `dist/` output directly.
 | Build output directory | `dist` |
 | Root directory | (leave blank — repo root) |
 | Node.js version | **24** (set `NODE_VERSION=24` in environment variables) |
+
+Enable **Preview builds** so push-to-branch gives a preview URL. Leave
+**Protect with Cloudflare Access** off for an open beta.
 
 > The build command runs `scripts/copy-licenses.mjs` (copies license texts into
 > `public/licenses/`), then `tsc --noEmit`, then `vite build`. Cloudflare Pages
