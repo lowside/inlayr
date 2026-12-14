@@ -36,6 +36,7 @@ Apply SVG artwork onto the flat surface of an STL or 3MF model and export separa
 - X/Y/Rotation/Scale/Depth fields update live during a drag.
 - **Draft preview** (default on) skips clipping for fast placement of large SVGs. Uncheck for exact clipped result.
 - Merge groups, regroup by fill colour or one per object; drag a row to move objects between groups.
+- **Export:** one body per visible, non-zero-depth group on every face; objects inside a group union into one body.
 
 **Export**
 - **Generate bodies** clips every visible non-zero-depth group at its depth across every face.
