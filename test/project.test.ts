@@ -82,6 +82,16 @@ describe('project files', () => {
     expect(Object.keys(saved.faces[0].groups[0])).not.toContain('cluster');
   });
 
+  it('preserves a per-group layer height in v7 and leaves it absent in v6', async () => {
+    const group = createGroup('Ruby', [objects[0]], '#ff0000');
+    group.layerHeight = 0.12;
+    const saved = JSON.parse(await serialize(input([group])));
+    expect((await parse(JSON.stringify(saved))).project.faces[0].groups[0].layerHeight).toBe(0.12);
+    saved.version = 6;
+    delete saved.faces[0].groups[0].layerHeight;
+    expect((await parse(JSON.stringify(saved))).project.faces[0].groups[0].layerHeight).toBeUndefined();
+  });
+
   it('keeps every face with its own artwork, and a face that has none yet', async () => {
     const right = face([createGroup('Wolf', [objects[1]], '#00ff00')], { id: 'face-8', label: 'Right', triangles: [9], svgName: 'wolf.svg', svgText: '<svg id="w"/>', strokeMode: 'stroke' });
     const empty = face([], { id: 'face-9', label: 'Spine', triangles: [3], svgText: null });

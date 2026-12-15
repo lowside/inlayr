@@ -1,6 +1,6 @@
 # 0027 — Extrusion distance as a raw distance or as printer layer height × count
 
-**Status:** proposed · **Horizon:** P1.7 · **Owner need:** 2026-12-14 — an FDM
+**Status:** implemented · **Horizon:** P1.7 · **Owner need:** 2026-12-14 — an FDM
 slicer deposits whole layers, so a 1.25 mm pocket floor is a floor the printer
 cannot land on: it becomes 5 layers or 6, and only the maker knows which. Every
 depth in the app is a free millimetre figure, so a maker who thinks in layers

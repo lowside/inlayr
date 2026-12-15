@@ -59,6 +59,8 @@ export interface ProjectGroup {
   color: string;
   /** Signed: negative carves into the part, positive stands proud of it. */
   depth: number;
+  /** Optional printer-layer ruler; absent uses the device default. */
+  layerHeight?: number;
   /** Written for older readers; always agrees with the sign of `depth`. */
   direction: Group['direction'];
   visible: boolean;
@@ -157,6 +159,7 @@ export async function serialize(input: SerializeInput): Promise<string> {
         name: group.name,
         color: group.color,
         depth: round(group.depth),
+        ...(group.layerHeight !== undefined ? { layerHeight: group.layerHeight } : {}),
         // Derived on write, so a file can never record a direction its depth denies.
         direction: directionOf(group.depth),
         visible: group.visible,

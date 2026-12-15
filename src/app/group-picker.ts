@@ -9,6 +9,8 @@
  */
 
 import type { Group } from '../core/groups';
+import { layerText } from '../core/depth-form';
+import { depthDisplay } from './depth-display';
 
 export interface PickerRow {
   group: Group;
@@ -102,7 +104,9 @@ export function createGroupPicker(host: HTMLElement): GroupPicker {
         name.textContent = group.name;
         const depth = document.createElement('span');
         depth.className = 'depth';
-        depth.textContent = `${group.depth.toFixed(1)} mm ${group.direction}`;
+        const display = depthDisplay(group);
+        const formulation = display.form === 'printer-layers' && group.depth !== 0 ? ` (${layerText(group.depth, display.height)})` : '';
+        depth.textContent = `${group.depth.toFixed(1)} mm${formulation} ${group.direction}`;
         row.append(swatch, name, depth);
         row.addEventListener('pointerenter', () => highlight(index));
         row.addEventListener('click', (event) => { event.stopPropagation(); choose(index); });
