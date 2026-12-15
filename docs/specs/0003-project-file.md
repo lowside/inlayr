@@ -86,6 +86,34 @@ Version history: 2 added several faces (v1 lifts to one face labelled `Face 1`),
 3 added typed texts and embedded fonts, 4 added per-group `clearance`, 5 made
 `depth` signed, 6 split the single placement `scale` into `scaleX`/`scaleY`.
 
+**Pending: version 7** (specs [0025](0025-underprint-layers.md) and
+[0026](0026-group-outline.md), both proposed) adds two optional per-group fields
+and one hop, `migrateV6`, which fills both defaults. A version 6 file opens with
+no layers and no outline, and re-saves as version 7:
+
+```jsonc
+"underprint": [                       // absent or [] means none; nearest the insert first
+  { "thickness": 0.4, "color": "#ffffff", "material": "White base" }
+],
+"outline": {                          // absent or null means none
+  "width": 0.4, "color": "#ffffff", "edges": "outer"   // outer | inner | both
+},
+"layerHeight": 0.2                    // absent means the device default (spec 0027)
+```
+
+Both fields describe extra bodies with the group's own depth, so a file opened by
+a build that predates them loses those bodies *and* keeps the pockets cut to
+them — which is why they are written to the project rather than derived from a
+device preference (ADR-0026).
+
+`layerHeight` is the group's ruler, not its geometry: spec
+[0027](0027-extrusion-layer-form.md) enters and reads `depth` and each layer's
+`thickness` as `height × count`, and stores the product in millimetres. A file
+opened on a device with a different default height therefore generates exactly the
+same mesh. The per-group *form* (`distance` or `printer-layers`) is a device
+preference and is **not** written here — spec 0027 takes no version hop of its
+own.
+
 ## Acceptance criteria
 
 - **AC1** — Save then open reproduces object count, group names, colours, depths,

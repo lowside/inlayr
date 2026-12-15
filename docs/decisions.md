@@ -336,3 +336,87 @@ clipper, keeps a project portable between a metric and an inch user, and leaves
 *Cost of reversing:* low for the conversion layer, higher for the decision. A
 project-level unit is a project-file field and version bump; a fractional-inch
 display (`docs/open-questions.md` item 6) changes the formatter only.
+
+## ADR-0026 — Underprint layers are bodies stacked past the group's depth, and the pocket follows the stack · proposed (spec 0025)
+
+A group may carry an ordered list of base layers (`Group.underprint`), each a
+thickness, a colour and an optional material, occupying consecutive bands past
+the group's own extrusion depth **in the group's own direction**. Each band is
+built exactly as an insert is (`prism ∩ solid` inward, `prism − solid` outward),
+is its own exported body, and joins the pocket union, so the pocket is as deep as
+the whole stack. The wall-thickness test runs on the total, `|depth| + Σ
+thickness`, never on the insert alone. `pocketDepth = insertDepth` (ADR-0011) is
+preserved, not reopened: the stack's deepest band is the insert for that
+comparison.
+
+The app-level default is a **preset**, `underprintPreset` in the preferences
+object (ADR-0024), applied only by an explicit action — never automatically to
+existing groups, never on project open.
+
+*Reason:* a translucent insert shows whatever is behind it, and with one body per
+group there is nothing behind it but the part. Stacking volumes is the only
+construction that keeps the print a single solid with no boolean in CAD, which is
+the whole product thesis (ADR-0002, ADR-0010). Per-group truth rather than an
+app-wide switch keeps the depth budget visible where the depth is: a device
+preference that silently added 0.8 mm to every group's cut would change geometry
+the user never opened. A preset is the useful half of a default with none of
+that.
+
+*Cost of reversing:* project files are version 7 and a group field; reverting
+means dropping the field and the extra bodies, and every file then opens with the
+insert only — the pockets it recorded are deeper than the inserts, which a slicer
+prints as a void. That asymmetry is why the stack is written to the project
+rather than derived from the device preset.
+
+## ADR-0027 — An outline is a second body from the same offset call clearance uses, at the group's own depth · proposed (spec 0026)
+
+`Group.outline` is `{ width, color, edges, material? }`. From the group's section
+`S` (after `clearance`), `outer` adds the band `grow(S,w) − S` and leaves `S`
+alone; `inner` adds `S − shrink(S,w)` and narrows the body to `shrink(S,w)`;
+`both` straddles with `w` on each side and narrows by `w`. `grow` is
+`CrossSection.offset(w, 'Round', 2.0, 16)`, the same call, join type and segment
+count as clearance. The band is its own exported body, at `directionOf(depth)` and
+`|depth|`, clipped by the same direction rule as any insert, and it joins the
+pocket union.
+
+*Reason:* one 3MF object carries one `pindex`, so a second colour is a second
+body — and a border that is not a body would be a texture inlayr cannot write
+(spec 0009 tier A). Reusing clearance's offset keeps one definition of "a constant
+width along a curved edge" in the app. Depth is the group's because a border of
+different height would be a second feature, not a border. `outer` as the default
+is the smallest claim on existing geometry: the group's own body is byte-identical
+with the box ticked.
+
+*Cost of reversing:* low. Bodies and a JSON field; dropping them restores today's
+export exactly, since `null` and `width: 0` are the pre-spec path. The accepted
+cost is neighbour overlap — two `outer` bands on abutting groups intersect and the
+slicer decides — which is warned about and recorded as an open question, not
+solved by a boolean here.
+
+## ADR-0028 — A depth is stored in millimetres and may be *entered* as printer layers · proposed (spec 0027)
+
+`Group.depth` stays one signed millimetre double. A `DepthForm`
+(`'distance'` | `'printer-layers'`) decides how that depth is typed and shown, per
+group with a device default, and a layer height (device default 0.2 mm, per-group
+override on the group) is the ruler a count is expressed against. Only a typed
+count moves the stored value: it becomes `±count × height`. A value already off
+the grid is shown as a fractional count with its millimetres beside it and an
+explicit **Snap** action, and is never moved by a display switch. The count is
+never stored; it is derived from the millimetres and the height.
+
+*Reason:* this is ADR-0025's rule for a second axis. A slicer deposits whole
+layers, so the useful unit of a pocket floor is a layer, but the useful unit of a
+wall comparison, a pocket boolean, an export coordinate and a project file is a
+millimetre. Converting on entry and formatting on display keeps one stored truth,
+keeps every existing rule (`depth >= wall`, `pocketDepth = insertDepth`, the depth
+cap, byte-identical geometry when untouched) literally unchanged, and makes the
+feature verifiable without touching the clipper. Storing both a count and a
+height would reintroduce exactly the two-truths defect ADR-0023 removed from depth
+and direction. The layer height is a user setting rather than a read of slicer
+metadata because the only place a file carries one is BambuStudio's private
+config, the same format ADR-0018 refuses to write.
+
+*Cost of reversing:* low. Two pure functions and two preference fields; the stored
+geometry never depended on them. The accepted cost is that the formulation is
+device-level, so the same project reads in counts on one machine and millimetres on
+another while generating identical meshes — the same trade ADR-0025 took for units.

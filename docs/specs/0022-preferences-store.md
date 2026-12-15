@@ -85,6 +85,19 @@ export function onPreferencesChange(listener: (preferences: Preferences) => void
 `welcomeDismissed` and `units` are both plain fields; the welcome path and the
 units toggle call `setPreference` and nothing else.
 
+**Later additions ride the same version.** Spec 0025 adds `underprintPreset`
+(`UnderLayer[]`, default `[]`) and spec 0026 adds `outlinePreset`
+(`Outline | null`, default `null`) — the templates a group card applies by an
+explicit **Use default**, never automatically and never on project open. Spec
+[0027](0027-extrusion-layer-form.md) adds `depthForm` (`DepthForm`, default
+`'distance'`, today's behaviour) and `layerHeight` (number, default `0.2`,
+millimetres, must be finite and positive or that field alone falls back). All are
+additive fields of version 1 and take **no version bump**: the parse rule below
+("fills defaults, copies a stored field only when its type matches") already makes
+an older document load with the defaults, and a bump would instead reset every
+setting on a downgrade. The privacy dialog's one `localStorage` sentence keeps
+naming one key and does not list every field.
+
 ## Read, write and parse rules
 
 - **Defaults are the merge base.** Parse fills `DEFAULT_PREFERENCES`, then copies
@@ -181,6 +194,9 @@ expectations become the single-key object. AC9 stays in
 ## Non-goals
 
 - A settings UI beyond the controls each setting needs.
+- Applying a preset to a project or a group automatically. Presets are templates,
+  and an automatic base layer would spend a group's depth budget without a user
+  action (spec 0025, spec 0026).
 - Cross-tab sync via the `storage` event, or a `BroadcastChannel`.
 - Moving `sessionStorage`'s `vpNoticeShown` (per-tab UI state) or the Cloudflare
   analytics token (a build-time operator setting) into the object.

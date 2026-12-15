@@ -34,6 +34,16 @@ Per group: `clearance: number` mm, default 0, signed.
 - **AC5** — Curved edges keep constant clearance (measured as the Hausdorff
   distance between original and offset contour at ≤ 0.02 mm error).
 
+## Pending change (specs 0025 and 0026)
+
+The offset call above becomes the app's single definition of "a constant width
+along an edge": spec [0026](0026-group-outline.md)'s border is built from the same
+`offset(w, 'Round', 2.0, 16)`, applied after clearance, so a bordered group keeps
+its clearance and the border widths match on curves. Spec
+[0025](0025-underprint-layers.md)'s base layers inherit the section clearance
+produces. AC2 (clearance 0 is byte-identical) is unchanged and remains the guard
+rail for both.
+
 ## Non-goals
 
 Different clearance per direction (X vs Y), tapered clearance, or per-object

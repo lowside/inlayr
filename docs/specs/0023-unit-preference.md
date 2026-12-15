@@ -235,6 +235,15 @@ style of `test/group-export.test.ts`. AC1–AC3, AC8, AC11 and AC12 are new case
 reads labels and the status line. AC6 and AC10's round-trip half extend
 `test/e2e/persistence.test.ts` and `test/project.test.ts` respectively.
 
+## Pending change (spec 0027)
+
+Spec [0027](0027-extrusion-layer-form.md) adds a second axis to the same
+presentation-only rule: a layer height is a millimetre dimension and follows the
+unit (`0.2 mm` ↔ `0.008 in`, with `step` converted like every other), while a
+**layer count is unitless** and never converts. A depth in layer form shows both
+the count and the millimetre figure, so `toDisplay` still formats every number on
+screen and the stored values, project files and exports stay millimetres.
+
 ## Non-goals
 
 - Converting the internal unit, the geometry, the thresholds or the project format.
