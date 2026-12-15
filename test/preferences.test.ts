@@ -59,11 +59,8 @@ describe('preferences document', () => {
     createPreferencesStore(storage).setPreference('units', 'imperial');
     // A fresh store stands in for a reload: only the stored bytes carry over.
     expect(createPreferencesStore(storage).getPreferences()).toEqual({
-      version: 1,
-      welcomeDismissed: false,
+      ...DEFAULT_PREFERENCES,
       units: 'imperial',
-      outlinePreset: null,
-      underprintPreset: [],
     });
   });
 
@@ -76,13 +73,13 @@ describe('preferences document', () => {
 
   it('AC4 — a mistyped field costs that field only, and marks the document repaired', () => {
     const { preferences, repaired } = parsePreferences('{"version":1,"units":"imperial","welcomeDismissed":"1"}');
-    expect(preferences).toEqual({ version: 1, welcomeDismissed: false, units: 'imperial', outlinePreset: null, underprintPreset: [] });
+    expect(preferences).toEqual({ ...DEFAULT_PREFERENCES, units: 'imperial' });
     expect(repaired).toBe(true);
   });
 
   it('AC5 — an unknown key is dropped without marking the document repaired', () => {
     const { preferences, repaired } = parsePreferences('{"version":1,"units":"imperial","theme":"dark"}');
-    expect(preferences).toEqual({ version: 1, welcomeDismissed: false, units: 'imperial', outlinePreset: null, underprintPreset: [] });
+    expect(preferences).toEqual({ ...DEFAULT_PREFERENCES, units: 'imperial' });
     expect('theme' in preferences).toBe(false);
     expect(repaired).toBe(false);
   });
@@ -95,17 +92,36 @@ describe('preferences document', () => {
   });
 
   it('serialises in canonical form: version first, no whitespace', () => {
-    expect(serializePreferences({ version: 1, welcomeDismissed: true, units: 'imperial', outlinePreset: null, underprintPreset: [] }))
+    expect(serializePreferences({ ...DEFAULT_PREFERENCES, welcomeDismissed: true, units: 'imperial' }))
       .toBe('{"version":1,"welcomeDismissed":true,"units":"imperial"}');
     // Both presets, when set, follow the fixed fields in a fixed order.
     expect(serializePreferences({
-      version: 1, welcomeDismissed: true, units: 'metric',
+      ...DEFAULT_PREFERENCES, welcomeDismissed: true, units: 'metric',
       outlinePreset: { width: 0.4, color: '#000000', edges: 'outer' },
       underprintPreset: [{ thickness: 0.4, color: '#ffffff' }],
     })).toBe('{"version":1,"welcomeDismissed":true,"units":"metric","outlinePreset":{"width":0.4,"color":"#000000","edges":"outer"},"underprintPreset":[{"thickness":0.4,"color":"#ffffff"}]}');
     // Round-trips without repair, so bytes written by the store read back clean.
     const text = serializePreferences(DEFAULT_PREFERENCES);
     expect(parsePreferences(text)).toEqual({ preferences: DEFAULT_PREFERENCES, repaired: false });
+  });
+});
+
+describe('printer layer preferences', () => {
+  it.each([0, -1, '0.2'])('repairs an invalid height %s without losing other settings', (height) => {
+    const { preferences, repaired } = parsePreferences(JSON.stringify({
+      version: 1, units: 'imperial', depthForm: 'printer-layers', layerHeight: height,
+    }));
+    expect(repaired).toBe(true);
+    expect(preferences).toMatchObject({ units: 'imperial', depthForm: 'printer-layers', layerHeight: 0.2 });
+  });
+
+  it('persists both settings in the existing document', () => {
+    const storage = new FakeStorage();
+    const store = createPreferencesStore(storage);
+    store.setPreference('depthForm', 'printer-layers');
+    store.setPreference('layerHeight', 0.1);
+    expect(storage.keys()).toEqual([PREFERENCES_KEY]);
+    expect(createPreferencesStore(storage).getPreferences()).toMatchObject({ depthForm: 'printer-layers', layerHeight: 0.1 });
   });
 });
 
@@ -200,7 +216,7 @@ describe('legacy welcomeDismissed migration', () => {
 
     store.setPreference('units', 'imperial');
     expect(storage.keys()).toEqual([PREFERENCES_KEY]);
-    expect(stored(storage)).toEqual({ version: 1, welcomeDismissed: true, units: 'imperial', outlinePreset: null, underprintPreset: [] });
+    expect(stored(storage)).toEqual({ ...DEFAULT_PREFERENCES, welcomeDismissed: true, units: 'imperial' });
   });
 
   it('an object without the flag also folds in the legacy value', () => {
@@ -208,7 +224,7 @@ describe('legacy welcomeDismissed migration', () => {
     storage.setItem('welcomeDismissed', '1');
     storage.setItem(PREFERENCES_KEY, '{"version":1,"units":"imperial"}');
     const store = createPreferencesStore(storage);
-    expect(store.getPreferences()).toEqual({ version: 1, welcomeDismissed: true, units: 'imperial', outlinePreset: null, underprintPreset: [] });
+    expect(store.getPreferences()).toEqual({ ...DEFAULT_PREFERENCES, welcomeDismissed: true, units: 'imperial' });
     store.setPreference('units', 'metric');
     expect(storage.keys()).toEqual([PREFERENCES_KEY]);
     expect(stored(storage).welcomeDismissed).toBe(true);
@@ -239,7 +255,7 @@ describe('preference writes', () => {
     store.setPreference('units', 'metric');
     store.setPreference('welcomeDismissed', false);
     expect(storage.keys()).toEqual([PREFERENCES_KEY]);
-    expect(stored(storage)).toEqual({ version: 1, welcomeDismissed: false, units: 'metric', outlinePreset: null, underprintPreset: [] });
+    expect(stored(storage)).toEqual({ ...DEFAULT_PREFERENCES });
   });
 
   it('AC10 — every subscriber hears each write once, and stops after unsubscribing', () => {
@@ -254,8 +270,8 @@ describe('preference writes', () => {
     store.setPreference('welcomeDismissed', true);
     // The object handed over is the one now stored.
     expect(first).toEqual([
-      { version: 1, welcomeDismissed: false, units: 'imperial', outlinePreset: null, underprintPreset: [] },
-      { version: 1, welcomeDismissed: true, units: 'imperial', outlinePreset: null, underprintPreset: [] },
+      { ...DEFAULT_PREFERENCES, units: 'imperial' },
+      { ...DEFAULT_PREFERENCES, welcomeDismissed: true, units: 'imperial' },
     ]);
     expect(second).toEqual(first);
 
@@ -274,7 +290,7 @@ describe('preference writes', () => {
       seen = store.getPreferences();
     });
     store.setPreference('units', 'imperial');
-    expect(seen).toEqual({ version: 1, welcomeDismissed: false, units: 'imperial', outlinePreset: null, underprintPreset: [] });
+    expect(seen).toEqual({ ...DEFAULT_PREFERENCES, units: 'imperial' });
   });
 });
 
@@ -285,7 +301,7 @@ describe('blocked storage', () => {
     expect(() => store.setPreference('units', 'imperial')).not.toThrow();
     expect(store.getPreferences().units).toBe('imperial');
     expect(() => store.setPreference('welcomeDismissed', true)).not.toThrow();
-    expect(store.getPreferences()).toEqual({ version: 1, welcomeDismissed: true, units: 'imperial', outlinePreset: null, underprintPreset: [] });
+    expect(store.getPreferences()).toEqual({ ...DEFAULT_PREFERENCES, welcomeDismissed: true, units: 'imperial' });
   });
 
   it('a blocked read after a successful write keeps the in-memory value', () => {
@@ -322,7 +338,7 @@ describe('outline preset (spec 0026 AC12, store half)', () => {
   it('a mistyped preset costs that field only', () => {
     for (const bad of ['"thin"', '{"width":0,"color":"#ffffff","edges":"outer"}', '{"width":0.4,"color":"white","edges":"outer"}', '{"width":0.4,"color":"#ffffff","edges":"middle"}', '{"width":0.4,"color":"#ffffff","edges":"outer","material":3}']) {
       const { preferences, repaired } = parsePreferences(`{"version":1,"units":"imperial","outlinePreset":${bad}}`);
-      expect(preferences).toEqual({ version: 1, welcomeDismissed: false, units: 'imperial', outlinePreset: null, underprintPreset: [] });
+      expect(preferences).toEqual({ ...DEFAULT_PREFERENCES, units: 'imperial' });
       expect(repaired).toBe(true);
     }
   });

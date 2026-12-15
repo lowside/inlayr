@@ -241,6 +241,8 @@ export function restoreWorkspace(project: Project, mesh: MeshData, options: Rest
         // The sign of the stored depth is the authority; `direction` is derived, so
         // a file where the two disagree cannot make the row a liar.
         depth: stored.depth, direction: directionOf(stored.depth), visible: stored.visible,
+        ...(typeof stored.layerHeight === 'number' && Number.isFinite(stored.layerHeight) && stored.layerHeight > 0
+          ? { layerHeight: stored.layerHeight } : {}),
         fillRule: stored.fillRule, placement: { ...stored.placement },
         clearance: stored.clearance ?? 0,
         // A v6 file has no layers and gets none; a stack never comes from a device

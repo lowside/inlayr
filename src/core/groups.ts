@@ -75,6 +75,8 @@ export interface Group {
    * is the direction, so the two can never disagree.
    */
   depth: number;
+  /** Optional printer-layer ruler in millimetres; absent uses device preferences. */
+  layerHeight?: number;
   /** Derived from the sign of `depth`; kept in step so rows and geometry agree. */
   direction: 'inward' | 'outward';
   visible: boolean;

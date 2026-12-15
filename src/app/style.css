@@ -112,6 +112,18 @@ fieldset.group .underprintLine{font-size:.75rem;color:#8fa0b6;font-variant-numer
 fieldset.group .underprint .layer{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:end;padding-top:6px;border-top:1px solid var(--cube-right)}
 fieldset.group .underprint .layer label{min-width:0}
 fieldset.group .underprint .layer input{width:100%;min-width:0}
+.transform .placementDepthRow{grid-column:1 / -1}
+fieldset.group .depthRow{grid-template-columns:minmax(0,1fr)}
+fieldset.group .underprint .layerDepth{grid-column:1 / -1}
+.depthEntry{display:grid;gap:4px;min-width:0}
+.depthEntry [hidden]{display:none!important}
+.depthEntry .formSwitch{display:flex;gap:3px}
+.depthEntry .formSwitch button{padding:3px 6px;font-size:.75rem}
+.depthEntry .formSwitch button[aria-pressed="true"]{border-color:var(--accent);font-weight:bold}
+.depthEntry .layerFields:not([hidden]){display:grid;grid-template-columns:1fr 1fr;gap:4px}
+.depthEntry input{width:100%;min-width:0}
+.depthEntry .layerOutput{font-size:.75rem}
+.depthEntry .snap{font-size:.75rem;padding:4px}
 fieldset.group .underprint .layer>.layerRemove{grid-column:2;justify-self:end;font-size:.8rem;padding:4px 8px;border-color:#a05050}
 fieldset.group .underprint .addLayer{font-size:.82rem;padding:5px 9px}
 /* Outline block (spec 0026): the fold hides the whole block, not the header line

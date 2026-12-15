@@ -8,6 +8,7 @@
 
 import { MAX_UNDERPRINT_LAYERS } from './groups.js';
 import type { Outline, UnderLayer } from './groups.js';
+import type { DepthForm } from './depth-form.js';
 
 export type UnitSystem = 'metric' | 'imperial';
 
@@ -15,6 +16,8 @@ export interface Preferences {
   version: 1;
   welcomeDismissed: boolean;
   units: UnitSystem;
+  depthForm: DepthForm;
+  layerHeight: number;
   /**
    * The outline a group card applies by an explicit **Use default** (spec 0026):
    * a template, never applied on its own and never on project open. `null` is no
@@ -35,6 +38,8 @@ export const DEFAULT_PREFERENCES: Preferences = Object.freeze({
   version: 1,
   welcomeDismissed: false,
   units: 'metric',
+  depthForm: 'distance',
+  layerHeight: 0.2,
   outlinePreset: null,
   underprintPreset: Object.freeze([]) as unknown as UnderLayer[],
 } as Preferences);
@@ -89,6 +94,18 @@ export function parsePreferences(raw: string | null): { preferences: Preferences
   if (document.units === 'metric' || document.units === 'imperial') {
     preferences.units = document.units;
   } else if ('units' in document) {
+    repaired = true;
+  }
+
+  if (document.depthForm === 'distance' || document.depthForm === 'printer-layers') {
+    preferences.depthForm = document.depthForm;
+  } else if ('depthForm' in document) {
+    repaired = true;
+  }
+
+  if (typeof document.layerHeight === 'number' && Number.isFinite(document.layerHeight) && document.layerHeight > 0) {
+    preferences.layerHeight = document.layerHeight;
+  } else if ('layerHeight' in document) {
     repaired = true;
   }
 
@@ -191,6 +208,8 @@ export function serializePreferences(preferences: Preferences): string {
     version: preferences.version,
     welcomeDismissed: preferences.welcomeDismissed,
     units: preferences.units,
+    ...(preferences.depthForm !== 'distance' ? { depthForm: preferences.depthForm } : {}),
+    ...(preferences.layerHeight !== 0.2 ? { layerHeight: preferences.layerHeight } : {}),
     ...(preferences.outlinePreset ? { outlinePreset: copyOutline(preferences.outlinePreset) } : {}),
     ...(preferences.underprintPreset.length ? { underprintPreset: copyUnderprint(preferences.underprintPreset) } : {}),
   });

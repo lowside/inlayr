@@ -14,6 +14,9 @@ import {
 } from '../core/groups';
 import type { FaceWork } from '../core/workspace';
 import type { Artwork } from '../core/svg-artwork';
+import { layerText, snapToLayers } from '../core/depth-form';
+import { createDepthEntry } from './depth-entry';
+import { depthDisplay, setDepthForm } from './depth-display';
 
 export interface GroupRowContext {
   face: FaceWork;
@@ -103,7 +106,9 @@ export function underprintThickness(group: Group): number {
 export function underprintLine(group: Group): string {
   const layers = group.underprint ?? [];
   if (!layers.length) return 'Underprint · none';
-  return `Underprint · ${layers.length} layer${layers.length === 1 ? '' : 's'} · ${mm(underprintThickness(group))} · total ${mm(stackDepth(group))}`;
+  const display = depthDisplay(group);
+  const formulation = display.form === 'printer-layers' ? ` (${layerText(stackDepth(group), display.height)})` : '';
+  return `Underprint · ${layers.length} layer${layers.length === 1 ? '' : 's'} · ${mm(underprintThickness(group))} · total ${mm(stackDepth(group))}${formulation}`;
 }
 
 /**
@@ -115,9 +120,15 @@ export function underprintLine(group: Group): string {
  */
 export function depthStatus(group: Group, depth = group.depth): string {
   const layers = (group.underprint ?? []).length;
-  const head = `${depth.toFixed(2)} mm ${directionOf(depth)}`;
+  const display = depthDisplay(group);
+  const formulation = display.form === 'printer-layers' && depth !== 0 ? `${layerText(depth, display.height)} mm = ` : '';
+  const head = `${formulation}${depth.toFixed(2)} mm ${directionOf(depth)}`;
   if (!layers) return head;
   const total = Math.abs(depth) + underprintThickness(group);
+  if (display.form === 'printer-layers') {
+    const bands = group.underprint.map((layer) => `${layerText(layer.thickness, bandHeights.get(layer) ?? display.height)} mm base`).join(' + ');
+    return `${layerText(depth, display.height)} mm insert + ${bands} = ${mm(total)} ${directionOf(depth)}`;
+  }
   return `${head}, total ${mm(total)} with ${layers} layer${layers === 1 ? '' : 's'}`;
 }
 
@@ -144,7 +155,10 @@ export function depthBreakdown(group: Group): string | null {
  */
 export function wallWarning(faceLabel: string, group: Group, total: number, wall: number): string {
   const breakdown = depthBreakdown(group);
-  const deep = breakdown ? `${group.name} is ${total.toFixed(1)} mm deep (${breakdown})` : `${group.name} is ${total.toFixed(1)} mm deep`;
+  const display = depthDisplay(group);
+  const layers = display.form === 'printer-layers' ? `${layerText(total, display.height)} mm` : '';
+  const detail = [layers, breakdown].filter(Boolean).join('; ');
+  const deep = `${group.name} is ${total.toFixed(1)} mm deep${detail ? ` (${detail})` : ''}`;
   return `${faceLabel}: ${deep} but only ${wall.toFixed(1)} mm of material`;
 }
 
@@ -152,7 +166,9 @@ export function wallWarning(faceLabel: string, group: Group, total: number, wall
 export function transformSummary(group: Group, shared: Placement): string {
   const { x, y, rotation, scaleX, scaleY } = effectivePlacement(group.placement, shared);
   const stretch = scaleX === scaleY ? `${(scaleX * 100).toFixed(0)}%` : `${(scaleX * 100).toFixed(0)}/${(scaleY * 100).toFixed(0)}%`;
-  const depth = `x ${x.toFixed(1)} · y ${y.toFixed(1)} · ${rotation.toFixed(0)}° · ${stretch} · ${group.depth.toFixed(1)} mm`;
+  const display = depthDisplay(group);
+  const formulation = display.form === 'printer-layers' && group.depth !== 0 ? ` (${layerText(group.depth, display.height)})` : '';
+  const depth = `x ${x.toFixed(1)} · y ${y.toFixed(1)} · ${rotation.toFixed(0)}° · ${stretch} · ${group.depth.toFixed(1)} mm${formulation}`;
   // The total is named as a total, only when there is a stack to total up.
   const total = (group.underprint ?? []).length ? ` · total ${mm(stackDepth(group))}` : '';
   const outline = hasOutline(group.outline) ? ` · outline ${Number(group.outline.width.toFixed(2))} mm` : '';
@@ -181,6 +197,7 @@ export function outlineStatus(shape: string[], group: Pick<Group, 'depth' | 'out
  * block below the fold. Sessions start with no ids in the set.
  */
 const expanded = new Set<string>();
+const bandHeights = new WeakMap<UnderLayer, number>();
 
 /** Rebuilds the whole list from the active face's groups. */
 export function renderGroupRows(list: HTMLElement, context: GroupRowContext): void {
@@ -228,8 +245,8 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
       <label title="Dominant fill colour">Colour <input class="color" type="color"></label>
       <label class="toggle"><input class="visible" type="checkbox"> Visible</label>
     </div>
-    <div class="row three">
-      <label title="Signed: negative carves into the part, positive stands proud of it">Depth (mm) <input class="depth" type="number" min="-100" step="0.1"></label>
+    <div class="row depthRow"><div class="depthControl"></div></div>
+    <div class="row">
       <label title="Clearance offset: positive loosens the fit">Clearance (mm) <input class="clearance" type="number" step="0.05"></label>
       <label>Direction <select class="direction"><option value="outward">Outward</option><option value="inward">Inward</option></select></label>
     </div>
@@ -237,7 +254,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
       <p class="underprintLine">${escapeHtml(underprintLine(group))}</p>
       ${(group.underprint ?? []).map((_layer, index) => `
         <div class="layer" data-layer="${index}">
-          <label title="Material this layer occupies past the layer above it">Thickness (mm) <input class="layerThickness" type="number" min="0.01" step="0.05"></label>
+          <div class="layerDepth"></div>
           <label title="The layer's own colour, exported as its own body">Colour <input class="layerColor" type="color"></label>
           <label>Material <input class="layerMaterial" type="text" placeholder="White base"></label>
           <button class="layerRemove" type="button" title="Remove this layer">Remove</button>
@@ -302,35 +319,39 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     queuePreview();
   };
 
-  const depth = row.querySelector<HTMLInputElement>('.depth')!;
-  depth.value = String(group.depth);
-  depth.oninput = () => {
-    // A blank box is the user clearing it to type a new number; it is not a depth
-    // of 0, and neither is a half-typed "-". Any finite number is a real depth.
-    const raw = depth.value.trim();
-    const value = Number(raw);
-    if (raw === '' || !Number.isFinite(value)) return;
-    checkpoint(`depth:${group.id}`);
+  const updateDepth = (value: number, key: string | null = `depth:${group.id}`) => {
+    if (Math.abs(value) > 100 || value === group.depth) return;
+    checkpoint(key);
     group.depth = value;
     group.direction = directionOf(value);
     row.querySelector<HTMLSelectElement>('.direction')!.value = group.direction;
     row.classList.toggle('excluded', !exportsGroup(group));
-    // The summary line repeats the depth; update it in place rather than leaving
-    // the card disagreeing with its own input until the next full render.
-    const summary = row.querySelector<HTMLElement>('.transform');
-    if (summary) summary.textContent = transformSummary(group, context.face.shared);
+    row.querySelector<HTMLElement>('.transform')!.textContent = transformSummary(group, face.shared);
     status(withWarnings(`${group.name}: ${value === 0 ? 'excluded from export' : `${depthStatus(group, value)}.`}`));
     context.refreshWallWarnings();
-    // The Placement panel shows the active group's depth too; leave it in step.
     context.syncTransformInputs();
     queuePreview();
   };
-  depth.onchange = () => {
-    // Any numeric depth is valid: positive extrudes outward, negative carves inward,
-    // zero excludes. A rejected or half-typed value is still in the box, so show
-    // the depth that is actually stored.
-    if (!Number.isFinite(Number(depth.value)) || depth.value.trim() === '') depth.value = String(group.depth);
-  };
+  const entry = createDepthEntry(
+    () => ({ display: depthDisplay(group), depth: group.depth, distanceText: String(group.depth) }),
+    {
+      onForm: (form) => { setDepthForm(group, form); context.renderGroups(); context.syncTransformInputs(); },
+      onHeight: (height) => {
+        if (group.layerHeight === height) return;
+        checkpoint(`layerHeight:${group.id}`);
+        group.layerHeight = height;
+        row.querySelector<HTMLElement>('.transform')!.textContent = transformSummary(group, face.shared);
+        context.refreshWallWarnings();
+        context.syncTransformInputs();
+      },
+      onCount: (count) => updateDepth((group.direction === 'inward' ? -1 : 1) * count * depthDisplay(group).height),
+      onDistance: (value) => updateDepth(value),
+      onSnap: () => updateDepth(snapToLayers(group.depth, depthDisplay(group).height), null),
+    },
+  );
+  row.querySelector('.depthControl')!.append(entry.element);
+  entry.element.querySelector('.height')!.addEventListener('change', () => context.renderGroups());
+  entry.sync();
 
   const clearance = row.querySelector<HTMLInputElement>('.clearance')!;
   clearance.value = String(group.clearance);
@@ -353,7 +374,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     checkpoint();
     group.direction = next;
     group.depth = next === 'inward' ? -Math.abs(group.depth) : Math.abs(group.depth);
-    depth.value = String(group.depth);
+    entry.sync();
     row.classList.toggle('excluded', !exportsGroup(group));
     const summary = row.querySelector<HTMLElement>('.transform');
     if (summary) summary.textContent = transformSummary(group, context.face.shared);
@@ -423,20 +444,30 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     const index = Number(element.dataset.layer);
     const layer = group.underprint[index];
 
-    const thickness = element.querySelector<HTMLInputElement>('.layerThickness')!;
-    thickness.value = String(layer.thickness);
-    thickness.oninput = () => {
-      // Refusals change nothing: '', NaN, Infinity and a non-positive thickness are
-      // not a layer, so no state change and no undo step. The box re-renders from
-      // state on change, which is the rule every dimension field follows.
-      const raw = thickness.value.trim();
-      const value = Number(raw);
-      if (raw === '' || !Number.isFinite(value) || value <= 0) return;
-      checkpoint(`layerThickness:${group.id}:${index}`);
+    const updateThickness = (value: number, discrete = false) => {
+      if (!Number.isFinite(value) || value <= 0 || value > 100 || value === layer.thickness) return;
+      checkpoint(discrete ? null : `layerThickness:${group.id}:${index}`);
       layer.thickness = value;
       refreshStack(`${group.name}: base layer ${index + 1} ${mm(value)}, total ${mm(stackDepth(group))}.`);
     };
-    thickness.onchange = () => { thickness.value = String(layer.thickness); };
+    const bandEntry = createDepthEntry(
+      () => ({
+        display: { form: depthDisplay(group).form, height: bandHeights.get(layer) ?? depthDisplay(group).height },
+        depth: layer.thickness,
+        distanceText: String(layer.thickness),
+      }),
+      {
+        onForm: (form) => { setDepthForm(group, form); context.renderGroups(); context.syncTransformInputs(); },
+        onHeight: (height) => { bandHeights.set(layer, height); },
+        onCount: (count) => updateThickness(count * (bandHeights.get(layer) ?? depthDisplay(group).height)),
+        onDistance: (value) => updateThickness(value),
+        onSnap: () => updateThickness(snapToLayers(layer.thickness, bandHeights.get(layer) ?? depthDisplay(group).height), true),
+      },
+    );
+    bandEntry.element.querySelector('.depth')!.classList.add('layerThickness');
+    bandEntry.element.querySelector('.distanceField')!.firstChild!.textContent = 'Thickness (mm) ';
+    element.querySelector('.layerDepth')!.append(bandEntry.element);
+    bandEntry.sync();
 
     const color = element.querySelector<HTMLInputElement>('.layerColor')!;
     color.value = layer.color;

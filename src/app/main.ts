@@ -39,6 +39,10 @@ import { depthStatus, renderGroupRows, transformSummary, wallWarning } from './g
 import type { GroupRowContext } from './group-rows';
 import { download, wireExportButtons } from './export';
 import { getPreferences, onPreferencesChange, setPreference } from './preferences-store';
+import { createDepthEntry } from './depth-entry';
+import { clearDepthForms, depthDisplay, setDepthForm } from './depth-display';
+import { snapToLayers } from '../core/depth-form';
+import { toDisplay, toMillimetres, unitSuffix } from '../core/units';
 import type { TransformHandles } from './viewport';
 import './style.css';
 
@@ -173,7 +177,7 @@ root.innerHTML = `
         <label>Rotation (°) <span class="scopeTag" id="rotationScope"></span><input id="rotation" type="number" step="1"></label>
         <label>Scale X (%) <span class="scopeTag" id="scaleXScope"></span><input id="scaleX" type="number" min="0.1" step="1"></label>
         <label>Scale Y (%) <span class="scopeTag" id="scaleYScope"></span><input id="scaleY" type="number" min="0.1" step="1"></label>
-        <label title="Signed: negative carves into the part, positive stands proud of it">Depth (mm) <span class="scopeTag" id="depthScope"></span><input id="depth" type="number" min="-100" step="0.1"></label>
+        <div class="placementDepthRow">Depth <span class="scopeTag" id="depthScope"></span><div id="placementDepth"></div></div>
       </div>
       <label class="toggle draft"><input id="draft" type="checkbox" checked> Draft preview (faster; shapes are not trimmed to the part)</label>
       <p class="hint">Scope: Placement and drag edits affect all groups or only the active one.</p>
@@ -195,6 +199,8 @@ root.innerHTML = `
     </details>
     <details id="settingsSection" class="sidebar-section">
       <summary>Settings</summary>
+      <label>Default depth form <select id="depthForm"><option value="distance">Distance</option><option value="printer-layers">Printer layers</option></select></label>
+      <label><span id="layerHeightLabel">Default layer height (mm)</span><input id="layerHeight" type="number" min="0.001" step="0.01"></label>
       <fieldset class="outlinePreset">
         <legend>Default outline</legend>
         <p class="hint">A template for <strong>Use default</strong> in a group card. It is never applied on its own, and opening a project applies it to nothing.</p>
@@ -262,7 +268,7 @@ root.innerHTML = `
       <dl>
         <dt>Faces</dt><dd>A flat region of your model that you click to add. Each face holds its own artwork, groups, and placement.</dd>
         <dt>Colour groups</dt><dd>Regions from your SVG grouped by &lt;g&gt; elements (or by fill colour). Each group exports as one body with one colour.</dd>
-        <dt>Depth — inward / outward</dt><dd>Negative depth (e.g. −0.5 mm) carves a pocket into the part. Positive depth (e.g. +0.5 mm) stands the artwork proud of the surface. Zero excludes the group from export.</dd>
+        <dt>Depth — inward / outward</dt><dd>Negative depth (e.g. −0.5 mm) carves a pocket into the part. Positive depth (e.g. +0.5 mm) stands the artwork proud of the surface. Zero excludes the group from export. The app knows the depth you type, not your slicer's layer height: set it in Settings and per group for variable layers. Printer layers are distinct from underprint base bands.</dd>
         <dt>Clearance</dt><dd>An optional per-group offset in mm. Positive grows the insert for a looser fit; negative shrinks it for a tighter one.</dd>
         <dt>Outline</dt><dd>A solid border of a width you choose, in face millimetres, around the <strong>whole shape</strong> a group belongs to: groups whose regions touch or overlap are one shape and get one border, so the seam between two adjacent colours stays a seam and never grows a second band. Groups in one shape must agree on width, colour, edges and depth, or the border is left out and the message says so. The width is millimetres and does not scale with the artwork.</dd>
         <dt>One body per group</dt><dd>All objects inside a group are unioned into one body. Use separate groups for separate colours in the slicer.</dd>
@@ -1101,7 +1107,7 @@ function syncTransformInputs(): void {
   get<HTMLInputElement>('rotation').value = placement.rotation.toFixed(1);
   get<HTMLInputElement>('scaleX').value = (placement.scaleX * 100).toFixed(1);
   get<HTMLInputElement>('scaleY').value = (placement.scaleY * 100).toFixed(1);
-  get<HTMLInputElement>('depth').value = group.depth.toFixed(2);
+  placementDepthEntry.sync();
 }
 
 /**
@@ -1123,39 +1129,77 @@ function applyTransformInputs(field: string): void {
   if (!group || !placement) return;
   const x = numberField('x'), y = numberField('y'), rotation = numberField('rotation');
   const scaleX = numberField('scaleX', { positive: true }), scaleY = numberField('scaleY', { positive: true });
-  const depth = numberField('depth');
   const move = x !== null && y !== null && rotation !== null;
   // A cleared or rejected box changes nothing, so it must not record an undo step
   // either: typing a new depth starts by emptying the old one.
-  if (!move && scaleX === null && scaleY === null && depth === null) return;
+  if (!move && scaleX === null && scaleY === null) return;
   // One undo step per field edit: typing "12.5" is one change, not four.
   checkpoint(`field:${field}`);
   if (move) Object.assign(placement, { x, y, rotation });
   if (scaleX !== null) placement.scaleX = scaleX / 100;
   if (scaleY !== null) placement.scaleY = scaleY / 100;
-  if (depth !== null) {
-    // Depth is a group field, but the panel is scoped like every other input: in
-    // "all groups" it sets every group on the face, otherwise only the active one.
-    // It deliberately does not filter on `exportsGroup`: a group at depth 0 is not
-    // exported, and filtering left it at 0 forever, so the panel could zero every
-    // group and then never move one again.
-    const face = current();
-    const targets = groupScope === 'all' && face ? face.groups : [group];
-    // The sign is the direction, so writing the depth also writes the direction.
-    for (const entry of targets) { entry.depth = depth; entry.direction = directionOf(depth); }
-    // B2: show wall warning for every depth edit (panel or row, single or all scope).
-    const msg = targets.length > 1
-      ? `Depth ${depth.toFixed(2)} mm for ${targets.length} groups.`
-      : `${group.name}: ${depth === 0 ? 'excluded from export' : `${depthStatus(group, depth)}.`}`;
-    status(withWarnings(msg));
-    refreshWallWarnings();
-  }
   updateHandleSummary();
   renderGroups();
   queuePreview();
 }
 
-for (const id of ['x', 'y', 'rotation', 'scaleX', 'scaleY', 'depth']) {
+const placementDepthEntry = createDepthEntry(
+  () => {
+    const group = activeGroup();
+    return { display: group ? depthDisplay(group) : { form: 'distance', height: getPreferences().layerHeight }, depth: group?.depth ?? 0, distanceText: group?.depth.toFixed(2) ?? '' };
+  },
+  {
+    onForm: (form) => {
+      const group = activeGroup();
+      if (!group) return;
+      setDepthForm(group, form);
+      renderGroups();
+    },
+    onHeight: (height) => {
+      const group = activeGroup();
+      if (!group || group.layerHeight === height) return;
+      checkpoint(`layerHeight:${group.id}`);
+      group.layerHeight = height;
+      renderGroups();
+      refreshWallWarnings();
+    },
+    onCount: (count) => {
+      const group = activeGroup();
+      if (group) setPanelDepth((group.direction === 'inward' ? -1 : 1) * count * depthDisplay(group).height);
+    },
+    onDistance: (depth) => setPanelDepth(depth),
+    onSnap: () => {
+      const group = activeGroup();
+      if (group) setPanelDepth(snapToLayers(group.depth, depthDisplay(group).height), true);
+    },
+  },
+  { depth: 'depth', height: 'depthHeight', count: 'depthCount' },
+);
+get('placementDepth').append(placementDepthEntry.element);
+placementDepthEntry.element.addEventListener('change', () => seal());
+get('groups').addEventListener('change', (event) => {
+  if ((event.target as HTMLElement).closest('.depthEntry')) seal();
+}, true);
+placementDepthEntry.sync();
+
+function setPanelDepth(depth: number, discrete = false): void {
+  const group = activeGroup();
+  const face = current();
+  if (!group || !face || Math.abs(depth) > 100) return;
+  const targets = groupScope === 'all' ? face.groups : [group];
+  if (targets.every((entry) => entry.depth === depth)) return;
+  checkpoint(discrete ? null : 'field:depth');
+  for (const entry of targets) { entry.depth = depth; entry.direction = directionOf(depth); }
+  status(withWarnings(targets.length > 1
+    ? `Depth ${depth.toFixed(2)} mm for ${targets.length} groups.`
+    : `${group.name}: ${depth === 0 ? 'excluded from export' : `${depthStatus(group, depth)}.`}`));
+  refreshWallWarnings();
+  updateHandleSummary();
+  renderGroups();
+  queuePreview();
+}
+
+for (const id of ['x', 'y', 'rotation', 'scaleX', 'scaleY']) {
   get<HTMLInputElement>(id).addEventListener('input', () => applyTransformInputs(id));
   get<HTMLInputElement>(id).addEventListener('change', () => {
     seal();
@@ -1739,8 +1783,28 @@ for (const id of ['presetWidth', 'presetEdges', 'presetColor', 'presetMaterial']
     writePresetFromEditor();
   });
 }
+get<HTMLSelectElement>('depthForm').onchange = (event) => {
+  setPreference('depthForm', (event.currentTarget as HTMLSelectElement).value as 'distance' | 'printer-layers');
+};
+get<HTMLInputElement>('layerHeight').onchange = (event) => {
+  const input = event.currentTarget as HTMLInputElement;
+  const height = Number(input.value);
+  if (input.value.trim() && Number.isFinite(height) && height > 0) setPreference('layerHeight', toMillimetres(height, getPreferences().units));
+  syncDepthPreferences();
+};
+function syncDepthPreferences(): void {
+  const preferences = getPreferences();
+  get<HTMLSelectElement>('depthForm').value = preferences.depthForm;
+  const input = get<HTMLInputElement>('layerHeight');
+  input.value = preferences.units === 'metric' ? String(preferences.layerHeight) : String(Number(toDisplay(preferences.layerHeight, preferences.units).toFixed(3)));
+  input.step = preferences.units === 'metric' ? '0.01' : '0.0004';
+  get('layerHeightLabel').textContent = `Default layer height (${unitSuffix(preferences.units)})`;
+}
+syncDepthPreferences();
 onPreferencesChange(() => {
+  syncDepthPreferences();
   syncPresetEditor();
+  syncTransformInputs();
   // A card shows each Use default only while there is a preset to use, and Save
   // as default only while its stack differs from the underprint preset.
   if (current()) renderGroups();
@@ -2282,6 +2346,7 @@ get<HTMLInputElement>('projectFile').addEventListener('change', async (event) =>
     const projectFonts = new Map(embedded.map((entry) => [entry.id, loadFont(entry.bytes, entry.id, true)]));
     // Rebuild every face before touching app state, so a bad file changes nothing.
     const workspace = restoreWorkspace(project, model, { fonts: (id) => fonts.get(id) ?? projectFonts.get(id) });
+    clearDepthForms();
     for (const [id, font] of projectFonts) fonts.set(id, font);
     renderFontOptions();
     modelBytes = bytes;
