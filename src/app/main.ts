@@ -203,7 +203,7 @@ root.innerHTML = `
       <label><span id="layerHeightLabel">Default layer height (mm)</span><input id="layerHeight" type="number" min="0.001" step="0.01"></label>
       <fieldset class="outlinePreset">
         <legend>Default outline</legend>
-        <p class="hint">A template for <strong>Use default</strong> in a group card. It is never applied on its own, and opening a project applies it to nothing.</p>
+        <p class="hint">These outline settings are a preset. Apply them to a chosen group with <strong>Use default</strong>.</p>
         <label class="toggle"><input id="presetOn" type="checkbox"> Default outline</label>
         <div class="grid presetFields">
           <label title="Millimetres into the band, measured from the shape's edge">Width (mm) <input id="presetWidth" type="number" min="0.01" step="0.05"></label>
