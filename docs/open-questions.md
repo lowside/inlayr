@@ -37,3 +37,47 @@ Questions that block or shape a spec. Answered ones move into
 11. ~~**Should inlayr read a layer height from the loaded 3MF?**~~ **Answered:** no.
    The height is a user setting defaulting to 0.2 mm, and inlayr never reads
    BambuStudio's `Metadata/model_settings.config`. See ADR-0028.
+12. **Should the model colour also be settable per project?** Spec
+   [0028](specs/0028-source-colour.md) stores it as a device preference, as asked.
+   Options: device only; device default plus an optional project override (a
+   project version hop); project only. *Recommendation:* device only now — spec
+   0009's slot table is the project-level answer, and a separate project field
+   would be a second truth for one colour. See ADR-0029.
+13. **Should the 3D preview draw the model in its export colour?** Options:
+   follow the colour; keep the blue-grey and show the export colour as a swatch;
+   follow with a contrast floor so the face highlight and white handles stay
+   visible. *Recommendation:* follow, and add the contrast floor only if a real
+   part shows the problem. Spec 0028.
+14. **Warn when the model and an inlay share a colour exactly, or when they are
+   merely close?** A colour-matching slicer clusters near colours onto one
+   filament. Options: exact match; spec 0009's RGB-distance threshold; both,
+   worded differently. *Recommendation:* the 0009 threshold, through one helper
+   both specs use. Spec 0028.
+15. **Should a 3MF model's own colour seed the model colour?** Today the loader
+   drops it. Options: keep ignoring it; use it for the session only; offer "Use
+   the model's colour" after load. *Recommendation:* offer it — one click, no
+   silent preference write. Spec 0028.
+16. **Which group colour-editing features, in what order?** Spec
+   [0029](specs/0029-group-colour-editing.md) proposes bulk apply, a palette,
+   two eyedroppers, colour names, replace everywhere, keeping a chosen colour
+   through move and merge, and showing artwork colours on the card. Applying a
+   palette across a selection is deferred to spec 0009. Options: all in order;
+   bulk apply, palette and keep-through-move first; wait for 0009 and build on
+   slots. *Recommendation:* bulk apply, palette and keep-through-move first. See
+   ADR-0030.
+17. **Should moving objects into a group, or merging groups, keep the colour the
+   user chose?** Today both recompute the colour from the artwork and discard the
+   choice. Options: keep (move: the destination's, merge: the first selected
+   group's); recompute as today; keep only hand-set colours, with a stored flag
+   and a version hop. *Recommendation:* keep, with **Use artwork colour** on the
+   card to get the artwork's colour back. Spec 0029.
+18. **Should a group named after its colour be renamed when its colour
+   changes?** Options: rename only auto-named groups (`Red`, `Color #abcdef`);
+   never rename; always rename. *Recommendation:* rename only auto-named groups.
+   Spec 0029.
+19. **Default colours per face, or remembered recent colours?** Options: neither
+   (the derived palette and replace-everywhere cover it); a stored default fill
+   per face (a project version hop); a device default for new text groups in
+   place of black; a recent-colours list in preferences (a write on every pick,
+   against spec 0021's write-on-deliberate-action rule). *Recommendation:*
+   neither until a real job needs one. Spec 0029.

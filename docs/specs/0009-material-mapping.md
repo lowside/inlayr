@@ -87,7 +87,9 @@ interface Group {
 - **Default assignment** (import, and migrating older projects): the source gets
   slot 1, coloured with today's source grey `#aab5c4`. Each distinct group colour,
   in face order then group order, gets the next slot coloured with it. The
-  default export therefore lists the same colours it does today. More than 4 slots
+  default export therefore lists the same colours it does today. Spec
+  [0028](0028-source-colour.md) (proposed) replaces the literal grey with the
+  device's model-colour preference, which seeds slot 1 here. More than 4 slots
   is allowed (up to 16) but flagged in the status line, since the owner's AMS
   holds 4.
 - Project files store `slots`, `sourceSlot` and `group.slot`. This is a version

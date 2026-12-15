@@ -87,6 +87,18 @@ the third is the formulation every depth in the app is entered in.
 | 0026 | **Outline around the overall shape** — a solid border of a chosen width on the outer edge, the inner edge or both, running around the union silhouette of groups that touch or intersect, with holes outlined on their own perimeter | [0026](specs/0026-group-outline.md) | A keyline reads as a finished mark, and the border has to follow the shape the maker sees rather than one group at a time; today the only section modifier grows the fill as well |
 | 0027 | **Depth as layer height × count** — enter and read an extrusion as printer layers, per group with a device default, while millimetres stay the stored truth | [0027](specs/0027-extrusion-layer-form.md) (proposed) | A slicer deposits whole layers, so a 1.25 mm floor becomes 5 or 6 by the printer's choice; the maker does that division by hand today, for every group |
 
+### P1.8 — colour control (owner request, 2026-12-15)
+
+Two rows, independent of each other. Neither adds a project field: the first is a
+device preference, the second edits colours the project already stores. Both stay
+on today's one-hex-per-body export and hand over to spec 0009's filament slots
+when that lands.
+
+| # | Item | Spec | Why |
+|---|------|------|-----|
+| 0028 | **Model colour** — a Settings colour picker for the colour the model itself exports in, raw and pocketed, remembered on the device; today's blue-grey `#aab5c4` stays the default | [0028](specs/0028-source-colour.md) (proposed) | The part always opens in the slicer as grey whatever it prints in, so it is re-assigned by hand on every export; a slicer that matches colours to filaments needs the spool's real colour to find |
+| 0029 | **Group colour editing** — extend the existing per-group swatch: bulk apply over the selection, a palette of colours in use, pick from artwork (and from screen where supported), colour names, replace everywhere, and keep a chosen colour through move and merge. A group stays one colour | [0029](specs/0029-group-colour-editing.md) (proposed) | Underprint and outline tripled the swatches per group, and every one is set card by card; a move or merge also throws away a chosen colour |
+
 ### P2 — later
 
 | # | Item | Spec | Why |
