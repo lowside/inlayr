@@ -252,8 +252,8 @@ screen and the stored values, project files and exports stay millimetres.
 - A per-project unit, a per-group unit, or mixed display.
 - Unit-aware artwork: SVG coordinates, `viewBox` units and the px-per-mm factor are
   the document's, not the UI's.
-- Fractional inches (`3/8"`), feet-and-inches, or a "both units" readout — see open
-  questions.
+- Fractional inches (`3/8"`), feet-and-inches, or a "both units" readout. Decimals
+  are final (ADR-0025); the "both units" readout stays an open question.
 - Localisation of the unit names or the decimal separator.
 - Rewriting `README.md` and `docs/` examples in inches; product documentation stays
   metric.
@@ -293,20 +293,23 @@ readout), `docs/specs/0021-privacy.md` (stored-facts sentence),
   odd string is chosen.
 - **The unit does not travel with a project.** Two people opening the same file
   read different numbers for the same part. That is the device-level decision
-  above, and open question 3 is the place to revisit it.
+  above, taken deliberately (ADR-0025, `docs/open-questions.md` item 7): the file
+  records the part, not the reader.
 
 ## Open questions
 
-1. **Decimal inches or fractional?** Makers often read `3/8"` on a rule, but
-   fractional display needs a denominator table, a tolerance, and a rule for values
-   between the lines. It shapes the formatter, so it should be answered before the
-   build starts. See `docs/open-questions.md` item 6.
+1. ~~**Decimal inches or fractional?**~~ **Answered:** decimal only. No fraction
+   parser, no denominator setting, no fraction display; `0.500 in` is the whole
+   formatter, so `toDisplay` never needs a tolerance or a between-the-lines rule.
+   `docs/open-questions.md` item 6, ADR-0025.
 2. **Should the first run follow the browser locale** (US → inches) instead of
    always metric? A wrong guess is one visible toggle away from fixed, but it makes
    the first number a user sees dependent on a header that is often wrong.
-3. **Should a project remember its authoring unit** (a project-file field and a
-   version bump) so a shared file opens in the units it was drawn in? Today's answer
-   is no: device-level only.
+3. ~~**Should a project remember its authoring unit** (a project-file field and a
+   version bump) so a shared file opens in the units it was drawn in?~~ **Answered:**
+   no. The unit stays a device preference in the preferences object, so a shared
+   `.inlayr` opens in the reader's unit; the file records the part, not who drew it.
+   `docs/open-questions.md` item 7, ADR-0025.
 4. **Dual display** — a title or tooltip on each field giving the other unit
    (`0.5 mm / 0.020 in`) — for people who quote one unit and print in the other.
 5. **Decimal separators.** `<input type="number">` rejects `0,5` in an

@@ -106,6 +106,12 @@ a build that predates them loses those bodies *and* keeps the pockets cut to
 them — which is why they are written to the project rather than derived from a
 device preference (ADR-0026).
 
+`outline` is stored per group even though the band it produces is per **cluster**
+(ADR-0027): the file records what each group asks for, and the cluster is derived
+from the sections on every generate, because a stored cluster would go stale the
+moment a drag changed the geometry. A version 6 file therefore has no cluster to
+migrate — `migrateV6` only fills `outline: null`.
+
 `layerHeight` is the group's ruler, not its geometry: spec
 [0027](0027-extrusion-layer-form.md) enters and reads `depth` and each layer's
 `thickness` as `height × count`, and stores the product in millimetres. A file

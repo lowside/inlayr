@@ -127,12 +127,15 @@ Depth  [ mm │ layers ]   0.2 mm × [ 5 ]   = 1.00 mm
 read a slicer or a printer profile, and it does not guess.**
 
 - The default is `layerHeight: 0.2` mm — the common FDM height, and the one that
-  makes the specs' worked examples (0.4 mm base = 2 layers) exact.
-- **Nothing is read from a file.** A 3MF's slicer settings live in
-  `Metadata/model_settings.config`, which is BambuStudio's private format;
-  ADR-0018 already refuses to write it and the same stance refuses to read it.
-  STL carries no layer height at all (spec 0023's file-units section). A G-code
-  file is not an input.
+  makes the specs' worked examples (0.4 mm base = 2 layers) exact. It is a
+  **user setting**, agreed by the owner (2026-12-14, `docs/open-questions.md`
+  item 11): no file is consulted, so the number is the printer's, entered once,
+  rather than one slicer's opinion.
+- **Nothing is read from a file — settled, not pending.** A 3MF's slicer
+  settings live in `Metadata/model_settings.config`, which is BambuStudio's
+  private format; ADR-0018 refuses to write it and ADR-0028 the same stance
+  refuses to read it. STL carries no layer height at all (spec 0023's file-units
+  section). A G-code file is not an input.
 - **The limitation is stated in Help**, in the owner's words: the app knows the
   depth you type, not your slicer's layer height, so set it once in Settings and
   per group when a print uses variable layers.
@@ -222,8 +225,9 @@ formulation of its own; its card shows the group's depth in the group's form.
 - **The per-group mode is not stored in the project.** Opening a project authored
   in layer mode on a device set to distance shows `-1.00 mm`, which is the same
   part; the geometry is identical because the snapping already happened at
-  authoring time, and spec 0023 open question 3 is the same question for units.
-  This is why this spec adds no project version of its own.
+  authoring time. Spec 0023's unit question is settled the same way (ADR-0025,
+  `docs/open-questions.md` item 7): the display is the device's, the geometry is
+  the file's. This is why this spec adds no project version of its own.
 - **One key, written only on a user action** (spec 0021 AC4): changing the
   Settings row writes the preferences document; changing a group's form or height
   writes nothing until Save.
@@ -284,8 +288,9 @@ extends the existing depth-field cases in `test/e2e/status.test.ts`.
 
 ## Non-goals
 
-- Reading the layer height from a slicer profile, a 3MF's private metadata, or
-  G-code (ADR-0018's stance).
+- Reading the layer height from a slicer profile, a 3MF's private metadata
+  (`Metadata/model_settings.config` included), or G-code. The height is a user
+  setting with a 0.2 mm default (ADR-0028, `docs/open-questions.md` item 11).
 - Variable layer height inside one group or one face: one height per group's
   depth, and one per underprint band.
 - A per-object layer formulation, or a per-face one.
@@ -339,16 +344,18 @@ convention), `docs/specs/0026-group-outline.md` (no formulation of its own),
 
 ## Open questions
 
-1. **Should the layer height come from the loaded 3MF's slicer settings when it
-   has them?** BambuStudio's project 3MFs carry a layer height in
-   `Metadata/model_settings.config`. ADR-0018 refuses that file for output; reading
-   it would still tie one part of the app to one slicer's private format, and a
-   user's own value would have to win anyway. See `docs/open-questions.md`
-   item 11.
+1. ~~**Should the layer height come from the loaded 3MF's slicer settings when it
+   has them?**~~ **Answered:** no. The height is a user setting defaulting to
+   0.2 mm, and inlayr never reads BambuStudio's
+   `Metadata/model_settings.config` — the same stance ADR-0018 takes on writing
+   it. A user's own value would have to win over a read one anyway, so the read
+   would buy nothing but a dependency on one slicer's private format.
+   `docs/open-questions.md` item 11, ADR-0028.
 2. **Should a project remember the formulation** (a `depthForm` per group and a
    version hop), so a shared file opens in the form it was drawn in? Today's
-   answer is no: the millimetres are identical either way, and it is the same
-   question spec 0023 open question 3 asks about units.
+  answer is no: the millimetres are identical either way, and it is the same
+  question spec 0023 settled for units (ADR-0025, `docs/open-questions.md` item
+  7).
 3. **Should the wall warning offer the safe count** — "fits 4 layers at 0.2 mm"
    — instead of only stating the millimetres? It is the natural fix on the
    message, but it is a second number the user did not type.

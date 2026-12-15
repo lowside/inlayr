@@ -39,7 +39,9 @@ Per group: `clearance: number` mm, default 0, signed.
 The offset call above becomes the app's single definition of "a constant width
 along an edge": spec [0026](0026-group-outline.md)'s border is built from the same
 `offset(w, 'Round', 2.0, 16)`, applied after clearance, so a bordered group keeps
-its clearance and the border widths match on curves. Spec
+its clearance and the border widths match on curves. Because clearance is applied
+before the cluster is found, it also decides which groups touch (ADR-0027): two
+sections a hair apart become one shape under a positive clearance. Spec
 [0025](0025-underprint-layers.md)'s base layers inherit the section clearance
 produces. AC2 (clearance 0 is byte-identical) is unchanged and remains the guard
 rail for both.

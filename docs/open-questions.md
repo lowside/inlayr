@@ -18,31 +18,22 @@ Questions that block or shape a spec. Answered ones move into
    base64-embedded and SHA-256-checked, no path reference — a project keeps
    working after the model file moves or is deleted. See spec
    [0003](specs/0003-project-file.md) and `src/core/project.ts`.
-6. **Fractional inches.** Spec 0023 shows decimal inches (0.500 in). Makers also
-   read `3/8"` off a rule: does the display need fractions (with a denominator set
-   and a tolerance), or is decimal enough? It decides the formatter's shape, so it
-   wants answering before that code is written.
-7. **Should a project remember its authoring unit?** Spec 0023 stores the unit on
-   the device, so a shared `.inlayr` opens in the reader's unit. The alternative is
-   a project-file field and a version bump, which makes the file state how it was
-   drawn. See ADR-0025.
-8. **May an underprint layer be wider or narrower than its group?** Spec 0025
-   gives the base the group's footprint exactly, so the rim of a translucent
-   insert has only the part's material behind it. An inset base hides the stack; an
-   outset base is a white keyline. Both are one rule about the shared footprint, so
-   it wants answering before the geometry is written. See spec
-   [0025](specs/0025-underprint-layers.md) open question 1.
-9. **Which edge does an outline default to?** Spec 0026 defaults to `outer`
-   because it leaves the group's own body untouched; `both` would never grow a mark
-   past its drawn edge but changes what an existing group exports the moment the
-   box is ticked. See spec [0026](specs/0026-group-outline.md) open question 1.
-10. **One border between two neighbouring groups, or one per group?** Per-group
-    borders overlap where groups abut, and a slicer decides which colour wins.
-    A single shared band is a boolean between sections plus a rule for its colour.
-    See spec [0026](specs/0026-group-outline.md) open question 2.
-11. **Should inlayr read a layer height from the loaded 3MF?** Spec 0027 takes
-    the height from a user setting (device default, per-group override), because
-    the only layer height a file carries is BambuStudio's private
-    `Metadata/model_settings.config`, which ADR-0018 already refuses to write.
-    Reading it would tie authoring to one slicer's undocumented format. See spec
-    [0027](specs/0027-extrusion-layer-form.md) open question 1.
+6. ~~**Fractional inches.**~~ **Answered:** decimal inches only — no fraction parser
+   and no fraction display, so `0.500 in` stays the formatter's whole shape. See
+   ADR-0025.
+7. ~~**Should a project remember its authoring unit?**~~ **Answered:** no. The unit
+   stays a device preference in the preferences store, so a shared `.inlayr` opens
+   in the reader's unit; the file records the part, not who drew it. See ADR-0025.
+8. ~~**May an underprint layer be wider or narrower than its group?**~~ **Answered:**
+   no. The base keeps the group's exact footprint, so the stack shows nothing at the
+   rim; an inset or outset base is on spec 0025's non-goals. See ADR-0026.
+9. ~~**Which edge does an outline default to?**~~ **Answered:** `outer` — probably the
+   most common use case, and it leaves the group's own body untouched. See ADR-0027.
+10. ~~**One border between two neighbouring groups, or one per group?**~~ **Answered:**
+   neither framing survived: the border follows the outline of the **overall
+   shape**, so groups that touch or intersect are one cluster whose band runs
+   around their union silhouette, while an isolated group keeps its own outer
+   edge. See ADR-0027.
+11. ~~**Should inlayr read a layer height from the loaded 3MF?**~~ **Answered:** no.
+   The height is a user setting defaulting to 0.2 mm, and inlayr never reads
+   BambuStudio's `Metadata/model_settings.config`. See ADR-0028.

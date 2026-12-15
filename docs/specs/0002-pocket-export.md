@@ -60,8 +60,9 @@ returns `{ bodies, name, summary }` rather than a bare body array.
 
 `pocketDepth = insertDepth` stops meaning "one prism per group". Spec
 [0025](0025-underprint-layers.md) adds base layers past the group's depth and spec
-[0026](0026-group-outline.md) adds a border body at the same depth; both join the
-union `cutPockets` already takes, so the pocket is as deep as the deepest body the
+[0026](0026-group-outline.md) adds a border body at the same depth — **one per
+cluster of touching groups**, not one per group (ADR-0027); both join the union
+`cutPockets` already takes, so the pocket is as deep as the deepest body the
 group exports. AC1's volume statement becomes "the sum of the group's exported
 bodies", and AC3's names gain `… base 1` and `… outline`. No seat allowance is
 introduced anywhere (ADR-0011, ADR-0026, ADR-0027).
