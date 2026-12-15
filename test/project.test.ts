@@ -67,7 +67,8 @@ describe('project files', () => {
     // has to sign it, or the group would open as an outward block.
     // Version 1 placements carry the old single `scale`.
     const stored = { id: 'group-3', name: 'Skin', color: '#feb994', depth: 0.5, direction: 'inward', visible: true, fillRule: 'evenodd', placement: { x: 2, y: 0, rotation: 0, scale: 1 }, objectIndexes: [0, 1], clearance: 0 };
-    const group = { ...stored, depth: -0.5, placement: { x: 2, y: 0, rotation: 0, scaleX: 1, scaleY: 1 } };
+    // Version 7 fills `underprint`: a pre-0025 file opens with no layers.
+    const group = { ...stored, depth: -0.5, placement: { x: 2, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, underprint: [] };
     const v1 = {
       version: 1,
       model: { name: model.name, data: btoa(String.fromCharCode(...model.bytes)), sha256: await sha256(model.bytes) },
@@ -135,6 +136,29 @@ describe('project files', () => {
     expect(project.version).toBe(PROJECT_VERSION);
     expect(project.faces[0].shared).toEqual({ x: 1, y: 2, rotation: 10, scaleX: 0.8, scaleY: 0.8 });
     expect(project.faces[0].groups[0].placement).toEqual({ x: 3, y: 4, rotation: 20, scaleX: 2, scaleY: 2 });
+  });
+
+  it('keeps underprint layers exactly, and migrates a version 6 file to an empty stack (spec 0025 AC11)', async () => {
+    const group = createGroup('Ruby', [objects[0]], '#ff0000');
+    group.depth = -0.5;
+    group.underprint = [
+      { thickness: 0.4, color: '#ffffff', material: 'White base' },
+      { thickness: 0.25, color: '#e8e8e8' },
+    ];
+    const saved = await serialize(input([group]));
+    const { project } = await parse(saved);
+    // Order, thicknesses, colours and materials all survive, and a second save is
+    // byte-identical to the first.
+    expect(project.faces[0].groups[0].underprint).toEqual(group.underprint);
+    expect((await serialize(input([group]))).replace(/"id": "group-[^"]*"/, '')).toBe(saved.replace(/"id": "group-[^"]*"/, ''));
+
+    // A version 6 file predates the field: it opens with no layers, and re-saves as 7.
+    const stored = JSON.parse(saved);
+    stored.version = 6;
+    delete stored.faces[0].groups[0].underprint;
+    const migrated = await parse(JSON.stringify(stored));
+    expect(migrated.project.version).toBe(7);
+    expect(migrated.project.faces[0].groups[0].underprint).toEqual([]);
   });
 
   it('is byte-identical for the same state, so files diff cleanly', async () => {

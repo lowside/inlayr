@@ -69,7 +69,7 @@ section.export{display:grid;gap:8px;padding:12px 20px;border-top:1px solid var(-
 /* Folded card: the legend's summary (name, count, transform) stays; the form rows
    and the object list collapse. Scoping to the fieldset keeps the group picker's
    own .row rule from being caught by a bare .folded match. */
-fieldset.group.folded>.row,fieldset.group.folded>.objects{display:none}
+fieldset.group.folded>.row,fieldset.group.folded>.objects,fieldset.group.folded>.underprint{display:none}
 fieldset.group.folded{padding:4px 10px}
 fieldset.group.folded .transform{margin:0}
 fieldset.group .fold{width:1.5rem;height:1.5rem;padding:0;font-size:.85rem;line-height:1;flex:none}
@@ -104,6 +104,15 @@ fieldset.group .activeTag{font-size:.72rem;color:var(--accent)}
 fieldset.group .objects{font-size:.75rem;color:#8fa0b6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 fieldset.group .transform{font-size:.72rem;color:var(--accent);font-variant-numeric:tabular-nums;border:0;background:none;padding:0;margin:0}
 fieldset.group .delete{border-color:#a05050}
+/* Underprint stack (spec 0025): one line while empty, then one editor per layer.
+   The block sits under the depth row, where the depth budget it spends is set. */
+fieldset.group .underprint{display:grid;gap:8px;padding:6px 8px;border:1px solid var(--cube-top);border-radius:4px}
+fieldset.group .underprintLine{font-size:.75rem;color:#8fa0b6;font-variant-numeric:tabular-nums;margin:0}
+fieldset.group .underprint .layer{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:end;padding-top:6px;border-top:1px solid var(--cube-right)}
+fieldset.group .underprint .layer label{min-width:0}
+fieldset.group .underprint .layer input{width:100%;min-width:0}
+fieldset.group .underprint .layer>.layerRemove{grid-column:2;justify-self:end;font-size:.8rem;padding:4px 8px;border-color:#a05050}
+fieldset.group .underprint .addLayer{font-size:.82rem;padding:5px 9px}
 .hint{font-size:.78rem;color:#8fa0b6}
 main{position:relative;min-width:0}
 canvas{display:block;width:100%;height:100%;touch-action:none}

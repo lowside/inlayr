@@ -83,7 +83,7 @@ the third is the formulation every depth in the app is entered in.
 
 | # | Item | Spec | Why |
 |---|------|------|-----|
-| 0025 | **Underprint layers** — one or two base-colour layers past a group's extrusion depth, per group, with a device-level preset | [0025](specs/0025-underprint-layers.md) (proposed) | Translucent inlays on a dark part show the part's colour through the insert, so clear red prints as maroon. The base has to be modelled and pocketed with the insert or the slicer has nowhere to put it |
+| 0025 | **Underprint layers** — one or two base-colour layers past a group's extrusion depth, per group · **done** (device-level preset still open) | [0025](specs/0025-underprint-layers.md) | Translucent inlays on a dark part show the part's colour through the insert, so clear red prints as maroon. The base has to be modelled and pocketed with the insert or the slicer has nowhere to put it |
 | 0026 | **Outline around the overall shape** — a solid border of a chosen width on the outer edge, the inner edge or both, running around the union silhouette of groups that touch or intersect, with holes outlined on their own perimeter | [0026](specs/0026-group-outline.md) (proposed) | A keyline reads as a finished mark, and the border has to follow the shape the maker sees rather than one group at a time; today the only section modifier grows the fill as well |
 | 0027 | **Depth as layer height × count** — enter and read an extrusion as printer layers, per group with a device default, while millimetres stay the stored truth | [0027](specs/0027-extrusion-layer-form.md) (proposed) | A slicer deposits whole layers, so a 1.25 mm floor becomes 5 or 6 by the printer's choice; the maker does that division by hand today, for every group |
 

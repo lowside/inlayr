@@ -20,6 +20,13 @@ export interface Artwork {
    * is byte-identical to the pre-clearance pipeline.
    */
   clearance?: number;
+  /**
+   * How far past the face plane this body starts, in millimetres (spec 0025).
+   * 0 for an insert; an underprint layer starts where the band above it ends, so
+   * two bands abut on a shared plane instead of overlapping. Default 0, and zero
+   * is byte-identical to an artwork built before bands existed.
+   */
+  offset?: number;
 }
 
 const kernel = createManifold(typeof window === 'undefined' ? undefined : { locateFile: () => manifoldWasmUrl }).then((module) => { module.setup(); return module; });
@@ -61,13 +68,27 @@ function depthMagnitude(art: Artwork): number {
   return depth;
 }
 
-/** Frame-to-world matrix for a prism of `depth` millimetres with the given direction. */
-function placeMatrix(frame: Frame, depth: number, direction: 'inward' | 'outward'): { matrix: Mat4; height: number } {
+/**
+ * Frame-to-world matrix for a prism of `depth` millimetres at `offset` past the
+ * face plane, with the given direction.
+ *
+ * At `offset: 0` an epsilon reaches a hair past the end that faces away from the
+ * material, which keeps the prism from sharing a plane with the face exactly.
+ * That epsilon is only safe for a band that starts at the face: a stacked band
+ * has material on both sides, so it is extruded to its own length and abuts the
+ * band above it on a shared plane, with no overlap for a slicer to double-count.
+ */
+function placeMatrix(
+  frame: Frame, depth: number, direction: 'inward' | 'outward', offset = 0,
+): { matrix: Mat4; height: number } {
   const epsilon = Math.max(1e-5, depth * 1e-6);
   const [u, v, n, o] = [frame.u, frame.v, frame.normal, frame.origin];
-  const originOffset = direction === 'outward' ? -epsilon : -depth;
+  const stacked = offset !== 0;
+  const originOffset = stacked
+    ? (direction === 'outward' ? offset : -(offset + depth))
+    : (direction === 'outward' ? -epsilon : -depth);
   const matrix: Mat4 = [u[0],u[1],u[2],0, v[0],v[1],v[2],0, n[0],n[1],n[2],0, o[0]+n[0]*originOffset,o[1]+n[1]*originOffset,o[2]+n[2]*originOffset,1];
-  return { matrix, height: depth + epsilon };
+  return { matrix, height: depth + (stacked ? 0 : epsilon) };
 }
 
 function sectionOf(m: ManifoldToplevel, art: Artwork) {
@@ -77,8 +98,10 @@ function sectionOf(m: ManifoldToplevel, art: Artwork) {
   return section;
 }
 
-function extrudeSection(section: CrossSection, frame: Frame, depth: number, direction: 'inward' | 'outward'): Solid {
-  const { matrix, height } = placeMatrix(frame, depth, direction);
+function extrudeSection(
+  section: CrossSection, frame: Frame, depth: number, direction: 'inward' | 'outward', offset = 0,
+): Solid {
+  const { matrix, height } = placeMatrix(frame, depth, direction, offset);
   // `transform` returns a new solid and leaves the extrusion alive; free it or the
   // wasm heap grows on every exact preview re-clip.
   const raw = section.extrude(height);
@@ -136,7 +159,7 @@ export function draftArtwork(m: ManifoldToplevel, frame: Frame, art: Artwork): P
   const depth = depthMagnitude(art);
   const section = sectionOf(m, art);
   if (section.isEmpty()) { section.delete(); return null; }
-  const solid = extrudeSection(section, frame, depth, art.direction);
+  const solid = extrudeSection(section, frame, depth, art.direction, art.offset ?? 0);
   const mesh = toMesh(solid.getMesh());
   solid.delete();
   return { mesh, outside: { vertProperties: new Float32Array(0), triVerts: new Uint32Array(0) } };
@@ -212,8 +235,8 @@ export function previewArtwork(
       outside.delete();
       outside = outsideOff;
     }
-    const insideSolid = extrudeSection(inside, frame, depth, art.direction);
-    const outsideSolid = extrudeSection(outside, frame, depth, art.direction);
+    const insideSolid = extrudeSection(inside, frame, depth, art.direction, art.offset ?? 0);
+    const outsideSolid = extrudeSection(outside, frame, depth, art.direction, art.offset ?? 0);
     const mesh = toMesh(insideSolid.getMesh());
     const discarded = toMesh(outsideSolid.getMesh());
     insideSolid.delete(); outsideSolid.delete();
@@ -244,7 +267,7 @@ export function previewArtwork(
       }
       full = offsetted;
     }
-    const prism = extrudeSection(full, frame, depth, 'inward');
+    const prism = extrudeSection(full, frame, depth, 'inward', art.offset ?? 0);
     const kept = prism.intersect(solid);
     const lost = prism.subtract(solid);
     prism.delete();
@@ -272,8 +295,8 @@ export function previewArtwork(
     outside.delete();
     outside = outsideOff;
   }
-  const insideSolid = extrudeSection(inside, frame, depth, 'outward');
-  const outsideSolid = extrudeSection(outside, frame, depth, 'outward');
+  const insideSolid = extrudeSection(inside, frame, depth, 'outward', art.offset ?? 0);
+  const outsideSolid = extrudeSection(outside, frame, depth, 'outward', art.offset ?? 0);
   const kept = insideSolid.subtract(solid);
   const lost = outsideSolid.subtract(solid);
   insideSolid.delete(); outsideSolid.delete();
@@ -374,7 +397,7 @@ export async function clipArtwork(source: MeshData, frame: Frame, faceContours: 
       }
       supported = offsetted;
     }
-    const { matrix, height } = placeMatrix(frame, depth, art.direction);
+    const { matrix, height } = placeMatrix(frame, depth, art.direction, art.offset ?? 0);
     const rawPrism = supported.extrude(height);
     const prism = rawPrism.transform(matrix);
     rawPrism.delete();

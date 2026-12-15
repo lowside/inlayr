@@ -13,18 +13,19 @@
  */
 
 import { directionOf } from './groups.js';
-import type { Group, Placement } from './groups.js';
+import type { Group, Placement, UnderLayer } from './groups.js';
 import type { StrokeMode } from './svg-artwork.js';
 import type { TextParams } from './text.js';
 
 /**
+ * 7: groups carry `underprint` base layers (spec 0025).
  * 6: placement scale is per axis (`scaleX`/`scaleY`), so artwork can stretch.
  * 5: group depth is signed (negative carves inward), so the sign is the direction.
  * 4: per-group clearance offset.
  * 3: faces carry typed texts and the project embeds loaded fonts.
  * 2: several faces, each with its own artwork. Older versions migrate on open.
  */
-export const PROJECT_VERSION = 6;
+export const PROJECT_VERSION = 7;
 
 export interface ProjectModel {
   name: string;
@@ -66,6 +67,12 @@ export interface ProjectGroup {
   objectIndexes: number[];
   /** Clearance offset in mm; absent in v3 files, default 0. */
   clearance?: number;
+  /**
+   * Base layers stacked past `depth`, nearest the insert first; absent or empty
+   * means none (v7, spec 0025). Each is a colour volume with its own body, so the
+   * stack has to travel with the project rather than with a device preference.
+   */
+  underprint?: UnderLayer[];
 }
 
 export interface ProjectFace {
@@ -151,6 +158,7 @@ export async function serialize(input: SerializeInput): Promise<string> {
         placement: roundPlacement(group.placement),
         objectIndexes: group.objects.map((object) => face.objects.indexOf(object)),
         clearance: round(group.clearance),
+        underprint: (group.underprint ?? []).map(roundLayer),
       })),
       texts: face.texts.map(({ params }) => ({
         text: params.text,
@@ -251,7 +259,21 @@ function migrateV4(project: Project): Project {
 }
 
 /**
- * Version 5 placements carried one `scale`. Version 6 scales each axis on its
+ * Version 6 had no underprint layers. Absent means none, and the geometry of such
+ * a group is byte-identical to what version 6 built for it (spec 0025).
+ */
+function migrateV6(project: Project): Project {
+  return {
+    ...project,
+    version: PROJECT_VERSION,
+    faces: project.faces.map((face) => ({
+      ...face,
+      groups: face.groups.map((group) => ({ ...group, underprint: group.underprint ?? [] })),
+    })),
+  };
+}
+
+/** Version 5 placements carried one `scale`. Version 6 scales each axis on its
  * own, so an old placement becomes `scaleX = scaleY = scale`.
  */
 function migrateV5(project: ProjectV5): Project {
@@ -324,13 +346,24 @@ export async function parse(text: string): Promise<ParsedProject> {
   const signed = stored.version < 5 ? migrateV4(cleared) : cleared;
   // Every branch above may still hold a v5 placement, and the cast is safe because
   // a v6 file is the only one that reaches here unmigrated, and it has no `scale`.
-  const project = stored.version < 6 ? migrateV5(signed as unknown as ProjectV5) : signed;
+  const split = stored.version < 6 ? migrateV5(signed as unknown as ProjectV5) : signed;
+  const project = stored.version < 7 ? migrateV6(split) : split;
   const fonts = project.fonts.map((font) => ({ id: font.id, name: font.name, bytes: decodeBase64(font.data) }));
   return { project, modelBytes, fonts };
 }
 
 function round(value: number): number {
   return Number.isFinite(value) ? Math.round(value * 1e6) / 1e6 : 0;
+}
+
+/**
+ * A stored base layer, rounded like every other number so a second save is
+ * byte-identical. `material` is omitted when empty rather than written as "".
+ */
+function roundLayer(layer: UnderLayer): UnderLayer {
+  const stored: UnderLayer = { thickness: round(layer.thickness), color: layer.color };
+  if (layer.material) stored.material = layer.material;
+  return stored;
 }
 
 function roundPlacement(placement: Placement): Placement {

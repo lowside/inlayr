@@ -1,6 +1,9 @@
 # 0025 — Underprint layers under a group's insert
 
-**Status:** proposed · **Horizon:** P1.7 · **Owner need:** 2026-12-14 — a
+**Status:** implemented (`src/core/groups.ts` `bandsOf` / `flattenGroups`, `src/core/geometry.ts`
+`Artwork.offset`, `src/core/workspace.ts` `bandName` / `generateBodies`, `src/app/group-rows.ts`,
+project version 7; the device-level `underprintPreset` of AC12 is not built — see the note under
+Persistence) · **Horizon:** P1.7 · **Owner need:** 2026-12-14 — a
 translucent insert on a dark part shows the part's colour through it, so a clear
 red prints as dark maroon and pale colours print as mud. The fix is the one a
 sign shop uses: lay down white — or another base colour — first, one or two
@@ -212,7 +215,11 @@ project file** — spec 0027 stores no count anywhere.
   version). Round trip is exact, and a second save is byte-identical (spec 0003
   AC5).
 - **Preferences: no version bump.** `underprintPreset` is an additive field of
-  the version-1 document. Spec 0022's parse fills defaults and copies a stored
+  the version-1 document. **Not built yet:** the preferences store (spec 0022) is
+  not in the tree, so `+ Add layer` always writes the 0.4 mm white layer and the
+  card has no **Use default** button. The stack is per group and saved with the
+  project, which is the half that decides the geometry; the preset is the part
+  still outstanding. Spec 0022's parse fills defaults and copies a stored
   field only when its type matches, so a v1 document written before this spec
   loads with `[]` and needs no hop; a document written by this build loses the
   preset on the next write from an older build, which drops unknown keys by

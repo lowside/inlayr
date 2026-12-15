@@ -21,7 +21,13 @@ import { PlanarRegions } from './planar-regions.js';
 import { ViewCube, type CubeArrow, type CubeDirection, type CubeHit } from './view-cube.js';
 
 export interface PreviewShape {
+  /** Unique per body: a group's insert and each of its underprint layers. */
   id: string;
+  /**
+   * The group this body belongs to (spec 0025). Bands of one group share it, so a
+   * hover tints and a ghost shows the whole stack rather than only the insert.
+   */
+  owner?: string;
   color: string;
   /** Clipped part: drawn opaque. */
   mesh: MeshData;
@@ -230,7 +236,7 @@ export class Viewport {
   private hoverRegion: number[] | null = null;
   private readonly previewGroup = new THREE.Group();
   private readonly gizmo = new THREE.Group();
-  private readonly shapeMeshes = new Map<string, { mesh: THREE.Mesh; materials: THREE.MeshStandardMaterial[] }>();
+  private readonly shapeMeshes = new Map<string, { mesh: THREE.Mesh; materials: THREE.MeshStandardMaterial[]; owner: string }>();
 
   /** Plane of the selected face, in world space, for pointer projection. */
   private plane = new THREE.Plane();
@@ -816,8 +822,8 @@ export class Viewport {
     // Tint the hovered group's preview mesh, restoring every other one. In
     // All-groups scope a drag moves everything, so every group is tinted and
     // the outline marks the one a click would select.
-    for (const [id, entry] of this.shapeMeshes) {
-      const tinted = this.hoverTintAll ? outlined !== null : id === outlined;
+    for (const [, entry] of this.shapeMeshes) {
+      const tinted = this.hoverTintAll ? outlined !== null : entry.owner === outlined;
       const material = entry.materials[0];
       if (material.emissive) {
         material.emissive.set(tinted ? HOVER_COLOR : 0x000000);
@@ -855,9 +861,10 @@ export class Viewport {
         mesh.name = shape.id;
         mesh.renderOrder = 2;
         this.previewGroup.add(mesh);
-        entry = { mesh, materials: [solid, ghost] };
+        entry = { mesh, materials: [solid, ghost], owner: shape.owner ?? shape.id };
         this.shapeMeshes.set(shape.id, entry);
       }
+      entry.owner = shape.owner ?? shape.id;
       entry.materials[0].color.set(shape.color);
       entry.materials[1].color.set(shape.color);
       // A previous draft frame may have left a placement matrix on this mesh;
@@ -866,7 +873,7 @@ export class Viewport {
       entry.mesh.matrix.identity();
       entry.mesh.matrixWorldNeedsUpdate = true;
       // No active group (or only a few groups): every remainder is legible.
-      const showGhost = !this.ghostId || shape.id === this.ghostId || shapes.length <= 3;
+      const showGhost = !this.ghostId || (shape.owner ?? shape.id) === this.ghostId || shapes.length <= 3;
       entry.mesh.geometry.dispose();
       entry.mesh.geometry = mergeGeometry(shape.mesh, showGhost ? shape.outside : EMPTY_MESH);
     }

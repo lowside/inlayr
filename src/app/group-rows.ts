@@ -7,8 +7,11 @@
  * rather than reaching into module state, so the wiring stays visible.
  */
 
-import type { Group, Placement } from '../core/groups';
-import { createGroup, directionOf, effectivePlacement, exportsGroup, moveObjects } from '../core/groups';
+import type { Group, Placement, UnderLayer } from '../core/groups';
+import {
+  MAX_UNDERPRINT_LAYERS, createGroup, defaultUnderLayer, directionOf, effectivePlacement, exportsGroup, moveObjects,
+  stackDepth,
+} from '../core/groups';
 import type { FaceWork } from '../core/workspace';
 import type { Artwork } from '../core/svg-artwork';
 
@@ -38,8 +41,7 @@ export interface GroupRowContext {
   /** Outlines a group on the model while its row is hovered (spec 0011 AC8). */
   onHoverGroup: (id: string | null) => void;
   deleteGroup: (groups: Group[], id: string) => Group[];
-  /**
-   * Recomputes wall-warning persistent items for every group and updates the
+  /** Recomputes wall-warning persistent items for every group and updates the
    * warning area; called after any depth or direction change (R2).
    */
   refreshWallWarnings: () => void;
@@ -48,11 +50,75 @@ export interface GroupRowContext {
 const escapeHtml = (value: string): string =>
   value.replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[char]!));
 
+/**
+ * Plain millimetres, as the UI shows them until the unit preference lands (spec
+ * 0023). Two decimals by default: a layer is 0.20 mm, not 0.2 mm.
+ */
+export function mm(value: number, digits = 2): string {
+  return `${Number.isFinite(value) ? value.toFixed(digits) : '0.00'} mm`;
+}
+
+/** Millimetres of base material a group carries past its own depth. */
+export function underprintThickness(group: Group): number {
+  return (group.underprint ?? []).reduce((total, layer) => total + layer.thickness, 0);
+}
+
+/** One-line underprint readout: `none`, or the layer count, its thickness and the total. */
+export function underprintLine(group: Group): string {
+  const layers = group.underprint ?? [];
+  if (!layers.length) return 'Underprint · none';
+  return `Underprint · ${layers.length} layer${layers.length === 1 ? '' : 's'} · ${mm(underprintThickness(group))} · total ${mm(stackDepth(group))}`;
+}
+
+/**
+ * The depth figure plus, when the group carries layers, the total the pocket is
+ * cut to: `-0.50 mm inward, total 1.30 mm with 2 layers`.
+ *
+ * The insert's own depth stays the figure named first. A stack spends depth
+ * invisibly, so the total is stated wherever the depth is (spec 0025).
+ */
+export function depthStatus(group: Group, depth = group.depth): string {
+  const layers = (group.underprint ?? []).length;
+  const head = `${depth.toFixed(2)} mm ${directionOf(depth)}`;
+  if (!layers) return head;
+  const total = Math.abs(depth) + underprintThickness(group);
+  return `${head}, total ${mm(total)} with ${layers} layer${layers === 1 ? '' : 's'}`;
+}
+
+/**
+ * The stack behind a group's total, for the wall warning: `0.5 mm insert + 2 ×
+ * 0.4 mm underprint`. Null when the group carries no layers, so the warning keeps
+ * its single-figure wording.
+ */
+export function depthBreakdown(group: Group): string | null {
+  const layers = group.underprint ?? [];
+  if (!layers.length) return null;
+  const thicknesses = layers.map((layer) => layer.thickness);
+  const even = thicknesses.every((thickness) => thickness === thicknesses[0]);
+  const stack = even
+    ? `${layers.length} × ${mm(thicknesses[0], 1)}`
+    : thicknesses.map((thickness) => mm(thickness, 1)).join(' + ');
+  return `${mm(Math.abs(group.depth), 1)} insert + ${stack} underprint`;
+}
+
+/**
+ * The wall warning's sentence: the stack's total, and what makes it up when there
+ * is a stack to name. `Ruby is 1.3 mm deep (0.5 mm insert + 2 × 0.4 mm underprint)
+ * but only 1.0 mm of material` (spec 0016, spec 0025).
+ */
+export function wallWarning(faceLabel: string, group: Group, total: number, wall: number): string {
+  const breakdown = depthBreakdown(group);
+  const deep = breakdown ? `${group.name} is ${total.toFixed(1)} mm deep (${breakdown})` : `${group.name} is ${total.toFixed(1)} mm deep`;
+  return `${faceLabel}: ${deep} but only ${wall.toFixed(1)} mm of material`;
+}
+
 /** One-line transform readout, so a row can be understood without opening it. */
 export function transformSummary(group: Group, shared: Placement): string {
   const { x, y, rotation, scaleX, scaleY } = effectivePlacement(group.placement, shared);
   const stretch = scaleX === scaleY ? `${(scaleX * 100).toFixed(0)}%` : `${(scaleX * 100).toFixed(0)}/${(scaleY * 100).toFixed(0)}%`;
-  return `x ${x.toFixed(1)} · y ${y.toFixed(1)} · ${rotation.toFixed(0)}° · ${stretch} · ${group.depth.toFixed(1)} mm`;
+  const depth = `x ${x.toFixed(1)} · y ${y.toFixed(1)} · ${rotation.toFixed(0)}° · ${stretch} · ${group.depth.toFixed(1)} mm`;
+  // The total is named as a total, only when there is a stack to total up.
+  return (group.underprint ?? []).length ? `${depth} · total ${mm(stackDepth(group))}` : depth;
 }
 
 /**
@@ -106,6 +172,17 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
       <label title="Clearance offset: positive loosens the fit">Clearance (mm) <input class="clearance" type="number" step="0.05"></label>
       <label>Direction <select class="direction"><option value="outward">Outward</option><option value="inward">Inward</option></select></label>
     </div>
+    <section class="underprint">
+      <p class="underprintLine">${escapeHtml(underprintLine(group))}</p>
+      ${(group.underprint ?? []).map((_layer, index) => `
+        <div class="layer" data-layer="${index}">
+          <label title="Material this layer occupies past the layer above it">Thickness (mm) <input class="layerThickness" type="number" min="0.01" step="0.05"></label>
+          <label title="The layer's own colour, exported as its own body">Colour <input class="layerColor" type="color"></label>
+          <label>Material <input class="layerMaterial" type="text" placeholder="White base"></label>
+          <button class="layerRemove" type="button" title="Remove this layer">Remove</button>
+        </div>`).join('')}
+      <button class="addLayer" type="button"${(group.underprint ?? []).length >= MAX_UNDERPRINT_LAYERS ? ' disabled title="Two layers is the cap"' : ''}>+ Add layer</button>
+    </section>
     <div class="row">
       <select class="target" aria-label="Move objects to group"><option value="">Move objects to…</option>${face.groups
         .filter((other) => other.id !== group.id)
@@ -165,7 +242,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     // the card disagreeing with its own input until the next full render.
     const summary = row.querySelector<HTMLElement>('.transform');
     if (summary) summary.textContent = transformSummary(group, context.face.shared);
-    status(withWarnings(`${group.name}: ${value === 0 ? 'excluded from export' : `${value.toFixed(2)} mm ${group.direction}`}.`));
+    status(withWarnings(`${group.name}: ${value === 0 ? 'excluded from export' : `${depthStatus(group, value)}.`}`));
     context.refreshWallWarnings();
     // The Placement panel shows the active group's depth too; leave it in step.
     context.syncTransformInputs();
@@ -205,9 +282,84 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     if (summary) summary.textContent = transformSummary(group, context.face.shared);
     context.syncTransformInputs();
     queuePreview();
-    status(withWarnings(`${group.name}: ${next === 'inward' ? 'inward, set into the part' : 'outward, raised from the surface'}.`));
+    status(withWarnings(`${group.name}: ${depthStatus(group)}, ${next === 'inward' ? 'set into the part' : 'raised from the surface'}.`));
     context.refreshWallWarnings();
   };
+
+  // ---- Underprint stack (spec 0025) ----
+  // One block under the depth row: a single line naming the stack while it is
+  // empty, then one editor per layer and the button that adds one. Always visible,
+  // because the button is the only way to start a stack.
+  const layers = (): UnderLayer[] => (group.underprint ??= []);
+  /** The summary line and the status both state the total, so keep them in step. */
+  const refreshStack = (message?: string): void => {
+    const summary = row.querySelector<HTMLElement>('.transform');
+    if (summary) summary.textContent = transformSummary(group, context.face.shared);
+    const caption = row.querySelector<HTMLElement>('.underprintLine');
+    if (caption) caption.textContent = underprintLine(group);
+    context.refreshWallWarnings();
+    if (message) status(withWarnings(message));
+    queuePreview();
+  };
+
+  row.querySelector<HTMLButtonElement>('.addLayer')?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (layers().length >= MAX_UNDERPRINT_LAYERS) return;
+    checkpoint();
+    // One layer, at the owner's first use case: 0.4 mm of white, two 0.2 mm passes.
+    group.underprint.push(defaultUnderLayer());
+    status(context.withWarnings(`${group.name}: ${group.underprint.length} underprint layer${group.underprint.length === 1 ? '' : 's'}, total ${mm(stackDepth(group))}.`));
+    context.renderGroups();
+    context.refreshWallWarnings();
+    queuePreview();
+  });
+
+  for (const element of row.querySelectorAll<HTMLElement>('.layer')) {
+    const index = Number(element.dataset.layer);
+    const layer = group.underprint[index];
+
+    const thickness = element.querySelector<HTMLInputElement>('.layerThickness')!;
+    thickness.value = String(layer.thickness);
+    thickness.oninput = () => {
+      // Refusals change nothing: '', NaN, Infinity and a non-positive thickness are
+      // not a layer, so no state change and no undo step. The box re-renders from
+      // state on change, which is the rule every dimension field follows.
+      const raw = thickness.value.trim();
+      const value = Number(raw);
+      if (raw === '' || !Number.isFinite(value) || value <= 0) return;
+      checkpoint(`layerThickness:${group.id}:${index}`);
+      layer.thickness = value;
+      refreshStack(`${group.name}: base layer ${index + 1} ${mm(value)}, total ${mm(stackDepth(group))}.`);
+    };
+    thickness.onchange = () => { thickness.value = String(layer.thickness); };
+
+    const color = element.querySelector<HTMLInputElement>('.layerColor')!;
+    color.value = layer.color;
+    color.oninput = () => {
+      checkpoint(`layerColor:${group.id}:${index}`);
+      layer.color = color.value;
+      queuePreview();
+    };
+
+    const material = element.querySelector<HTMLInputElement>('.layerMaterial')!;
+    material.value = layer.material ?? '';
+    material.onchange = () => {
+      checkpoint();
+      // An empty box means no material name, not an empty one; the field is free text.
+      layer.material = material.value.trim() || undefined;
+      status(`${group.name}: base layer ${index + 1} material ${layer.material ?? 'unnamed'}.`);
+    };
+
+    element.querySelector<HTMLButtonElement>('.layerRemove')!.addEventListener('click', (event) => {
+      event.stopPropagation();
+      checkpoint();
+      group.underprint.splice(index, 1);
+      status(context.withWarnings(`${group.name}: base layer removed${group.underprint.length ? `, total ${mm(stackDepth(group))}` : ''}.`));
+      context.renderGroups();
+      context.refreshWallWarnings();
+      queuePreview();
+    });
+  }
 
   const target = row.querySelector<HTMLSelectElement>('.target')!;
   target.onchange = () => {
