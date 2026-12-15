@@ -6,7 +6,8 @@
  * migration. Everything here is a function of the stored string.
  */
 
-import type { Outline } from './groups';
+import { MAX_UNDERPRINT_LAYERS } from './groups.js';
+import type { Outline, UnderLayer } from './groups.js';
 
 export type UnitSystem = 'metric' | 'imperial';
 
@@ -20,6 +21,11 @@ export interface Preferences {
    * preset, and the card then offers no button.
    */
   outlinePreset: Outline | null;
+  /**
+   * The device's underprint template (spec 0025): applied to a group only by an
+   * explicit **Use default** or the first `+ Add layer`, never on project open.
+   */
+  underprintPreset: UnderLayer[];
 }
 
 export const PREFERENCES_KEY = 'inlayr.preferences';
@@ -30,6 +36,7 @@ export const DEFAULT_PREFERENCES: Preferences = Object.freeze({
   welcomeDismissed: false,
   units: 'metric',
   outlinePreset: null,
+  underprintPreset: Object.freeze([]) as unknown as UnderLayer[],
 } as Preferences);
 
 /** The part of `localStorage` the store uses, so a test can inject a plain map. */
@@ -68,9 +75,9 @@ function readDocument(raw: string | null): Record<string, unknown> | null {
  */
 export function parsePreferences(raw: string | null): { preferences: Preferences; repaired: boolean } {
   const document = readDocument(raw);
-  if (document === null) return { preferences: { ...DEFAULT_PREFERENCES }, repaired: true };
+  if (document === null) return { preferences: defaultPreferences(), repaired: true };
 
-  const preferences: Preferences = { ...DEFAULT_PREFERENCES };
+  const preferences: Preferences = defaultPreferences();
   let repaired = false;
 
   if (typeof document.welcomeDismissed === 'boolean') {
@@ -88,6 +95,13 @@ export function parsePreferences(raw: string | null): { preferences: Preferences
   if (document.outlinePreset === null || isOutline(document.outlinePreset)) {
     preferences.outlinePreset = document.outlinePreset === null ? null : copyOutline(document.outlinePreset);
   } else if ('outlinePreset' in document) {
+    repaired = true;
+  }
+
+  const preset = parseUnderprintPreset(document.underprintPreset);
+  if (preset !== null) {
+    preferences.underprintPreset = preset;
+  } else if ('underprintPreset' in document) {
     repaired = true;
   }
 
@@ -111,10 +125,47 @@ function isOutline(value: unknown): value is Outline {
 }
 
 /** The known fields only, in a fixed order, so unknown keys never round-trip. */
-function copyOutline(outline: Outline): Outline {
+export function copyOutline(outline: Outline): Outline {
   const copy: Outline = { width: outline.width, color: outline.color, edges: outline.edges };
   if (outline.material) copy.material = outline.material;
   return copy;
+}
+
+/** A fresh, mutable copy of the defaults: no caller can reach the frozen object. */
+export function defaultPreferences(): Preferences {
+  return { ...DEFAULT_PREFERENCES, underprintPreset: [] };
+}
+
+/** A deep copy of a preset, so a group and the stored document never share a layer. */
+export function copyUnderprint(layers: readonly UnderLayer[]): UnderLayer[] {
+  return layers.map((layer) => {
+    const copy: UnderLayer = { thickness: layer.thickness, color: layer.color };
+    if (layer.material) copy.material = layer.material;
+    return copy;
+  });
+}
+
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
+
+/**
+ * A stored preset, or `null` when it is not one. The field is one value: a preset
+ * with any malformed layer, or more layers than a group may carry, is dropped
+ * whole rather than applied in part, the same rule the version gate follows.
+ */
+function parseUnderprintPreset(value: unknown): UnderLayer[] | null {
+  if (!Array.isArray(value) || value.length > MAX_UNDERPRINT_LAYERS) return null;
+  const layers: UnderLayer[] = [];
+  for (const item of value as unknown[]) {
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) return null;
+    const { thickness, color, material } = item as Record<string, unknown>;
+    if (typeof thickness !== 'number' || !Number.isFinite(thickness) || thickness <= 0) return null;
+    if (typeof color !== 'string' || !HEX_COLOR.test(color)) return null;
+    if (material !== undefined && typeof material !== 'string') return null;
+    const layer: UnderLayer = { thickness, color };
+    if (material) layer.material = material;
+    layers.push(layer);
+  }
+  return layers;
 }
 
 /**
@@ -131,8 +182,9 @@ export function storesWelcomeDismissed(raw: string | null): boolean {
 /**
  * Canonical JSON: fixed key order, `version` first, no whitespace.
  *
- * `outlinePreset` is written only when one is set, so a document that never had
- * one keeps the bytes it had before the field existed; absent parses as `null`.
+ * `outlinePreset` is written only when one is set, and `underprintPreset` only
+ * when it has layers, so a document that never had either keeps the bytes it had
+ * before the fields existed; absent parses as `null` and `[]`.
  */
 export function serializePreferences(preferences: Preferences): string {
   return JSON.stringify({
@@ -140,5 +192,6 @@ export function serializePreferences(preferences: Preferences): string {
     welcomeDismissed: preferences.welcomeDismissed,
     units: preferences.units,
     ...(preferences.outlinePreset ? { outlinePreset: copyOutline(preferences.outlinePreset) } : {}),
+    ...(preferences.underprintPreset.length ? { underprintPreset: copyUnderprint(preferences.underprintPreset) } : {}),
   });
 }

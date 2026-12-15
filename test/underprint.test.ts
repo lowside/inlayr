@@ -11,6 +11,8 @@
  * AC9  body names and order: insert, then its layers, then the next group
  * AC10 refusals change nothing; a third layer is refused at the cap
  * AC11 project round trip, and the version 6 → 7 hop
+ * AC12 the device preset: prefill on first add, Use default, Save as default,
+ *      and nothing applied on open
  * AC13 the card's lines name the total; preview bands keep their own colours
  */
 
@@ -34,6 +36,10 @@ import { parse, serialize, PROJECT_VERSION } from '../src/core/project';
 import { parse3mf, write3mf } from '../src/core/threemf';
 import { depthStatus, renderGroupRows, transformSummary, underprintLine, wallWarning } from '../src/app/group-rows';
 import type { GroupRowContext } from '../src/app/group-rows';
+import { createPreferencesStore } from '../src/app/preferences-store';
+import type { PreferencesStore } from '../src/app/preferences-store';
+import { PREFERENCES_KEY } from '../src/core/preferences';
+import type { PreferenceStorage } from '../src/core/preferences';
 import { FRAME as frame, FACE as face, rectangle, toMesh } from './fixtures';
 
 const wasm = await createManifold();
@@ -61,6 +67,15 @@ function layered(depth: number, layers: Group['underprint'] = [], name = 'Ruby')
   group.direction = depth < 0 ? 'inward' : 'outward';
   group.underprint = layers;
   return group;
+}
+
+/** A `localStorage` stand-in that counts writes, for spec 0022 AC8's one-write rule. */
+class MapStorage implements PreferenceStorage {
+  readonly map = new Map<string, string>();
+  writes = 0;
+  getItem(key: string): string | null { return this.map.get(key) ?? null; }
+  setItem(key: string, value: string): void { this.writes++; this.map.set(key, value); }
+  removeItem(key: string): void { this.map.delete(key); }
 }
 
 const bands = (group: Group) => flattenGroups([group], defaultPlacement());
@@ -328,37 +343,43 @@ describe('AC9 — body names and order', () => {
 
 // ─── AC10 — refusals change nothing ───────────────────────────────────────────
 
+const dom = new JSDOM('<!doctype html><html><body></body></html>');
+// group-rows builds real DOM, so the AC10 and AC12 blocks drive the rendered card.
+globalThis.document = dom.window.document as unknown as Document;
+
+function rendered(group: Group, preferences: PreferencesStore = createPreferencesStore(new MapStorage())): {
+  list: HTMLElement; checkpoints: string[]; messages: string[];
+} {
+  const list = document.createElement('div');
+  const checkpoints: string[] = [];
+  const messages: string[] = [];
+  const context: GroupRowContext = {
+    face: { groups: [group], shared: defaultPlacement(), label: 'Face 1', selectedGroupIds: [] } as unknown as FaceWork,
+    checkpoint: (key?: string | null) => { checkpoints.push(key ?? ''); },
+    renderFaces: () => {},
+    renderGroups: () => renderGroupRows(list, context),
+    queuePreview: () => {},
+    syncTransformInputs: () => {},
+    updateHandleSummary: () => {},
+    scope: 'group',
+    summaryOnly: false,
+    status: (message: string) => { messages.push(message); },
+    withWarnings: (message: string) => message,
+    activeGroup: () => group,
+    applySelection: () => {},
+    onHoverGroup: () => {},
+    deleteGroup: (groups, id) => groups.filter((entry) => entry.id !== id),
+    refreshWallWarnings: () => {},
+    underprintPreset: () => preferences.getPreferences().underprintPreset,
+    saveUnderprintPreset: (layers) => preferences.setPreference('underprintPreset', layers),
+  };
+  // main.ts re-renders on the store's change event; the test wires the same.
+  preferences.onPreferencesChange(() => renderGroupRows(list, context));
+  renderGroupRows(list, context);
+  return { list, checkpoints, messages };
+}
+
 describe('AC10 — refusals change nothing', () => {
-  const dom = new JSDOM('<!doctype html><html><body></body></html>');
-  // group-rows builds real DOM, so this block drives the rendered card.
-  globalThis.document = dom.window.document as unknown as Document;
-
-  function rendered(group: Group): { list: HTMLElement; checkpoints: string[]; messages: string[] } {
-    const list = document.createElement('div');
-    const checkpoints: string[] = [];
-    const messages: string[] = [];
-    const context: GroupRowContext = {
-      face: { groups: [group], shared: defaultPlacement(), label: 'Face 1', selectedGroupIds: [] } as unknown as FaceWork,
-      checkpoint: (key?: string | null) => { checkpoints.push(key ?? ''); },
-      renderFaces: () => {},
-      renderGroups: () => renderGroupRows(list, context),
-      queuePreview: () => {},
-      syncTransformInputs: () => {},
-      updateHandleSummary: () => {},
-      scope: 'group',
-      summaryOnly: false,
-      status: (message: string) => { messages.push(message); },
-      withWarnings: (message: string) => message,
-      activeGroup: () => group,
-      applySelection: () => {},
-      onHoverGroup: () => {},
-      deleteGroup: (groups, id) => groups.filter((entry) => entry.id !== id),
-      refreshWallWarnings: () => {},
-    };
-    renderGroupRows(list, context);
-    return { list, checkpoints, messages };
-  }
-
   const typeThickness = (list: HTMLElement, value: string) => {
     const input = list.querySelector<HTMLInputElement>('.layerThickness')!;
     input.value = value;
@@ -402,6 +423,97 @@ describe('AC10 — refusals change nothing', () => {
     const { list } = rendered(group);
     list.querySelectorAll<HTMLButtonElement>('.layerRemove')[1].click();
     expect(group.underprint.map((layer) => layer.color)).toEqual(['#ffffff']);
+  });
+});
+
+// ─── AC12 — the device preset ────────────────────────────────────────────────
+
+describe('AC12 — the underprint preset on the card', () => {
+  const preset = [
+    { thickness: 0.3, color: '#fafafa', material: 'Matte white' },
+    { thickness: 0.2, color: '#dddddd' },
+  ];
+  const withPreset = (layers = preset) => {
+    const storage = new MapStorage();
+    const store = createPreferencesStore(storage);
+    if (layers.length) store.setPreference('underprintPreset', layers);
+    storage.writes = 0;
+    return { storage, store };
+  };
+  const button = (list: HTMLElement, name: string) => list.querySelector<HTMLButtonElement>(`.${name}`);
+
+  it('hides Use default while the preset is empty, and still adds the 0.4 mm white layer', () => {
+    const group = layered(-0.5);
+    const { list } = rendered(group, withPreset([]).store);
+    expect(button(list, 'useDefault')).toBeNull();
+    button(list, 'addLayer')!.click();
+    expect(group.underprint).toEqual([defaultUnderLayer()]);
+  });
+
+  it('prefills + Add layer from the preset, layer by layer', () => {
+    const group = layered(-0.5);
+    const { list } = rendered(group, withPreset().store);
+    button(list, 'addLayer')!.click();
+    expect(group.underprint).toEqual([preset[0]]);
+    button(list, 'addLayer')!.click();
+    expect(group.underprint).toEqual(preset);
+    // A copy, not the preset's own objects: editing the group leaves the preset.
+    expect(group.underprint[0]).not.toBe(preset[0]);
+  });
+
+  it('Use default replaces this group’s stack only, as one undo step', () => {
+    const group = layered(-0.5, [defaultUnderLayer()]);
+    const other = layered(-0.5, [], 'Other');
+    const { store } = withPreset();
+    const { list, checkpoints } = rendered(group, store);
+    rendered(other, store);
+    button(list, 'useDefault')!.click();
+    expect(group.underprint).toEqual(preset);
+    expect(other.underprint).toEqual([]);
+    expect(checkpoints).toEqual(['']);
+    // Applied, so the card no longer offers it.
+    expect(button(list, 'useDefault')).toBeNull();
+    group.underprint[0].thickness = 1;
+    expect(store.getPreferences().underprintPreset).toEqual(preset);
+  });
+
+  it('Save as default writes one key once, takes no undo step and re-renders the card', () => {
+    const group = layered(-0.5, preset.map((layer) => ({ ...layer })));
+    const { storage, store } = withPreset([]);
+    const { list, checkpoints } = rendered(group, store);
+    expect(button(list, 'useDefault')).toBeNull();
+    button(list, 'saveDefault')!.click();
+    expect(storage.writes).toBe(1);
+    expect([...storage.map.keys()]).toEqual([PREFERENCES_KEY]);
+    expect(JSON.parse(storage.map.get(PREFERENCES_KEY)!).underprintPreset).toEqual(preset);
+    expect(checkpoints).toEqual([]);
+    // The change event re-rendered the card: the stack is the preset now.
+    expect(button(list, 'saveDefault')).toBeNull();
+    expect(button(list, 'useDefault')).toBeNull();
+  });
+
+  it('Clear default on an empty group empties the preset', () => {
+    const group = layered(-0.5);
+    const { store } = withPreset();
+    const { list } = rendered(group, store);
+    expect(button(list, 'saveDefault')!.textContent).toBe('Clear default');
+    button(list, 'saveDefault')!.click();
+    expect(store.getPreferences().underprintPreset).toEqual([]);
+    expect(button(list, 'useDefault')).toBeNull();
+  });
+
+  it('opening a project applies the preset to nothing', async () => {
+    withPreset();
+    const text = await serialize({
+      model: { name: 'box.stl', bytes: new Uint8Array([1, 2, 3, 4]) },
+      faces: [{
+        id: 'face-1', label: 'Left', triangles: [0], svgName: 'a.svg', svgText: '<svg/>',
+        strokeMode: 'fill' as const, shared: defaultPlacement(), objects: [], groups: [layered(-0.5)], texts: [],
+      }],
+      activeFaceId: 'face-1',
+    });
+    const { project } = await parse(text);
+    expect(project.faces[0].groups[0].underprint).toEqual([]);
   });
 });
 

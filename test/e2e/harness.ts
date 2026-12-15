@@ -67,9 +67,12 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   if (legacyWelcomeDismissed) {
     await context.addInitScript(() => localStorage.setItem('welcomeDismissed', '1'));
   } else if (welcomeDismissed) {
-    await context.addInitScript(() =>
-      localStorage.setItem('inlayr.preferences', '{"version":1,"welcomeDismissed":true,"units":"metric"}'),
-    );
+    // Seed only an empty store, so a document the app wrote survives a reload.
+    await context.addInitScript(() => {
+      if (localStorage.getItem('inlayr.preferences') === null) {
+        localStorage.setItem('inlayr.preferences', '{"version":1,"welcomeDismissed":true,"units":"metric"}');
+      }
+    });
   }
   const page = await context.newPage();
   const failures: string[] = [];

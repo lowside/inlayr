@@ -65,7 +65,23 @@ export interface GroupRowContext {
    * generate produce an empty body. Absent means no kernel to ask; nothing is refused.
    */
   outlineErases?: (group: Group, next: Outline) => boolean;
+  /** The device's underprint preset (spec 0025 AC12); a copy the card may keep. */
+  underprintPreset: () => UnderLayer[];
+  /** Stores a stack as the device preset: one preferences write, no undo step. */
+  saveUnderprintPreset: (layers: UnderLayer[]) => void;
 }
+
+/** Two stacks are the same preset when every layer's stored fields match. */
+export function sameStack(a: readonly UnderLayer[], b: readonly UnderLayer[]): boolean {
+  return a.length === b.length && a.every((layer, index) =>
+    layer.thickness === b[index].thickness
+    && layer.color.toLowerCase() === b[index].color.toLowerCase()
+    && (layer.material || '') === (b[index].material || ''));
+}
+
+/** Layers copied out of a preset, so the group and the preset never share an object. */
+const copyLayers = (layers: readonly UnderLayer[]): UnderLayer[] =>
+  layers.map((layer) => (layer.material ? { ...layer } : { thickness: layer.thickness, color: layer.color }));
 
 const escapeHtml = (value: string): string =>
   value.replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[char]!));
@@ -183,6 +199,7 @@ export function renderGroupRows(list: HTMLElement, context: GroupRowContext): vo
 
 function buildRow(index: number, group: Group, context: GroupRowContext, expandedView: boolean): HTMLElement {
   const { face, checkpoint, queuePreview, status, withWarnings } = context;
+  const underprintPreset = context.underprintPreset();
   const row = document.createElement('fieldset');
   row.className = 'group';
   row.dataset.id = group.id;
@@ -225,7 +242,11 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
           <label>Material <input class="layerMaterial" type="text" placeholder="White base"></label>
           <button class="layerRemove" type="button" title="Remove this layer">Remove</button>
         </div>`).join('')}
-      <button class="addLayer" type="button"${(group.underprint ?? []).length >= MAX_UNDERPRINT_LAYERS ? ' disabled title="Two layers is the cap"' : ''}>+ Add layer</button>
+      <div class="underprintActions">
+        <button class="addLayer" type="button"${(group.underprint ?? []).length >= MAX_UNDERPRINT_LAYERS ? ' disabled title="Two layers is the cap"' : ''}>+ Add layer</button>
+        ${underprintPreset.length && !sameStack(group.underprint ?? [], underprintPreset) ? `<button class="useDefault" type="button" title="Replace this group's layers with this device's default underprint">Use default</button>` : ''}
+        ${!sameStack(group.underprint ?? [], underprintPreset) ? `<button class="saveDefault" type="button" title="${(group.underprint ?? []).length ? 'Remember these layers as this device’s default underprint' : 'Forget this device’s default underprint'}">${(group.underprint ?? []).length ? 'Save as default' : 'Clear default'}</button>` : ''}
+      </div>
     </section>
     <div class="row">
       <label class="toggle" title="One solid border around the shape this group belongs to"><input class="outlineOn" type="checkbox"> Outline</label>
@@ -362,12 +383,40 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     event.stopPropagation();
     if (layers().length >= MAX_UNDERPRINT_LAYERS) return;
     checkpoint();
-    // One layer, at the owner's first use case: 0.4 mm of white, two 0.2 mm passes.
-    group.underprint.push(defaultUnderLayer());
+    // The preset's layer at this position prefills the new one (spec 0025 AC12);
+    // past the preset, or with none, it is the owner's first use case: 0.4 mm of
+    // white, two 0.2 mm passes.
+    const next = underprintPreset[group.underprint.length];
+    group.underprint.push(next ? copyLayers([next])[0] : defaultUnderLayer());
     status(context.withWarnings(`${group.name}: ${group.underprint.length} underprint layer${group.underprint.length === 1 ? '' : 's'}, total ${mm(stackDepth(group))}.`));
     context.renderGroups();
     context.refreshWallWarnings();
     queuePreview();
+  });
+
+  // Use default replaces this group's stack with the device preset. It is the only
+  // path besides `+ Add layer` from the preset to a group, and it is always a click:
+  // the preset never edits a group on its own, nor on project open.
+  row.querySelector<HTMLButtonElement>('.useDefault')?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    if (!underprintPreset.length) return;
+    checkpoint();
+    group.underprint = copyLayers(underprintPreset);
+    status(context.withWarnings(`${group.name}: default underprint applied, ${group.underprint.length} layer${group.underprint.length === 1 ? '' : 's'}, total ${mm(stackDepth(group))}.`));
+    context.renderGroups();
+    context.refreshWallWarnings();
+    queuePreview();
+  });
+
+  // Save as default writes this group's stack to the device preferences. It edits
+  // no project state, so it takes no undo step; the store's change event re-renders.
+  row.querySelector<HTMLButtonElement>('.saveDefault')?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    const stack = copyLayers(layers());
+    context.saveUnderprintPreset(stack);
+    status(stack.length
+      ? `Default underprint saved from ${group.name}: ${stack.length} layer${stack.length === 1 ? '' : 's'}, ${mm(underprintThickness(group))}.`
+      : 'Default underprint cleared.');
   });
 
   for (const element of row.querySelectorAll<HTMLElement>('.layer')) {
