@@ -176,6 +176,8 @@ npm run test:all           # Unit then browser tests
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch model and the
 documentation phrases `.agents/play-probes.sh` pins in CI.
+`make help` lists the targets and `make check` (typecheck + unit + build) is
+the pre-commit gate.
 
 ## Dependencies
 
