@@ -1,0 +1,43 @@
+# AGENTS.md — inlayr
+
+Rules for unattended agents working in this repo. Read CONTRIBUTING.md for the
+branch model and `.agents/play-profile.md` for app-start, fixtures and doctrine
+conventions; do not repeat them here.
+
+## Verify before reporting done
+
+- Run `make check` (typecheck + unit + build) and the e2e suite
+  (`make e2e`) before reporting any change finished. Both must pass on the
+  branch you hand over.
+- `make check` is the documented pre-commit gate.
+- Install the Playwright browser once with `npx playwright install chromium`.
+
+## Scratch files
+
+- Put scratch files, probe scripts and debug tests under `test/tmp-*` or
+  `.tmp/` inside your own worktree and delete them before committing.
+- Never leave `zz-dbg` tests in `test/e2e`.
+
+## Git
+
+- Force-push and `git reset --hard` are fine only on your own feature branch
+  in your own worktree — never on `staging` or `main`.
+- If `origin/staging` moved, rebase your branch onto it; do not reset.
+- Do not merge your own PR. A human merges.
+- Branch from `staging` and open PRs into `staging`, not `main`.
+
+## Hygiene
+
+- No AI attribution anywhere: no `Co-Authored-By` trailers, no
+  "Generated with …" lines in commits or PR text.
+- Commit messages follow the existing conventional style (`feat:`, `docs:`,
+  `ci:`, `chore:`) used in the history.
+- Never print secret values from `gh secret list` or `.dev.vars`.
+
+## Specs and tests
+
+- `docs/specs/` and `docs/decisions.md` are authoritative. Read the spec
+  before implementing and update it in the same PR when behaviour changes.
+- Project-file format changes bump the version, need a migration and a
+  round-trip test.
+- UI changes need an e2e assertion and a look at the running app.
