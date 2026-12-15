@@ -14,7 +14,7 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 - **Help dialog** — quick start, keyboard shortcuts, and concept explanations
 - **Footer** — Beta badge, version string, and links to Help · Feedback · Privacy · Licenses
 - **Browser support check** — clear guidance when WebGL 2, WebAssembly, or the Fetch API is unavailable
-- **Privacy dialog** — full statement; local processing confirmed by an automated network audit
+- **Privacy dialog** — explains local processing, analytics and feedback
 - **Feedback form** — message + diagnostics → GitHub issue, with optional Turnstile CAPTCHA
 - Multi-face artwork, copy/paste layouts, hover preview, wall thickness warnings, 3MF model import
 

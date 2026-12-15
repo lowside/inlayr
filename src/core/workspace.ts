@@ -227,7 +227,7 @@ export function restoreWorkspace(project: Project, mesh: MeshData, options: Rest
     if (saved.artwork) importArtwork(face, saved.artwork.text, saved.artwork.name, saved.strokeMode, options);
     for (const text of saved.texts) {
       const font = options.fonts?.(text.fontId);
-      if (!font) throw new Error(`${saved.label}: text "${textName(text.text)}" needs font ${text.fontId}, which is not available`);
+      if (!font) throw new Error(`${saved.label}: the font needed for text "${textName(text.text)}" is unavailable. Load the font and reopen the project.`);
       appendText(face, text, renderText(font, text).objects);
     }
     face.strokeMode = saved.strokeMode;

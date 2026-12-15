@@ -297,7 +297,9 @@ describe('project round-trip', () => {
     const { workspace, face } = topFace();
     addText(face, custom, params('A', { fontId: custom.id }));
     const parsed = await parse(await serialize({ model, faces: workspace.faces, activeFaceId: null }));
-    expect(() => restoreWorkspace(parsed.project, box, { ...options, fonts })).toThrow(`needs font ${custom.id}`);
+    expect(() => restoreWorkspace(parsed.project, box, { ...options, fonts })).toThrow(
+      'the font needed for text "A" is unavailable. Load the font and reopen the project.',
+    );
   });
 
   it('opens a version 2 project, which has no texts', async () => {

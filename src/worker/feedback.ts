@@ -193,7 +193,8 @@ export async function handleFeedbackPost(request: Request, env: Env): Promise<Re
   }
 
   if (!env.GITHUB_TOKEN) {
-    return json({ error: 'Feedback endpoint not configured' }, 503);
+    console.error('Feedback endpoint not configured: GITHUB_TOKEN is unset');
+    return json({ error: 'Feedback is temporarily unavailable' }, 503);
   }
 
   // Build issue title and body.
@@ -228,7 +229,7 @@ export async function handleFeedbackPost(request: Request, env: Env): Promise<Re
     });
   } catch (err) {
     console.error('GitHub issue request failed:', err instanceof Error ? err.message : err);
-    return json({ error: 'Failed to reach GitHub; please use "Copy report"' }, 502);
+    return json({ error: 'Feedback is temporarily unavailable' }, 502);
   }
 
   if (!ghRes.ok) {
@@ -248,9 +249,9 @@ export async function handleFeedbackPost(request: Request, env: Env): Promise<Re
       || ghRes.headers.get('x-ratelimit-remaining') === '0'
       || /rate limit/i.test(err);
     if (!rateLimited && (ghRes.status === 401 || ghRes.status === 403 || ghRes.status === 404)) {
-      return json({ error: `Feedback endpoint not configured (GitHub ${ghRes.status})` }, 503);
+      return json({ error: 'Feedback is temporarily unavailable' }, 503);
     }
-    return json({ error: `Failed to create issue (GitHub ${ghRes.status})` }, 502);
+    return json({ error: 'Feedback is temporarily unavailable' }, 502);
   }
 
   const rawIssue: unknown = await ghRes.json();

@@ -292,6 +292,7 @@ describe('POST /api/feedback', () => {
     ]);
     const res = await worker.fetch(makeRequest(validBody), makeEnv());
     expect(res.status).toBe(502);
+    expect(await res.json()).toEqual({ error: 'Feedback is temporarily unavailable' });
   });
 
   it('sends a User-Agent to the GitHub API', async () => {
@@ -325,9 +326,7 @@ describe('POST /api/feedback', () => {
     ]);
     const res = await worker.fetch(makeRequest(validBody), makeEnv());
     expect(res.status).toBe(503);
-    const rawData: unknown = await res.json();
-    const error = rawData && typeof rawData === 'object' && 'error' in rawData ? rawData.error : '';
-    expect(String(error)).toContain(`GitHub ${status}`);
+    expect(await res.json()).toEqual({ error: 'Feedback is temporarily unavailable' });
   });
 
   it('keeps 403 rate-limit responses as 502, not a config error', async () => {
@@ -397,6 +396,7 @@ describe('POST /api/feedback', () => {
     globalThis.fetch = mockFetch([{ ok: true, body: tsOk }]);
     const res = await worker.fetch(makeRequest(validBody), makeEnv({ GITHUB_TOKEN: undefined }));
     expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'Feedback is temporarily unavailable' });
   });
 
   it('answers non-POST with 405 and never creates an issue', async () => {

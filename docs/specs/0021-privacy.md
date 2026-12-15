@@ -56,7 +56,8 @@ the same way before keeping it if either opt-in's provider changes behaviour.
 - **AC3** — No cross-origin network requests during the full upload→generate flow.
 - **AC4** — A visitor who never ticks "Do not show this again" ends the session with `localStorage.length === 0`, including one who dismisses the welcome with Esc or ✕. A ticked dismissal writes exactly one key, `inlayr.preferences`, whose object carries `welcomeDismissed: true`, and nothing else.
 - **AC5** — The Privacy dialog opens from the footer link (`#openPrivacy`) and
-  states the storage, analytics, Turnstile and feedback facts.
+  states the storage, analytics, Turnstile and feedback facts in user-facing
+  terms, distinguishing tab-lifetime notice dismissal from persistent settings.
 
 ## Test mapping
 

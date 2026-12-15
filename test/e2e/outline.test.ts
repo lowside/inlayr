@@ -224,6 +224,9 @@ describe('the default outline preset', () => {
     expect(await hasUseDefault('left')).toBe(false);
 
     await harness.page.evaluate(() => { (document.getElementById('settingsSection') as HTMLDetailsElement).open = true; });
+    expect(await harness.page.locator('.outlinePreset .hint').innerText()).toBe(
+      'These outline settings are a preset. Apply them to a chosen group with Use default.',
+    );
     await harness.page.locator('#presetOn').check();
     await harness.page.locator('#presetWidth').fill('0.6');
     await harness.page.locator('#presetWidth').dispatchEvent('change');
