@@ -464,3 +464,55 @@ undocumented format (owner, 2026-12-14, `docs/open-questions.md` item 11).
 geometry never depended on them. The accepted cost is that the formulation is
 device-level, so the same project reads in counts on one machine and millimetres on
 another while generating identical meshes — the same trade ADR-0025 took for units.
+
+## ADR-0029 — The source body's colour is a device preference, written through the existing material entry · proposed (spec 0028)
+
+The colour the `Source` body exports in is one additive field of the preferences
+document (ADR-0024), `sourceColor`, a lowercase `#rrggbb` defaulting to today's
+`#aab5c4`. It applies to the `Source` body in **both** export paths, raw and
+pocketed, and nowhere else: group, layer and outline bodies keep their own
+colours. It travels exactly as every other body's colour does, as a `<base>` in
+the one `<basematerials>` group with the object's `pindex`. No archive part is
+added, no slot or extruder is written, and `Application` stays `svg-to-3mf`
+(ADR-0018). A source colour equal to another body's is written as one shared
+material and reported in the status line, never refused. When spec 0009's slot
+table lands, the preference only *seeds* slot 1's colour at default assignment;
+the project's slots are the truth after that.
+
+*Reason:* the colour describes the spool the part prints in, which belongs to
+the device and the user, not to the part — the same reading ADR-0025 gave units.
+A preference field costs no project version and no new file mechanism, and the
+default keeps every untouched export byte-identical. Writing it through the
+existing material entry means the colour reaches a slicer exactly as far as
+group colours already do: no further (the object-level `pindex` path is still
+unverified in BambuStudio, spec 0009 tier B) and no less.
+
+*Cost of reversing:* low. One preference field and one value in `output()`;
+removing it restores the literal grey, and the preference parser drops the
+unknown key silently. Moving it into the project later (open question 12) is a
+version hop that can seed from the device value.
+
+## ADR-0030 — A group stays one colour; its colour is the artwork override, and colour editing widens reach rather than adding colour sources · proposed (spec 0029)
+
+`Group.color` remains the single colour of a group's own bodies, with underprint
+layers and outlines keeping their own single colours (ADR-0026, ADR-0027). The
+artwork's own SVG fills only **seed** a group's colour — regroup, split, a new
+group — and are never exported, never rewritten in the stored SVG, and never a
+second colour inside a group. There is therefore no separate "SVG colour
+override": the group colour is it. Colour-editing improvements (bulk apply over
+the selection, a palette derived from colours in use, pick-from-artwork, names,
+replace everywhere) edit these existing fields and add no stored field and no
+project version. A bulk outline-colour edit on part of an outline cluster offers
+to extend to the rest of the cluster rather than silently creating or silently
+resolving ADR-0027's disagreement refusal.
+
+*Reason:* one 3MF object carries one `pindex`, and a group is one section and one
+depth, so a second colour inside a group is a second body and therefore a second
+group — the existing split commands already produce it. Keeping the SVG text
+untouched keeps the original fills recoverable and avoids two places a colour
+lives. A derived palette cannot go stale, and spec 0009's slot table is the
+stored palette when it lands, so storing one now would be a third truth.
+
+*Cost of reversing:* moderate for per-object colour (a body per object colour
+inside a group, a new body-naming rule and a pocket-union change); low for every
+editing feature, since none is stored.
