@@ -38,6 +38,7 @@ import { Viewport } from './viewport';
 import { renderGroupRows, transformSummary } from './group-rows';
 import type { GroupRowContext } from './group-rows';
 import { download, wireExportButtons } from './export';
+import { getPreferences, setPreference } from './preferences-store';
 import type { TransformHandles } from './viewport';
 import './style.css';
 
@@ -311,7 +312,7 @@ root.innerHTML = `
       <dt>No cookies</dt>
       <dd>inlayr does not set cookies.</dd>
       <dt>Local storage</dt>
-      <dd>A single session flag is written to <code>sessionStorage</code> to remember that you dismissed the small-screen notice; it is cleared when you close the tab. One further flag is written to <code>localStorage</code> — the key <code>welcomeDismissed</code> — and only when you tick “Do not show this again” in the welcome dialog and close it, so the welcome does not return. Nothing else is stored, and no IndexedDB database is created.</dd>
+      <dd>A single session flag is written to <code>sessionStorage</code> to remember that you dismissed the small-screen notice; it is cleared when you close the tab. Remembered settings live in <code>localStorage</code> as one object under the single key <code>inlayr.preferences</code>: a version number for that object, whether you asked not to see the welcome dialog again, and the units your dimensions are shown in (millimetres). The object is written only when you tick “Do not show this again” in the welcome dialog and close it, and reading it back never writes, so a visit that changes nothing leaves <code>localStorage</code> empty. Nothing else is stored, and no IndexedDB database is created.</dd>
       <dt>Analytics</dt>
       <dd>When enabled by the site operator, Cloudflare Web Analytics collects aggregate page-view counts. It is cookieless and does not track individuals. Analytics are disabled when no token is configured (the default for self-hosted deployments).</dd>
       <dt>Feedback CAPTCHA</dt>
@@ -1566,29 +1567,14 @@ get<HTMLButtonElement>('closeWelcome').addEventListener('click', () => get<HTMLD
 /* ---------- welcome dialog (first run) ---------- */
 
 /**
- * Persistent opt-out of the welcome dialog. The only localStorage key the app
- * writes, and only when the user ticks "Do not show this again" and closes it
- * (spec 0021 AC4 pins the no-interaction path to zero writes).
+ * Persistent opt-out of the welcome dialog: one field of the preferences object
+ * (spec 0022). Esc and the ✕ both end as a `close` event, so the checkbox alone
+ * decides persistence; reading never writes, so a visitor who ticks nothing
+ * leaves localStorage empty (spec 0021 AC4).
  */
-const WELCOME_KEY = 'welcomeDismissed';
-
-/** True when the visitor asked not to see the welcome again; false if storage is blocked. */
-function welcomeAlreadyDismissed(): boolean {
-  try {
-    return localStorage.getItem(WELCOME_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-// Esc and the ✕ both end as a `close` event; the checkbox alone decides persistence.
 get<HTMLDialogElement>('welcome').addEventListener('close', () => {
   if (!get<HTMLInputElement>('welcomeDismiss').checked) return;
-  try {
-    localStorage.setItem(WELCOME_KEY, '1');
-  } catch {
-    // Storage blocked (private mode, disabled site data): the welcome simply returns.
-  }
+  setPreference('welcomeDismissed', true);
 });
 
 get<HTMLButtonElement>('welcomeExample').addEventListener('click', () => {
@@ -1602,7 +1588,7 @@ get<HTMLButtonElement>('welcomeHelp').addEventListener('click', () => {
   openDialog('help', get('openHelp'));
 });
 
-if (!welcomeAlreadyDismissed()) get<HTMLDialogElement>('welcome').showModal();
+if (!getPreferences().welcomeDismissed) get<HTMLDialogElement>('welcome').showModal();
 
 // The Help dialog's inline example link. The left panel has no example trigger:
 // the welcome dialog and Help are the two entry points.

@@ -1,14 +1,16 @@
 # 0022 — One versioned preferences object in localStorage
 
-**Status:** proposed · **Horizon:** P1.6 · **Owner need:** each remembered setting
+**Status:** implemented (`src/core/preferences.ts`, `src/app/preferences-store.ts`,
+`test/preferences.test.ts`) · **Horizon:** P1.6 · **Owner need:** each remembered setting
 gets its own `localStorage` key and its own read/write path. The units setting
 (spec 0023) would be the second, and the welcome flag already pays the cost of the
 first: read at module load, written in a `close` handler, documented by hand in the
 privacy dialog.
 
-## Current state
+## Current state — as verified before this spec landed
 
-Verified in `src/app/main.ts`:
+Verified in `src/app/main.ts` on `staging` before the change; kept as the record of
+what the migration replaced. The single-key state is gone from the tree.
 
 - **One key, `welcomeDismissed`, value `'1'`.** `WELCOME_KEY` is declared next to
   the welcome wiring and is the only `localStorage` name the app uses.

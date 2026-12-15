@@ -43,7 +43,7 @@ the same way before keeping it if either opt-in's provider changes behaviour.
 | No accounts | No sign-in required |
 | No cookies | None set |
 | sessionStorage | One flag (`vpNoticeShown`) written when the small-screen notice is dismissed; cleared on tab close |
-| localStorage | One flag (`welcomeDismissed` = `1`) written only when the user ticks "Do not show this again" in the welcome dialog and closes it; nothing is written on any other path |
+| localStorage | One versioned object under one key, `inlayr.preferences`, written only on a user action — ticking "Do not show this again" in the welcome dialog and closing it is the only one today; reading it back never writes, so a visitor who changes nothing ends with an empty `localStorage` |
 | IndexedDB | Not used |
 | Analytics | Cloudflare Web Analytics (cookieless, aggregate page-views) only when operator sets a token; disabled by default |
 | Feedback | Only what the user submits + optional diagnostics (never file contents) |
@@ -54,7 +54,7 @@ the same way before keeping it if either opt-in's provider changes behaviour.
 - **AC1** — No cross-origin network requests during app load.
 - **AC2** — No cross-origin network requests when loading the example.
 - **AC3** — No cross-origin network requests during the full upload→generate flow.
-- **AC4** — A visitor who never ticks "Do not show this again" ends the session with `localStorage.length === 0`, including one who dismisses the welcome with Esc or ✕. A ticked dismissal writes exactly one key, `welcomeDismissed`, and nothing else.
+- **AC4** — A visitor who never ticks "Do not show this again" ends the session with `localStorage.length === 0`, including one who dismisses the welcome with Esc or ✕. A ticked dismissal writes exactly one key, `inlayr.preferences`, whose object carries `welcomeDismissed: true`, and nothing else.
 - **AC5** — The Privacy dialog opens from the footer link (`#openPrivacy`) and
   states the storage, analytics, Turnstile and feedback facts.
 
@@ -63,12 +63,12 @@ the same way before keeping it if either opt-in's provider changes behaviour.
 AC1–AC5: `test/e2e/privacy.test.ts`. AC4's ticked-dismissal half also runs in
 `test/e2e/welcome.test.ts`.
 
-## Pending change (spec 0022)
+## Spec 0022 applied
 
-Spec 0022 replaces the single `welcomeDismissed` key with one versioned
-`inlayr.preferences` object holding every remembered setting, and spec 0023 adds
-the units field to it. When 0022 is implemented, this spec's `localStorage` row
-and AC4 change wording and name the new key; the invariants do not — still one
-key, still written only on a user action, still nothing on a read. The dialog copy
-in `src/app/main.ts` changes in the same commit, because it states the storage
-facts as prose and would otherwise be false.
+Spec 0022 replaced the single `welcomeDismissed` key with one versioned
+`inlayr.preferences` object holding every remembered setting, so the
+`localStorage` row and AC4 above name the new key; the invariants did not change —
+still one key, still written only on a user action, still nothing on a read. The
+object's `units` field is present with its default and gains a control with spec
+0023. The dialog copy in `src/app/main.ts` was changed in the same commit, because
+it states the storage facts as prose and would otherwise be false.
