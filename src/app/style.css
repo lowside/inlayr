@@ -101,6 +101,7 @@ fieldset.group .row input,fieldset.group .row select{width:100%;min-width:0}
 fieldset.group .row input[type=checkbox]{width:auto}
 fieldset.group .row>select,fieldset.group .row>button{font-size:.85rem;padding:6px}
 fieldset.group .activeTag{font-size:.72rem;color:var(--accent)}
+fieldset.group .clusterTag{font-size:.72rem;color:#8fa0b6;margin:0}
 fieldset.group .objects{font-size:.75rem;color:#8fa0b6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 fieldset.group .transform{font-size:.72rem;color:var(--accent);font-variant-numeric:tabular-nums;border:0;background:none;padding:0;margin:0}
 fieldset.group .delete{border-color:#a05050}
@@ -113,6 +114,19 @@ fieldset.group .underprint .layer label{min-width:0}
 fieldset.group .underprint .layer input{width:100%;min-width:0}
 fieldset.group .underprint .layer>.layerRemove{grid-column:2;justify-self:end;font-size:.8rem;padding:4px 8px;border-color:#a05050}
 fieldset.group .underprint .addLayer{font-size:.82rem;padding:5px 9px}
+/* Outline block (spec 0026): the fold hides the whole block, not the header line
+   that carries the checkbox, so an outlined card can be turned off while folded. */
+fieldset.group.folded>.outlineFields{display:none}
+/* Checkbox off is no outline: the fields appear only once it is on. */
+fieldset.group.outlineOff .outlineFields{display:none}
+fieldset.group .outlineDefault{font-size:.82rem;padding:4px 8px}
+/* Settings: the outline preset editor (spec 0026), a template a card applies. */
+#settingsSection .outlinePreset{display:grid;gap:8px;border:1px solid var(--cube-right);border-radius:5px;padding:8px 10px;margin:0}
+#settingsSection .outlinePreset legend{font-size:.8rem;color:#9fb0c6;padding:0 4px}
+#settingsSection .outlinePreset .hint{margin:0}
+#settingsSection .presetFields{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#settingsSection .presetFields input,#settingsSection .presetFields select{width:100%;min-width:0}
+#settingsSection .presetFields input[type=color]{padding:0;height:28px}
 .hint{font-size:.78rem;color:#8fa0b6}
 main{position:relative;min-width:0}
 canvas{display:block;width:100%;height:100%;touch-action:none}

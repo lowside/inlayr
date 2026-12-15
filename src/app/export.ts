@@ -61,7 +61,11 @@ async function output(
   if (!generated || !result) throw new Error('Generate bodies before exporting');
   const inward = result.inserts.filter((entry) => entry.art.direction === 'inward');
   const count = result.bodies.length;
-  const artwork = `${count} artwork bod${count === 1 ? 'y' : 'ies'}`;
+  // Outline bands are bodies too (spec 0026), one per outlined shape; say how many
+  // so a file with more bodies than groups is not a surprise in the slicer.
+  const outlines = result.inserts.filter((entry) => entry.art.outlineBand).length;
+  const banded = outlines ? `, ${outlines} of them outline${outlines === 1 ? '' : 's'}` : '';
+  const artwork = `${count} artwork bod${count === 1 ? 'y' : 'ies'}${banded}`;
   // Count pockets by group, not by body: a layered group's insert and its base
   // layers are one pocket cut to the whole stack (spec 0025).
   const pockets = new Set(inward.map((entry) => entry.art.group.id)).size;

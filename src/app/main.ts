@@ -9,7 +9,7 @@ import { checkFeatures, readBrowserEnv } from './feature-detect';
 import { parseStl } from '../core/stl';
 import { parse3mf, mergeMeshes } from '../core/threemf';
 import { selectFace } from '../core/faces';
-import { edgeCounts, groupRisk, kernelReady, manifoldKernel, previewArtwork, solidFromMesh } from '../core/geometry';
+import { edgeCounts, groupRisk, kernelModuleReady, kernelReady, manifoldKernel, outlineClusters, outlineErases, planOutlines, previewArtwork, solidFromMesh } from '../core/geometry';
 import type { Artwork, StrokeMode } from '../core/svg-artwork';
 import { parse as parseProject, serialize as serializeProject } from '../core/project';
 import { fileStem, safeStem } from '../core/file-name';
@@ -18,10 +18,10 @@ import type { TextAlign, TextFont } from '../core/text';
 import bundledFontUrl from '../assets/fonts/AtkinsonHyperlegible-Bold.ttf?url';
 import lockupRaw from '../assets/images/logo-lockup.svg?raw';
 import appIconUrl from '../assets/images/app-icon.svg?url';
-import type { Band, ExportGroup, Group, Placement } from '../core/groups';
+import type { Band, ExportGroup, Group, Outline, OutlineEdges, Placement } from '../core/groups';
 import {
-  bandShapeId, bandsOf, contoursBounds, copyFaceLayout, createGroup, defaultPlacement, deleteGroup, effectivePlacement,
-  toLayerUnits, directionOf, exportsGroup, fitScaleInBox, flattenGroups, groupsAt, groupsByColor, localBounds,
+  bandShapeId, bandsOf, contoursBounds, copyFaceLayout, createGroup, defaultOutline, defaultPlacement, deleteGroup, effectivePlacement,
+  toLayerUnits, directionOf, exportsGroup, fitScaleInBox, flattenGroups, groupsAt, groupsByColor, hasOutline, localBounds,
   mergeGroups, pasteFaceLayout, placeContour, placedBounds, stackDepth,
 } from '../core/groups';
 import type { FaceLayout } from '../core/groups';
@@ -38,7 +38,7 @@ import { Viewport } from './viewport';
 import { depthStatus, renderGroupRows, transformSummary, wallWarning } from './group-rows';
 import type { GroupRowContext } from './group-rows';
 import { download, wireExportButtons } from './export';
-import { getPreferences, setPreference } from './preferences-store';
+import { getPreferences, onPreferencesChange, setPreference } from './preferences-store';
 import type { TransformHandles } from './viewport';
 import './style.css';
 
@@ -193,6 +193,20 @@ root.innerHTML = `
       <p class="hint">Click a row to select; ⇧-click selects a range. Drag a row onto another to move its objects there.</p>
       <div id="groups"></div>
     </details>
+    <details id="settingsSection" class="sidebar-section">
+      <summary>Settings</summary>
+      <fieldset class="outlinePreset">
+        <legend>Default outline</legend>
+        <p class="hint">A template for <strong>Use default</strong> in a group card. It is never applied on its own, and opening a project applies it to nothing.</p>
+        <label class="toggle"><input id="presetOn" type="checkbox"> Default outline</label>
+        <div class="grid presetFields">
+          <label title="Millimetres into the band, measured from the shape's edge">Width (mm) <input id="presetWidth" type="number" min="0.01" step="0.05"></label>
+          <label title="Which edges the band follows">Edges <select id="presetEdges"><option value="outer">Outer only</option><option value="inner">Inner only</option><option value="both">Both sides</option></select></label>
+          <label>Outline colour <input id="presetColor" type="color"></label>
+          <label>Outline material <input id="presetMaterial" type="text" placeholder="optional"></label>
+        </div>
+      </fieldset>
+    </details>
   </div>
   <section class="export">
     <h2>Export</h2>
@@ -250,6 +264,7 @@ root.innerHTML = `
         <dt>Colour groups</dt><dd>Regions from your SVG grouped by &lt;g&gt; elements (or by fill colour). Each group exports as one body with one colour.</dd>
         <dt>Depth — inward / outward</dt><dd>Negative depth (e.g. −0.5 mm) carves a pocket into the part. Positive depth (e.g. +0.5 mm) stands the artwork proud of the surface. Zero excludes the group from export.</dd>
         <dt>Clearance</dt><dd>An optional per-group offset in mm. Positive grows the insert for a looser fit; negative shrinks it for a tighter one.</dd>
+        <dt>Outline</dt><dd>A solid border of a width you choose, in face millimetres, around the <strong>whole shape</strong> a group belongs to: groups whose regions touch or overlap are one shape and get one border, so the seam between two adjacent colours stays a seam and never grows a second band. Groups in one shape must agree on width, colour, edges and depth, or the border is left out and the message says so. The width is millimetres and does not scale with the artwork.</dd>
         <dt>One body per group</dt><dd>All objects inside a group are unioned into one body. Use separate groups for separate colours in the slicer.</dd>
         <dt>Underprint</dt><dd>One or two base-colour layers stacked past a group's depth, so a translucent insert prints over white instead of the part's own material. Each layer is its own body with its own colour, and the pocket is cut to the whole stack — the group card states the total depth.</dd>
       </dl>
@@ -313,7 +328,7 @@ root.innerHTML = `
       <dt>No cookies</dt>
       <dd>inlayr does not set cookies.</dd>
       <dt>Local storage</dt>
-      <dd>A single session flag is written to <code>sessionStorage</code> to remember that you dismissed the small-screen notice; it is cleared when you close the tab. Remembered settings live in <code>localStorage</code> as one object under the single key <code>inlayr.preferences</code>: a version number for that object, whether you asked not to see the welcome dialog again, and the units your dimensions are shown in (millimetres). The object is written only when you tick “Do not show this again” in the welcome dialog and close it, and reading it back never writes, so a visit that changes nothing leaves <code>localStorage</code> empty. Nothing else is stored, and no IndexedDB database is created.</dd>
+      <dd>A single session flag is written to <code>sessionStorage</code> to remember that you dismissed the small-screen notice; it is cleared when you close the tab. Remembered settings live in <code>localStorage</code> as one object under the single key <code>inlayr.preferences</code>: a version number for that object, whether you asked not to see the welcome dialog again, the units your dimensions are shown in (millimetres), and the default outline if you set one in Settings. The object is written only when you tick “Do not show this again” in the welcome dialog and close it, or change the default outline in Settings, and reading it back never writes, so a visit that changes nothing leaves <code>localStorage</code> empty. Nothing else is stored, and no IndexedDB database is created.</dd>
       <dt>Analytics</dt>
       <dd>When enabled by the site operator, Cloudflare Web Analytics collects aggregate page-view counts. It is cookieless and does not track individuals. Analytics are disabled when no token is configured (the default for self-hosted deployments).</dd>
       <dt>Feedback CAPTCHA</dt>
@@ -728,6 +743,10 @@ function queuePreview({ exact = true }: { exact?: boolean } = {}): void {
 function draftPreview(): boolean {
   const face = current();
   if (!face || !sourceSolid || !draftMeshes.size) return false;
+  // A cluster band is a boolean over several groups, so it cannot be a cached
+  // extrusion moved by one matrix: an outlined face takes the clipped path, where
+  // the band is rebuilt from the current cluster (spec 0026).
+  if (face.groups.some((group) => exportsGroup(group) && hasOutline(group.outline))) return false;
   // Walk the groups' own bands rather than a flattened list: this runs on every
   // drag frame, and placing every contour just to read a cache key is the cost
   // draft mode exists to avoid.
@@ -792,6 +811,9 @@ function previewMatrix(base: Placement, placement: Placement): THREE.Matrix4 | n
 function transformPreview(): boolean {
   const face = current();
   if (!face || !sourceSolid) return false;
+  // Moving one member of a cluster moves the edge the band follows, so a rigid
+  // move of the cached meshes would leave the band behind (spec 0026).
+  if (face.groups.some((group) => exportsGroup(group) && hasOutline(group.outline))) return false;
   const exported = face.groups.filter(exportsGroup);
   // One cached mesh per band (spec 0025), so the count is bands, not groups.
   const bands = exported.reduce((total, group) => total + (group.underprint ?? []).length + 1, 0);
@@ -991,7 +1013,16 @@ function renderPreview(exact: boolean): void {
   // One entry per band (spec 0025): a layered group draws its insert and each
   // base layer in its own colour, so the stack is judged before Generate.
   const flat = flattenGroups(face.groups, face.shared);
-  const shapes = flat.map((art) => {
+  let planned: typeof flat;
+  try {
+    // One band per cluster of touching groups, planned in the face plane before
+    // any clip, so a band and the bodies it wraps share one edge (spec 0026).
+    planned = planOutlines(flat).bodies;
+  } catch (err) {
+    statusError(`Outline: ${String(err)}`);
+    planned = flat;
+  }
+  const shapes = planned.map((art) => {
     try {
       const shape = previewArtwork(manifoldKernel(), sourceSolid!, face.frame, face.contours, art, { exact, draft });
       if (!shape) return null;
@@ -1325,10 +1356,33 @@ function showActiveFace({ frame = true }: { frame?: boolean } = {}): void {
 
 /* ---------- groups UI ---------- */
 
+/**
+ * The active face's clusters, for the group cards: an outline edits the whole
+ * shape it belongs to, so a card must say which groups share one (spec 0026).
+ *
+ * Returns an empty array until the boolean kernel is ready, which happens once
+ * per session; the rows re-render after it is, and the preview already waits.
+ */
+let clusterShapes: { id: string; name: string }[][] = [];
+function syncClusterShapes(): void {
+  const face = current();
+  if (!face || !kernelModuleReady()) { clusterShapes = []; return; }
+  // Inserts only: an underprint layer has its group's footprint, so it adds
+  // nothing to a shape (spec 0025's ADR-0026).
+  const inserts = flattenGroups(face.groups, face.shared).filter((art) => art.layer === 0);
+  try {
+    clusterShapes = outlineClusters(inserts).map((cluster) => cluster.map((art) => ({ id: art.group.id, name: art.group.name })));
+  } catch {
+    // A degenerate clearance is reported by the preview; the cards then name no neighbours.
+    clusterShapes = [];
+  }
+}
+
 /** Everything the group-row builder needs from this module, injected explicitly. */
 function groupRowContext(): GroupRowContext {
   const face = current();
   if (!face) throw new Error('No active face');
+  syncClusterShapes();
   return {
     face,
     checkpoint: (key = null) => checkpoint(key),
@@ -1349,6 +1403,23 @@ function groupRowContext(): GroupRowContext {
     onHoverGroup: (id) => viewport.setHoverOutline(id),
     deleteGroup,
     refreshWallWarnings,
+    /** Names of the groups that share a shape with the group: itself first, then the rest in card order. */
+    shapeOf: (id: string) => {
+      const own = face.groups.find((group) => group.id === id)?.name ?? id;
+      const cluster = clusterShapes.find((entries) => entries.some((entry) => entry.id === id)) ?? [];
+      // The group itself first, so `A + B` and "One shape with B" read from its card.
+      return [own, ...cluster.filter((entry) => entry.id !== id).map((entry) => entry.name)];
+    },
+    outlinePreset: () => getPreferences().outlinePreset,
+    outlineErases: (group, next) => {
+      if (!kernelModuleReady()) return false;
+      try {
+        return outlineErases(flattenGroups(face.groups, face.shared), group.id, next);
+      } catch {
+        // A degenerate clearance already reports itself; the outline edit stands.
+        return false;
+      }
+    },
   };
 }
 
@@ -1619,6 +1690,59 @@ get<HTMLButtonElement>('welcomeHelp').addEventListener('click', () => {
 });
 
 if (!getPreferences().welcomeDismissed) get<HTMLDialogElement>('welcome').showModal();
+
+/* ---------- default outline preset (spec 0026, spec 0022's `outlinePreset`) ---------- */
+
+/**
+ * The Settings editor for the outline preset. It writes the preference on a user
+ * edit only — a read never writes (spec 0021 AC4) — and nothing here touches a
+ * group: a card applies the preset by its own explicit **Use default**.
+ */
+function syncPresetEditor(): void {
+  const preset = getPreferences().outlinePreset;
+  const fallback = defaultOutline();
+  get<HTMLInputElement>('presetOn').checked = preset !== null;
+  get<HTMLInputElement>('presetWidth').value = String(preset?.width ?? fallback.width);
+  get<HTMLSelectElement>('presetEdges').value = preset?.edges ?? fallback.edges;
+  get<HTMLInputElement>('presetColor').value = preset?.color ?? fallback.color;
+  get<HTMLInputElement>('presetMaterial').value = preset?.material ?? '';
+  for (const field of get<HTMLElement>('settingsSection').querySelectorAll<HTMLInputElement | HTMLSelectElement>('.presetFields input, .presetFields select')) {
+    field.disabled = preset === null;
+  }
+}
+
+/** Writes the whole preset from the editor, so no field is ever half-set. */
+function writePresetFromEditor(): void {
+  const width = Number(get<HTMLInputElement>('presetWidth').value);
+  const current = getPreferences().outlinePreset ?? defaultOutline();
+  const material = get<HTMLInputElement>('presetMaterial').value.trim();
+  const next: Outline = {
+    // A cleared or non-positive width keeps the stored one, as every dimension box does.
+    width: Number.isFinite(width) && width > 0 ? width : current.width,
+    color: get<HTMLInputElement>('presetColor').value,
+    edges: get<HTMLSelectElement>('presetEdges').value as OutlineEdges,
+  };
+  if (material) next.material = material;
+  setPreference('outlinePreset', next);
+}
+
+get<HTMLInputElement>('presetOn').addEventListener('change', (event) => {
+  const on = (event.currentTarget as HTMLInputElement).checked;
+  setPreference('outlinePreset', on ? defaultOutline() : null);
+  status(on ? 'Default outline saved: 0.4 mm, outer only. Use default in a group card applies it.' : 'Default outline cleared.');
+});
+for (const id of ['presetWidth', 'presetEdges', 'presetColor', 'presetMaterial']) {
+  get<HTMLElement>(id).addEventListener('change', () => {
+    if (!getPreferences().outlinePreset) return;
+    writePresetFromEditor();
+  });
+}
+onPreferencesChange(() => {
+  syncPresetEditor();
+  // A card shows Use default only while there is a preset to use.
+  if (current()) renderGroups();
+});
+syncPresetEditor();
 
 // The Help dialog's inline example link. The left panel has no example trigger:
 // the welcome dialog and Help are the two entry points.
@@ -2059,6 +2183,9 @@ get('generate').onclick = async () => {
     const notes: string[] = [];
     if (produced.excluded.length) notes.push(`Left out: ${produced.excluded.map((entry) => `${entry.name} (${entry.group.visible ? 'zero depth' : 'hidden'})`).join(', ')}.`);
     if (produced.missing.length) notes.push(`Not on the face, so left out: ${produced.missing.join(', ')}.`);
+    // Outline bands that could not be built are reported, never silently dropped:
+    // the file would otherwise carry an unbordered mark the user asked to border.
+    if (produced.notes.length) notes.push(`Outline: ${produced.notes.join('; ')}.`);
     const note = notes.length ? ` ${notes.join(' ')}` : '';
     if (!produced.bodies.length) {
       // Nothing to export: keeping `generated` true enabled the export buttons for

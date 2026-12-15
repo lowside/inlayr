@@ -29,6 +29,41 @@ export const MAX_UNDERPRINT_LAYERS = 2;
 /** The layer `+ Add layer` writes: two 0.2 mm passes of a 0.4 mm nozzle, in white. */
 export const defaultUnderLayer = (): UnderLayer => ({ thickness: 0.4, color: '#ffffff', material: 'White base' });
 
+/**
+ * Which edges a cluster's outline band follows (spec 0026).
+ *
+ * `outer` grows the cluster's union outward, `inner` cuts the band out of its
+ * rim, `both` does one of each and narrows the bodies by `width`.
+ */
+export type OutlineEdges = 'outer' | 'inner' | 'both';
+
+/**
+ * The outline band of the cluster a group belongs to (spec 0026).
+ *
+ * The band is one solid around the *cluster's* silhouette — the union of every
+ * group section that touches or intersects this one — not around the group
+ * alone. Members of a cluster whose card has an outline draw exactly one band,
+ * owned by the first such member in group order.
+ */
+export interface Outline {
+  /** Millimetres from the cluster's edge into the band, measured after clearance. */
+  width: number;
+  /** Hex, as `Group.color`; a band is a colour volume, so it is its own body. */
+  color: string;
+  /** Which edges the band follows. Default `outer`. */
+  edges: OutlineEdges;
+  /** Optional material name for the body and the future filament slot (spec 0009). */
+  material?: string;
+}
+
+/** True when the outline asks for a band: absent, null or a zero width means off. */
+export function hasOutline(outline: Outline | null | undefined): outline is Outline {
+  return !!outline && Number.isFinite(outline.width) && outline.width > 0;
+}
+
+/** The outline a fresh toggle starts from: a 0.4 mm white rim, outside the edge. */
+export const defaultOutline = (): Outline => ({ width: 0.4, color: '#ffffff', edges: 'outer' });
+
 export interface Group {
   id: string;
   name: string;
@@ -59,6 +94,11 @@ export interface Group {
    * byte-identical to a group built before the field existed.
    */
   underprint: UnderLayer[];
+  /**
+   * Outline band settings for this group's cluster (spec 0026). `null` means no
+   * band: geometry is then byte-identical to a build with no outline at all.
+   */
+  outline: Outline | null;
 }
 
 export interface Placement {
@@ -87,6 +127,7 @@ export function createGroup(name: string, objects: Artwork[], color: string): Gr
   return {
     id: `group-${nextGroup++}`, name, color, objects, depth: -0.5, direction: 'inward',
     visible: true, fillRule: 'evenodd', placement: defaultPlacement(), clearance: 0, underprint: [],
+    outline: null,
   };
 }
 
@@ -383,6 +424,13 @@ export interface ExportGroup {
   /** 0 for the insert, then 1.. for underprint layers. */
   layer: number;
   group: Group;
+  /**
+   * True for a cluster outline band (spec 0026), which is its own body and colour;
+   * its id is `<group id>:outline`, after the cluster's earliest group.
+   */
+  outlineBand: boolean;
+  /** Final section from the outline planner; skips the fill rule and clearance. */
+  prepared?: Vec2[][];
 }
 
 export function flattenGroups(groups: Group[], shared: Placement = defaultPlacement()): ExportGroup[] {
@@ -406,7 +454,7 @@ export function flattenGroups(groups: Group[], shared: Placement = defaultPlacem
       flat.push({
         id: bandShapeId(group.id, band.layer), name: group.name, color: band.color, contours, regions,
         fillRule: group.fillRule, direction, depth: band.length, clearance: group.clearance,
-        offset: band.offset, layer: band.layer, group,
+        offset: band.offset, layer: band.layer, group, outlineBand: false,
       });
     }
   }
