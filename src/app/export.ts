@@ -62,11 +62,14 @@ async function output(
   const inward = result.inserts.filter((entry) => entry.art.direction === 'inward');
   const count = result.bodies.length;
   const artwork = `${count} artwork bod${count === 1 ? 'y' : 'ies'}`;
+  // Count pockets by group, not by body: a layered group's insert and its base
+  // layers are one pocket cut to the whole stack (spec 0025).
+  const pockets = new Set(inward.map((entry) => entry.art.group.id)).size;
   if (mode === 'raw' || !inward.length) {
     return {
       bodies: [{ name: 'Source', color: '#aab5c4', mesh: source }, ...result.bodies],
       name: `${stem}-inlay.3mf`,
-      summary: `the model${inward.length ? ', with no pockets cut,' : ''} plus ${artwork}.`,
+      summary: `the model${pockets ? ', with no pockets cut,' : ''} plus ${artwork}.`,
     };
   }
   const pocketed = await cutPockets(source, inward);
@@ -74,7 +77,7 @@ async function output(
   return {
     bodies: [{ name: 'Source', color: '#aab5c4', mesh: pocketed.mesh }, ...result.bodies],
     name: `${stem}-pocketed.3mf`,
-    summary: `the model with ${inward.length} pocket${inward.length === 1 ? '' : 's'} cut for its inward artwork, plus ${artwork}.${pieces}`,
+    summary: `the model with ${pockets} pocket${pockets === 1 ? '' : 's'} cut for its inward artwork, plus ${artwork}.${pieces}`,
   };
 }
 

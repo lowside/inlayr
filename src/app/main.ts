@@ -18,11 +18,11 @@ import type { TextAlign, TextFont } from '../core/text';
 import bundledFontUrl from '../assets/fonts/AtkinsonHyperlegible-Bold.ttf?url';
 import lockupRaw from '../assets/images/logo-lockup.svg?raw';
 import appIconUrl from '../assets/images/app-icon.svg?url';
-import type { Group, Placement } from '../core/groups';
+import type { Band, ExportGroup, Group, Placement } from '../core/groups';
 import {
-  contoursBounds, copyFaceLayout, createGroup, defaultPlacement, deleteGroup, effectivePlacement, toLayerUnits,
-  directionOf, exportsGroup, fitScaleInBox, flattenGroups, groupsAt, groupsByColor, localBounds,
-  mergeGroups, pasteFaceLayout, placeContour, placedBounds,
+  bandShapeId, bandsOf, contoursBounds, copyFaceLayout, createGroup, defaultPlacement, deleteGroup, effectivePlacement,
+  toLayerUnits, directionOf, exportsGroup, fitScaleInBox, flattenGroups, groupsAt, groupsByColor, localBounds,
+  mergeGroups, pasteFaceLayout, placeContour, placedBounds, stackDepth,
 } from '../core/groups';
 import type { FaceLayout } from '../core/groups';
 import { createGroupPicker } from './group-picker';
@@ -35,7 +35,7 @@ import type { MeshData } from '../core/mesh';
 import type { Manifold as Solid, Vec2 } from 'manifold-3d';
 import * as THREE from 'three';
 import { Viewport } from './viewport';
-import { renderGroupRows, transformSummary } from './group-rows';
+import { depthStatus, renderGroupRows, transformSummary, wallWarning } from './group-rows';
 import type { GroupRowContext } from './group-rows';
 import { download, wireExportButtons } from './export';
 import { getPreferences, setPreference } from './preferences-store';
@@ -251,6 +251,7 @@ root.innerHTML = `
         <dt>Depth — inward / outward</dt><dd>Negative depth (e.g. −0.5 mm) carves a pocket into the part. Positive depth (e.g. +0.5 mm) stands the artwork proud of the surface. Zero excludes the group from export.</dd>
         <dt>Clearance</dt><dd>An optional per-group offset in mm. Positive grows the insert for a looser fit; negative shrinks it for a tighter one.</dd>
         <dt>One body per group</dt><dd>All objects inside a group are unioned into one body. Use separate groups for separate colours in the slicer.</dd>
+        <dt>Underprint</dt><dd>One or two base-colour layers stacked past a group's depth, so a translucent insert prints over white instead of the part's own material. Each layer is its own body with its own colour, and the pocket is cut to the whole stack — the group card states the total depth.</dd>
       </dl>
     </section>
     <section>
@@ -457,9 +458,12 @@ function refreshWallWarnings(): void {
       if (!exportsGroup(group)) { persistentWarnings.delete(group.id); continue; }
       const placed = flattenGroups([group], face.shared)[0];
       if (!placed) { persistentWarnings.delete(group.id); continue; }
-      const risk = groupRisk(source, face.frame, placed.contours, group.depth, placed.direction);
+      // The test runs on the stack's total, not the insert's own depth: the pocket
+      // is cut to every body the group exports (spec 0025, spec 0016).
+      const total = stackDepth(group);
+      const risk = groupRisk(source, face.frame, placed.contours, total, placed.direction);
       if (risk) {
-        persistentWarnings.set(group.id, `⚠ ${face.label}: ${group.name} is ${Math.abs(group.depth).toFixed(1)} mm deep but only ${risk.wall.toFixed(1)} mm of material`);
+        persistentWarnings.set(group.id, `⚠ ${wallWarning(face.label, group, total, risk.wall)}`);
       } else {
         persistentWarnings.delete(group.id);
       }
@@ -597,8 +601,10 @@ function wallWarnings(): string[] {
       if (!exportsGroup(group)) continue;
       const placed = flattenGroups([group], face.shared)[0];
       if (!placed) continue;
-      const risk = groupRisk(source, face.frame, placed.contours, group.depth, placed.direction);
-      if (risk) warnings.push(`${face.label}: ${group.name} is ${Math.abs(group.depth).toFixed(1)} mm deep but only ${risk.wall.toFixed(1)} mm of material`);
+      // The total, not the insert's depth: a stack spends the depth budget too.
+      const total = stackDepth(group);
+      const risk = groupRisk(source, face.frame, placed.contours, total, placed.direction);
+      if (risk) warnings.push(wallWarning(face.label, group, total, risk.wall));
     }
   }
   return warnings;
@@ -722,17 +728,26 @@ function queuePreview({ exact = true }: { exact?: boolean } = {}): void {
 function draftPreview(): boolean {
   const face = current();
   if (!face || !sourceSolid || !draftMeshes.size) return false;
-  // Any group whose geometry inputs changed needs a real re-extrusion.
-  for (const group of face.groups) {
-    if (exportsGroup(group) && draftShape.get(group.id) !== shapeKey(group)) return false;
-  }
+  // Walk the groups' own bands rather than a flattened list: this runs on every
+  // drag frame, and placing every contour just to read a cache key is the cost
+  // draft mode exists to avoid.
   for (const group of face.groups) {
     if (!exportsGroup(group)) continue;
-    const base = draftMeshes.get(group.id);
-    if (!base) return false;
-    viewport.setPreviewTransform(group.id, previewMatrix(base, effectivePlacement(group.placement, face.shared)));
+    const placement = effectivePlacement(group.placement, face.shared);
+    for (const band of bandsOf(group)) {
+      const id = bandShapeId(group.id, band.layer);
+      // Any band whose geometry inputs changed needs a real re-extrusion.
+      if (draftShape.get(id) !== bandKey(group, band)) return false;
+      const base = draftMeshes.get(id);
+      if (!base) return false;
+      viewport.setPreviewTransform(id, previewMatrix(base, placement));
+    }
   }
-  for (const group of face.groups) if (!exportsGroup(group)) viewport.setPreviewTransform(group.id, null);
+  // A group that stopped exporting has no bands to move, so put every one of its
+  // cached meshes back — the layers it had, not just the insert.
+  for (const group of face.groups) {
+    if (!exportsGroup(group)) for (const band of bandsOf(group)) viewport.setPreviewTransform(bandShapeId(group.id, band.layer), null);
+  }
   // Handles must follow the artwork they belong to; without this they freeze at
   // the position they had when the extrusions were built.
   viewport.setHandles(handlesFor(activeGroup()));
@@ -777,18 +792,25 @@ function previewMatrix(base: Placement, placement: Placement): THREE.Matrix4 | n
 function transformPreview(): boolean {
   const face = current();
   if (!face || !sourceSolid) return false;
-  if (previewPlacement.size !== face.groups.filter(exportsGroup).length) return false;
+  const exported = face.groups.filter(exportsGroup);
+  // One cached mesh per band (spec 0025), so the count is bands, not groups.
+  const bands = exported.reduce((total, group) => total + (group.underprint ?? []).length + 1, 0);
+  if (previewPlacement.size !== bands) return false;
   const plane = viewport.planeToWorld();
   const moved = new THREE.Matrix4();
-  for (const group of face.groups) {
+  for (const group of exported) {
     const cached = previewPlacement.get(group.id);
     if (!cached) return false;
     const next = effectivePlacement(group.placement, face.shared);
     const delta = placementDelta(cached, next);
     if (!delta) return false;
     moved.copy(plane).multiply(delta).multiply(plane.clone().invert());
-    viewport.setPreviewTransform(group.id, moved.clone());
-    previewPlacement.set(group.id, next);
+    // Every band of the group moves with it; they are rigidly placed together.
+    for (let layer = 0; layer <= (group.underprint ?? []).length; layer++) {
+      const id = bandShapeId(group.id, layer);
+      viewport.setPreviewTransform(id, moved.clone());
+      previewPlacement.set(id, next);
+    }
   }
   viewport.setHandles(handlesFor(activeGroup()));
   return true;
@@ -939,19 +961,25 @@ const viewport = new Viewport(get('view'), {
 get('view').addEventListener('pointerdown', seal);
 
 /**
- * Extrusions cached for draft mode, keyed by group id, with the placement they
- * were built at so a frame only needs one matrix multiply.
+ * Extrusions cached for draft mode, keyed by band id (a group's insert or one of
+ * its underprint layers), with the placement they were built at so a frame only
+ * needs one matrix multiply.
  */
 const draftMeshes = new Map<string, Placement>();
 /**
- * The depth and direction each cached draft mesh was extruded with.
+ * The geometry each cached draft mesh was extruded with: its depth, clearance,
+ * offset and direction.
  *
  * A draft mesh is only reusable while those match: the placement matrix can move
- * it, but depth and direction change the geometry, so a stale cache drew an inward
- * group as the outward block it used to be.
+ * it, but depth, offset and direction change the geometry, so a stale cache drew an
+ * inward group as the outward block it used to be — or a layer where the insert is.
  */
 const draftShape = new Map<string, string>();
-const shapeKey = (group: Group): string => `${group.depth}:${group.clearance}`;
+const shapeKey = (art: ExportGroup): string =>
+  `${art.depth}:${art.clearance}:${art.offset}:${art.direction}:${art.color}`;
+/** The same key from a group's own band, so a draft frame needs no flattening pass. */
+const bandKey = (group: Group, band: Band): string =>
+  `${band.length}:${group.clearance}:${band.offset}:${directionOf(group.depth)}:${band.color}`;
 
 /** How many preview rebuilds have run. Hover and selection must not move it. */
 let previewBuilds = 0;
@@ -960,25 +988,27 @@ function renderPreview(exact: boolean): void {
   const face = current();
   if (!face || !source) return;
   previewBuilds++;
+  // One entry per band (spec 0025): a layered group draws its insert and each
+  // base layer in its own colour, so the stack is judged before Generate.
   const flat = flattenGroups(face.groups, face.shared);
-  const shapes = flat.map((group) => {
+  const shapes = flat.map((art) => {
     try {
-      const shape = previewArtwork(manifoldKernel(), sourceSolid!, face.frame, face.contours, group, { exact, draft });
+      const shape = previewArtwork(manifoldKernel(), sourceSolid!, face.frame, face.contours, art, { exact, draft });
       if (!shape) return null;
       if (draft) {
-        draftMeshes.set(group.group.id, effectivePlacement(group.group.placement, face.shared));
-        draftShape.set(group.group.id, shapeKey(group.group));
+        draftMeshes.set(art.id, effectivePlacement(art.group.placement, face.shared));
+        draftShape.set(art.id, shapeKey(art));
       }
-      return { id: group.group.id, color: group.color, mesh: shape.mesh, outside: shape.outside };
+      return { id: art.id, owner: art.group.id, color: art.color, mesh: shape.mesh, outside: shape.outside };
     } catch (err) {
-      statusError(`${group.name}: ${String(err)}`);
+      statusError(`${art.name}: ${String(err)}`);
       return null;
     }
   }).filter((shape): shape is NonNullable<typeof shape> => shape !== null);
   if (!draft) { draftMeshes.clear(); draftShape.clear(); }
   viewport.setPreview(shapes, activeGroup()?.id ?? null);
   previewPlacement.clear();
-  for (const group of flat) previewPlacement.set(group.group.id, effectivePlacement(group.group.placement, face.shared));
+  for (const art of flat) previewPlacement.set(art.id, effectivePlacement(art.group.placement, face.shared));
   viewport.setHighlightVisible(!shapes.length);
   viewport.setHandles(handlesFor(activeGroup()));
   syncHoverGroups();
@@ -1085,7 +1115,7 @@ function applyTransformInputs(field: string): void {
     // B2: show wall warning for every depth edit (panel or row, single or all scope).
     const msg = targets.length > 1
       ? `Depth ${depth.toFixed(2)} mm for ${targets.length} groups.`
-      : `${group.name}: ${depth === 0 ? 'excluded from export' : `${depth.toFixed(2)} mm ${group.direction}`}.`;
+      : `${group.name}: ${depth === 0 ? 'excluded from export' : `${depthStatus(group, depth)}.`}`;
     status(withWarnings(msg));
     refreshWallWarnings();
   }

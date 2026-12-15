@@ -86,10 +86,10 @@ Version history: 2 added several faces (v1 lifts to one face labelled `Face 1`),
 3 added typed texts and embedded fonts, 4 added per-group `clearance`, 5 made
 `depth` signed, 6 split the single placement `scale` into `scaleX`/`scaleY`.
 
-**Pending: version 7** (specs [0025](0025-underprint-layers.md) and
-[0026](0026-group-outline.md), both proposed) adds two optional per-group fields
-and one hop, `migrateV6`, which fills both defaults. A version 6 file opens with
-no layers and no outline, and re-saves as version 7:
+**Version 7** ships spec [0025](0025-underprint-layers.md)'s `underprint` and is
+where spec [0026](0026-group-outline.md)'s `outline` lands; one hop, `migrateV6`,
+fills both defaults. A version 6 file opens with no layers and no outline, and
+re-saves as version 7:
 
 ```jsonc
 "underprint": [                       // absent or [] means none; nearest the insert first

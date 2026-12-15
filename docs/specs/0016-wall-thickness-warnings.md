@@ -61,11 +61,13 @@ pockets split the source (spec 0002 AC5). The warning is advice, not a gate.
 - **AC6** — The warning text names the face and the group and gives both
   measurements, so the fix (lower the depth) is obvious without opening CAD.
 
-## Pending change (specs 0025 and 0027)
+## Change from specs 0025 and 0027
 
 `groupRisk` measures one depth per group. Spec
 [0025](0025-underprint-layers.md) adds base layers past that depth, so the test
-runs on the total (`|depth| + Σ thickness`) and the message states the breakdown.
+now runs on the total (`|depth| + Σ thickness`) and the message states the
+breakdown (`0.5 mm insert + 2 × 0.4 mm underprint`); see `stackDepth` in
+`src/core/groups.ts` and `wallWarning` in `src/app/group-rows.ts`.
 The judgement rule, the reporting paths, the warning list and "advice, not a gate"
 do not change; AC2–AC5 keep their meaning with `total` substituted for `depth`.
 
