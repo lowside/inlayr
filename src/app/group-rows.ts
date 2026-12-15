@@ -7,10 +7,10 @@
  * rather than reaching into module state, so the wiring stays visible.
  */
 
-import type { Group, Placement, UnderLayer } from '../core/groups';
+import type { Group, Outline, OutlineEdges, Placement, UnderLayer } from '../core/groups';
 import {
-  MAX_UNDERPRINT_LAYERS, createGroup, defaultUnderLayer, directionOf, effectivePlacement, exportsGroup, moveObjects,
-  stackDepth,
+  MAX_UNDERPRINT_LAYERS, createGroup, defaultOutline, defaultUnderLayer, directionOf, effectivePlacement, exportsGroup,
+  hasOutline, moveObjects, stackDepth,
 } from '../core/groups';
 import type { FaceWork } from '../core/workspace';
 import type { Artwork } from '../core/svg-artwork';
@@ -45,6 +45,26 @@ export interface GroupRowContext {
    * warning area; called after any depth or direction change (R2).
    */
   refreshWallWarnings: () => void;
+  /**
+   * Names of the groups that share a shape with the group — its cluster — the
+   * group itself first (spec 0026). An outline builds a band around the whole
+   * shape, so a card must say which groups that reaches. Absent means the card
+   * knows no neighbours and names the group alone.
+   */
+  shapeOf?: (id: string) => string[];
+  /**
+   * The device's outline preset (spec 0022's `outlinePreset`), or null when none
+   * is set. The card offers **Use default** only while there is one, and applies
+   * it to its own group only — never on its own, never on open.
+   */
+  outlinePreset?: () => Outline | null;
+  /**
+   * True when `next` on the group would erase its shape or a member of it (an
+   * `inner`/`both` width at or past the cluster's thinnest half-width). The card
+   * refuses such an edit at input with a named message, rather than letting
+   * generate produce an empty body. Absent means no kernel to ask; nothing is refused.
+   */
+  outlineErases?: (group: Group, next: Outline) => boolean;
 }
 
 const escapeHtml = (value: string): string =>
@@ -118,7 +138,24 @@ export function transformSummary(group: Group, shared: Placement): string {
   const stretch = scaleX === scaleY ? `${(scaleX * 100).toFixed(0)}%` : `${(scaleX * 100).toFixed(0)}/${(scaleY * 100).toFixed(0)}%`;
   const depth = `x ${x.toFixed(1)} · y ${y.toFixed(1)} · ${rotation.toFixed(0)}° · ${stretch} · ${group.depth.toFixed(1)} mm`;
   // The total is named as a total, only when there is a stack to total up.
-  return (group.underprint ?? []).length ? `${depth} · total ${mm(stackDepth(group))}` : depth;
+  const total = (group.underprint ?? []).length ? ` · total ${mm(stackDepth(group))}` : '';
+  const outline = hasOutline(group.outline) ? ` · outline ${Number(group.outline.width.toFixed(2))} mm` : '';
+  return `${depth}${total}${outline}`;
+}
+
+/**
+ * One sentence naming what the next generate will build around this group's shape
+ * (spec 0026): `A: outline 0.4 mm inward, outer edge.`, and when the shape is more
+ * than one group `A + B: outline 0.4 mm inward, outer edge (one shape).`, since
+ * the setting then reaches the neighbours' geometry too.
+ */
+export function outlineStatus(shape: string[], group: Pick<Group, 'depth' | 'outline'>): string {
+  const names = shape.join(' + ');
+  const outline = group.outline;
+  if (!hasOutline(outline)) return `${names}: no outline.`;
+  const edges = outline.edges === 'inner' ? 'inner edge' : outline.edges === 'both' ? 'both sides' : 'outer edge';
+  const sentence = `${names}: outline ${Number(outline.width.toFixed(2))} mm ${directionOf(group.depth)}, ${edges}`;
+  return shape.length > 1 ? `${sentence} (one shape).` : `${sentence}.`;
 }
 
 /**
@@ -156,6 +193,13 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   // and the "Active group" scope follow it. Label it, or "All groups" reads as if
   // the highlight were wrong.
   const active = face.groups.length > 1 && context.activeGroup()?.id === group.id;
+  // An outline builds a band around the whole shape this group belongs to, so the
+  // card names its cluster before the band appears (spec 0026's cluster indicator).
+  const shape = context.shapeOf?.(group.id) ?? [group.name];
+  const preset = context.outlinePreset?.() ?? null;
+  const clusterTag = shape.length > 1
+    ? `<p class="clusterTag">One shape with ${shape.slice(1).map(escapeHtml).join(', ')} — the outline runs around all ${shape.length}.</p>`
+    : '';
   const activeTag = active
     ? `<p class="activeTag">Active group · Placement edits ${context.scope === 'all' ? 'all groups' : 'this group'}</p>`
     : '';
@@ -183,6 +227,18 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
         </div>`).join('')}
       <button class="addLayer" type="button"${(group.underprint ?? []).length >= MAX_UNDERPRINT_LAYERS ? ' disabled title="Two layers is the cap"' : ''}>+ Add layer</button>
     </section>
+    <div class="row">
+      <label class="toggle" title="One solid border around the shape this group belongs to"><input class="outlineOn" type="checkbox"> Outline</label>
+      ${preset ? '<button class="outlineDefault" type="button" title="Apply the default outline from Settings to this group">Use default</button>' : ''}
+    </div>
+    ${clusterTag}<div class="row three outlineFields">
+      <label title="Millimetres into the band, measured from the cluster's edge">Width (mm) <input class="outlineWidth" type="number" min="0.01" step="0.05"></label>
+      <label title="Which edges the band follows">Edges <select class="outlineEdges"><option value="outer">Outer only</option><option value="inner">Inner only</option><option value="both">Both sides</option></select></label>
+      <label title="The band is its own colour body">Outline colour <input class="outlineColor" type="color"></label>
+    </div>
+    <div class="row outlineFields">
+      <label>Outline material <input class="outlineMaterial" type="text" placeholder="optional"></label>
+    </div>
     <div class="row">
       <select class="target" aria-label="Move objects to group"><option value="">Move objects to…</option>${face.groups
         .filter((other) => other.id !== group.id)
@@ -360,6 +416,89 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
       queuePreview();
     });
   }
+
+  /* ---- Outline block: the band is the cluster's, not the group's (spec 0026) ---- */
+  const outlineOn = row.querySelector<HTMLInputElement>('.outlineOn')!;
+  const outlineWidth = row.querySelector<HTMLInputElement>('.outlineWidth')!;
+  const outlineEdges = row.querySelector<HTMLSelectElement>('.outlineEdges')!;
+  const outlineColor = row.querySelector<HTMLInputElement>('.outlineColor')!;
+  const outlineMaterial = row.querySelector<HTMLInputElement>('.outlineMaterial')!;
+  const syncOutline = () => {
+    const outline = group.outline;
+    row.classList.toggle('outlineOff', !hasOutline(outline));
+    outlineOn.checked = hasOutline(outline);
+    outlineWidth.value = String(outline?.width ?? defaultOutline().width);
+    outlineEdges.value = outline?.edges ?? 'outer';
+    outlineColor.value = outline?.color ?? defaultOutline().color;
+    outlineMaterial.value = outline?.material ?? '';
+  };
+  syncOutline();
+  const summaryLine = () => {
+    const summary = row.querySelector<HTMLElement>('.transform');
+    if (summary) summary.textContent = transformSummary(group, context.face.shared);
+  };
+  // An outline in the group's own colour is legal but invisible: say so, never
+  // refuse it (a maker may want it as an extra shell in one colour).
+  const sameColourWarning = (): string => hasOutline(group.outline) && group.outline.color.toLowerCase() === group.color.toLowerCase()
+    ? ' The outline is the group\'s own colour, so it will not show.'
+    : '';
+  // Every outline field writes the whole `Outline`, never a partial one: a width
+  // with no colour would be a band in whatever the swatch happened to show.
+  // A mid-edit state — an outline on one group of a cluster only — is legal, and
+  // the disagreement is what generate reports, so the card never blocks the edit.
+  // Only a width that would erase the shape is refused here, by name.
+  const setOutline = (next: Group['outline']) => {
+    if (hasOutline(next) && context.outlineErases?.(group, next)) {
+      const others = shape.length > 1 ? ` (one shape with ${shape.slice(1).join(', ')})` : '';
+      status(`${group.name}${others} is narrower than ${Number((2 * next.width).toFixed(2))} mm somewhere; a ${next.width} mm ${next.edges === 'both' ? 'both-sides' : 'inner'} outline would erase it. Not applied.`, 'error');
+      syncOutline();
+      return;
+    }
+    checkpoint(`outline:${group.id}`);
+    group.outline = next;
+    syncOutline();
+    summaryLine();
+    queuePreview();
+    status(outlineStatus(shape, group) + sameColourWarning());
+  };
+  outlineOn.onchange = () => {
+    setOutline(outlineOn.checked
+      ? { ...defaultOutline(), color: group.outline?.color ?? defaultOutline().color }
+      : null);
+  };
+  row.querySelector<HTMLButtonElement>('.outlineDefault')?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    // Read at click time: the preset may have changed since the card was drawn.
+    const current = context.outlinePreset?.() ?? null;
+    if (current) setOutline({ ...current });
+  });
+  outlineWidth.oninput = () => {
+    const value = Number(outlineWidth.value);
+    // A cleared, non-numeric or non-positive width is not an outline; leave state
+    // alone and let the box re-read from it, as every dimension field does.
+    if (outlineWidth.value.trim() === '' || !Number.isFinite(value) || value <= 0) return;
+    setOutline({ ...(group.outline ?? defaultOutline()), width: value });
+  };
+  outlineWidth.onchange = () => syncOutline();
+  outlineEdges.onchange = () => {
+    setOutline({ ...(group.outline ?? defaultOutline()), edges: outlineEdges.value as OutlineEdges });
+  };
+  // A swatch fires `input` while dragging and `change` on commit; both write, and
+  // the keyed checkpoint makes them one undo step.
+  outlineColor.oninput = outlineColor.onchange = () => {
+    if (!hasOutline(group.outline)) return;
+    checkpoint(`outlineColor:${group.id}`);
+    group.outline = { ...group.outline, color: outlineColor.value };
+    queuePreview();
+    status(outlineStatus(shape, group) + sameColourWarning());
+  };
+  outlineMaterial.onchange = () => {
+    if (!hasOutline(group.outline)) return;
+    checkpoint();
+    const material = outlineMaterial.value.trim();
+    group.outline = { ...group.outline, material: material || undefined };
+    queuePreview();
+  };
 
   const target = row.querySelector<HTMLSelectElement>('.target')!;
   target.onchange = () => {

@@ -43,7 +43,7 @@ the same way before keeping it if either opt-in's provider changes behaviour.
 | No accounts | No sign-in required |
 | No cookies | None set |
 | sessionStorage | One flag (`vpNoticeShown`) written when the small-screen notice is dismissed; cleared on tab close |
-| localStorage | One versioned object under one key, `inlayr.preferences`, written only on a user action — ticking "Do not show this again" in the welcome dialog and closing it is the only one today; reading it back never writes, so a visitor who changes nothing ends with an empty `localStorage` |
+| localStorage | One versioned object under one key, `inlayr.preferences`, written only on a user action — ticking "Do not show this again" in the welcome dialog and closing it, or setting or editing the default outline in Settings (spec 0026); reading it back never writes, so a visitor who changes nothing ends with an empty `localStorage` |
 | IndexedDB | Not used |
 | Analytics | Cloudflare Web Analytics (cookieless, aggregate page-views) only when operator sets a token; disabled by default |
 | Feedback | Only what the user submits + optional diagnostics (never file contents) |
@@ -71,4 +71,7 @@ Spec 0022 replaced the single `welcomeDismissed` key with one versioned
 still one key, still written only on a user action, still nothing on a read. The
 object's `units` field is present with its default and gains a control with spec
 0023. The dialog copy in `src/app/main.ts` was changed in the same commit, because
-it states the storage facts as prose and would otherwise be false.
+it states the storage facts as prose and would otherwise be false. Spec 0026 adds
+the second user action that writes the object — setting the default outline in
+Settings — and the dialog copy names it; a preset that is off is not written, so
+AC4's visitor who changes nothing still ends with an empty `localStorage`.

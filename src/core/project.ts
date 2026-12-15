@@ -13,12 +13,13 @@
  */
 
 import { directionOf } from './groups.js';
-import type { Group, Placement, UnderLayer } from './groups.js';
+import type { Group, Outline, OutlineEdges, Placement, UnderLayer } from './groups.js';
 import type { StrokeMode } from './svg-artwork.js';
 import type { TextParams } from './text.js';
 
 /**
- * 7: groups carry `underprint` base layers (spec 0025).
+ * 7: groups carry `underprint` base layers (spec 0025) and an optional cluster
+ *    outline band (spec 0026).
  * 6: placement scale is per axis (`scaleX`/`scaleY`), so artwork can stretch.
  * 5: group depth is signed (negative carves inward), so the sign is the direction.
  * 4: per-group clearance offset.
@@ -73,6 +74,11 @@ export interface ProjectGroup {
    * stack has to travel with the project rather than with a device preference.
    */
   underprint?: UnderLayer[];
+  /**
+   * Cluster outline band (v7, spec 0026); absent or null means none. The
+   * cluster itself is never stored: it is derived from the sections on every generate.
+   */
+  outline?: Outline | null;
 }
 
 export interface ProjectFace {
@@ -159,6 +165,7 @@ export async function serialize(input: SerializeInput): Promise<string> {
         objectIndexes: group.objects.map((object) => face.objects.indexOf(object)),
         clearance: round(group.clearance),
         underprint: (group.underprint ?? []).map(roundLayer),
+        outline: writeOutline(group.outline),
       })),
       texts: face.texts.map(({ params }) => ({
         text: params.text,
@@ -259,8 +266,9 @@ function migrateV4(project: Project): Project {
 }
 
 /**
- * Version 6 had no underprint layers. Absent means none, and the geometry of such
- * a group is byte-identical to what version 6 built for it (spec 0025).
+ * Version 6 had no underprint layers and no outline. Absent means none, and the
+ * geometry of such a group is byte-identical to what version 6 built for it
+ * (specs 0025, 0026).
  */
 function migrateV6(project: Project): Project {
   return {
@@ -268,7 +276,7 @@ function migrateV6(project: Project): Project {
     version: PROJECT_VERSION,
     faces: project.faces.map((face) => ({
       ...face,
-      groups: face.groups.map((group) => ({ ...group, underprint: group.underprint ?? [] })),
+      groups: face.groups.map((group) => ({ ...group, underprint: group.underprint ?? [], outline: group.outline ?? null })),
     })),
   };
 }
@@ -363,6 +371,26 @@ function round(value: number): number {
 function roundLayer(layer: UnderLayer): UnderLayer {
   const stored: UnderLayer = { thickness: round(layer.thickness), color: layer.color };
   if (layer.material) stored.material = layer.material;
+  return stored;
+}
+
+const EDGES: readonly OutlineEdges[] = ['outer', 'inner', 'both'];
+
+/**
+ * A group's outline as the file holds it, or null when it has none.
+ *
+ * A width that is not a positive finite number is written as `null`: an outline
+ * file with `width: 0` and an absent outline mean the same thing, and one form is
+ * enough.
+ */
+function writeOutline(outline: Outline | null): Outline | null {
+  if (!outline || !(outline.width > 0) || !Number.isFinite(outline.width)) return null;
+  const stored: Outline = {
+    width: round(outline.width),
+    color: outline.color,
+    edges: EDGES.includes(outline.edges) ? outline.edges : 'outer',
+  };
+  if (outline.material) stored.material = outline.material;
   return stored;
 }
 

@@ -49,6 +49,37 @@ describe('project files', () => {
     expect(saved.groups[0].placement).toEqual({ x: 1.25, y: -2.5, rotation: 30, scaleX: 0.75, scaleY: 0.6 });
     // Objects are stored as indexes, not copies.
     expect(saved.groups[0].objectIndexes).toEqual([0, 2]);
+    // No outline was set, so none is written and the file says so explicitly.
+    expect(saved.groups[0].outline).toBeNull();
+  });
+
+  it('round-trips an outline exactly, and an absent one reads as null', async () => {
+    const outlined = createGroup('Skin', [objects[0]], '#feb994');
+    outlined.outline = { width: 0.45, color: '#e8e8e8', edges: 'both', material: 'White base' };
+    const bare = createGroup('Fur', [objects[1]], '#00ff00');
+    const { project } = await parse(await serialize(input([outlined, bare])));
+    expect(project.faces[0]!.groups[0]!.outline).toEqual({ width: 0.45, color: '#e8e8e8', edges: 'both', material: 'White base' });
+    expect(project.faces[0]!.groups[1]!.outline).toBeNull();
+    // A second save of the same groups is byte-identical, so the field is
+    // written in one form only.
+    const resaved = (groups: typeof outlined[]) => serialize(input(groups));
+    const strip = (text: string) => text.replace(/"id": "group-[^"]*"/g, '"id": "-"');
+    expect(strip(await resaved([outlined, bare]))).toBe(strip(await resaved([outlined, bare])));
+  });
+
+  it('migrates a version 6 file to version 7, with no outline and no cluster stored', async () => {
+    const text = await serialize(input([createGroup('Skin', [objects[0]], '#feb994')]));
+    // Hand it back as the version this change started from.
+    const v6 = JSON.parse(text);
+    v6.version = 6;
+    for (const group of v6.faces.flatMap((entry: { groups: unknown[] }) => entry.groups)) delete group.outline;
+    const { project } = await parse(JSON.stringify(v6));
+    expect(project.version).toBe(7);
+    expect(project.faces[0]!.groups[0]!.outline).toBeNull();
+    // The cluster is derived on every generate, never stored; the re-saved file
+    // carries only what each group asks for.
+    const saved = JSON.parse(await serialize(input([createGroup('Skin', [objects[0]], '#feb994')])));
+    expect(Object.keys(saved.faces[0].groups[0])).not.toContain('cluster');
   });
 
   it('keeps every face with its own artwork, and a face that has none yet', async () => {
@@ -67,8 +98,9 @@ describe('project files', () => {
     // has to sign it, or the group would open as an outward block.
     // Version 1 placements carry the old single `scale`.
     const stored = { id: 'group-3', name: 'Skin', color: '#feb994', depth: 0.5, direction: 'inward', visible: true, fillRule: 'evenodd', placement: { x: 2, y: 0, rotation: 0, scale: 1 }, objectIndexes: [0, 1], clearance: 0 };
-    // Version 7 fills `underprint`: a pre-0025 file opens with no layers.
-    const group = { ...stored, depth: -0.5, placement: { x: 2, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, underprint: [] };
+    // Version 7 fills `underprint` and `outline`: a pre-0025 file opens with no
+    // layers and no outline.
+    const group = { ...stored, depth: -0.5, placement: { x: 2, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, underprint: [], outline: null };
     const v1 = {
       version: 1,
       model: { name: model.name, data: btoa(String.fromCharCode(...model.bytes)), sha256: await sha256(model.bytes) },

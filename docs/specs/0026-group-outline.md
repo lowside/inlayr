@@ -1,6 +1,10 @@
 # 0026 — Outline (solid border) around the overall shape
 
-**Status:** proposed · **Horizon:** P1.7 · **Owner need:** 2026-12-14 — an inlay
+**Status:** implemented (`src/core/groups.ts` `Outline` / `hasOutline`,
+`src/core/geometry.ts` `outlineClusters` / `planOutlines` / `outlineErases`,
+`src/core/workspace.ts` `generateBodies` / `bandName`, `src/app/group-rows.ts` Outline
+block, `src/app/main.ts` Settings › Default outline, `src/core/preferences.ts`
+`outlinePreset`, project version 7) · **Horizon:** P1.7 · **Owner need:** 2026-12-14 — an inlay
 reads better with a solid line around it: a white keyline around a coloured
 inset, a contrasting rim on a name plate, and a border that separates two
 adjacent colour regions without a gap in the part. **The owner's clarification

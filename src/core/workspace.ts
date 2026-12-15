@@ -11,7 +11,7 @@
 
 import { selectFace } from './faces.js';
 import type { FaceSelection } from './faces.js';
-import { clipArtwork } from './geometry.js';
+import { clipArtwork, planOutlines } from './geometry.js';
 import type { Frame } from './geometry.js';
 import {
   createGroup, defaultPlacement, directionOf, effectivePlacement, excludedObjects, exportsGroup, faceExtent, fitScale,
@@ -246,6 +246,7 @@ export function restoreWorkspace(project: Project, mesh: MeshData, options: Rest
         // A v6 file has no layers and gets none; a stack never comes from a device
         // preference, only from the project (spec 0025).
         underprint: (stored.underprint ?? []).map((layer) => ({ ...layer })),
+        outline: stored.outline ? { ...stored.outline } : null,
       };
     });
     face.shared = { ...saved.shared };
@@ -268,6 +269,8 @@ export function bodyName(face: FaceWork, group: Group): string {
 
 /** `<body name> base <n>`: the name an underprint layer's own body carries. */
 export function bandName(face: FaceWork, art: ExportGroup): string {
+  // A cluster's outline is named after its earliest group (spec 0026).
+  if (art.outlineBand) return `${bodyName(face, art.group)} outline`;
   return art.layer === 0 ? bodyName(face, art.group) : `${bodyName(face, art.group)} base ${art.layer}`;
 }
 
@@ -282,7 +285,8 @@ function unique(name: string, used: Set<string>): string {
 export interface Generated {
   /**
    * One body per exported band across every face, uniquely named: a group's
-   * insert, then each of its underprint layers (spec 0025).
+   * insert, then each of its underprint layers (spec 0025), plus one outline
+   * band per outlined cluster (spec 0026).
    */
   bodies: ExportBody[];
   /**
@@ -295,6 +299,8 @@ export interface Generated {
   missing: string[];
   /** Hidden or zero-depth groups, by body name, which export skips. */
   excluded: { name: string; group: Group; objects: Artwork[] }[];
+  /** Outline bands that could not be built, naming the group (spec 0026). */
+  notes: string[];
 }
 
 /**
@@ -305,11 +311,15 @@ export interface Generated {
  * The layers join `inserts` so the pocket is cut to the whole stack.
  */
 export async function generateBodies(source: MeshData, faces: FaceWork[]): Promise<Generated> {
-  const result: Generated = { bodies: [], inserts: [], missing: [], excluded: [] };
+  const result: Generated = { bodies: [], inserts: [], missing: [], excluded: [], notes: [] };
   const used = new Set<string>();
   for (const face of faces) {
     for (const entry of excludedObjects(face.groups)) result.excluded.push({ name: bodyName(face, entry.group), ...entry });
-    for (const art of flattenGroups(face.groups, face.shared)) {
+    // Clusters and their bands are planned in the face plane, before any clip, so
+    // a band and the bodies it wraps share one edge (spec 0026).
+    const { bodies: planned, notes } = planOutlines(flattenGroups(face.groups, face.shared));
+    result.notes.push(...notes.map((note) => `${face.label}: ${note}`));
+    for (const art of planned) {
       const mesh = await clipArtwork(source, face.frame, face.contours, art);
       const name = bandName(face, art);
       // A layer whose material is gone on a chamfer vanishes exactly where the
