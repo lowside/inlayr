@@ -315,7 +315,7 @@ splitting fields back into keys and teaching the privacy copy the new names. The
 real cost is the accepted ones: a corrupt document loses every setting at once,
 and a downgrade resets the document.
 
-## ADR-0025 — Units are a display setting; millimetres remain the only stored and exported unit · proposed (spec 0023)
+## ADR-0025 — Units are a display setting; millimetres remain the only stored and exported unit
 
 `UnitSystem` (`metric` | `imperial`) selects how dimensions are formatted and
 parsed. Stored authoring state, geometry, thresholds, project files and the 3MF's
@@ -323,7 +323,11 @@ parsed. Stored authoring state, geometry, thresholds, project files and the 3MF'
 `toMillimetres`, with `1 in = 25.4 mm` exactly, are the only conversions in the
 app; imperial formats to 3 decimals with half-away-from-zero rounding and never
 renders a non-zero value as zero. The setting is device-level, in the preferences
-object (ADR-0024), not a project field.
+object (ADR-0024), not a project field, and **decimal inches are the whole of the
+imperial display**: no fraction parser, no denominator setting, no fraction
+rendering. The unit also never travels in a project file — a shared `.inlayr`
+opens in the reader's unit, because the file records the part rather than who
+drew it.
 
 *Reason:* a unit that reached the model would have to reach every contour, the
 pocket boolean, the wall raycast, the `depth >= wall` comparison and the project
@@ -335,9 +339,10 @@ clipper, keeps a project portable between a metric and an inch user, and leaves
 
 *Cost of reversing:* low for the conversion layer, higher for the decision. A
 project-level unit is a project-file field and version bump; a fractional-inch
-display (`docs/open-questions.md` item 6) changes the formatter only.
+display changes the formatter only. Both are additive and both are declined by
+the owner (2026-12-14, `docs/open-questions.md` items 6 and 7).
 
-## ADR-0026 — Underprint layers are bodies stacked past the group's depth, and the pocket follows the stack · proposed (spec 0025)
+## ADR-0026 — Underprint layers are bodies stacked past the group's depth, and the pocket follows the stack
 
 A group may carry an ordered list of base layers (`Group.underprint`), each a
 thickness, a colour and an optional material, occupying consecutive bands past
@@ -348,6 +353,13 @@ the whole stack. The wall-thickness test runs on the total, `|depth| + Σ
 thickness`, never on the insert alone. `pocketDepth = insertDepth` (ADR-0011) is
 preserved, not reopened: the stack's deepest band is the insert for that
 comparison.
+
+Every band keeps its **group's exact footprint** — the section after `clearance`,
+plus any outline band over it (ADR-0027). There is no inset and no outset: the
+base is not a hidden stack and not a deliberate keyline, because either would be
+a second footprint rule and a second section modifier wearing the same field. An
+inset or outset base is a non-goal (owner, 2026-12-14, `docs/open-questions.md`
+item 8).
 
 The app-level default is a **preset**, `underprintPreset` in the preferences
 object (ADR-0024), applied only by an explicit action — never automatically to
@@ -368,32 +380,61 @@ insert only — the pockets it recorded are deeper than the inserts, which a sli
 prints as a void. That asymmetry is why the stack is written to the project
 rather than derived from the device preset.
 
-## ADR-0027 — An outline is a second body from the same offset call clearance uses, at the group's own depth · proposed (spec 0026)
+## ADR-0027 — An outline follows the union silhouette of a connected cluster of groups, at the cluster's own depth
 
-`Group.outline` is `{ width, color, edges, material? }`. From the group's section
-`S` (after `clearance`), `outer` adds the band `grow(S,w) − S` and leaves `S`
-alone; `inner` adds `S − shrink(S,w)` and narrows the body to `shrink(S,w)`;
-`both` straddles with `w` on each side and narrows by `w`. `grow` is
+The owner's goal (2026-12-14) is **an outline of the overall shape**, not a border
+per group. So the unit of an outline is a *cluster*: the set of groups on one face
+whose sections touch or intersect, found by geometric intersection of their
+sections — `grow(S_a, ε) ∩ S_b` non-empty for a sub-micron epsilon is a touch;
+anything weaker (a bounding-box overlap, a shared colour, a row order) does not
+join a cluster. Isolated groups are clusters of one. `Group.outline` is
+`{ width, color, edges, material? }`; the *setting* stays on the group, and groups
+in one cluster are expected to carry the same values — the cluster's band is
+computed once from the union.
+
+Given the cluster section `U = ⋃ S_i` (each `S_i` after `clearance`, and any
+underprint footprint, so the band wraps what the print actually covers), `outer`
+adds the band `grow(U,w) − U` and leaves every `S_i` alone; `inner` adds
+`U − shrink(U,w)` and narrows each body to its share of `shrink(U,w)`; `both`
+straddles with `w` on each side and narrows by `w`. `grow` is
 `CrossSection.offset(w, 'Round', 2.0, 16)`, the same call, join type and segment
-count as clearance. The band is its own exported body, at `directionOf(depth)` and
-`|depth|`, clipped by the same direction rule as any insert, and it joins the
-pocket union.
+count as clearance. The band is its own exported body, at the cluster depth and
+clipped by the same direction rule as any insert, and it joins the pocket union.
+
+Two consequences the per-group framing got wrong, and this ADR records:
+
+- **The interior seam gets no band.** Where two clustered groups abut, `U` has no
+  edge there, so no band is built and no two bands can overlap. A two-colour mark
+  whose regions are one drawn shape now prints its line only where the shape ends.
+  This is what the owner asked for and it removes the per-group overlap warning
+  entirely rather than reporting it.
+- **A hole is still an edge.** `U` carries the holes the fill rule leaves empty
+  (a ring's centre, a counter), so `outer` draws each hole's rim too. A ring's
+  inner and outer edges both come from `outer` alone; the interior of the union
+  is never outlined.
+
+Depth is the cluster's: the groups in it must agree on direction and depth for a
+body to have one answer, and a cluster whose groups disagree is refused with a
+named error rather than split into per-group bands. `outer` is the default (owner:
+the most common use case) and leaves each group's own body untouched.
 
 *Reason:* one 3MF object carries one `pindex`, so a second colour is a second
-body — and a border that is not a body would be a texture inlayr cannot write
-(spec 0009 tier A). Reusing clearance's offset keeps one definition of "a constant
-width along a curved edge" in the app. Depth is the group's because a border of
-different height would be a second feature, not a border. `outer` as the default
-is the smallest claim on existing geometry: the group's own body is byte-identical
-with the box ticked.
+body — a border that is not a body would be a texture inlayr cannot write (spec
+0009 tier A). The union is also the only formulation that answers the original
+complaint (two abutting colour regions need a border without a seam) rather than
+warning about it, which is why the per-group framing it supersedes is recorded
+here as replaced, not kept as a mode. Reusing clearance's offset keeps one
+definition of "a constant width along a curved edge" in the app.
 
-*Cost of reversing:* low. Bodies and a JSON field; dropping them restores today's
-export exactly, since `null` and `width: 0` are the pre-spec path. The accepted
-cost is neighbour overlap — two `outer` bands on abutting groups intersect and the
-slicer decides — which is warned about and recorded as an open question, not
-solved by a boolean here.
+*Cost of reversing:* low. Bodies, a cluster walk over sections and a JSON field;
+dropping them restores today's export exactly, since `null` and `width: 0` are the
+pre-spec path. The accepted costs are that the band's footprint depends on
+neighbours (moving one group changes another's border, and the band body is not
+per-group, so its name and colour must be decided by the cluster), and that groups
+which disagree on width, colour, depth or edges need a rule — a refusal here,
+since silently picking one group's numbers would be a wrong print.
 
-## ADR-0028 — A depth is stored in millimetres and may be *entered* as printer layers · proposed (spec 0027)
+## ADR-0028 — A depth is stored in millimetres and may be *entered* as printer layers
 
 `Group.depth` stays one signed millimetre double. A `DepthForm`
 (`'distance'` | `'printer-layers'`) decides how that depth is typed and shown, per
@@ -412,9 +453,12 @@ keeps every existing rule (`depth >= wall`, `pocketDepth = insertDepth`, the dep
 cap, byte-identical geometry when untouched) literally unchanged, and makes the
 feature verifiable without touching the clipper. Storing both a count and a
 height would reintroduce exactly the two-truths defect ADR-0023 removed from depth
-and direction. The layer height is a user setting rather than a read of slicer
-metadata because the only place a file carries one is BambuStudio's private
-config, the same format ADR-0018 refuses to write.
+and direction. The layer height is a **user setting defaulting to 0.2 mm**
+(device-level, with a per-group override) rather than a read of slicer metadata:
+the only place a file carries one is BambuStudio's private
+`Metadata/model_settings.config`, the same format ADR-0018 refuses to write, and
+inlayr never reads it either — authoring stays independent of one slicer's
+undocumented format (owner, 2026-12-14, `docs/open-questions.md` item 11).
 
 *Cost of reversing:* low. Two pure functions and two preference fields; the stored
 geometry never depended on them. The accepted cost is that the formulation is

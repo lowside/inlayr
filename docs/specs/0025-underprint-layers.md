@@ -96,10 +96,13 @@ With `d = |depth|`:
   allowance, no film, no tolerance — the print fuses them.
 - **Bands never overlap.** Their intersection volume is zero; a slicer sees
   abutting volumes and cannot double-count a colour.
-- **Footprint** is the group's section after `clearance` (spec 0005) and, when
-  spec 0026's outline is on, the union of the group's body and its bands — the
-  layers sit under everything the group's colour covers, so the base is never
-  missing under a bordered edge.
+- **Footprint is the group's own section after `clearance` (spec 0005), exactly**
+  (ADR-0026, owner's answer to `docs/open-questions.md` item 8). When spec
+  0026's outline is on, an `inner` or `both` band is cut out of that same
+  footprint, so a base layer narrows with the group exactly as the group body
+  does, and an `outer` band lies outside it, so no base extends under the band.
+  The band is a rim on the print's own surface; the base is under the group's
+  colour and nothing else.
 
 ## The depth budget, and how it meets the existing depth rules
 
@@ -278,6 +281,9 @@ AC4 extends `test/wall.test.ts` and AC9 extends `test/group-export.test.ts`
 ## Non-goals
 
 - Per-object layers inside a group, or a layer with its own artwork/contours.
+- An **inset or outset base**: the base is exactly the group's footprint, never
+  wider or narrower (ADR-0026). A deliberate white rim around an insert is spec
+  0026's outline, not an underprint layer.
 - A layer as a tint of the group's colour: a layer is a full colour volume.
 - Layers on an outward group placed *below* the insert (see open questions).
 - Slicer print-order or priority metadata (ADR-0018).
@@ -329,12 +335,12 @@ row), `src/core/project.ts` (version 7, `migrateV6`, serialise),
 
 ## Open questions
 
-1. **May a base layer be wider or narrower than the group?** Today the base has
-   the group's footprint exactly, so at the boundary of a translucent insert the
-   part's material is the last thing behind it — a hairline of the part's colour
-   at the rim, and no white rim to give away the stack. Inset (hidden) and outset
-   (a deliberate white outline) are both plausible and both are a change to the
-   same footprint rule. See `docs/open-questions.md` item 8.
+1. ~~**May a base layer be wider or narrower than the group?**~~ **Answered:** no.
+   The base keeps the group's footprint exactly, so at the boundary of a
+   translucent insert the part's material is the last thing behind it — a hairline
+   of the part's colour at the rim — and an inset or outset base would be a second
+   footprint rule for the same field. Both are non-goals.
+   `docs/open-questions.md` item 8, ADR-0026.
 2. **Should an outward group's stack flip below the insert?** Today the stack
    always continues in the group's own direction, so a proud translucent cap has
    its base on top rather than underneath. Flipping would need a pocket under a
@@ -343,5 +349,9 @@ row), `src/core/project.ts` (version 7, `migrateV6`, serialise),
    result the owner's use case does not ask for. The array already carries any
    number; only the cap and the UI would change.
 4. **Should the preset live with the project** so a job moves between machines
-   with the base colours it was drawn with, as spec 0023's open question 3 asks
-   about units? Today it is device-level, in the preferences object.
+   with the base colours it was drawn with? Today it is device-level, in the
+   preferences object — the same home spec 0023's unit got, and that question is
+   now settled (ADR-0025, `docs/open-questions.md` item 7): the file records the
+   part, not the machine's preferences. A preset is the one place where a
+   machine-level value *adds geometry*, so it is the weakest case for that rule
+   and the strongest candidate for a project field.
