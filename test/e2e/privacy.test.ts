@@ -84,15 +84,34 @@ describe('privacy — no cross-origin requests', () => {
     await harness.page.locator('#openPrivacy').click();
     await harness.page.waitForSelector('#privacy[open]');
     const body = await harness.text('#privacy .dialog-body');
-    // The dialog must name the two storage mechanisms the app writes and the one
-    // localStorage key, the analytics opt-in and the feedback CAPTCHA — the facts a
-    // visitor is owed (AC5).
-    for (const fact of ['sessionStorage', 'inlayr.preferences', 'localStorage', 'Cloudflare Web Analytics', 'challenges.cloudflare.com']) {
+    for (const fact of [
+      'until you close this tab',
+      'These settings persist across visits',
+      'Cloudflare Web Analytics collects aggregate page-view counts without cookies',
+      'Cloudflare Turnstile checks that a person is sending the feedback form',
+    ]) {
       expect(body).toContain(fact);
     }
+    expect(body).not.toContain('welcomeDismissed');
+    expect(body).not.toContain('IndexedDB');
+    expect(body).not.toContain('site key');
     expect(body).toContain('Your files are never uploaded');
     await harness.page.keyboard.press('Escape');
     expect(await harness.page.locator('#privacy').evaluate((d) => (d as HTMLDialogElement).open)).toBe(false);
+  });
+
+  it('offers Copy report when feedback is unavailable', async () => {
+    await harness.page.route('**/api/feedback', (route) => route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: 'Feedback is temporarily unavailable' }),
+    }));
+    await harness.page.locator('#openFeedback').click();
+    await harness.page.locator('input[name="category"][value="question"]').check();
+    await harness.page.locator('#feedbackMessage').fill('Please help');
+    await harness.page.locator('#feedbackSubmit').click();
+    await expect.poll(() => harness.text('#feedbackStatus')).toContain('Feedback is temporarily unavailable. Use "Copy report" to save your feedback.');
+    expect(await harness.page.locator('#feedbackCopy').isVisible()).toBe(true);
   });
 
   it('no localStorage or IndexedDB is written when the welcome is dismissed unticked', async () => {

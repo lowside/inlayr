@@ -334,11 +334,11 @@ root.innerHTML = `
       <dt>No cookies</dt>
       <dd>inlayr does not set cookies.</dd>
       <dt>Local storage</dt>
-      <dd>A single session flag is written to <code>sessionStorage</code> to remember that you dismissed the small-screen notice; it is cleared when you close the tab. Remembered settings live in <code>localStorage</code> as one object under the single key <code>inlayr.preferences</code>: a version number for that object, whether you asked not to see the welcome dialog again, the units your dimensions are shown in (millimetres), the default outline if you set one in Settings, and the default underprint layers if you saved them from a group card. The object is written only when you tick “Do not show this again” in the welcome dialog and close it, change the default outline in Settings, or press Save as default or Clear default in a group’s underprint block, and reading it back never writes, so a visit that changes nothing leaves <code>localStorage</code> empty. Nothing else is stored, and no IndexedDB database is created.</dd>
+      <dd>Your browser remembers if you dismiss the small-screen notice until you close this tab. It also remembers if you choose not to show Welcome again, your default outline, and your default underprint layers on this device when you save them. These settings persist across visits.</dd>
       <dt>Analytics</dt>
-      <dd>When enabled by the site operator, Cloudflare Web Analytics collects aggregate page-view counts. It is cookieless and does not track individuals. Analytics are disabled when no token is configured (the default for self-hosted deployments).</dd>
+      <dd>When enabled, Cloudflare Web Analytics collects aggregate page-view counts without cookies and does not track individuals.</dd>
       <dt>Feedback CAPTCHA</dt>
-      <dd>When the site operator enables it, the page loads Cloudflare Turnstile from <code>challenges.cloudflare.com</code> to check that a person is sending the feedback form. It sets no cookie; it runs only when a site key is configured, and its only job is the feedback form's human check.</dd>
+      <dd>When enabled, Cloudflare Turnstile checks that a person is sending the feedback form. It sets no cookie.</dd>
       <dt>Feedback</dt>
       <dd>If you use the Send feedback form, your message, category, and any diagnostics you choose to include are sent to the site operator. The diagnostics contain your browser version, viewport size, and a summary of what model and artwork you have loaded — never the files themselves.</dd>
     </dl>
