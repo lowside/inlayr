@@ -94,7 +94,11 @@ explicit **Use default**, never automatically and never on project open
 (`outlinePreset` is built: a valid preset has a positive finite width, a `#rrggbb`
 colour, a known `edges` and an optional string material, or the field alone
 falls back to `null`; a `null` preset is omitted from the stored bytes, so a
-document that never had one keeps its pre-0026 canonical form). Spec
+document that never had one keeps its pre-0026 canonical form; `underprintPreset`
+is built the same way: an array of at most two layers, each with a positive finite
+thickness, a `#rrggbb` colour and an optional string material, or the field alone
+falls back to `[]`; it is set from a group card's **Save as default** rather than a
+Settings editor, and an empty preset is omitted from the stored bytes too). Spec
 [0027](0027-extrusion-layer-form.md) adds `depthForm` (`DepthForm`, default
 `'distance'`, today's behaviour) and `layerHeight` (number, default `0.2`,
 millimetres, must be finite and positive or that field alone falls back). All are

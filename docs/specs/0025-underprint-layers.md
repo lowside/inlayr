@@ -2,8 +2,8 @@
 
 **Status:** implemented (`src/core/groups.ts` `bandsOf` / `flattenGroups`, `src/core/geometry.ts`
 `Artwork.offset`, `src/core/workspace.ts` `bandName` / `generateBodies`, `src/app/group-rows.ts`,
-project version 7; the device-level `underprintPreset` of AC12 is not built — see the note under
-Persistence) · **Horizon:** P1.7 · **Owner need:** 2026-12-14 — a
+project version 7, and the device-level `underprintPreset` in `src/core/preferences.ts` /
+`src/app/preferences-store.ts`) · **Horizon:** P1.7 · **Owner need:** 2026-12-14 — a
 translucent insert on a dark part shows the part's colour through it, so a clear
 red prints as dark maroon and pale colours print as mud. The fix is the one a
 sign shop uses: lay down white — or another base colour — first, one or two
@@ -177,6 +177,12 @@ Face 1: Stem                   next group, same pattern
   Two visible ways to turn it into a group's stack (`Use default` in the card,
   and the prefill on first add), one place it lives, and it never edits a group
   on its own.
+- **The preset is saved from a group.** The owner sets up one group's stack the
+  way they want it and presses **Save as default** in that card: the group's
+  layers, copied, become the preset. With no layers on the group the same button
+  reads **Clear default** and empties the preset. Saving writes the preferences
+  document once and edits no project state, so it takes no undo step; the store's
+  change event re-renders every card so their buttons follow the new preset.
 - **The preset is not applied on open.** A project's groups carry their own
   stacks; a project that predates the field opens with none, not with the
   device's preset.
@@ -185,10 +191,9 @@ Face 1: Stem                   next group, same pattern
 
 | Where | Control | Behaviour |
 |---|---|---|
-| Group card (`src/app/group-rows.ts`), under the depth/clearance/direction row | **Underprint** block: a line `Underprint · 2 layers · 0.80 mm · total 1.30 mm`, folded when empty, open when it has layers | One `+ Add layer` button (disabled at the cap), one **Use default** button (hidden when the preset is empty), and per layer: thickness (`mm`, step `0.05`, `min` above zero), colour swatch, material text, remove |
+| Group card (`src/app/group-rows.ts`), under the depth/clearance/direction row | **Underprint** block: a line `Underprint · 2 layers · 0.80 mm · total 1.30 mm`, folded when empty, open when it has layers | One `+ Add layer` button (disabled at the cap; the new layer is the preset's layer at that position, else 0.4 mm of white), one **Use default** button (hidden when the preset is empty or already equals the stack), one **Save as default** button (**Clear default** on an empty stack; hidden when the stack already equals the preset), and per layer: thickness (`mm`, step `0.05`, `min` above zero), colour swatch, material text, remove |
 | Group card summary line | `transformSummary` gains ` · total 1.30 mm` **only when layers exist** | The card keeps reading as one line; the depth it shows stays the insert's own, and the total is named as such |
 | Depth status line and wall warnings | `Depth -0.50 mm inward, total 1.30 mm with 2 layers.` | The total is stated wherever the depth is, because the pocket is cut to it |
-| Settings row in the sidebar (the row spec 0023 introduces for `#units`) | **Default underprint** preset editor | Its own row so a preset is never buried in a collapsed card (spec 0012's lesson) |
 | Export status | `… 5 artwork bodies …` counts layers, as they are bodies | No new sentence; the count was always the body count |
 
 The Placement panel does not edit underprint: layers belong to a group, and the
@@ -215,12 +220,12 @@ project file** — spec 0027 stores no count anywhere.
   version). Round trip is exact, and a second save is byte-identical (spec 0003
   AC5).
 - **Preferences: no version bump.** `underprintPreset` is an additive field of
-  the version-1 document. **Not built yet:** the preferences store (spec 0022) is
-  not in the tree, so `+ Add layer` always writes the 0.4 mm white layer and the
-  card has no **Use default** button. The stack is per group and saved with the
-  project, which is the half that decides the geometry; the preset is the part
-  still outstanding. Spec 0022's parse fills defaults and copies a stored
-  field only when its type matches, so a v1 document written before this spec
+  the version-1 document. Its parse is all or nothing: an array of at most
+  `MAX_UNDERPRINT_LAYERS` layers, each with a finite positive `thickness`, a
+  `#rrggbb` `color` and an optional string `material`, or the field falls back to
+  `[]` and the document is marked repaired. An empty preset is omitted from the
+stored bytes, as a `null` outline preset is (spec 0026). Spec 0022's parse fills defaults and
+  copies a stored field only when its type matches, so a v1 document written before this spec
   loads with `[]` and needs no hop; a document written by this build loses the
   preset on the next write from an older build, which drops unknown keys by
   design. Bumping `version` would instead reset *every* setting on a downgrade —
@@ -268,9 +273,11 @@ project file** — spec 0027 stores no count anywhere.
   order exactly; a version 6 file opens with `underprint: []` and re-saves as
   version 7; saving twice is byte-identical.
 - **AC12** — Preset: `getPreferences().underprintPreset` is `[]` on a fresh
-  device; setting it writes one `localStorage` key and no more (spec 0022 AC8);
+  device; **Save as default** on a group card sets it to that group's layers and
+  writes one `localStorage` key and no more (spec 0022 AC8), with no undo step;
   `+ Add layer` on a group then prefills from it; **Use default** applies it to
-  the focused group only; opening a project applies it to nothing.
+  that card's group only, as one undo step, and survives a reload; opening a
+  project applies it to nothing.
 - **AC13** — The stack is visible before Generate: with layers, the placement
   preview shows the bands in their own colours, and the depth status line states
   the total.
@@ -308,8 +315,8 @@ only a depth; `bandOf`, reused by the preview), `src/core/workspace.ts`
 (`generateBodies` emits insert + layer bodies and pushes the layers into
 `inserts` for the pocket union), `src/app/export.ts` (pocket union already takes
 the list; the summary counts bodies), `src/app/group-rows.ts` (the block, the
-summary's total, the status), `src/app/main.ts` (status/warning copy, Settings
-row), `src/core/project.ts` (version 7, `migrateV6`, serialise),
+summary's total, the status), `src/app/main.ts` (status/warning copy, the
+preset's context and the re-render on a preferences change), `src/core/project.ts` (version 7, `migrateV6`, serialise),
 `src/core/preferences.ts` + `src/app/preferences-store.ts` (spec 0022's
 `underprintPreset`), `docs/specs/0003-project-file.md`, `docs/specs/0022-preferences-store.md`,
 `docs/specs/0016-wall-thickness-warnings.md` (the total), `test/underprint.test.ts`

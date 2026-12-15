@@ -2,8 +2,9 @@
  * End-to-end: the underprint block on a group card — spec 0025.
  *
  * The unit suite proves the geometry. This spec drives the surface a maker
- * actually touches: `+ Add layer`, the thickness box, the cap, and the two lines
- * that have to state the total before Generate is pressed (AC10, AC13).
+ * actually touches: `+ Add layer`, the thickness box, the cap, the device preset's
+ * Save as default and Use default, and the two lines that have to state the total
+ * before Generate is pressed (AC10, AC12, AC13).
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -145,6 +146,47 @@ describe('the underprint block (AC10)', () => {
     expect(state.underprint).toBe('Underprint · none');
     expect(state.summary).not.toContain('total');
   }, 240_000);
+});
+
+describe('the device preset (AC12)', () => {
+  const button = (name: string) => harness.page.evaluate(
+    (cls) => document.querySelector<HTMLButtonElement>(`#groups fieldset .${cls}`)?.textContent ?? null, name,
+  );
+  const storedPreset = () => harness.page.evaluate(
+    () => JSON.parse(localStorage.getItem('inlayr.preferences') ?? '{}').underprintPreset ?? null,
+  );
+
+  it('saves a group’s stack as the default, then Use default applies it after a reload', async () => {
+    await setup();
+    // Nothing to apply on a fresh device.
+    expect(await button('useDefault')).toBeNull();
+    await addLayer();
+    await typeCard('#groups fieldset .layerThickness', '0.3');
+    await harness.page.click('#groups fieldset .saveDefault');
+    await waitStatus('Default underprint saved from');
+    expect(await storedPreset()).toEqual([{ thickness: 0.3, color: '#ffffff', material: 'White base' }]);
+    expect(await harness.page.evaluate(() => Object.keys({ ...localStorage }))).toEqual(['inlayr.preferences']);
+    // The card already matches the preset, so it offers neither button.
+    expect(await button('saveDefault')).toBeNull();
+    expect(await button('useDefault')).toBeNull();
+
+    await harness.page.reload();
+    await harness.page.waitForSelector('#view canvas');
+    await setup();
+    // The preset is never applied on its own: the new group starts with no layers.
+    const fresh = await card();
+    expect(fresh.layers).toEqual([]);
+    expect(fresh.underprint).toBe('Underprint · none');
+    const before = await undoDepth();
+
+    await harness.page.click('#groups fieldset .useDefault');
+    await waitStatus('default underprint applied');
+    const applied = await card();
+    expect(applied.layers).toEqual([{ thickness: '0.3', color: '#ffffff', material: 'White base' }]);
+    expect(applied.underprint).toBe('Underprint · 1 layer · 0.30 mm · total 0.80 mm');
+    expect(await undoDepth()).toBe(before + 1);
+    expect(harness.failures).toEqual([]);
+  }, 300_000);
 });
 
 describe('the stack before Generate (AC13)', () => {

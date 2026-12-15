@@ -8,8 +8,10 @@
  */
 
 import {
-  DEFAULT_PREFERENCES,
   PREFERENCES_KEY,
+  copyOutline,
+  copyUnderprint,
+  defaultPreferences,
   parsePreferences,
   serializePreferences,
   storesWelcomeDismissed,
@@ -35,7 +37,7 @@ export interface PreferencesStore {
 export function createPreferencesStore(storage: PreferenceStorage): PreferencesStore {
   const listeners = new Set<(preferences: Preferences) => void>();
   /** Last value read or written — the session's truth when storage throws. */
-  let memory: Preferences = { ...DEFAULT_PREFERENCES };
+  let memory: Preferences = defaultPreferences();
   /**
    * Storage refused a read or a write, so the bytes on disk are no longer the
    * session's truth and every later read must use the in-memory value instead.
@@ -69,11 +71,18 @@ export function createPreferencesStore(storage: PreferenceStorage): PreferencesS
     return (memory = preferences);
   }
 
+  /** A caller's copy: mutating it, or either preset inside it, never reaches the store. */
+  const copy = (preferences: Preferences): Preferences => ({
+    ...preferences,
+    outlinePreset: preferences.outlinePreset === null ? null : copyOutline(preferences.outlinePreset),
+    underprintPreset: copyUnderprint(preferences.underprintPreset),
+  });
+
   return {
-    getPreferences: () => ({ ...load() }),
+    getPreferences: () => copy(load()),
 
     setPreference(key, value) {
-      const next = { ...load(), [key]: value } as Preferences;
+      const next = copy({ ...load(), [key]: value } as Preferences);
       let written = false;
       try {
         storage.setItem(PREFERENCES_KEY, serializePreferences(next));
@@ -92,7 +101,7 @@ export function createPreferencesStore(storage: PreferenceStorage): PreferencesS
           // Legacy key lingers; reads still prefer the object.
         }
       }
-      for (const listener of [...listeners]) listener({ ...next });
+      for (const listener of [...listeners]) listener(copy(next));
     },
 
     onPreferencesChange(listener) {

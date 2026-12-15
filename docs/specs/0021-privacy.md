@@ -43,7 +43,7 @@ the same way before keeping it if either opt-in's provider changes behaviour.
 | No accounts | No sign-in required |
 | No cookies | None set |
 | sessionStorage | One flag (`vpNoticeShown`) written when the small-screen notice is dismissed; cleared on tab close |
-| localStorage | One versioned object under one key, `inlayr.preferences`, written only on a user action — ticking "Do not show this again" in the welcome dialog and closing it, or setting or editing the default outline in Settings (spec 0026); reading it back never writes, so a visitor who changes nothing ends with an empty `localStorage` |
+| localStorage | One versioned object under one key, `inlayr.preferences`, written only on a user action — ticking "Do not show this again" in the welcome dialog and closing it, setting or editing the default outline in Settings (spec 0026), or pressing Save as default or Clear default in a group card's underprint block (spec 0025); reading it back never writes, so a visitor who changes nothing ends with an empty `localStorage` |
 | IndexedDB | Not used |
 | Analytics | Cloudflare Web Analytics (cookieless, aggregate page-views) only when operator sets a token; disabled by default |
 | Feedback | Only what the user submits + optional diagnostics (never file contents) |
@@ -74,4 +74,6 @@ object's `units` field is present with its default and gains a control with spec
 it states the storage facts as prose and would otherwise be false. Spec 0026 adds
 the second user action that writes the object — setting the default outline in
 Settings — and the dialog copy names it; a preset that is off is not written, so
-AC4's visitor who changes nothing still ends with an empty `localStorage`.
+AC4's visitor who changes nothing still ends with an empty `localStorage`. Spec
+0025 adds the third — saving a group's underprint layers as the device default —
+and the dialog copy names it; an empty underprint preset is not written either.

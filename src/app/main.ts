@@ -328,7 +328,7 @@ root.innerHTML = `
       <dt>No cookies</dt>
       <dd>inlayr does not set cookies.</dd>
       <dt>Local storage</dt>
-      <dd>A single session flag is written to <code>sessionStorage</code> to remember that you dismissed the small-screen notice; it is cleared when you close the tab. Remembered settings live in <code>localStorage</code> as one object under the single key <code>inlayr.preferences</code>: a version number for that object, whether you asked not to see the welcome dialog again, the units your dimensions are shown in (millimetres), and the default outline if you set one in Settings. The object is written only when you tick “Do not show this again” in the welcome dialog and close it, or change the default outline in Settings, and reading it back never writes, so a visit that changes nothing leaves <code>localStorage</code> empty. Nothing else is stored, and no IndexedDB database is created.</dd>
+      <dd>A single session flag is written to <code>sessionStorage</code> to remember that you dismissed the small-screen notice; it is cleared when you close the tab. Remembered settings live in <code>localStorage</code> as one object under the single key <code>inlayr.preferences</code>: a version number for that object, whether you asked not to see the welcome dialog again, the units your dimensions are shown in (millimetres), the default outline if you set one in Settings, and the default underprint layers if you saved them from a group card. The object is written only when you tick “Do not show this again” in the welcome dialog and close it, change the default outline in Settings, or press Save as default or Clear default in a group’s underprint block, and reading it back never writes, so a visit that changes nothing leaves <code>localStorage</code> empty. Nothing else is stored, and no IndexedDB database is created.</dd>
       <dt>Analytics</dt>
       <dd>When enabled by the site operator, Cloudflare Web Analytics collects aggregate page-view counts. It is cookieless and does not track individuals. Analytics are disabled when no token is configured (the default for self-hosted deployments).</dd>
       <dt>Feedback CAPTCHA</dt>
@@ -1420,6 +1420,8 @@ function groupRowContext(): GroupRowContext {
         return false;
       }
     },
+    underprintPreset: () => getPreferences().underprintPreset,
+    saveUnderprintPreset: (layers) => setPreference('underprintPreset', layers),
   };
 }
 
@@ -1739,7 +1741,8 @@ for (const id of ['presetWidth', 'presetEdges', 'presetColor', 'presetMaterial']
 }
 onPreferencesChange(() => {
   syncPresetEditor();
-  // A card shows Use default only while there is a preset to use.
+  // A card shows each Use default only while there is a preset to use, and Save
+  // as default only while its stack differs from the underprint preset.
   if (current()) renderGroups();
 });
 syncPresetEditor();
