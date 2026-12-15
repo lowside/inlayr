@@ -19,6 +19,9 @@ import { effectivePlacement, placeContour } from '../core/groups.js';
 import type { MeshData } from '../core/mesh.js';
 import { PlanarRegions } from './planar-regions.js';
 import { ViewCube, type CubeArrow, type CubeDirection, type CubeHit } from './view-cube.js';
+import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
+import { formatSummary, unitSuffix } from '../core/units';
+import { getPreferences } from './preferences-store';
 
 export interface PreviewShape {
   /** Unique per body: a group's insert and each of its underprint layers. */
@@ -109,7 +112,7 @@ const VIEWS: Record<ViewName, [number, number, number]> = {
   top: [0, 0, 1], bottom: [0, 0, -1], iso: [1, -1, 1],
 };
 
-const SURFACE = 0xaab5c4;
+const SURFACE = DEFAULT_SOURCE_COLOR;
 const EMPTY_MESH: MeshData = { vertProperties: new Float32Array(0), triVerts: new Uint32Array(0) };
 /** Corner and edge squares, CSS pixels across, and their grab radius. */
 const HANDLE_PIXELS = 12;
@@ -567,6 +570,11 @@ export class Viewport {
     }
   }
 
+  setSourceColor(color: string): void {
+    if (this.model) (this.model.material as THREE.MeshStandardMaterial).color.set(color);
+    this.dirty = true;
+  }
+
   /** Loads a new model, replacing any previous one, and frames the camera. */
   setModel(mesh: MeshData): void {
     if (this.model) {
@@ -574,7 +582,7 @@ export class Viewport {
       this.model.geometry.dispose();
       (this.model.material as THREE.Material).dispose();
     }
-    this.model = new THREE.Mesh(geometryOf(mesh), new THREE.MeshStandardMaterial({ color: SURFACE, side: THREE.DoubleSide }));
+    this.model = new THREE.Mesh(geometryOf(mesh), new THREE.MeshStandardMaterial({ color: getPreferences().sourceColor || SURFACE, side: THREE.DoubleSide }));
     this.scene.add(this.model);
     this.regions = new PlanarRegions(mesh);
     this.setHoverRegion(null);
@@ -1464,7 +1472,8 @@ export class Viewport {
         text = `×${drag.scaleFactor.toFixed(3)}`;
       }
     } else {
-      text = `Δx ${drag.sentU.toFixed(1)} mm · Δy ${drag.sentV.toFixed(1)} mm`;
+      const units = getPreferences().units;
+      text = `Δx ${formatSummary(drag.sentU, units)} ${unitSuffix(units)} · Δy ${formatSummary(drag.sentV, units)} ${unitSuffix(units)}`;
     }
     const host = this.host.getBoundingClientRect();
     this.readout.textContent = text;

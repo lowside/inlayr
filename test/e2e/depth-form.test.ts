@@ -80,7 +80,7 @@ describe('printer layer depth entry', () => {
     await setup();
     expect(await harness.page.locator(`${card} .depthControl .height`).inputValue()).toBe('0.008');
     await change(`${card} .depthControl .layers`, '5');
-    expect(await harness.page.locator(`${card} .depthControl .layerOutput`).innerText()).toContain('-1.00 mm');
+    expect(await harness.page.locator(`${card} .depthControl .layerOutput`).innerText()).toContain('-0.039 in');
     expect(await harness.page.locator('#depthCount').inputValue()).toBe('5');
   }, 240_000);
 

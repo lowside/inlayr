@@ -43,7 +43,7 @@ the same way before keeping it if either opt-in's provider changes behaviour.
 | No accounts | No sign-in required |
 | No cookies | None set |
 | sessionStorage | One flag (`vpNoticeShown`) written when the small-screen notice is dismissed; cleared on tab close |
-| localStorage | One versioned object under one key, `inlayr.preferences`, written only on a user action — ticking "Do not show this again" in the welcome dialog and closing it, setting or editing the default outline in Settings (spec 0026), or pressing Save as default or Clear default in a group card's underprint block (spec 0025); reading it back never writes, so a visitor who changes nothing ends with an empty `localStorage` |
+| localStorage | One versioned object under one key, `inlayr.preferences`, written only on a user action — ticking "Do not show this again" in the welcome dialog and closing it, setting or editing the default outline in Settings (spec 0026), pressing Save as default or Clear default in a group card's underprint block (spec 0025), or changing units, depth settings or model colour; reading it back never writes, so a visitor who changes nothing ends with an empty `localStorage` |
 | IndexedDB | Not used |
 | Analytics | Cloudflare Web Analytics (cookieless, aggregate page-views) only when operator sets a token; disabled by default |
 | Feedback | Only what the user submits + optional diagnostics (never file contents) |

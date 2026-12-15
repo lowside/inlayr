@@ -146,7 +146,7 @@ describe('privacy — no cross-origin requests', () => {
     }));
     expect(stored).toEqual({
       keys: ['inlayr.preferences'],
-      preferences: { version: 1, welcomeDismissed: true, units: 'metric' },
+      preferences: { version: 1, welcomeDismissed: true, units: 'metric', sourceColor: '#aab5c4' },
     });
     // And it stays closed after a reload, with no second key added.
     await harness.page.reload();

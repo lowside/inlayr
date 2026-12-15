@@ -14,7 +14,7 @@ import {
   countText, heightText, layersOf, maxCountFor, snapToLayers, type DepthDisplay, type DepthForm,
 } from '../core/depth-form';
 import { getPreferences } from './preferences-store';
-import { toDisplay, toMillimetres, unitSuffix } from '../core/units';
+import { convertStep, formatField, toDisplay, toMillimetres, unitSuffix } from '../core/units';
 
 export interface DepthEntryHandlers {
   /** A form chosen for this depth. Never moves the stored value. */
@@ -41,7 +41,7 @@ export interface DepthEntryState {
 export interface DepthEntry {
   element: HTMLElement;
   /** Writes every box from the current state: after another surface edited it. */
-  sync(): void;
+  sync(force?: boolean): void;
   /** Refreshes the readout and the snap offer without touching a box being typed. */
   repaint(): void;
 }
@@ -68,7 +68,7 @@ export function createDepthEntry(
     </span>
     <label class="distanceField">Depth (mm) <input class="depth" type="number" min="-100" step="0.1"></label>
     <span class="layerFields">
-      <label class="heightField" title="This printer's layer height in millimetres">Height (mm) <input class="height" type="number" min="0.001" step="0.01"></label>
+      <label class="heightField" title="This printer's layer height">Height (mm) <input class="height" type="number" min="0.001" step="0.01"></label>
       <label class="countField" title="Whole printer layers: the direction owns the sign">Layers <input class="layers" type="number" min="1" step="1"></label>
     </span>
     <span class="layerOutput"></span>
@@ -96,7 +96,13 @@ export function createDepthEntry(
     const units = getPreferences().units;
     const heightLabel = element.querySelector<HTMLElement>('.heightField')!;
     heightLabel.firstChild!.textContent = `Height (${unitSuffix(units)}) `;
+    const caption = distanceField.firstChild!.textContent!.startsWith('Thickness') ? 'Thickness' : 'Depth';
+    distanceField.firstChild!.textContent = `${caption} (${unitSuffix(units)}) `;
+    formDistance.textContent = unitSuffix(units);
+    depthInput.min = String(convertStep(-100, units));
+    depthInput.step = String(convertStep(0.1, units));
     heightInput.step = units === 'metric' ? '0.01' : '0.0004';
+    heightInput.min = units === 'metric' ? '0.001' : '0.00004';
     element.dataset.form = display.form;
     formDistance.setAttribute('aria-pressed', String(!layerMode));
     formLayers.setAttribute('aria-pressed', String(layerMode));
@@ -110,7 +116,7 @@ export function createDepthEntry(
     }
     // Millimetres never disappear: they are what the wall and the file are measured in.
     // A zero depth has no direction to name; it excludes the group, as it always has.
-    output.textContent = depth === 0 ? '= 0.00 mm' : `= ${depth.toFixed(2)} mm ${depth < 0 ? 'inward' : 'outward'}`;
+    output.textContent = `= ${formatField(depth, units)} ${unitSuffix(units)}${depth === 0 ? '' : ` ${depth < 0 ? 'inward' : 'outward'}`}`;
     countInput.max = String(maxCountFor(height));
     // The count follows the height: 5 layers at 0.2 is 10 at 0.1, same millimetres.
     // Never while it is being typed into, or the box would fight the keystrokes.
@@ -121,20 +127,20 @@ export function createDepthEntry(
     const snapped = snapToLayers(depth, height);
     const offGrid = depth !== 0 && Math.abs(snapped) <= 100 && !layersOf(depth, height).exact;
     snap.hidden = !offGrid;
-    if (offGrid) snap.textContent = `Snap to ${countText(snapped, height)} × ${heightText(toDisplay(height, units))} ${unitSuffix(units)} (${Math.abs(snapped).toFixed(2)} mm)`;
+    if (offGrid) snap.textContent = `Snap to ${countText(snapped, height)} × ${heightText(toDisplay(height, units))} ${unitSuffix(units)} (${formatField(Math.abs(snapped), units)} ${unitSuffix(units)})`;
   };
 
-  const sync = (): void => {
+  const sync = (force = false): void => {
     const state = read();
     // A box the user is typing into is never rewritten: the other surface's edit
     // must not eat a half-typed "-1." or move the caret. It is corrected on blur.
-    if (document.activeElement !== depthInput) depthInput.value = state.distanceText;
-    if (document.activeElement !== heightInput) {
+    if (force || document.activeElement !== depthInput) depthInput.value = state.distanceText;
+    if (force || document.activeElement !== heightInput) {
       const units = getPreferences().units;
       const value = toDisplay(state.display.height, units);
-      heightInput.value = units === 'imperial' ? String(Number(value.toFixed(3))) : heightText(value);
+      heightInput.value = units === 'imperial' ? formatField(state.display.height, units) : heightText(value);
     }
-    if (document.activeElement !== countInput) countInput.value = state.depth === 0 ? '' : countText(state.depth, state.display.height);
+    if (force || document.activeElement !== countInput) countInput.value = state.depth === 0 ? '' : countText(state.depth, state.display.height);
     paint();
   };
 
@@ -146,7 +152,7 @@ export function createDepthEntry(
     // depth. Either way nothing is stored and no undo step is recorded. The box is
     // never rewritten here, or typing "-0.5" would lose its minus sign.
     const value = numberIn(depthInput);
-    if (value !== null) handlers.onDistance(value);
+    if (value !== null) handlers.onDistance(toMillimetres(value, getPreferences().units));
     paint();
   };
   // A commit re-reads the box from state, whatever holds the focus: a real blur
@@ -167,7 +173,7 @@ export function createDepthEntry(
   heightInput.onchange = () => {
     const units = getPreferences().units;
     const value = toDisplay(read().display.height, units);
-    heightInput.value = units === 'imperial' ? String(Number(value.toFixed(3))) : heightText(value);
+    heightInput.value = units === 'imperial' ? formatField(read().display.height, units) : heightText(value);
     paint();
   };
 

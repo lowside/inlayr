@@ -14,9 +14,11 @@ import {
 } from '../core/groups';
 import type { FaceWork } from '../core/workspace';
 import type { Artwork } from '../core/svg-artwork';
-import { layerText, snapToLayers } from '../core/depth-form';
+import { countText, snapToLayers } from '../core/depth-form';
 import { createDepthEntry } from './depth-entry';
 import { depthDisplay, setDepthForm } from './depth-display';
+import { getPreferences } from './preferences-store';
+import { convertStep, formatField, formatSummary, toDisplay, toMillimetres, unitSuffix } from '../core/units';
 
 export interface GroupRowContext {
   face: FaceWork;
@@ -86,6 +88,9 @@ export function sameStack(a: readonly UnderLayer[], b: readonly UnderLayer[]): b
 const copyLayers = (layers: readonly UnderLayer[]): UnderLayer[] =>
   layers.map((layer) => (layer.material ? { ...layer } : { thickness: layer.thickness, color: layer.color }));
 
+const layerText = (depth: number, height: number): string =>
+  `${countText(depth, height)} × ${toDisplay(height, getPreferences().units)}`;
+
 const escapeHtml = (value: string): string =>
   value.replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[char]!));
 
@@ -94,7 +99,9 @@ const escapeHtml = (value: string): string =>
  * 0023). Two decimals by default: a layer is 0.20 mm, not 0.2 mm.
  */
 export function mm(value: number, digits = 2): string {
-  return `${Number.isFinite(value) ? value.toFixed(digits) : '0.00'} mm`;
+  const units = getPreferences().units;
+  if (units === 'metric') return `${Number.isFinite(value) ? value.toFixed(digits) : '0.00'} mm`;
+  return `${formatField(value, units)} in`;
 }
 
 /** Millimetres of base material a group carries past its own depth. */
@@ -121,13 +128,14 @@ export function underprintLine(group: Group): string {
 export function depthStatus(group: Group, depth = group.depth): string {
   const layers = (group.underprint ?? []).length;
   const display = depthDisplay(group);
-  const formulation = display.form === 'printer-layers' && depth !== 0 ? `${layerText(depth, display.height)} mm = ` : '';
-  const head = `${formulation}${depth.toFixed(2)} mm ${directionOf(depth)}`;
+  const units = getPreferences().units;
+  const formulation = display.form === 'printer-layers' && depth !== 0 ? `${layerText(depth, display.height)} ${unitSuffix(units)} = ` : '';
+  const head = `${formulation}${formatField(depth, units)} ${unitSuffix(units)} ${directionOf(depth)}`;
   if (!layers) return head;
   const total = Math.abs(depth) + underprintThickness(group);
   if (display.form === 'printer-layers') {
-    const bands = group.underprint.map((layer) => `${layerText(layer.thickness, bandHeights.get(layer) ?? display.height)} mm base`).join(' + ');
-    return `${layerText(depth, display.height)} mm insert + ${bands} = ${mm(total)} ${directionOf(depth)}`;
+    const bands = group.underprint.map((layer) => `${layerText(layer.thickness, bandHeights.get(layer) ?? display.height)} ${unitSuffix(units)} base`).join(' + ');
+    return `${layerText(depth, display.height)} ${unitSuffix(units)} insert + ${bands} = ${mm(total)} ${directionOf(depth)}`;
   }
   return `${head}, total ${mm(total)} with ${layers} layer${layers === 1 ? '' : 's'}`;
 }
@@ -156,10 +164,11 @@ export function depthBreakdown(group: Group): string | null {
 export function wallWarning(faceLabel: string, group: Group, total: number, wall: number): string {
   const breakdown = depthBreakdown(group);
   const display = depthDisplay(group);
-  const layers = display.form === 'printer-layers' ? `${layerText(total, display.height)} mm` : '';
+  const units = getPreferences().units;
+  const layers = display.form === 'printer-layers' ? `${layerText(total, display.height)} ${unitSuffix(units)}` : '';
   const detail = [layers, breakdown].filter(Boolean).join('; ');
-  const deep = `${group.name} is ${total.toFixed(1)} mm deep${detail ? ` (${detail})` : ''}`;
-  return `${faceLabel}: ${deep} but only ${wall.toFixed(1)} mm of material`;
+  const deep = `${group.name} is ${formatSummary(total, units)} ${unitSuffix(units)} deep${detail ? ` (${detail})` : ''}`;
+  return `${faceLabel}: ${deep} but only ${formatSummary(wall, units)} ${unitSuffix(units)} of material`;
 }
 
 /** One-line transform readout, so a row can be understood without opening it. */
@@ -167,11 +176,12 @@ export function transformSummary(group: Group, shared: Placement): string {
   const { x, y, rotation, scaleX, scaleY } = effectivePlacement(group.placement, shared);
   const stretch = scaleX === scaleY ? `${(scaleX * 100).toFixed(0)}%` : `${(scaleX * 100).toFixed(0)}/${(scaleY * 100).toFixed(0)}%`;
   const display = depthDisplay(group);
+  const units = getPreferences().units;
   const formulation = display.form === 'printer-layers' && group.depth !== 0 ? ` (${layerText(group.depth, display.height)})` : '';
-  const depth = `x ${x.toFixed(1)} · y ${y.toFixed(1)} · ${rotation.toFixed(0)}° · ${stretch} · ${group.depth.toFixed(1)} mm${formulation}`;
+  const depth = `x ${formatSummary(x, units)} · y ${formatSummary(y, units)} · ${rotation.toFixed(0)}° · ${stretch} · ${formatSummary(group.depth, units)} ${unitSuffix(units)}${formulation}`;
   // The total is named as a total, only when there is a stack to total up.
   const total = (group.underprint ?? []).length ? ` · total ${mm(stackDepth(group))}` : '';
-  const outline = hasOutline(group.outline) ? ` · outline ${Number(group.outline.width.toFixed(2))} mm` : '';
+  const outline = hasOutline(group.outline) ? ` · outline ${units === 'metric' ? Number(group.outline.width.toFixed(2)) : formatField(group.outline.width, units)} ${unitSuffix(units)}` : '';
   return `${depth}${total}${outline}`;
 }
 
@@ -186,7 +196,8 @@ export function outlineStatus(shape: string[], group: Pick<Group, 'depth' | 'out
   const outline = group.outline;
   if (!hasOutline(outline)) return `${names}: no outline.`;
   const edges = outline.edges === 'inner' ? 'inner edge' : outline.edges === 'both' ? 'both sides' : 'outer edge';
-  const sentence = `${names}: outline ${Number(outline.width.toFixed(2))} mm ${directionOf(group.depth)}, ${edges}`;
+  const units = getPreferences().units;
+  const sentence = `${names}: outline ${units === 'metric' ? Number(outline.width.toFixed(2)) : formatField(outline.width, units)} ${unitSuffix(units)} ${directionOf(group.depth)}, ${edges}`;
   return shape.length > 1 ? `${sentence} (one shape).` : `${sentence}.`;
 }
 
@@ -231,6 +242,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   // card names its cluster before the band appears (spec 0026's cluster indicator).
   const shape = context.shapeOf?.(group.id) ?? [group.name];
   const preset = context.outlinePreset?.() ?? null;
+  const units = getPreferences().units;
   const clusterTag = shape.length > 1
     ? `<p class="clusterTag">One shape with ${shape.slice(1).map(escapeHtml).join(', ')} — the outline runs around all ${shape.length}.</p>`
     : '';
@@ -247,7 +259,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     </div>
     <div class="row depthRow"><div class="depthControl"></div></div>
     <div class="row">
-      <label title="Clearance offset: positive loosens the fit">Clearance (mm) <input class="clearance" type="number" step="0.05"></label>
+      <label title="Clearance offset: positive loosens the fit">Clearance (${unitSuffix(units)}) <input class="clearance" type="number" step="${convertStep(0.05, units)}"></label>
       <label>Direction <select class="direction"><option value="outward">Outward</option><option value="inward">Inward</option></select></label>
     </div>
     <section class="underprint">
@@ -270,7 +282,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
       ${preset ? '<button class="outlineDefault" type="button" title="Apply the default outline from Settings to this group">Use default</button>' : ''}
     </div>
     ${clusterTag}<div class="row three outlineFields">
-      <label title="Millimetres into the band, measured from the cluster's edge">Width (mm) <input class="outlineWidth" type="number" min="0.01" step="0.05"></label>
+      <label title="Distance into the band, measured from the cluster's edge">Width (${unitSuffix(units)}) <input class="outlineWidth" type="number" min="${units === 'metric' ? '0.01' : '0.0004'}" step="${convertStep(0.05, units)}"></label>
       <label title="Which edges the band follows">Edges <select class="outlineEdges"><option value="outer">Outer only</option><option value="inner">Inner only</option><option value="both">Both sides</option></select></label>
       <label title="The band is its own colour body">Outline colour <input class="outlineColor" type="color"></label>
     </div>
@@ -333,7 +345,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     queuePreview();
   };
   const entry = createDepthEntry(
-    () => ({ display: depthDisplay(group), depth: group.depth, distanceText: String(group.depth) }),
+    () => ({ display: depthDisplay(group), depth: group.depth, distanceText: units === 'metric' ? String(group.depth) : formatField(group.depth, units) }),
     {
       onForm: (form) => { setDepthForm(group, form); context.renderGroups(); context.syncTransformInputs(); },
       onHeight: (height) => {
@@ -354,14 +366,15 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   entry.sync();
 
   const clearance = row.querySelector<HTMLInputElement>('.clearance')!;
-  clearance.value = String(group.clearance);
+  clearance.value = units === 'metric' ? String(group.clearance) : formatField(group.clearance, units);
   clearance.oninput = () => {
-    const value = Number(clearance.value);
-    if (!Number.isFinite(value)) return;
+    if (!clearance.value.trim()) return;
+    const value = toMillimetres(Number(clearance.value), units);
+    if (!Number.isFinite(value) || value === group.clearance) return;
     checkpoint(`clearance:${group.id}`);
     group.clearance = value;
     queuePreview();
-    status(`${group.name}: clearance ${value.toFixed(2)} mm.`);
+    status(`${group.name}: clearance ${formatField(value, units)} ${unitSuffix(units)}.`);
   };
 
   const direction = row.querySelector<HTMLSelectElement>('.direction')!;
@@ -454,7 +467,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
       () => ({
         display: { form: depthDisplay(group).form, height: bandHeights.get(layer) ?? depthDisplay(group).height },
         depth: layer.thickness,
-        distanceText: String(layer.thickness),
+        distanceText: units === 'metric' ? String(layer.thickness) : formatField(layer.thickness, units),
       }),
       {
         onForm: (form) => { setDepthForm(group, form); context.renderGroups(); context.syncTransformInputs(); },
@@ -507,7 +520,8 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     const outline = group.outline;
     row.classList.toggle('outlineOff', !hasOutline(outline));
     outlineOn.checked = hasOutline(outline);
-    outlineWidth.value = String(outline?.width ?? defaultOutline().width);
+    const width = outline?.width ?? defaultOutline().width;
+    outlineWidth.value = units === 'metric' ? String(width) : formatField(width, units);
     outlineEdges.value = outline?.edges ?? 'outer';
     outlineColor.value = outline?.color ?? defaultOutline().color;
     outlineMaterial.value = outline?.material ?? '';
@@ -530,7 +544,9 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   const setOutline = (next: Group['outline']) => {
     if (hasOutline(next) && context.outlineErases?.(group, next)) {
       const others = shape.length > 1 ? ` (one shape with ${shape.slice(1).join(', ')})` : '';
-      status(`${group.name}${others} is narrower than ${Number((2 * next.width).toFixed(2))} mm somewhere; a ${next.width} mm ${next.edges === 'both' ? 'both-sides' : 'inner'} outline would erase it. Not applied.`, 'error');
+      const threshold = units === 'metric' ? `${Number((2 * next.width).toFixed(2))} mm` : mm(2 * next.width);
+      const width = units === 'metric' ? `${next.width} mm` : mm(next.width);
+      status(`${group.name}${others} is narrower than ${threshold} somewhere; a ${width} ${next.edges === 'both' ? 'both-sides' : 'inner'} outline would erase it. Not applied.`, 'error');
       syncOutline();
       return;
     }
@@ -553,7 +569,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     if (current) setOutline({ ...current });
   });
   outlineWidth.oninput = () => {
-    const value = Number(outlineWidth.value);
+    const value = toMillimetres(Number(outlineWidth.value), units);
     // A cleared, non-numeric or non-positive width is not an outline; leave state
     // alone and let the box re-read from it, as every dimension field does.
     if (outlineWidth.value.trim() === '' || !Number.isFinite(value) || value <= 0) return;

@@ -19,6 +19,27 @@ const waitStatus = (text: string) =>
   harness.page.waitForFunction((needle) => document.getElementById('status')!.textContent!.includes(needle), text, { timeout: 60_000 });
 
 describe('text', () => {
+  it('keeps the small-text threshold in millimetres in an inch UI', async () => {
+    const { page } = harness;
+    await harness.upload('#model', 'box.stl', boxStl(40, 40, 10));
+    await waitStatus('Click a flat face to add it');
+    await page.mouse.click(900, 450);
+    await waitStatus('Added Face 1');
+    await page.locator('details.text summary').click();
+    await page.locator('#textValue').fill('Small');
+    await page.locator('#textSize').fill('2.9');
+    await page.selectOption('#units', 'imperial');
+    await page.locator('#addText').click();
+    await waitStatus('Text under 0.118 in tall');
+    await page.locator('details.text summary').click();
+    await page.selectOption('#units', 'metric');
+    await page.locator('#textSize').fill('3');
+    await page.selectOption('#units', 'imperial');
+    await page.locator('#addText').click();
+    await waitStatus('Added \"Small\"');
+    expect(await page.locator('#status').innerText()).not.toContain('Text under');
+  }, 240_000);
+
   it('adds typed text to the active face and keeps it through save and open', async () => {
     const { page } = harness;
     await harness.upload('#model', 'box.stl', boxStl(40, 40, 10));

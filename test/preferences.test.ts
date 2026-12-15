@@ -93,16 +93,28 @@ describe('preferences document', () => {
 
   it('serialises in canonical form: version first, no whitespace', () => {
     expect(serializePreferences({ ...DEFAULT_PREFERENCES, welcomeDismissed: true, units: 'imperial' }))
-      .toBe('{"version":1,"welcomeDismissed":true,"units":"imperial"}');
+      .toBe('{"version":1,"welcomeDismissed":true,"units":"imperial","sourceColor":"#aab5c4"}');
     // Both presets, when set, follow the fixed fields in a fixed order.
     expect(serializePreferences({
       ...DEFAULT_PREFERENCES, welcomeDismissed: true, units: 'metric',
       outlinePreset: { width: 0.4, color: '#000000', edges: 'outer' },
       underprintPreset: [{ thickness: 0.4, color: '#ffffff' }],
-    })).toBe('{"version":1,"welcomeDismissed":true,"units":"metric","outlinePreset":{"width":0.4,"color":"#000000","edges":"outer"},"underprintPreset":[{"thickness":0.4,"color":"#ffffff"}]}');
+    })).toBe('{"version":1,"welcomeDismissed":true,"units":"metric","sourceColor":"#aab5c4","outlinePreset":{"width":0.4,"color":"#000000","edges":"outer"},"underprintPreset":[{"thickness":0.4,"color":"#ffffff"}]}');
     // Round-trips without repair, so bytes written by the store read back clean.
     const text = serializePreferences(DEFAULT_PREFERENCES);
     expect(parsePreferences(text)).toEqual({ preferences: DEFAULT_PREFERENCES, repaired: false });
+  });
+});
+
+describe('model colour preference', () => {
+  it('normalises valid colours and repairs invalid fields independently', () => {
+    expect(parsePreferences('{"version":1,"sourceColor":"#1A2B3C"}').preferences.sourceColor).toBe('#1a2b3c');
+    expect(parsePreferences('{"version":1}').repaired).toBe(false);
+    for (const sourceColor of ['grey', '#abc', 42, null]) {
+      const result = parsePreferences(JSON.stringify({ version: 1, units: 'imperial', sourceColor }));
+      expect(result.repaired).toBe(true);
+      expect(result.preferences).toMatchObject({ sourceColor: '#aab5c4', units: 'imperial' });
+    }
   });
 });
 
@@ -233,7 +245,7 @@ describe('legacy welcomeDismissed migration', () => {
   it('an explicit false in the object wins over the legacy flag', () => {
     const storage = new FakeStorage();
     storage.setItem('welcomeDismissed', '1');
-    storage.setItem(PREFERENCES_KEY, '{"version":1,"welcomeDismissed":false,"units":"metric"}');
+    storage.setItem(PREFERENCES_KEY, '{"version":1,"welcomeDismissed":false,"units":"metric","sourceColor":"#aab5c4"}');
     expect(createPreferencesStore(storage).getPreferences().welcomeDismissed).toBe(false);
   });
 
@@ -319,8 +331,8 @@ describe('outline preset (spec 0026 AC12, store half)', () => {
   it('defaults to null on a fresh device, and a null preset writes no field', () => {
     const store = createPreferencesStore(new FakeStorage());
     expect(store.getPreferences().outlinePreset).toBeNull();
-    // The canonical bytes of a document with no preset are the pre-0026 bytes.
-    expect(serializePreferences(DEFAULT_PREFERENCES)).toBe('{"version":1,"welcomeDismissed":false,"units":"metric"}');
+    // An absent preset adds no outline field.
+    expect(serializePreferences(DEFAULT_PREFERENCES)).toBe('{"version":1,"welcomeDismissed":false,"units":"metric","sourceColor":"#aab5c4"}');
   });
 
   it('keeps width, colour, edges and material exactly, in one key', () => {
@@ -332,7 +344,7 @@ describe('outline preset (spec 0026 AC12, store half)', () => {
     // Clearing it goes back to the bytes of a document that never had one.
     const store = createPreferencesStore(storage);
     store.setPreference('outlinePreset', null);
-    expect(storage.getItem(PREFERENCES_KEY)).toBe('{"version":1,"welcomeDismissed":false,"units":"metric"}');
+    expect(storage.getItem(PREFERENCES_KEY)).toBe('{"version":1,"welcomeDismissed":false,"units":"metric","sourceColor":"#aab5c4"}');
   });
 
   it('a mistyped preset costs that field only', () => {

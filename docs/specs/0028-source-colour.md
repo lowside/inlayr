@@ -1,6 +1,6 @@
 # 0028 — Source model colour as a remembered preference
 
-**Status:** proposed · **Horizon:** P1.8 · **Owner need:** 2026-12-15 — the
+**Status:** implemented; owner BambuStudio check pending · **Horizon:** P1.8 · **Owner need:** 2026-12-15 — the
 model the artwork is inlaid into always exports as the same blue-grey,
 `#aab5c4`, whatever filament the part will print in. A knife scale printed in
 black opens in the slicer as grey, and the maker re-assigns it by hand on every

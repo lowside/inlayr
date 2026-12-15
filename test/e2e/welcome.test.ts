@@ -110,7 +110,7 @@ describe('welcome dialog', () => {
     await waitClosed('welcome');
     // One key, one versioned object, and only the dismissal field is set (spec 0022).
     expect(await harness.page.evaluate(() => ({ ...localStorage }))).toEqual({
-      'inlayr.preferences': '{"version":1,"welcomeDismissed":true,"units":"metric"}',
+      'inlayr.preferences': '{"version":1,"welcomeDismissed":true,"units":"metric","sourceColor":"#aab5c4"}',
     });
     await harness.page.reload();
     await harness.page.waitForSelector('#view canvas');
