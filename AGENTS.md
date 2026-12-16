@@ -12,6 +12,17 @@ conventions; do not repeat them here.
 - `make check` is the documented pre-commit gate.
 - Install the Playwright browser once with `npx playwright install chromium`.
 
+## PR checklist
+
+Every PR author must:
+
+- Identify the relevant roadmap item(s); update `docs/roadmap.md` when scope
+  or status changes, and mark shipped items done in the same PR.
+- Update affected specs, README, Help and other user-facing docs when behavior
+  or copy changes; keep ADRs and open questions consistent when decisions change.
+- If no docs or roadmap update is warranted, explain why in the PR body or
+  checklist.
+
 ## Scratch files
 
 - Put scratch files, probe scripts and debug tests under `test/tmp-*` or
