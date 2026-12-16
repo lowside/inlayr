@@ -16,6 +16,7 @@ export interface Preferences {
   version: 1;
   welcomeDismissed: boolean;
   units: UnitSystem;
+  sourceColor: string;
   depthForm: DepthForm;
   layerHeight: number;
   /**
@@ -32,12 +33,14 @@ export interface Preferences {
 }
 
 export const PREFERENCES_KEY = 'inlayr.preferences';
+export const DEFAULT_SOURCE_COLOR = '#aab5c4';
 
 /** Merge base for every read: a field costs itself, never the whole document. */
 export const DEFAULT_PREFERENCES: Preferences = Object.freeze({
   version: 1,
   welcomeDismissed: false,
   units: 'metric',
+  sourceColor: DEFAULT_SOURCE_COLOR,
   depthForm: 'distance',
   layerHeight: 0.2,
   outlinePreset: null,
@@ -94,6 +97,12 @@ export function parsePreferences(raw: string | null): { preferences: Preferences
   if (document.units === 'metric' || document.units === 'imperial') {
     preferences.units = document.units;
   } else if ('units' in document) {
+    repaired = true;
+  }
+
+  if (typeof document.sourceColor === 'string' && /^#[0-9a-f]{6}$/i.test(document.sourceColor)) {
+    preferences.sourceColor = document.sourceColor.toLowerCase();
+  } else if ('sourceColor' in document) {
     repaired = true;
   }
 
@@ -208,6 +217,7 @@ export function serializePreferences(preferences: Preferences): string {
     version: preferences.version,
     welcomeDismissed: preferences.welcomeDismissed,
     units: preferences.units,
+    sourceColor: preferences.sourceColor,
     ...(preferences.depthForm !== 'distance' ? { depthForm: preferences.depthForm } : {}),
     ...(preferences.layerHeight !== 0.2 ? { layerHeight: preferences.layerHeight } : {}),
     ...(preferences.outlinePreset ? { outlinePreset: copyOutline(preferences.outlinePreset) } : {}),

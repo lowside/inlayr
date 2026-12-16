@@ -1,6 +1,6 @@
 # 0023 — Millimetres or inches, chosen by a visible toggle
 
-**Status:** proposed (needs spec 0022) · **Horizon:** P1.6 · **Owner request:**
+**Status:** implemented · **Horizon:** P1.6 · **Owner request:**
 2026-12-14 — makers who read their calipers and their prints in inches convert
 every number by hand, and every number in the tool today is millimetres.
 

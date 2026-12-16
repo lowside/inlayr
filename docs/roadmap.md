@@ -72,8 +72,8 @@ Two rows, in this order: the second needs the first's single stored document.
 
 | # | Item | Spec | Why |
 |---|------|------|-----|
-| 22 | **Preferences object** — one versioned `localStorage` document behind one read/write API with change events, absorbing the `welcomeDismissed` flag · prerequisite of 23 | [0022](specs/0022-preferences-store.md) (proposed) | Each remembered setting otherwise adds its own key, its own read/write path and its own sentence in the privacy dialog |
-| 23 | **Units toggle** — millimetres or inches on every user-visible dimension, persisted; geometry, project files and exports stay in millimetres | [0023](specs/0023-unit-preference.md) (proposed) | Calipers and print notes arrive in inches, so every number is converted by hand before it is typed |
+| 22 | **Preferences object** — one versioned `localStorage` document behind one read/write API with change events, absorbing the `welcomeDismissed` flag · **done** | [0022](specs/0022-preferences-store.md) | Each remembered setting otherwise adds its own key, its own read/write path and its own sentence in the privacy dialog |
+| 23 | **Units toggle** — millimetres or inches on user-visible dimensions, persisted per device; geometry, project files and exports stay in millimetres · **done** | [0023](specs/0023-unit-preference.md) | Calipers and print notes arrive in inches, so every number is converted by hand before it is typed |
 
 ### P1.7 — print colour and depth control (owner request, 2026-12-14)
 
@@ -84,7 +84,7 @@ the third is the formulation every depth in the app is entered in.
 | # | Item | Spec | Why |
 |---|------|------|-----|
 | 0025 | **Underprint layers** — one or two base-colour layers past a group's extrusion depth, per group · **done** | [0025](specs/0025-underprint-layers.md) | Translucent inlays on a dark part show the part's colour through the insert, so clear red prints as maroon. The base has to be modelled and pocketed with the insert or the slicer has nowhere to put it |
-| 0026 | **Outline around the overall shape** — a solid border of a chosen width on the outer edge, the inner edge or both, running around the union silhouette of groups that touch or intersect, with holes outlined on their own perimeter | [0026](specs/0026-group-outline.md) | A keyline reads as a finished mark, and the border has to follow the shape the maker sees rather than one group at a time; today the only section modifier grows the fill as well |
+| 0026 | **Outline around the overall shape** — a solid border of a chosen width on the outer edge, the inner edge or both, running around the union silhouette of groups that touch or intersect, with holes outlined on their own perimeter · **done** | [0026](specs/0026-group-outline.md) | A keyline reads as a finished mark, and the border has to follow the shape the maker sees rather than one group at a time; today the only section modifier grows the fill as well |
 | 0027 | **Depth as layer height × count** — enter and read an extrusion as printer layers, per group with a device default, while millimetres stay the stored truth · **done** | [0027](specs/0027-extrusion-layer-form.md) | A slicer deposits whole layers, so a 1.25 mm floor becomes 5 or 6 by the printer's choice; the maker does that division by hand today, for every group |
 
 ### P1.8 — colour control (owner request, 2026-12-15)
@@ -96,7 +96,7 @@ when that lands.
 
 | # | Item | Spec | Why |
 |---|------|------|-----|
-| 0028 | **Model colour** — a Settings colour picker for the colour the model itself exports in, raw and pocketed, remembered on the device; today's blue-grey `#aab5c4` stays the default | [0028](specs/0028-source-colour.md) (proposed) | The part always opens in the slicer as grey whatever it prints in, so it is re-assigned by hand on every export; a slicer that matches colours to filaments needs the spool's real colour to find |
+| 0028 | **Model colour** — a Settings colour picker for the colour the model itself exports and previews in, remembered on the device; today's blue-grey `#aab5c4` stays the default · **done** (BambuStudio mapping awaits owner verification) | [0028](specs/0028-source-colour.md) | The part always opens in the slicer as grey whatever it prints in, so it is re-assigned by hand on every export; a slicer that matches colours to filaments needs the spool's real colour to find |
 | 0029 | **Group colour editing** — extend the existing per-group swatch: bulk apply over the selection, a palette of colours in use, pick from artwork (and from screen where supported), colour names, replace everywhere, and keep a chosen colour through move and merge. A group stays one colour | [0029](specs/0029-group-colour-editing.md) (proposed) | Underprint and outline tripled the swatches per group, and every one is set card by card; a move or merge also throws away a chosen colour |
 
 ### P2 — later

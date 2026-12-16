@@ -42,7 +42,8 @@ import { getPreferences, onPreferencesChange, setPreference } from './preference
 import { createDepthEntry } from './depth-entry';
 import { clearDepthForms, depthDisplay, setDepthForm } from './depth-display';
 import { snapToLayers } from '../core/depth-form';
-import { toDisplay, toMillimetres, unitSuffix } from '../core/units';
+import { convertStep, formatField, formatSummary, toMillimetres, unitSuffix } from '../core/units';
+import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
 import type { TransformHandles } from './viewport';
 import './style.css';
 
@@ -135,13 +136,14 @@ root.innerHTML = `
     <label>Model <span class="picker"><input id="model" type="file" accept=".stl,.3mf"><span class="loaded" id="modelLoaded"></span></span></label>
     <details id="howToUse">
       <summary>How to use</summary>
-      <p>Click a flat face to add it, then load artwork. Drag inside the artwork's bounding box to move it; drag the background outside the box to orbit. Squares scale, the centre dot moves and the ring rotates. Hold Shift to constrain movement or snap rotation to 15°; hold Alt on an edge square to stretch that axis alone. Arrow keys nudge (⇧ = 1 mm), R resets, the number keys 1–9 and 0 toggle groups by their card number, ⌘/Ctrl+Z undoes. Press and hold on overlapping artwork to choose which group you move. Every shortcut is listed in Help.</p>
+      <p>Click a flat face to add it, then load artwork. Drag inside the artwork's bounding box to move it; drag the background outside the box to orbit. Squares scale, the centre dot moves and the ring rotates. Hold Shift to constrain movement or snap rotation to 15°; hold Alt on an edge square to stretch that axis alone. Arrow keys nudge (<span id="howNudge">⇧ = 1 mm</span>), R resets, the number keys 1–9 and 0 toggle groups by their card number, ⌘/Ctrl+Z undoes. Press and hold on overlapping artwork to choose which group you move. Every shortcut is listed in Help.</p>
       <p class="hint">If you traced artwork with <strong>vectorizer.ai</strong>, disable its <em>Fill gaps</em> option before exporting. Fill gaps can produce overlapping regions between adjacent colour groups, which causes incorrect colour blending in the preview and wrong bodies on export.</p>
     </details>
     <div class="toolbar history">
       <button id="undo" type="button" title="Undo (⌘/Ctrl+Z)" disabled>Undo</button>
       <button id="redo" type="button" title="Redo (⌘/Ctrl+⇧+Z)" disabled>Redo</button>
     </div>
+    <label>Units <select id="units" aria-label="Units"><option value="metric">Millimetres (mm)</option><option value="imperial">Inches (in)</option></select></label>
     <details id="facesSection" class="sidebar-section">
       <summary>Faces <span id="facesCount" class="section-count"></span></summary>
       <div id="faces"></div>
@@ -158,8 +160,8 @@ root.innerHTML = `
       <label>Text for the active face <textarea id="textValue" rows="2" placeholder="Name or number" disabled></textarea></label>
       <div class="grid">
         <label class="wide">Font <select id="textFont" disabled></select></label>
-        <label>Size (mm)<input id="textSize" type="number" min="0.1" step="0.5" value="8" title="Cap height: the height of a capital H" disabled></label>
-        <label>Spacing (mm)<input id="textSpacing" type="number" step="0.1" value="0" title="Extra space between letters" disabled></label>
+        <label><span id="textSizeLabel">Size (mm)</span><input id="textSize" type="number" min="0.1" step="0.5" value="8" title="Cap height: the height of a capital H" disabled></label>
+        <label><span id="textSpacingLabel">Spacing (mm)</span><input id="textSpacing" type="number" step="0.1" value="0" title="Extra space between letters" disabled></label>
         <label>Align<select id="textAlign" disabled>
           <option value="left">Left</option>
           <option value="center" selected>Centre</option>
@@ -172,8 +174,8 @@ root.innerHTML = `
     <section id="transform" class="transform">
       <h2>Placement <span id="transformFor"></span></h2>
       <div class="grid">
-        <label>X (mm) <span class="scopeTag" id="xScope"></span><input id="x" type="number" step="0.1"></label>
-        <label>Y (mm) <span class="scopeTag" id="yScope"></span><input id="y" type="number" step="0.1"></label>
+        <label><span id="xLabel">X (mm)</span> <span class="scopeTag" id="xScope"></span><input id="x" type="number" step="0.1"></label>
+        <label><span id="yLabel">Y (mm)</span> <span class="scopeTag" id="yScope"></span><input id="y" type="number" step="0.1"></label>
         <label>Rotation (°) <span class="scopeTag" id="rotationScope"></span><input id="rotation" type="number" step="1"></label>
         <label>Scale X (%) <span class="scopeTag" id="scaleXScope"></span><input id="scaleX" type="number" min="0.1" step="1"></label>
         <label>Scale Y (%) <span class="scopeTag" id="scaleYScope"></span><input id="scaleY" type="number" min="0.1" step="1"></label>
@@ -199,6 +201,8 @@ root.innerHTML = `
     </details>
     <details id="settingsSection" class="sidebar-section">
       <summary>Settings</summary>
+      <label>Model colour <input id="sourceColor" type="color"></label>
+      <button id="resetSourceColor" type="button">Reset model colour</button>
       <label>Default depth form <select id="depthForm"><option value="distance">Distance</option><option value="printer-layers">Printer layers</option></select></label>
       <label><span id="layerHeightLabel">Default layer height (mm)</span><input id="layerHeight" type="number" min="0.001" step="0.01"></label>
       <fieldset class="outlinePreset">
@@ -206,7 +210,7 @@ root.innerHTML = `
         <p class="hint">These outline settings are a preset. Apply them to a chosen group with <strong>Use default</strong>.</p>
         <label class="toggle"><input id="presetOn" type="checkbox"> Default outline</label>
         <div class="grid presetFields">
-          <label title="Millimetres into the band, measured from the shape's edge">Width (mm) <input id="presetWidth" type="number" min="0.01" step="0.05"></label>
+          <label title="Distance into the band, measured from the shape's edge"><span id="presetWidthLabel">Width (mm)</span> <input id="presetWidth" type="number" min="0.01" step="0.05"></label>
           <label title="Which edges the band follows">Edges <select id="presetEdges"><option value="outer">Outer only</option><option value="inner">Inner only</option><option value="both">Both sides</option></select></label>
           <label>Outline colour <input id="presetColor" type="color"></label>
           <label>Outline material <input id="presetMaterial" type="text" placeholder="optional"></label>
@@ -255,7 +259,7 @@ root.innerHTML = `
         <li><strong>Load a model</strong> — click "Choose file" next to Model and pick an STL or 3MF, or click <em>Load example</em> to try a sample. <button type="button" class="example-btn-inline" id="helpExample">▶ Load example</button></li>
         <li><strong>Click a flat face</strong> on the 3D model to add it. Spin the view by dragging the background.</li>
         <li><strong>Load artwork</strong> — pick an SVG file for the active face, or type text in the Add text section.</li>
-        <li><strong>Place and size</strong> the artwork using the handles on screen, the arrow keys, or the X/Y/Rotation/Scale/Depth fields. Depth (mm) controls how deep the inlay cuts or how proud it stands: negative = inward pocket, positive = proud of surface.</li>
+        <li><strong>Place and size</strong> the artwork using the handles on screen, the arrow keys, or the X/Y/Rotation/Scale/Depth fields. Depth (<span class="helpUnit">mm</span>) controls how deep the inlay cuts or how proud it stands: negative = inward pocket, positive = proud of surface.</li>
         <li><strong>Generate bodies</strong>, then <strong>Export 3MF</strong>. Each colour group becomes a separate body in the file. After generating, the viewport shows the generated bodies; <strong>← Edit placement</strong> switches back to editing, and any edit returns to it automatically.</li>
       </ol>
     </section>
@@ -268,17 +272,17 @@ root.innerHTML = `
       <dl>
         <dt>Faces</dt><dd>A flat region of your model that you click to add. Each face holds its own artwork, groups, and placement.</dd>
         <dt>Colour groups</dt><dd>Regions from your SVG grouped by &lt;g&gt; elements (or by fill colour). Each group exports as one body with one colour.</dd>
-        <dt>Depth — inward / outward</dt><dd>Negative depth (e.g. −0.5 mm) carves a pocket into the part. Positive depth (e.g. +0.5 mm) stands the artwork proud of the surface. Zero excludes the group from export. The app knows the depth you type, not your slicer's layer height: set it in Settings and per group for variable layers. Printer layers are distinct from underprint base bands.</dd>
-        <dt>Clearance</dt><dd>An optional per-group offset in mm. Positive grows the insert for a looser fit; negative shrinks it for a tighter one.</dd>
-        <dt>Outline</dt><dd>A solid border of a width you choose, in face millimetres, around the <strong>whole shape</strong> a group belongs to: groups whose regions touch or overlap are one shape and get one border, so the seam between two adjacent colours stays a seam and never grows a second band. Groups in one shape must agree on width, colour, edges and depth, or the border is left out and the message says so. The width is millimetres and does not scale with the artwork.</dd>
-        <dt>One body per group</dt><dd>All objects inside a group are unioned into one body. Use separate groups for separate colours in the slicer.</dd>
+        <dt>Depth — inward / outward</dt><dd>Negative depth (e.g. −<span class="helpHalf">0.5</span> <span class="helpUnit">mm</span>) carves a pocket into the part. Positive depth (e.g. +<span class="helpHalf">0.5</span> <span class="helpUnit">mm</span>) stands the artwork proud of the surface. Zero excludes the group from export. The app knows the depth you type, not your slicer's layer height: set it in Settings and per group for variable layers. Printer layers are distinct from underprint base bands.</dd>
+        <dt>Clearance</dt><dd>An optional per-group offset in <span class="helpUnit">mm</span>. Positive grows the insert for a looser fit; negative shrinks it for a tighter one.</dd>
+        <dt>Outline</dt><dd>A solid border of a width you choose, in the chosen units, around the <strong>whole shape</strong> a group belongs to: groups whose regions touch or overlap are one shape and get one border, so the seam between two adjacent colours stays a seam and never grows a second band. Groups in one shape must agree on width, colour, edges and depth, or the border is left out and the message says so. The width does not scale with the artwork.</dd>
+        <dt>One body per group</dt><dd>All objects inside a group are unioned into one body. Use separate groups for separate colours in the slicer. The model uses the Settings colour, blue-grey by default; slicers can match colours to filament.</dd>
         <dt>Underprint</dt><dd>One or two base-colour layers stacked past a group's depth, so a translucent insert prints over white instead of the part's own material. Each layer is its own body with its own colour, and the pocket is cut to the whole stack — the group card states the total depth.</dd>
       </dl>
     </section>
     <section>
       <h3>Supported inputs</h3>
       <ul>
-        <li><strong>Models:</strong> STL (binary and ASCII), 3MF</li>
+        <li><strong>Models:</strong> STL (binary and ASCII, assumed millimetres), 3MF (uses the file's own unit)</li>
         <li><strong>Artwork:</strong> SVG (paths, shapes, nested groups). Text as SVG requires conversion to paths first, or use the built-in Add text section.</li>
         <li><strong>Fonts:</strong> Atkinson Hyperlegible Bold is bundled; you can also load a local <code>.ttf</code> or <code>.otf</code>.</li>
       </ul>
@@ -300,7 +304,7 @@ root.innerHTML = `
         <tbody>
           <tr><td>⌘/Ctrl+Z</td><td>Undo</td></tr>
           <tr><td>⌘/Ctrl+⇧+Z&nbsp;/ Ctrl+Y</td><td>Redo</td></tr>
-          <tr><td>Arrow keys</td><td>Nudge artwork 0.1 mm (hold ⇧ for 1 mm)</td></tr>
+          <tr><td>Arrow keys</td><td id="nudgeHelp">Nudge artwork 0.1 mm (hold ⇧ for 1 mm)</td></tr>
           <tr><td>R</td><td>Reset placement</td></tr>
           <tr><td>1 – 9, 0</td><td>Toggle group visibility by its card number: <kbd>1</kbd> is the first group, <kbd>2</kbd> the second, … <kbd>9</kbd> the ninth, <kbd>0</kbd> the tenth</td></tr>
           <tr><td>⌘/Ctrl+⇧+C</td><td>Copy face layout</td></tr>
@@ -334,7 +338,7 @@ root.innerHTML = `
       <dt>No cookies</dt>
       <dd>inlayr does not set cookies.</dd>
       <dt>Local storage</dt>
-      <dd>Your browser remembers if you dismiss the small-screen notice until you close this tab. It also remembers if you choose not to show Welcome again, your default outline, and your default underprint layers on this device when you save them. These settings persist across visits.</dd>
+      <dd>Your browser remembers if you dismiss the small-screen notice until you close this tab. It also remembers your units, model colour, depth settings, default outline and underprint layers when you change them, and if you choose not to show Welcome again. These settings persist across visits.</dd>
       <dt>Analytics</dt>
       <dd>When enabled, Cloudflare Web Analytics collects aggregate page-view counts without cookies and does not track individuals.</dd>
       <dt>Feedback CAPTCHA</dt>
@@ -1102,8 +1106,8 @@ function syncTransformInputs(): void {
   depthScope.textContent = scopeTag;
   // Tag every Placement field with which groups it will edit, matching the depth label.
   for (const id of ['xScope', 'yScope', 'rotationScope', 'scaleXScope', 'scaleYScope']) get(id).textContent = scopeTag;
-  get<HTMLInputElement>('x').value = placement.x.toFixed(2);
-  get<HTMLInputElement>('y').value = placement.y.toFixed(2);
+  get<HTMLInputElement>('x').value = formatField(placement.x, getPreferences().units);
+  get<HTMLInputElement>('y').value = formatField(placement.y, getPreferences().units);
   get<HTMLInputElement>('rotation').value = placement.rotation.toFixed(1);
   get<HTMLInputElement>('scaleX').value = (placement.scaleX * 100).toFixed(1);
   get<HTMLInputElement>('scaleY').value = (placement.scaleY * 100).toFixed(1);
@@ -1127,17 +1131,14 @@ function applyTransformInputs(field: string): void {
   const group = activeGroup();
   const placement = activePlacement();
   if (!group || !placement) return;
-  const x = numberField('x'), y = numberField('y'), rotation = numberField('rotation');
-  const scaleX = numberField('scaleX', { positive: true }), scaleY = numberField('scaleY', { positive: true });
-  const move = x !== null && y !== null && rotation !== null;
-  // A cleared or rejected box changes nothing, so it must not record an undo step
-  // either: typing a new depth starts by emptying the old one.
-  if (!move && scaleX === null && scaleY === null) return;
-  // One undo step per field edit: typing "12.5" is one change, not four.
+  const value = numberField(field, { positive: field === 'scaleX' || field === 'scaleY' });
+  if (value === null) return;
+  const next = field === 'x' || field === 'y' ? toMillimetres(value, getPreferences().units)
+    : field === 'scaleX' || field === 'scaleY' ? value / 100 : value;
+  const key = field as keyof Placement;
+  if (placement[key] === next) return;
   checkpoint(`field:${field}`);
-  if (move) Object.assign(placement, { x, y, rotation });
-  if (scaleX !== null) placement.scaleX = scaleX / 100;
-  if (scaleY !== null) placement.scaleY = scaleY / 100;
+  placement[key] = next;
   updateHandleSummary();
   renderGroups();
   queuePreview();
@@ -1146,7 +1147,7 @@ function applyTransformInputs(field: string): void {
 const placementDepthEntry = createDepthEntry(
   () => {
     const group = activeGroup();
-    return { display: group ? depthDisplay(group) : { form: 'distance', height: getPreferences().layerHeight }, depth: group?.depth ?? 0, distanceText: group?.depth.toFixed(2) ?? '' };
+    return { display: group ? depthDisplay(group) : { form: 'distance', height: getPreferences().layerHeight }, depth: group?.depth ?? 0, distanceText: group ? formatField(group.depth, getPreferences().units) : '' };
   },
   {
     onForm: (form) => {
@@ -1191,7 +1192,7 @@ function setPanelDepth(depth: number, discrete = false): void {
   checkpoint(discrete ? null : 'field:depth');
   for (const entry of targets) { entry.depth = depth; entry.direction = directionOf(depth); }
   status(withWarnings(targets.length > 1
-    ? `Depth ${depth.toFixed(2)} mm for ${targets.length} groups.`
+    ? `Depth ${formatField(depth, getPreferences().units)} ${unitSuffix(getPreferences().units)} for ${targets.length} groups.`
     : `${group.name}: ${depth === 0 ? 'excluded from export' : `${depthStatus(group, depth)}.`}`));
   refreshWallWarnings();
   updateHandleSummary();
@@ -1748,7 +1749,11 @@ function syncPresetEditor(): void {
   const preset = getPreferences().outlinePreset;
   const fallback = defaultOutline();
   get<HTMLInputElement>('presetOn').checked = preset !== null;
-  get<HTMLInputElement>('presetWidth').value = String(preset?.width ?? fallback.width);
+  const units = getPreferences().units;
+  const width = preset?.width ?? fallback.width;
+  get<HTMLInputElement>('presetWidth').value = units === 'metric' ? String(width) : formatField(width, units);
+  get<HTMLInputElement>('presetWidth').step = String(convertStep(0.05, units));
+  get('presetWidthLabel').textContent = `Width (${unitSuffix(units)})`;
   get<HTMLSelectElement>('presetEdges').value = preset?.edges ?? fallback.edges;
   get<HTMLInputElement>('presetColor').value = preset?.color ?? fallback.color;
   get<HTMLInputElement>('presetMaterial').value = preset?.material ?? '';
@@ -1758,13 +1763,13 @@ function syncPresetEditor(): void {
 }
 
 /** Writes the whole preset from the editor, so no field is ever half-set. */
-function writePresetFromEditor(): void {
-  const width = Number(get<HTMLInputElement>('presetWidth').value);
+function writePresetFromEditor(widthChanged: boolean): void {
+  const width = toMillimetres(Number(get<HTMLInputElement>('presetWidth').value), getPreferences().units);
   const current = getPreferences().outlinePreset ?? defaultOutline();
   const material = get<HTMLInputElement>('presetMaterial').value.trim();
   const next: Outline = {
     // A cleared or non-positive width keeps the stored one, as every dimension box does.
-    width: Number.isFinite(width) && width > 0 ? width : current.width,
+    width: widthChanged && Number.isFinite(width) && width > 0 ? width : current.width,
     color: get<HTMLInputElement>('presetColor').value,
     edges: get<HTMLSelectElement>('presetEdges').value as OutlineEdges,
   };
@@ -1775,12 +1780,12 @@ function writePresetFromEditor(): void {
 get<HTMLInputElement>('presetOn').addEventListener('change', (event) => {
   const on = (event.currentTarget as HTMLInputElement).checked;
   setPreference('outlinePreset', on ? defaultOutline() : null);
-  status(on ? 'Default outline saved: 0.4 mm, outer only. Use default in a group card applies it.' : 'Default outline cleared.');
+  status(on ? `Default outline saved: ${getPreferences().units === 'metric' ? '0.4' : formatField(0.4, getPreferences().units)} ${unitSuffix(getPreferences().units)}, outer only. Use default in a group card applies it.` : 'Default outline cleared.');
 });
 for (const id of ['presetWidth', 'presetEdges', 'presetColor', 'presetMaterial']) {
   get<HTMLElement>(id).addEventListener('change', () => {
     if (!getPreferences().outlinePreset) return;
-    writePresetFromEditor();
+    writePresetFromEditor(id === 'presetWidth');
   });
 }
 get<HTMLSelectElement>('depthForm').onchange = (event) => {
@@ -1796,12 +1801,71 @@ function syncDepthPreferences(): void {
   const preferences = getPreferences();
   get<HTMLSelectElement>('depthForm').value = preferences.depthForm;
   const input = get<HTMLInputElement>('layerHeight');
-  input.value = preferences.units === 'metric' ? String(preferences.layerHeight) : String(Number(toDisplay(preferences.layerHeight, preferences.units).toFixed(3)));
+  input.value = preferences.units === 'metric' ? String(preferences.layerHeight) : formatField(preferences.layerHeight, preferences.units);
   input.step = preferences.units === 'metric' ? '0.01' : '0.0004';
+  input.min = preferences.units === 'metric' ? '0.001' : '0.00004';
   get('layerHeightLabel').textContent = `Default layer height (${unitSuffix(preferences.units)})`;
 }
+let textSizeMm = 8;
+let textSpacingMm = 0;
+for (const id of ['textSize', 'textSpacing']) {
+  get<HTMLInputElement>(id).addEventListener('input', () => {
+    const value = numberField(id);
+    if (value === null) return;
+    if (id === 'textSize') textSizeMm = toMillimetres(value, getPreferences().units);
+    else textSpacingMm = toMillimetres(value, getPreferences().units);
+  });
+}
+let displayedUnits: 'metric' | 'imperial' = 'metric';
+function syncUnitControls(): void {
+  const units = getPreferences().units;
+  const changed = units !== displayedUnits;
+  if (changed) {
+    for (const id of ['textSize', 'textSpacing']) {
+      const input = get<HTMLInputElement>(id);
+      if (input.value !== '') input.value = formatField(id === 'textSize' ? textSizeMm : textSpacingMm, units);
+    }
+    displayedUnits = units;
+  }
+  get<HTMLSelectElement>('units').value = units;
+  for (const [id, name] of [['x', 'X'], ['y', 'Y'], ['textSize', 'Size'], ['textSpacing', 'Spacing']]) {
+    get(`${id}Label`).textContent = `${name} (${unitSuffix(units)})`;
+  }
+  for (const [id, step] of [['x', 0.1], ['y', 0.1], ['textSize', 0.5], ['textSpacing', 0.1]] as const) {
+    get<HTMLInputElement>(id).step = String(convertStep(step, units));
+  }
+  get('nudgeHelp').textContent = units === 'metric' ? 'Nudge artwork 0.1 mm (hold ⇧ for 1 mm)' : 'Nudge artwork 0.004 in (hold ⇧ for 0.039 in)';
+  get('howNudge').textContent = units === 'metric' ? '⇧ = 1 mm' : '⇧ = 0.039 in';
+  for (const node of document.querySelectorAll('.helpUnit')) node.textContent = unitSuffix(units);
+  for (const node of document.querySelectorAll('.helpHalf')) node.textContent = units === 'metric' ? '0.5' : formatField(0.5, units);
+  get<HTMLInputElement>('textSize').min = String(convertStep(0.1, units));
+  get<HTMLInputElement>('presetWidth').min = units === 'metric' ? '0.01' : '0.0004';
+  placementDepthEntry.sync(changed);
+}
+get<HTMLSelectElement>('units').onchange = (event) => {
+  const units = (event.currentTarget as HTMLSelectElement).value as 'metric' | 'imperial';
+  setPreference('units', units);
+  status(`Units: ${units === 'metric' ? 'millimetres' : 'inches'}. Dimensions now show ${units === 'metric' ? 'millimetres' : 'inches'}; projects and exports stay in millimetres.`);
+};
+get<HTMLInputElement>('sourceColor').oninput = (event) => viewport.setSourceColor((event.currentTarget as HTMLInputElement).value);
+get<HTMLInputElement>('sourceColor').onchange = (event) => {
+  const color = (event.currentTarget as HTMLInputElement).value;
+  setPreference('sourceColor', color);
+  status(`Model colour ${color} — exports and previews in this colour.`);
+};
+get<HTMLButtonElement>('resetSourceColor').onclick = () => {
+  setPreference('sourceColor', DEFAULT_SOURCE_COLOR);
+  status(`Model colour ${DEFAULT_SOURCE_COLOR} — exports and previews in this colour.`);
+};
 syncDepthPreferences();
+syncUnitControls();
 onPreferencesChange(() => {
+  syncUnitControls();
+  const color = getPreferences().sourceColor;
+  get<HTMLInputElement>('sourceColor').value = color;
+  get<HTMLButtonElement>('resetSourceColor').disabled = color === DEFAULT_SOURCE_COLOR;
+  viewport.setSourceColor(color);
+  refreshWallWarnings();
   syncDepthPreferences();
   syncPresetEditor();
   syncTransformInputs();
@@ -1810,6 +1874,8 @@ onPreferencesChange(() => {
   if (current()) renderGroups();
 });
 syncPresetEditor();
+get<HTMLInputElement>('sourceColor').value = getPreferences().sourceColor;
+get<HTMLButtonElement>('resetSourceColor').disabled = getPreferences().sourceColor === DEFAULT_SOURCE_COLOR;
 
 // The Help dialog's inline example link. The left panel has no example trigger:
 // the welcome dialog and Help are the two entry points.
@@ -1999,13 +2065,13 @@ get('addText').onclick = async () => {
     await bundledFont;
     const font = fonts.get(get<HTMLSelectElement>('textFont').value);
     if (!font) throw new Error('Choose a font first.');
-    const size = Number(get<HTMLInputElement>('textSize').value);
+    const size = get<HTMLInputElement>('textSize').value === '' ? NaN : textSizeMm;
     const before = snapshot(state);
     const { group, dropped } = addText(face, font, {
       text: get<HTMLTextAreaElement>('textValue').value,
       fontId: font.id,
       size,
-      spacing: Number(get<HTMLInputElement>('textSpacing').value || 0),
+      spacing: get<HTMLInputElement>('textSpacing').value === '' ? 0 : textSpacingMm,
       align: get<HTMLSelectElement>('textAlign').value as TextAlign,
     });
     // Recorded only once the text rendered, so a rejected one leaves no undo step.
@@ -2017,9 +2083,10 @@ get('addText').onclick = async () => {
     renderGroups();
     await kernelReady;
     queuePreview();
-    const small = size < SMALL_TEXT_MM ? ` Text under ${SMALL_TEXT_MM} mm tall may not print cleanly.` : '';
+    const units = getPreferences().units;
+    const small = size < SMALL_TEXT_MM ? ` Text under ${units === 'metric' ? SMALL_TEXT_MM : formatSummary(SMALL_TEXT_MM, units)} ${unitSuffix(units)} tall may not print cleanly.` : '';
     const lost = dropped.length ? ` Left out: ${dropped.join('; ')}.` : '';
-    status(`Added "${group.name}" to ${face.label}: ${group.objects.length} glyphs, ${size} mm cap height.${small}${lost}`);
+    status(`Added "${group.name}" to ${face.label}: ${group.objects.length} glyphs, ${units === 'metric' ? size : formatField(size, units)} ${unitSuffix(units)} cap height.${small}${lost}`);
     // One text per placement is the common case: fold the block so the next task
     // is visible without scrolling past the same form twice.
     (get('addText').closest('details') as HTMLDetailsElement).open = false;
@@ -2171,7 +2238,8 @@ window.addEventListener('keydown', (event) => {
   // Text fields keep their own native undo and typing.
   if (inField) return;
   if (event.metaKey || event.ctrlKey || event.altKey) return;
-  const step = event.shiftKey ? 1 : 0.1;
+  const units = getPreferences().units;
+  const step = toMillimetres(convertStep(event.shiftKey ? 1 : 0.1, units), units);
   const nudge: Record<string, [number, number]> = {
     ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step],
   };
@@ -2306,7 +2374,7 @@ get<HTMLInputElement>('rawExport').onchange = () => {
 };
 
 wireExportButtons(get('export3mf'), {
-  state: () => ({ source, result, generated, mode: exportMode, stem: downloadStem() }),
+  state: () => ({ source, result, generated, mode: exportMode, stem: downloadStem(), sourceColor: getPreferences().sourceColor }),
   status,
   statusError,
 });

@@ -9,8 +9,10 @@
  */
 
 import type { Group } from '../core/groups';
-import { layerText } from '../core/depth-form';
+import { countText } from '../core/depth-form';
 import { depthDisplay } from './depth-display';
+import { getPreferences } from './preferences-store';
+import { formatSummary, toDisplay, unitSuffix } from '../core/units';
 
 export interface PickerRow {
   group: Group;
@@ -105,8 +107,9 @@ export function createGroupPicker(host: HTMLElement): GroupPicker {
         const depth = document.createElement('span');
         depth.className = 'depth';
         const display = depthDisplay(group);
-        const formulation = display.form === 'printer-layers' && group.depth !== 0 ? ` (${layerText(group.depth, display.height)})` : '';
-        depth.textContent = `${group.depth.toFixed(1)} mm${formulation} ${group.direction}`;
+        const units = getPreferences().units;
+        const formulation = display.form === 'printer-layers' && group.depth !== 0 ? ` (${countText(group.depth, display.height)} × ${toDisplay(display.height, units)})` : '';
+        depth.textContent = `${formatSummary(group.depth, units)} ${unitSuffix(units)}${formulation} ${group.direction}`;
         row.append(swatch, name, depth);
         row.addEventListener('pointerenter', () => highlight(index));
         row.addEventListener('click', (event) => { event.stopPropagation(); choose(index); });

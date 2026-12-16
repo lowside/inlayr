@@ -1,6 +1,6 @@
 /**
  * The unit preference's presentation layer (spec 0023): pure conversion,
- * formatting and parsing, wired into nothing yet. Millimetres stay the only
+ * formatting and parsing. Millimetres stay the only
  * stored and exported unit; every function here is a function of its arguments.
  */
 
