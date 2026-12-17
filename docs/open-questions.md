@@ -91,10 +91,10 @@ Questions that block or shape a spec. Answered ones move into
    join touching bodies into one component; preserving imported body identities
    is a separate future enhancement. See ADR-0039 and spec
    [0032](specs/0032-object-scoped-inlay.md).
-22. **Is applying artwork to another face a copy or a link?** Unresolved.
-   Recommended: copy (0014's model), because a link raises which face owns an
-   edit and would need a format hop before the multi-artwork list needs one. See
-   spec [0033](specs/0033-apply-artwork-to-face.md).
+22. ~~**Is applying artwork to another face a copy or a link?**~~ **Answered:**
+   copy the artwork and layout; source and destination remain independently
+   editable. See ADR-0040 and spec
+   [0033](specs/0033-apply-artwork-to-face.md).
 23. **Is owning-body scoping the default for every face, with a per-face
    opt-out?** Unresolved. Recommended: yes, because spanning a gap is currently a
    legitimate (if accidental) output and the escape hatch keeps it available.

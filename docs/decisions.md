@@ -769,3 +769,18 @@ than requiring import to preserve a separate body model.
 future roadmap enhancement, not part of spec 0032's initial scope. STL import
 welds vertices by quantised position, so touching STL bodies can become one
 component and cannot then be distinguished by this derived identity.
+
+## ADR-0040 — Applying artwork and layout copies rather than links faces · accepted (spec 0033)
+
+Applying artwork and layout to another face creates a copy, not a linked
+instance. Source and destination remain independently editable: subsequent
+edits to either face do not change the other. The available mirror axes and
+how they are selected remain open question 26.
+
+*Reason:* the owner chose independent copies (`docs/open-questions.md` item
+22), consistent with spec 0014's copy model and without introducing shared
+edit ownership or a persisted link.
+
+*Cost of reversing:* linked instances would require a separate design for
+shared state, editing semantics and project persistence; this decision does
+not implement them.

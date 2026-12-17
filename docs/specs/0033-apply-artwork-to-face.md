@@ -2,6 +2,7 @@
 
 **Status:** proposed (documentation only, no implementation) · **Horizon:** P2.1 ·
 **Extends:** spec [0014](0014-copy-paste-mirror-layout.md) (implemented) ·
+**Decision:** ADR-0040 ·
 **Owner need:** the copy/paste work of 0014 copies *layout only*; making a matched
 knife-scale pair still requires re-importing and re-grouping the same SVG on the
 second face by hand. One action should carry the artwork *and* its placement.
@@ -29,10 +30,9 @@ face's work in one action per target face.
 - Copies the active face's artwork (`svgText`, `svgName`, `strokeMode`) **plus**
   its `FaceLayout` (0014's snapshot: `shared`, per-group `placement`, `depth`,
   `clearance`, `visible`, `fillRule`) onto a chosen face.
-- **Copy, not link**, following 0014's model (open question Q2 / item 22): a "link"
-  raises who owns an edit, and a linked instance needs a format this spec does not
-  want. If the owner later wants edit-once-update-everywhere, that is a third
-  spec that subsumes both; do not pre-build it.
+- **Copy, not link** (ADR-0040): source and destination remain independently
+  editable after applying. Later edits to either face do not change the other.
+  Linked instances would require a separate design; do not pre-build them.
 - **Zero new persisted fields:** mirrored faces are already representable by the
   signed `scaleX` at the current project version; mirror stays persisted
   implicitly, which matches 0014's stance.
@@ -80,11 +80,12 @@ face's work in one action per target face.
   groups, layout mirrored on X.`
 - **AC8** — With the same SVG on both faces, every pasted group name matches (no
   unmatched-group message in this flow).
+- **AC9** — After applying, edits to the source artwork or layout leave the
+  destination unchanged, and edits to the destination leave the source unchanged.
 
 ## Open questions
 
-1. **Q2 — copy or link?** Recommended copy (0014's model). Open-questions item 22.
-2. **Q6 — which mirror axis, and is it chosen per pair?** Recommended: expose both
+1. **Q6 — which mirror axis, and is it chosen per pair?** Recommended: expose both
    X and Y, chosen explicitly; no auto-detection. Open-questions item 26.
 
 ## Non-goals
