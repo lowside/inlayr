@@ -270,6 +270,31 @@ The policy is:
 - API responses additionally send `Cache-Control: no-store` and a closed
   `default-src 'none'` policy.
 
+## Crawlers: robots.txt and sitemap.xml
+
+Two static files ship from `public/` and need no routing or Worker change —
+the asset router serves them at the root with content types from the file
+extension:
+
+- `/robots.txt` (`public/robots.txt`) — RFC 9309 crawl policy: a neutral
+  `User-agent: *` group with `Content-Signal: ai-train=no, search=yes,
+  ai-input=no` (contentsignals.org: search only, no AI input or training),
+  `Allow: /` and `Disallow: /api/` (longest match wins, so the JSON API stays
+  out of indexes while every document is crawlable), plus the owner's AI
+  policy (open question 20): search crawlers `OAI-SearchBot` and
+  `Claude-SearchBot` mirror the `*` group, training crawlers `GPTBot`,
+  `ClaudeBot` and `Google-Extended` are `Disallow: /`.
+- `/sitemap.xml` (`public/sitemap.xml`) — Sitemaps 0.9 `urlset` with the
+  canonical app URL; the app is a single page, so that is its only entry
+  today. `robots.txt` gains its `Sitemap:` line only when a second URL joins,
+  and the pair carries mirror comments so the two edits happen together.
+
+Before these files existed, both paths fell through
+`not_found_handling: "single-page-application"` and answered `index.html` as
+`200 text/html` — wrong content type for both protocols. Changes to either
+file are pinned by `test/served-files.test.ts` (directives, `<loc>` list, and
+the robots/sitemap agreement check).
+
 ## Routing
 
 `wrangler.jsonc` sets:
@@ -277,12 +302,17 @@ The policy is:
 - `assets.directory: "dist"` — the bundle the build command writes.
 - `assets.not_found_handling: "single-page-application"` — unmatched navigation
   requests get `index.html` with a `200`.
-- `assets.run_worker_first: ["/api", "/api/*"]` — only API routes invoke the
-  Worker script first. The bare `/api` is listed separately because, unlike a
-  Pages `_routes.json`, `"/api/*"` does not match `/api` itself; without it
-  `/api` would fall through to the SPA fallback. Everything else is served by
-  the asset router, which keeps asset requests free and unlimited
+- `assets.run_worker_first: ["/api", "/api/*", "/"]` — API routes and the
+  document invoke the Worker script first. The bare `/api` is listed separately
+  because, unlike a Pages `_routes.json`, `"/api/*"` does not match `/api`
+  itself; without it `/api` would fall through to the SPA fallback. `/` runs
+  the Worker so it can negotiate `text/markdown` for agents (spec 0031) while
+  browser requests pass through to the asset unchanged; everything else is
+  served by the asset router, which keeps asset requests free and unlimited
   ([pricing](https://developers.cloudflare.com/workers/platform/pricing/)).
+  Keep this list narrow: Worker-routed requests are billed as Worker
+  invocations, and on the free plan exhausted Worker quota surfaces as 429s
+  on the routed paths instead of an asset fallback.
 
 ## Third-party license notices
 

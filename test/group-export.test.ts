@@ -66,6 +66,23 @@ describe('group export and preview', () => {
     expect(restored.map((body) => body.color)).toEqual(['#ffffff', '#ff0000', '#00ff00']);
   });
 
+  it('lists a group’s insert, then its base layers, before the next group (spec 0025 AC9)', () => {
+    const [first, second] = imported();
+    first.depth = -1;
+    first.name = 'A';
+    second.name = 'B';
+    first.underprint = [
+      { thickness: 0.4, color: '#ffffff' },
+      { thickness: 0.4, color: '#e8e8e8' },
+    ];
+    const flat = flattenGroups([first, second]);
+    expect(flat.map((entry) => [entry.name, entry.layer, entry.color])).toEqual([
+      ['A', 0, '#ff0000'], ['A', 1, '#ffffff'], ['A', 2, '#e8e8e8'], ['B', 0, '#00ff00'],
+    ]);
+    // Nearest the insert first: each band's offset is the one above it, plus its length.
+    expect(flat.slice(0, 3).map((entry) => entry.offset)).toEqual([0, 1, 1.4]);
+  });
+
   it('leaves hidden and zero-depth groups out of the exported body list', () => {
     const [first, second] = imported();
     second.visible = false;

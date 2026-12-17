@@ -1,7 +1,9 @@
 import createManifold from 'manifold-3d';
 import manifoldWasmUrl from 'manifold-3d/manifold.wasm?url';
-import type { CrossSection, Manifold as Solid, ManifoldToplevel, Mat4, Vec2 } from 'manifold-3d';
+import type { CrossSection, Manifold as Solid, ManifoldToplevel, Mat4, Rect, Vec2 } from 'manifold-3d';
 import type { MeshData } from './mesh';
+import { hasOutline } from './groups';
+import type { ExportGroup, Group, Outline } from './groups';
 
 export type Vec3 = [number, number, number];
 export interface Frame { origin: Vec3; u: Vec3; v: Vec3; normal: Vec3 }
@@ -14,12 +16,26 @@ export interface Artwork {
   direction: 'inward' | 'outward';
   depth: number;
   /**
+   * A section that needs no fill-rule interpretation and no clearance: oriented
+   * polygons (positives are solid, negatives are holes), already offset. The
+   * outline planner hands one to a cluster member it trimmed and to every band,
+   * so the two cannot disagree about the shared edge.
+   */
+  prepared?: Vec2[][];
+  /**
    * Clearance offset (mm) applied to the 2D section before extrusion.
    * Positive = loose (insert grows); negative = tight (insert shrinks).
    * Default 0 — zero is never passed to CrossSection.offset so the mesh
    * is byte-identical to the pre-clearance pipeline.
    */
   clearance?: number;
+  /**
+   * How far past the face plane this body starts, in millimetres (spec 0025).
+   * 0 for an insert; an underprint layer starts where the band above it ends, so
+   * two bands abut on a shared plane instead of overlapping. Default 0, and zero
+   * is byte-identical to an artwork built before bands existed.
+   */
+  offset?: number;
 }
 
 const kernel = createManifold(typeof window === 'undefined' ? undefined : { locateFile: () => manifoldWasmUrl }).then((module) => { module.setup(); return module; });
@@ -29,6 +45,9 @@ let kernelModule: ManifoldToplevel | null = null;
 
 /** Resolves once the boolean kernel is loaded, for synchronous preview frames. */
 export const kernelReady = kernel.then((module) => { kernelModule = module; });
+
+/** True once the boolean kernel is loaded, so a caller can skip geometry work. */
+export const kernelModuleReady = (): boolean => kernelModule !== null;
 
 /** Counts boundary edges and all edges that have invalid triangle incidence. */
 export function edgeCounts(mesh: MeshData): { free: number; nonManifold: number } {
@@ -61,24 +80,53 @@ function depthMagnitude(art: Artwork): number {
   return depth;
 }
 
-/** Frame-to-world matrix for a prism of `depth` millimetres with the given direction. */
-function placeMatrix(frame: Frame, depth: number, direction: 'inward' | 'outward'): { matrix: Mat4; height: number } {
+/**
+ * Frame-to-world matrix for a prism of `depth` millimetres at `offset` past the
+ * face plane, with the given direction.
+ *
+ * At `offset: 0` an epsilon reaches a hair past the end that faces away from the
+ * material, which keeps the prism from sharing a plane with the face exactly.
+ * That epsilon is only safe for a band that starts at the face: a stacked band
+ * has material on both sides, so it is extruded to its own length and abuts the
+ * band above it on a shared plane, with no overlap for a slicer to double-count.
+ */
+function placeMatrix(
+  frame: Frame, depth: number, direction: 'inward' | 'outward', offset = 0,
+): { matrix: Mat4; height: number } {
   const epsilon = Math.max(1e-5, depth * 1e-6);
   const [u, v, n, o] = [frame.u, frame.v, frame.normal, frame.origin];
-  const originOffset = direction === 'outward' ? -epsilon : -depth;
+  const stacked = offset !== 0;
+  const originOffset = stacked
+    ? (direction === 'outward' ? offset : -(offset + depth))
+    : (direction === 'outward' ? -epsilon : -depth);
   const matrix: Mat4 = [u[0],u[1],u[2],0, v[0],v[1],v[2],0, n[0],n[1],n[2],0, o[0]+n[0]*originOffset,o[1]+n[1]*originOffset,o[2]+n[2]*originOffset,1];
-  return { matrix, height: depth + epsilon };
+  return { matrix, height: depth + (stacked ? 0 : epsilon) };
 }
 
 function sectionOf(m: ManifoldToplevel, art: Artwork) {
+  // A prepared section is final: oriented polygons, so re-reading them by a fill
+  // rule would turn a hole's island into nothing (an even-odd depth of two).
+  if (art.prepared) return new m.CrossSection(art.prepared);
   const sections = (art.regions ?? [art.contours]).map(contours => art.fillRule === 'evenodd' ? m.CrossSection.evenOdd(contours) : m.CrossSection.nonZero(contours));
   const section = m.CrossSection.union(sections);
   sections.forEach(value => value.delete());
   return section;
 }
 
-function extrudeSection(section: CrossSection, frame: Frame, depth: number, direction: 'inward' | 'outward'): Solid {
-  const { matrix, height } = placeMatrix(frame, depth, direction);
+/**
+ * Clearance to apply on top of an artwork's section, in millimetres.
+ *
+ * A prepared section (an outline plan's trim or band) already carries its
+ * clearance, so applying it again would move one body's edge off the other's.
+ */
+function clearanceOf(art: Artwork): number {
+  return art.prepared ? 0 : art.clearance ?? 0;
+}
+
+function extrudeSection(
+  section: CrossSection, frame: Frame, depth: number, direction: 'inward' | 'outward', offset = 0,
+): Solid {
+  const { matrix, height } = placeMatrix(frame, depth, direction, offset);
   // `transform` returns a new solid and leaves the extrusion alive; free it or the
   // wasm heap grows on every exact preview re-clip.
   const raw = section.extrude(height);
@@ -136,7 +184,7 @@ export function draftArtwork(m: ManifoldToplevel, frame: Frame, art: Artwork): P
   const depth = depthMagnitude(art);
   const section = sectionOf(m, art);
   if (section.isEmpty()) { section.delete(); return null; }
-  const solid = extrudeSection(section, frame, depth, art.direction);
+  const solid = extrudeSection(section, frame, depth, art.direction, art.offset ?? 0);
   const mesh = toMesh(solid.getMesh());
   solid.delete();
   return { mesh, outside: { vertProperties: new Float32Array(0), triVerts: new Uint32Array(0) } };
@@ -199,7 +247,7 @@ export function previewArtwork(
     let inside = section.intersect(support);
     let outside = section.subtract(support);
     section.delete();
-    const delta = art.clearance ?? 0;
+    const delta = clearanceOf(art);
     if (delta !== 0) {
       const insideOff = inside.offset(delta, 'Round', 2.0, 16);
       inside.delete();
@@ -212,8 +260,8 @@ export function previewArtwork(
       outside.delete();
       outside = outsideOff;
     }
-    const insideSolid = extrudeSection(inside, frame, depth, art.direction);
-    const outsideSolid = extrudeSection(outside, frame, depth, art.direction);
+    const insideSolid = extrudeSection(inside, frame, depth, art.direction, art.offset ?? 0);
+    const outsideSolid = extrudeSection(outside, frame, depth, art.direction, art.offset ?? 0);
     const mesh = toMesh(insideSolid.getMesh());
     const discarded = toMesh(outsideSolid.getMesh());
     insideSolid.delete(); outsideSolid.delete();
@@ -234,7 +282,7 @@ export function previewArtwork(
     // boundary in 3D, correctly covering curved/tapered regions. The "lost" part is
     // whatever portion of the full prism lies outside the material.
     let full = section;
-    const delta = art.clearance ?? 0;
+    const delta = clearanceOf(art);
     if (delta !== 0) {
       const offsetted = full.offset(delta, 'Round', 2.0, 16);
       full.delete();
@@ -244,7 +292,7 @@ export function previewArtwork(
       }
       full = offsetted;
     }
-    const prism = extrudeSection(full, frame, depth, 'inward');
+    const prism = extrudeSection(full, frame, depth, 'inward', art.offset ?? 0);
     const kept = prism.intersect(solid);
     const lost = prism.subtract(solid);
     prism.delete();
@@ -259,7 +307,7 @@ export function previewArtwork(
   let inside = section.intersect(support);
   let outside = section.subtract(support);
   section.delete();
-  const delta = art.clearance ?? 0;
+  const delta = clearanceOf(art);
   if (delta !== 0) {
     const insideOff = inside.offset(delta, 'Round', 2.0, 16);
     inside.delete();
@@ -272,8 +320,8 @@ export function previewArtwork(
     outside.delete();
     outside = outsideOff;
   }
-  const insideSolid = extrudeSection(inside, frame, depth, 'outward');
-  const outsideSolid = extrudeSection(outside, frame, depth, 'outward');
+  const insideSolid = extrudeSection(inside, frame, depth, 'outward', art.offset ?? 0);
+  const outsideSolid = extrudeSection(outside, frame, depth, 'outward', art.offset ?? 0);
   const kept = insideSolid.subtract(solid);
   const lost = outsideSolid.subtract(solid);
   insideSolid.delete(); outsideSolid.delete();
@@ -364,7 +412,7 @@ export async function clipArtwork(source: MeshData, frame: Frame, faceContours: 
       supported = rawSection.intersect(supportSection(m, faceContours));
       rawSection.delete();
     }
-    const delta = art.clearance ?? 0;
+    const delta = clearanceOf(art);
     if (delta !== 0) {
       const offsetted = supported.offset(delta, 'Round', 2.0, 16);
       supported.delete();
@@ -374,7 +422,7 @@ export async function clipArtwork(source: MeshData, frame: Frame, faceContours: 
       }
       supported = offsetted;
     }
-    const { matrix, height } = placeMatrix(frame, depth, art.direction);
+    const { matrix, height } = placeMatrix(frame, depth, art.direction, art.offset ?? 0);
     const rawPrism = supported.extrude(height);
     const prism = rawPrism.transform(matrix);
     rawPrism.delete();
@@ -391,6 +439,302 @@ export async function clipArtwork(source: MeshData, frame: Frame, faceContours: 
     shape?.delete(); solid.delete();
   }
 }
+/** Result of planning the outline bands of one face's exported groups (spec 0026). */
+export interface OutlinePlan {
+  /** Every exported body in group order, each cluster band right after its first member. */
+  bodies: ExportGroup[];
+  /** Problems an outline could not honour, naming the groups; generate reports them. */
+  notes: string[];
+  /**
+   * The face's clusters of inserts, in group order; empty when no group asks for
+   * an outline, since then nothing needs the touch test.
+   */
+  clusters: ExportGroup[][];
+}
+
+/**
+ * Tolerance, in face-plane millimetres, for calling two group sections "touching".
+ *
+ * `1e-4` is a tenth of a micron: two regions drawn to share an edge — the common
+ * case for a two-colour mark — count as touching even after placement rounding,
+ * while any gap a maker can see stays two shapes with two bands (spec 0026).
+ */
+const TOUCH_TOLERANCE = 1e-4;
+
+/** The group's section with its clearance applied — the edge a band is measured from. */
+function sectionWithClearance(m: ManifoldToplevel, art: ExportGroup): CrossSection {
+  const section = sectionOf(m, art);
+  const delta = clearanceOf(art);
+  if (delta === 0) return section;
+  const offset = section.offset(delta, 'Round', 2.0, 16);
+  section.delete();
+  if (offset.isEmpty()) {
+    offset.delete();
+    throw new Error(`${art.name}: clearance ${delta} mm causes a degenerate or self-intersecting body — reduce the magnitude`);
+  }
+  return offset;
+}
+
+/** True when the two sections share area once one is grown by the touch tolerance. */
+function sectionsTouch(a: CrossSection, b: CrossSection): boolean {
+  const grown = a.offset(TOUCH_TOLERANCE, 'Round', 2.0, 16);
+  const shared = grown.intersect(b);
+  grown.delete();
+  const touching = !shared.isEmpty();
+  shared.delete();
+  return touching;
+}
+
+/** True when two section boxes cannot come within the touch tolerance of each other. */
+function boundsApart(a: Rect, b: Rect): boolean {
+  const values = [a.min[0], a.min[1], a.max[0], a.max[1], b.min[0], b.min[1], b.max[0], b.max[1]];
+  if (!values.every((value) => Number.isFinite(value))) return true;
+  return a.max[0] + TOUCH_TOLERANCE < b.min[0] || b.max[0] + TOUCH_TOLERANCE < a.min[0]
+    || a.max[1] + TOUCH_TOLERANCE < b.min[1] || b.max[1] + TOUCH_TOLERANCE < a.min[1];
+}
+
+/**
+ * The face's clusters: the transitive closure of "sections touch or intersect"
+ * over its exported groups. A group that touches nobody is a cluster of one.
+ *
+ * Nothing but geometry joins a cluster — not a shared colour, not a bounding-box
+ * overlap, not row order — because the outline follows what the print shows.
+ */
+export function outlineClusters(flat: ExportGroup[]): ExportGroup[][] {
+  if (flat.length < 2) return flat.length ? [flat] : [];
+  const m = manifoldKernel();
+  const sections = flat.map((art) => sectionWithClearance(m, art));
+  try {
+    const parent = flat.map((_, index) => index);
+    const find = (index: number): number => {
+      let root = index;
+      while (parent[root] !== root) root = parent[root]!;
+      let walk = index;
+      while (parent[walk] !== root) { const next = parent[walk]!; parent[walk] = root; walk = next; }
+      return root;
+    };
+    const boxes = sections.map((section) => section.bounds());
+    for (let i = 0; i < flat.length; i++) {
+      for (let j = i + 1; j < flat.length; j++) {
+        if (find(i) === find(j) || boundsApart(boxes[i]!, boxes[j]!)) continue;
+        if (sectionsTouch(sections[i]!, sections[j]!)) parent[find(j)] = find(i);
+      }
+    }
+    const clusters = new Map<number, ExportGroup[]>();
+    for (const [index, art] of flat.entries()) {
+      const root = find(index);
+      const list = clusters.get(root);
+      if (list) list.push(art); else clusters.set(root, [art]);
+    }
+    return [...clusters.values()];
+  } finally {
+    for (const section of sections) section.delete();
+  }
+}
+
+/** The artwork with a final section: oriented polygons, no fill rule, no clearance. */
+function finalized(art: ExportGroup, section: CrossSection): ExportGroup {
+  return withSection(art, section.toPolygons());
+}
+
+function withSection(art: ExportGroup, polygons: Vec2[][]): ExportGroup {
+  return {
+    ...art, prepared: polygons, contours: polygons, regions: [polygons],
+    fillRule: 'nonzero', clearance: 0,
+  };
+}
+
+/**
+ * The refusal a cluster earns when its members' outline settings disagree, or
+ * null when they match. The band is one body with one colour, one edge choice and
+ * one width, so a cluster cannot take one member's numbers and stay honest.
+ */
+function outlineConflict(cluster: ExportGroup[]): string | null {
+  const first = cluster[0]!;
+  const outline = first.group.outline!;
+  const rest = cluster.slice(1);
+  const missing = rest.filter((art) => !hasOutline(art.group.outline));
+  if (missing.length) {
+    const names = missing.map((art) => art.name).join(' and ');
+    return `${first.name} has a ${outline.width} mm outline but ${names} has none; both are one shape, so the outlines must match`;
+  }
+  const byWidth = rest.find((art) => art.group.outline!.width !== outline.width);
+  if (byWidth) return `${first.name} has a ${outline.width} mm outline but ${byWidth.name} has ${byWidth.group.outline!.width} mm; both are one shape, so the outlines must match`;
+  const byColor = rest.find((art) => art.group.outline!.color !== outline.color);
+  if (byColor) return `${first.name} has outline colour ${outline.color} but ${byColor.name} has ${byColor.group.outline!.color}; both are one shape, so the outlines must match`;
+  const byEdges = rest.find((art) => art.group.outline!.edges !== outline.edges);
+  if (byEdges) return `${first.name} has ${outline.edges} edges but ${byEdges.name} has ${byEdges.group.outline!.edges}; both are one shape, so the outlines must match`;
+  const byMaterial = rest.find((art) => (art.group.outline!.material ?? '') !== (outline.material ?? ''));
+  if (byMaterial) {
+    const firstMaterial = outline.material ?? 'none';
+    const other = byMaterial.group.outline!.material ?? 'none';
+    return `${first.name} has outline material ${firstMaterial} but ${byMaterial.name} has ${other}; both are one shape, so the outlines must match`;
+  }
+  return null;
+}
+
+/**
+ * Gives every cluster of touching or intersecting groups **one** outline band
+ * around the union silhouette (spec 0026).
+ *
+ * A cluster is the transitive set of a face's exported groups whose sections
+ * touch or intersect; a group that touches nothing is a cluster of one, so the
+ * isolated case needs no separate rule. The band's values come from the groups
+ * in the cluster that ask for one, and they must **agree** — on width, colour,
+ * edges and material among themselves, and on depth sign and magnitude across the
+ * whole cluster, because one band body has one colour and one depth. Disagreement
+ * is refused by name and the cluster exports exactly what it would without an
+ * outline: a band that silently took one group's numbers would be a wrong part.
+ *
+ * `outer` grows the union `U` and leaves every body byte-identical; `inner` cuts
+ * the band out of `U`'s rim and trims every member by it; `both` does one of each,
+ * `width` on each side. The band lies only on `U`'s boundary, so the interior seam
+ * between two clustered groups never gets a band, and holes keep their rims.
+ *
+ * Costs one offset per candidate pair, skipped by bounding box, and two offsets
+ * per cluster. With no outline anywhere it returns the input untouched and does
+ * no kernel work at all.
+ */
+export function planOutlines(flat: ExportGroup[]): OutlinePlan {
+  const notes: string[] = [];
+  // Clusters are found from the inserts alone: an underprint layer has its
+  // group's exact footprint (ADR-0026), so it can neither join nor split a shape.
+  const inserts = flat.filter((art) => art.layer === 0 && !art.outlineBand);
+  if (!inserts.some((art) => hasOutline(art.group.outline))) {
+    return { bodies: flat, notes, clusters: [] };
+  }
+  const clusters = outlineClusters(inserts);
+  const m = manifoldKernel();
+  // Per group: the narrowed section its insert and layers are built from, and
+  // the band to emit after its last body.
+  const narrowed = new Map<Group, Vec2[][]>();
+  const bandAfter = new Map<Group, ExportGroup>();
+  for (const cluster of clusters) {
+    const owned: CrossSection[] = [];
+    try {
+      const bandArt = planCluster(m, cluster, notes, owned);
+      if (!bandArt) continue;
+      // The band is named after the cluster's earliest group, so a single-group
+      // cluster still reads `Face 1: A outline` and repeats stay suffixable.
+      bandAfter.set(cluster[0]!.group, bandArt);
+      for (const [index, section] of owned.entries()) narrowed.set(cluster[index]!.group, section.toPolygons());
+    } finally {
+      for (const section of owned) section.delete();
+    }
+  }
+  const bodies: ExportGroup[] = [];
+  for (const [index, art] of flat.entries()) {
+    const polygons = narrowed.get(art.group);
+    bodies.push(polygons ? withSection(art, polygons) : art);
+    const band = bandAfter.get(art.group);
+    if (band && flat[index + 1]?.group !== art.group) bodies.push(band);
+  }
+  return { bodies, notes, clusters };
+}
+
+/**
+ * Whether `outline` on the group would erase its shape or one of its members:
+ * the input-time half of spec 0026's "width at or above the half-width" rule.
+ *
+ * Probes the group's current cluster as if every member already agreed on this
+ * outline and depth, so a mid-edit disagreement does not hide the answer. The
+ * limit is the *cluster's* thinnest limb, which is why a neighbour's neck can
+ * refuse a width this group alone would take. `outer` never erases anything.
+ */
+export function outlineErases(flat: ExportGroup[], groupId: string, outline: Outline): boolean {
+  if (outline.edges === 'outer' || !hasOutline(outline)) return false;
+  const inserts = flat.filter((art) => art.layer === 0 && !art.outlineBand);
+  const cluster = outlineClusters(inserts).find((members) => members.some((art) => art.group.id === groupId));
+  if (!cluster) return false;
+  const depth = cluster[0]!.group.depth;
+  const probe = cluster.map((art) => ({ ...art, group: { ...art.group, outline, depth } }));
+  const notes: string[] = [];
+  const owned: CrossSection[] = [];
+  try {
+    return planCluster(manifoldKernel(), probe, notes, owned) === null;
+  } finally {
+    for (const section of owned) section.delete();
+  }
+}
+
+/**
+ * Plans one cluster: its band artwork, or null when the cluster exports no band.
+ *
+ * Fills `owned` with the narrowed sections the members' bodies are built from, in
+ * cluster order, when the band is `inner`/`both`; leaves it empty for `outer`, whose
+ * bodies are byte-identical to the no-outline path. Every section the call created
+ * is either handed to `owned` or deleted here.
+ */
+function planCluster(m: ManifoldToplevel, cluster: ExportGroup[], notes: string[], owned: CrossSection[]): ExportGroup | null {
+  const outlined = cluster.filter((art) => hasOutline(art.group.outline));
+  if (!outlined.length) return null;
+  // One band body has one depth, one colour and one width, so the whole cluster
+  // must agree; a disagreement is refused rather than resolved in one group's
+  // favour, because a band that quietly took one group's numbers is a wrong part.
+  const depth = cluster[0]!.group.depth;
+  const depthOther = cluster.find((art) => art.group.depth !== depth);
+  if (depthOther) {
+    notes.push(`${cluster[0]!.name} is ${depth} mm deep but ${depthOther.name} is ${depthOther.group.depth} mm; both are one shape, so the outline needs one depth`);
+    return null;
+  }
+  const conflict = outlineConflict(cluster);
+  if (conflict) {
+    notes.push(conflict);
+    return null;
+  }
+  const outline = outlined[0]!.group.outline!;
+  const sections = cluster.map((art) => sectionWithClearance(m, art));
+  let union: CrossSection | null = null;
+  let grown: CrossSection | null = null;
+  let shrunk: CrossSection | null = null;
+  let band: CrossSection | null = null;
+  try {
+    union = m.CrossSection.union(sections);
+    grown = union.offset(outline.width, 'Round', 2.0, 16);
+    shrunk = outline.edges === 'outer' ? null : union.offset(-outline.width, 'Round', 2.0, 16);
+    if (shrunk?.isEmpty()) {
+      // An inner/both band this wide would erase the shape: say so and leave every
+      // body as it was, rather than export a band with nothing inside it.
+      notes.push(`${cluster[0]!.name}: a ${outline.width} mm ${outline.edges} outline would erase the shape; left out, bodies unchanged`);
+      return null;
+    }
+    band = outline.edges === 'outer'
+      ? grown.subtract(union)
+      : outline.edges === 'inner'
+        ? union.subtract(shrunk!)
+        : grown.subtract(shrunk!);
+    if (band.isEmpty()) {
+      notes.push(`${cluster[0]!.name}: the ${outline.width} mm outline band came out empty; check the artwork for zero-area slivers`);
+      return null;
+    }
+    if (outline.edges !== 'outer') {
+      // Narrowed bodies: each member's own section minus the band, so band and
+      // body meet on one surface and no rim is covered twice. A band that would
+      // erase a member is refused, so no body silently vanishes.
+      for (const [index, section] of sections.entries()) {
+        const cut = section.subtract(band);
+        if (cut.isEmpty()) {
+          cut.delete();
+          notes.push(`${cluster[index]!.name}: a ${outline.width} mm ${outline.edges} outline would erase this group; left out, bodies unchanged`);
+          owned.splice(0, owned.length).forEach((narrowed) => narrowed.delete());
+          return null;
+        }
+        owned.push(cut);
+      }
+    }
+    return finalized({
+      ...cluster[0]!, name: `${cluster[0]!.name} outline`, color: outline.color,
+      id: `${cluster[0]!.group.id}:outline`, outlineBand: true, layer: 0, offset: 0,
+    }, band);
+  } finally {
+    band?.delete();
+    grown?.delete();
+    shrunk?.delete();
+    union?.delete();
+    for (const section of sections) section.delete();
+  }
+}
+
 // --- Synchronous wall-thickness helpers (no Manifold kernel) ---
 
 type V3 = [number, number, number];

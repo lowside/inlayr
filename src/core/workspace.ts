@@ -11,7 +11,7 @@
 
 import { selectFace } from './faces.js';
 import type { FaceSelection } from './faces.js';
-import { clipArtwork } from './geometry.js';
+import { clipArtwork, planOutlines } from './geometry.js';
 import type { Frame } from './geometry.js';
 import {
   createGroup, defaultPlacement, directionOf, effectivePlacement, excludedObjects, exportsGroup, faceExtent, fitScale,
@@ -197,7 +197,12 @@ export function snapshot(workspace: Workspace): Workspace {
     faces: workspace.faces.map((face) => ({
       ...face,
       shared: { ...face.shared },
-      groups: face.groups.map((group) => ({ ...group, placement: { ...group.placement }, objects: [...group.objects] })),
+      groups: face.groups.map((group) => ({
+        ...group, placement: { ...group.placement }, objects: [...group.objects],
+        // Layers are edited in place, so a snapshot has to copy each one or undo
+        // would restore the array it just changed.
+        underprint: (group.underprint ?? []).map((layer) => ({ ...layer })),
+      })),
       selectedGroupIds: [...face.selectedGroupIds],
     })),
   };
@@ -222,7 +227,7 @@ export function restoreWorkspace(project: Project, mesh: MeshData, options: Rest
     if (saved.artwork) importArtwork(face, saved.artwork.text, saved.artwork.name, saved.strokeMode, options);
     for (const text of saved.texts) {
       const font = options.fonts?.(text.fontId);
-      if (!font) throw new Error(`${saved.label}: text "${textName(text.text)}" needs font ${text.fontId}, which is not available`);
+      if (!font) throw new Error(`${saved.label}: the font needed for text "${textName(text.text)}" is unavailable. Load the font and reopen the project.`);
       appendText(face, text, renderText(font, text).objects);
     }
     face.strokeMode = saved.strokeMode;
@@ -236,8 +241,14 @@ export function restoreWorkspace(project: Project, mesh: MeshData, options: Rest
         // The sign of the stored depth is the authority; `direction` is derived, so
         // a file where the two disagree cannot make the row a liar.
         depth: stored.depth, direction: directionOf(stored.depth), visible: stored.visible,
+        ...(typeof stored.layerHeight === 'number' && Number.isFinite(stored.layerHeight) && stored.layerHeight > 0
+          ? { layerHeight: stored.layerHeight } : {}),
         fillRule: stored.fillRule, placement: { ...stored.placement },
         clearance: stored.clearance ?? 0,
+        // A v6 file has no layers and gets none; a stack never comes from a device
+        // preference, only from the project (spec 0025).
+        underprint: (stored.underprint ?? []).map((layer) => ({ ...layer })),
+        outline: stored.outline ? { ...stored.outline } : null,
       };
     });
     face.shared = { ...saved.shared };
@@ -258,6 +269,13 @@ export function bodyName(face: FaceWork, group: Group): string {
   return `${face.label}: ${group.name}`;
 }
 
+/** `<body name> base <n>`: the name an underprint layer's own body carries. */
+export function bandName(face: FaceWork, art: ExportGroup): string {
+  // A cluster's outline is named after its earliest group (spec 0026).
+  if (art.outlineBand) return `${bodyName(face, art.group)} outline`;
+  return art.layer === 0 ? bodyName(face, art.group) : `${bodyName(face, art.group)} base ${art.layer}`;
+}
+
 /** Appends ` (2)`, ` (3)`, … to repeats, since 3MF consumers key objects by name. */
 function unique(name: string, used: Set<string>): string {
   let candidate = name;
@@ -267,25 +285,47 @@ function unique(name: string, used: Set<string>): string {
 }
 
 export interface Generated {
-  /** One body per exported group across every face, uniquely named. */
+  /**
+   * One body per exported band across every face, uniquely named: a group's
+   * insert, then each of its underprint layers (spec 0025), plus one outline
+   * band per outlined cluster (spec 0026).
+   */
   bodies: ExportBody[];
-  /** Clipped inserts with their artwork, from every face, for one pocket cut. */
+  /**
+   * Clipped bodies with their artwork, from every face, for one pocket cut. Every
+   * band of every group is here, insert and layers alike: the pocket is the union
+   * of every body the group exports, so the base has a cavity to sit in.
+   */
   inserts: { art: ExportGroup; mesh: MeshData }[];
-  /** Exported groups that produced no geometry on their face, by body name. */
+  /** Bands that produced no geometry on their face, by body name. */
   missing: string[];
   /** Hidden or zero-depth groups, by body name, which export skips. */
   excluded: { name: string; group: Group; objects: Artwork[] }[];
+  /** Outline bands that could not be built, naming the group (spec 0026). */
+  notes: string[];
 }
 
-/** Clips every face's groups against the one source, face by face. */
+/**
+ * Clips every face's groups against the one source, face by face.
+ *
+ * A group is one or more bodies (spec 0025): its insert, then one per underprint
+ * layer, nearest the insert first, each at its own band past the group's depth.
+ * The layers join `inserts` so the pocket is cut to the whole stack.
+ */
 export async function generateBodies(source: MeshData, faces: FaceWork[]): Promise<Generated> {
-  const result: Generated = { bodies: [], inserts: [], missing: [], excluded: [] };
+  const result: Generated = { bodies: [], inserts: [], missing: [], excluded: [], notes: [] };
   const used = new Set<string>();
   for (const face of faces) {
     for (const entry of excludedObjects(face.groups)) result.excluded.push({ name: bodyName(face, entry.group), ...entry });
-    for (const art of flattenGroups(face.groups, face.shared)) {
+    // Clusters and their bands are planned in the face plane, before any clip, so
+    // a band and the bodies it wraps share one edge (spec 0026).
+    const { bodies: planned, notes } = planOutlines(flattenGroups(face.groups, face.shared));
+    result.notes.push(...notes.map((note) => `${face.label}: ${note}`));
+    for (const art of planned) {
       const mesh = await clipArtwork(source, face.frame, face.contours, art);
-      const name = bodyName(face, art.group);
+      const name = bandName(face, art);
+      // A layer whose material is gone on a chamfer vanishes exactly where the
+      // insert does; name it like any other empty body rather than dropping it.
       if (!mesh) { result.missing.push(name); continue; }
       result.bodies.push({ name: unique(name, used), color: art.color, mesh });
       result.inserts.push({ art, mesh });

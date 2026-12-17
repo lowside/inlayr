@@ -14,7 +14,7 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 - **Help dialog** — quick start, keyboard shortcuts, and concept explanations
 - **Footer** — Beta badge, version string, and links to Help · Feedback · Privacy · Licenses
 - **Browser support check** — clear guidance when WebGL 2, WebAssembly, or the Fetch API is unavailable
-- **Privacy dialog** — full statement; local processing confirmed by an automated network audit
+- **Privacy dialog** — explains local processing, analytics and feedback
 - **Feedback form** — message + diagnostics → GitHub issue, with optional Turnstile CAPTCHA
 - Multi-face artwork, copy/paste layouts, hover preview, wall thickness warnings, 3MF model import
 
@@ -68,6 +68,8 @@ shortcuts are ignored while you are typing in a field.
 - Wall thickness warnings when a pocket is deeper than the remaining material.
 - **Watertightness report**: after generate, any body that is not a closed solid is named in the status line and added to the warning list. A clean generate says "All watertight."
 - Scope defaults to **All groups**: one set of handles moves, rotates, and scales every group together.
+- **Three selection ranks you can tell apart at a glance**: the active group gets a solid accent outline and its card a filled disc; ⇧-selected groups get a dashed outline and a hollow ring; the group under the pointer (or the picker row the arrow keys are on) gets a fine dotted outline. Pattern and weight carry the meaning, not colour alone, and the picker badges the row that is already active.
+- Group cards are keyboard-operable: Tab to a card, Enter selects it, ⇧+Enter adds it to the selection.
 
 ## Usage
 
@@ -131,7 +133,7 @@ inlayr/
 │   ├── e2e/                 # Playwright browser tests (npm run test:e2e)
 │   └── *.test.ts            # Vitest unit tests (npm test)
 ├── docs/
-│   ├── specs/               # Testable acceptance criteria per feature (0001–0014, 0016–0024)
+│   ├── specs/               # Testable acceptance criteria per feature (0001–0014, 0016–0027)
 │   ├── decisions.md         # Architecture decisions (ADRs)
 │   ├── roadmap.md           # Planned and deferred work
 │   ├── branding.md          # Visual identity, colour tokens, logo assets
@@ -176,6 +178,8 @@ npm run test:all           # Unit then browser tests
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for the branch model and the
 documentation phrases `.agents/play-probes.sh` pins in CI.
+`make help` lists the targets and `make check` (typecheck + unit + build) is
+the pre-commit gate.
 
 ## Dependencies
 

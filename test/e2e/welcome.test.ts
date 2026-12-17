@@ -74,6 +74,18 @@ describe('welcome dialog', () => {
     expect(await isOpen('welcome')).toBe(false);
   });
 
+  it('honours the pre-0022 welcomeDismissed key, without migrating it on load', async () => {
+    // A returning visitor from before spec 0022 has only the legacy flag. It keeps
+    // the welcome closed, and reading it does not write: the fold into the
+    // preferences object happens on the first user write (spec 0022, AC7 — the
+    // storage half is test/preferences.test.ts, since no control changes a
+    // setting today).
+    harness = await startHarness({ welcomeDismissed: false, legacyWelcomeDismissed: true });
+    await harness.page.waitForLoadState('networkidle');
+    expect(await isOpen('welcome')).toBe(false);
+    expect(await harness.page.evaluate(() => ({ ...localStorage }))).toEqual({ welcomeDismissed: '1' });
+  });
+
   it('Esc closes it without writing the flag, so it returns on the next visit', async () => {
     harness = await freshVisit();
     await harness.page.keyboard.press('Escape');
@@ -91,12 +103,15 @@ describe('welcome dialog', () => {
     expect(await harness.page.evaluate(() => localStorage.length)).toBe(0);
   });
 
-  it('stays closed after a ticked dismissal, and the flag is the only stored key', async () => {
+  it('stays closed after a ticked dismissal, and the preferences object is the only stored key', async () => {
     harness = await freshVisit();
     await harness.page.locator('#welcomeDismiss').check();
     await harness.page.keyboard.press('Escape');
     await waitClosed('welcome');
-    expect(await harness.page.evaluate(() => ({ ...localStorage }))).toEqual({ welcomeDismissed: '1' });
+    // One key, one versioned object, and only the dismissal field is set (spec 0022).
+    expect(await harness.page.evaluate(() => ({ ...localStorage }))).toEqual({
+      'inlayr.preferences': '{"version":1,"welcomeDismissed":true,"units":"metric","sourceColor":"#aab5c4"}',
+    });
     await harness.page.reload();
     await harness.page.waitForSelector('#view canvas');
     expect(await isOpen('welcome')).toBe(false);

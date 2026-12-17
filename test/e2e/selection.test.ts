@@ -21,6 +21,11 @@ const activeGroupId = () => harness.page.evaluate(() => window.inlayr.activeGrou
 const previewBuilds = () => harness.page.evaluate(() => window.inlayr.previewBuilds());
 const hoveredGroupId = () => harness.page.evaluate(() => window.inlayr.hoveredGroupId());
 const hoverOutlineDrawn = () => harness.page.evaluate(() => window.inlayr.hoverOutlineDrawn());
+const activeOutlineDrawn = () => harness.page.evaluate(() => window.inlayr.activeOutlineDrawn());
+const selectionOutlineIds = () => harness.page.evaluate(() => window.inlayr.selectionOutlineIds());
+/** The selection rank each group card reports, in row order. */
+const cardRanks = () => harness.page.evaluate(() =>
+  [...document.querySelectorAll<HTMLElement>('#groups fieldset[data-id]')].map((row) => row.dataset.rank!));
 const groupPoint = (id: string) => harness.page.evaluate((groupId) => window.inlayr.groupPoint(groupId), id);
 /** A face-plane point where at least `count` groups overlap. */
 const overlapPoint = (count: number) => harness.page.evaluate((n) => window.inlayr.overlapPoint(n), count);
@@ -290,6 +295,227 @@ describe('click and hover select without re-clipping', () => {
     await harness.page.locator('#faces .face .activate').hover();
     await harness.page.waitForFunction(() => window.inlayr.hoveredGroupId() === null, undefined, { timeout: 10_000 });
     expect(await hoverOutlineDrawn()).toBe(false);
+  }, 240_000);
+});
+
+describe('active, also-selected and hover read as three ranks', () => {
+  it('marks the active group while the pointer is elsewhere, and keeps hover a lower rank', async () => {
+    await setup();
+    const ids = await harness.page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('#groups fieldset[data-id]')].map((row) => row.dataset.id!));
+    // The first group is active without a click: the fallback the handles and the
+    // Placement fields already follow (spec 0011).
+    expect(await activeGroupId()).toBe(ids[0]);
+    expect(await activeOutlineDrawn()).toBe(true);
+    expect(await selectionOutlineIds()).toEqual([]);
+    expect(await cardRanks()).toEqual(['active', 'idle', 'idle']);
+
+    // Hovering another group adds the candidate outline and leaves the active one
+    // drawn: the two states are on screen at the same time, so they must be
+    // distinguishable rather than one replacing the other.
+    const point = await groupPoint(ids[1]!);
+    const at = await clientPoint(point![0], point![1]);
+    await harness.page.mouse.move(at.x, at.y);
+    await harness.page.waitForFunction((id) => window.inlayr.hoveredGroupId() === id, ids[1], { timeout: 10_000 });
+    expect(await hoverOutlineDrawn()).toBe(true);
+    expect(await activeOutlineDrawn()).toBe(true);
+    // Hover never becomes a selection.
+    expect(await activeGroupId()).toBe(ids[0]);
+    expect(await cardRanks()).toEqual(['active', 'idle', 'idle']);
+  }, 240_000);
+
+  it('draws no hover outline over a group that is already selected', async () => {
+    await setup();
+    const active = (await activeGroupId())!;
+    const point = await groupPoint(active);
+    expect(point).not.toBeNull();
+    const at = await clientPoint(point![0], point![1]);
+    await harness.page.mouse.move(at.x, at.y);
+    await harness.page.waitForFunction(() => window.inlayr.hoveredGroupId() !== null, undefined, { timeout: 10_000 });
+    // The pointer is on the active group, so its hover resolves but nothing extra is
+    // drawn: a dotted outline over the solid one would read as a second state.
+    expect(await hoveredGroupId()).toBe(active);
+    expect(await hoverOutlineDrawn()).toBe(false);
+    expect(await activeOutlineDrawn()).toBe(true);
+  }, 240_000);
+
+  it('draws a dashed outline and a card rank for every extra selected group', async () => {
+    await setup();
+    const ids = await harness.page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('#groups fieldset[data-id]')].map((row) => row.dataset.id!));
+    await harness.page.evaluate((id) => {
+      const row = document.querySelector<HTMLElement>(`#groups fieldset[data-id="${id}"]`)!;
+      row.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+    }, ids[1]!);
+    await harness.page.waitForFunction(() => window.inlayr.selectionOutlineIds().length === 1, undefined, { timeout: 10_000 });
+    // ⇧-click adds a second rank instead of replacing the active one: the active
+    // group keeps its solid outline and its card, the extra gets the dashed pair.
+    expect(await activeGroupId()).toBe(ids[0]);
+    expect(await selectionOutlineIds()).toEqual([ids[1]]);
+    expect(await activeOutlineDrawn()).toBe(true);
+    expect(await cardRanks()).toEqual(['active', 'selected', 'idle']);
+    // The card says in words what its rank means, so the border style is not the
+    // only signal a user has to interpret.
+    const tags = await harness.page.locator('#groups .activeTag').allInnerTexts();
+    expect(tags[0]).toContain('Active group');
+    expect(tags[1]).toContain('Also selected');
+
+    // Picking a single group again clears the second rank everywhere.
+    await harness.page.evaluate((id) => document.querySelector<HTMLElement>(`#groups fieldset[data-id="${id}"]`)!.click(), ids[2]!);
+    await harness.page.waitForFunction(() => window.inlayr.selectionOutlineIds().length === 0, undefined, { timeout: 10_000 });
+    expect(await cardRanks()).toEqual(['idle', 'idle', 'active']);
+  }, 240_000);
+
+  it('selects from the keyboard, and announces which card is active', async () => {
+    await setup();
+    const ids = await harness.page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('#groups fieldset[data-id]')].map((row) => row.dataset.id!));
+    // The active card is announced, not just styled: aria-current is what a screen
+    // reader reports as "the one in effect".
+    expect(await harness.page.evaluate(() =>
+      document.querySelector<HTMLElement>('#groups fieldset.active')!.getAttribute('aria-current'))).toBe('true');
+
+    // A card is focusable and selects on Enter, so the selection is not mouse-only.
+    const second = harness.page.locator(`#groups fieldset[data-id="${ids[1]}"]`);
+    await second.focus();
+    await harness.page.keyboard.press('Enter');
+    await harness.page.waitForFunction((id) => window.inlayr.activeGroupId() === id, ids[1], { timeout: 10_000 });
+    expect(await cardRanks()).toEqual(['idle', 'active', 'idle']);
+    expect(await activeOutlineDrawn()).toBe(true);
+
+    // ⇧+Enter adds a second rank, exactly as ⇧-click does, and focus survives the
+    // list rebuild that the selection triggers — otherwise the next key lands
+    // nowhere and a keyboard user can select only once.
+    const third = harness.page.locator(`#groups fieldset[data-id="${ids[2]}"]`);
+    await third.focus();
+    await harness.page.keyboard.press('Shift+Enter');
+    await harness.page.waitForFunction(() => window.inlayr.selectionOutlineIds().length === 1, undefined, { timeout: 10_000 });
+    expect(await cardRanks()).toEqual(['idle', 'active', 'selected']);
+    expect(await harness.page.evaluate(() => document.activeElement?.getAttribute('data-id'))).toBe(ids[2]);
+    // And ⇧+Enter again takes it back off: the toggle is symmetric from the keyboard.
+    await harness.page.keyboard.press('Shift+Enter');
+    await harness.page.waitForFunction(() => window.inlayr.selectionOutlineIds().length === 0, undefined, { timeout: 10_000 });
+    expect(await cardRanks()).toEqual(['idle', 'active', 'idle']);
+  }, 240_000);
+
+  it('says on the card why a group exports nothing, without a rebuild', async () => {
+    await setup();
+    const ids = await harness.page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('#groups fieldset[data-id]')].map((row) => row.dataset.id!));
+    const card = (id: string) => harness.page.locator(`#groups fieldset[data-id="${id}"]`);
+    expect(await card(ids[2]!).locator('.stateLine').isVisible()).toBe(false);
+    // All-groups scope folds the cards to a summary line (spec 0012), so open this
+    // one to reach its depth and visibility controls.
+    await card(ids[2]!).locator('.fold').click();
+
+    // Zero depth excludes the group; the card must say so immediately, not only
+    // after the next selection rebuild, and the fading alone must not be the only
+    // signal.
+    await card(ids[2]!).locator('.depth').fill('0');
+    await harness.page.waitForFunction((id) =>
+      document.querySelector(`#groups fieldset[data-id="${id}"] .stateBadge`)?.textContent === 'No body (depth 0 mm)',
+    ids[2], { timeout: 10_000 });
+    expect(await card(ids[2]!).evaluate((row) => row.classList.contains('excluded'))).toBe(true);
+
+    // Hiding it changes the reason rather than clearing the line.
+    await card(ids[2]!).locator('.visible').uncheck();
+    await harness.page.waitForFunction((id) =>
+      document.querySelector(`#groups fieldset[data-id="${id}"] .stateBadge`)?.textContent === 'Hidden',
+    ids[2], { timeout: 10_000 });
+
+    // Reviving the depth and visibility clears it again.
+    await card(ids[2]!).locator('.visible').check();
+    await card(ids[2]!).locator('.depth').fill('-0.5');
+    await harness.page.waitForFunction((id) =>
+      !document.querySelector(`#groups fieldset[data-id="${id}"]`)!.classList.contains('excluded'),
+    ids[2], { timeout: 10_000 });
+    expect(await card(ids[2]!).locator('.stateLine').isVisible()).toBe(false);
+  }, 240_000);
+
+  it('names the group a picker row would replace', async () => {
+    await setup();
+    const stack = (await overlapPoint(3))!;
+    const at = await clientPoint(stack[0], stack[1]);
+    await hold(at);
+    expect(await pickerRows()).toHaveLength(3);
+    // The menu is about changing a choice, so the row that is already active says so
+    // and the arrow-key row is marked independently of it.
+    const state = await harness.page.evaluate(() => {
+      const menu = document.querySelector<HTMLElement>('.group-picker')!;
+      const named = menu.getAttribute('aria-activedescendant');
+      return {
+        current: [...document.querySelectorAll<HTMLElement>('.group-picker .row')]
+          .filter((row) => row.dataset.current === 'true').map((row) => row.querySelector('.name')!.textContent),
+        activeName: document.querySelector<HTMLInputElement>('#groups fieldset.active .name')?.value ?? null,
+        role: menu.getAttribute('role'),
+        itemRoles: [...menu.querySelectorAll('[role]')].map((node) => node.getAttribute('role')),
+        // The ARIA claim is only real if the element carrying
+        // aria-activedescendant is itself focused and the id resolves to a row.
+        focused: document.activeElement === menu,
+        resolvesToRow: Boolean(named && menu.querySelector(`#${CSS.escape(named)}`)),
+        activeDescendant: named,
+        highlighted: document.querySelectorAll('.group-picker .row.highlight').length,
+      };
+    });
+    expect(state.current).toEqual([state.activeName]);
+    expect(state.role).toBe('menu');
+    expect(state.itemRoles.every((role) => role === 'menuitem')).toBe(true);
+    // A listbox that never takes focus carries an inert activedescendant claim; a
+    // menu that takes focus and names a real row inside it is the honest pairing.
+    expect(state.focused).toBe(true);
+    expect(state.resolvesToRow).toBe(true);
+    expect(state.activeDescendant).toBe('group-picker-row-0');
+    expect(state.highlighted).toBe(1);
+    await harness.page.keyboard.press('Escape');
+    await harness.page.mouse.up();
+    // Closing must not leave focus on a node that no longer exists.
+    expect(await harness.page.evaluate(() => {
+      const active = document.activeElement;
+      return active === null || active.isConnected;
+    })).toBe(true);
+  }, 240_000);
+
+  it('badges only the primary group "active" and the rest "selected" in a multi-selection', async () => {
+    await setup();
+    const ids = await harness.page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('#groups fieldset[data-id]')].map((row) => row.dataset.id!));
+    // Two ranks at once: A is the primary (the first selected id, which is what the
+    // handles and the Placement fields edit) and C is only also selected.
+    await harness.page.locator(`#groups fieldset[data-id="${ids[2]}"]`).click({ modifiers: ['Shift'] });
+    await harness.page.waitForFunction(() => window.inlayr.selectionOutlineIds().length === 1);
+    expect(await activeGroupId()).toBe(ids[0]);
+    // C is the third card, so the also-selected rank lands in the last slot.
+    expect(await cardRanks()).toEqual(['active', 'idle', 'selected']);
+
+    const stack = (await overlapPoint(3))!;
+    await hold(await clientPoint(stack[0], stack[1]));
+    expect(await pickerRows()).toHaveLength(3);
+    // The menu answers "which of these am I changing?" for every selected row, and
+    // only one row may ever look primary. Before item 65 was answered every selected
+    // row claimed "active", which misdescribed the group the fields would not edit.
+    const badges = await harness.page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('.group-picker .row')].map((row) => ({
+        name: row.querySelector('.name')!.textContent,
+        current: row.dataset.current === 'true',
+        selected: row.dataset.selected === 'true',
+        badge: row.querySelector('.currentBadge')?.textContent ?? null,
+      })));
+    // Rows are topmost first, so the stack reads C, B, A: only A is primary and only
+    // C is the also-selected one; B, which is under the pointer but not chosen, is
+    // neither and must not borrow either word.
+    expect(badges.map((row) => row.name)).toEqual(['C', 'B', 'A']);
+    expect(badges.map((row) => row.badge)).toEqual(['selected', null, 'active']);
+    // Exactly one primary, and the also-selected row says "selected" in words.
+    expect(badges.filter((row) => row.badge === 'active')).toHaveLength(1);
+    expect(badges.filter((row) => row.badge === 'selected')).toHaveLength(1);
+    expect(badges.filter((row) => row.badge === null)).toHaveLength(1);
+    // The two ranks are carried by data, so the styling is not the only claim.
+    expect(badges.find((row) => row.badge === 'active')).toMatchObject({ current: true, selected: false });
+    expect(badges.find((row) => row.badge === 'selected')).toMatchObject({ current: false, selected: true });
+    await harness.page.keyboard.press('Escape');
+    await harness.page.mouse.up();
+    // Escape changed nothing: the two ranks survive the cancelled menu.
+    expect(await cardRanks()).toEqual(['active', 'idle', 'selected']);
   }, 240_000);
 });
 

@@ -4,6 +4,8 @@ import { clipArtwork, minWallUnderArt, groupRisk } from '../src/core/geometry';
 import type { MeshData } from '../src/core/mesh';
 import type { Vec2 } from 'manifold-3d';
 
+import { createGroup, stackDepth } from '../src/core/groups';
+import { wallWarning } from '../src/app/group-rows';
 import { FRAME as frame, rectangle as rect } from './fixtures';
 
 const wasm = await createManifold(); wasm.setup();
@@ -82,6 +84,32 @@ describe('wall thickness guard', () => {
     // Entirely on the ramp, past the flat face: nothing meaningful to measure
     // from the face plane. Pre-fix this read the ramp entry (~0.2 mm) as wall.
     expect(minWallUnderArt(wedgeMesh, frame, [rect(10.2,-2,13,2)])).toBe(Infinity);
+  });
+
+  it('AC10 (spec 0025 AC4) — the wall test runs on the stack’s total, not the insert’s depth', () => {
+    // A 1 mm box: a −0.5 group on its own is safe, but two 0.4 mm layers make the
+    // pocket 1.3 mm deep and it punches through.
+    const thin = meshOf(wasm.Manifold.cube([20, 20, 1], true).translate([0, 0, -0.5]));
+    const contour = [rect(-5, -5, 5, 5)];
+    const plain = createGroup('Ruby', [], '#ff0000');
+    plain.depth = -0.5;
+    plain.direction = 'inward';
+    expect(groupRisk(thin, frame, contour, stackDepth(plain), plain.direction)).toBeNull();
+
+    const layered = createGroup('Ruby', [], '#ff0000');
+    layered.depth = -0.5;
+    layered.direction = 'inward';
+    layered.underprint = [{ thickness: 0.4, color: '#ffffff' }, { thickness: 0.4, color: '#ffffff' }];
+    const total = stackDepth(layered);
+    expect(total).toBeCloseTo(1.3, 9);
+    const risk = groupRisk(thin, frame, contour, total, layered.direction);
+    expect(risk).not.toBeNull();
+    expect(risk!.wall).toBeCloseTo(1, 1);
+    // The warning names the breakdown, so the fix (lower a layer) is obvious.
+    const message = wallWarning('Face 1', layered, total, risk!.wall);
+    expect(message).toContain('1.3 mm deep');
+    expect(message).toContain('0.5 mm insert');
+    expect(message).toContain('2 × 0.4 mm underprint');
   });
 
   it('AC5 — generation completes normally for a group deeper than the wall', async () => {

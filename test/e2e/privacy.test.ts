@@ -84,19 +84,39 @@ describe('privacy — no cross-origin requests', () => {
     await harness.page.locator('#openPrivacy').click();
     await harness.page.waitForSelector('#privacy[open]');
     const body = await harness.text('#privacy .dialog-body');
-    // The dialog must name the two storage keys the app writes, the analytics
-    // opt-in and the feedback CAPTCHA — the facts a visitor is owed (AC5).
-    for (const fact of ['sessionStorage', 'welcomeDismissed', 'localStorage', 'Cloudflare Web Analytics', 'challenges.cloudflare.com']) {
+    for (const fact of [
+      'until you close this tab',
+      'These settings persist across visits',
+      'Cloudflare Web Analytics collects aggregate page-view counts without cookies',
+      'Cloudflare Turnstile checks that a person is sending the feedback form',
+    ]) {
       expect(body).toContain(fact);
     }
+    expect(body).not.toContain('welcomeDismissed');
+    expect(body).not.toContain('IndexedDB');
+    expect(body).not.toContain('site key');
     expect(body).toContain('Your files are never uploaded');
     await harness.page.keyboard.press('Escape');
     expect(await harness.page.locator('#privacy').evaluate((d) => (d as HTMLDialogElement).open)).toBe(false);
   });
 
+  it('offers Copy report when feedback is unavailable', async () => {
+    await harness.page.route('**/api/feedback', (route) => route.fulfill({
+      status: 503,
+      contentType: 'application/json',
+      body: JSON.stringify({ error: 'Feedback is temporarily unavailable' }),
+    }));
+    await harness.page.locator('#openFeedback').click();
+    await harness.page.locator('input[name="category"][value="question"]').check();
+    await harness.page.locator('#feedbackMessage').fill('Please help');
+    await harness.page.locator('#feedbackSubmit').click();
+    await expect.poll(() => harness.text('#feedbackStatus')).toContain('Feedback is temporarily unavailable. Use "Copy report" to save your feedback.');
+    expect(await harness.page.locator('#feedbackCopy').isVisible()).toBe(true);
+  });
+
   it('no localStorage or IndexedDB is written when the welcome is dismissed unticked', async () => {
     // The welcome was closed with Esc above, never with "Do not show this again".
-    expect(await harness.page.evaluate(() => localStorage.getItem('welcomeDismissed'))).toBeNull();
+    expect(await harness.page.evaluate(() => localStorage.getItem('inlayr.preferences'))).toBeNull();
     await put('#model', 'box.stl', boxStl());
     await waitStatus('Click a flat face to add it');
     await harness.page.mouse.click(900, 450);
@@ -109,9 +129,9 @@ describe('privacy — no cross-origin requests', () => {
     expect(storageResult.localStorageLen).toBe(0);
   });
 
-  it('writes only the welcome flag, and only when the box is ticked', async () => {
+  it('writes only the preferences object, and only when the box is ticked', async () => {
     // Re-open the welcome on the same page the way a returning visitor sees it:
-    // clear the flag, reload, tick the box, close with ✕.
+    // clear storage, reload, tick the box, close with ✕.
     await harness.page.evaluate(() => localStorage.clear());
     await harness.page.reload();
     await harness.page.waitForSelector('#welcome[open]');
@@ -119,12 +139,15 @@ describe('privacy — no cross-origin requests', () => {
     await harness.page.locator('#closeWelcome').click();
     // `open` clears synchronously but the `close` event is a queued task; wait for
     // the write instead of sampling storage on the next line.
-    await harness.page.waitForFunction(() => localStorage.getItem('welcomeDismissed') === '1');
+    await harness.page.waitForFunction(() => localStorage.getItem('inlayr.preferences') !== null);
     const stored = await harness.page.evaluate(() => ({
-      length: localStorage.length,
-      flag: localStorage.getItem('welcomeDismissed'),
+      keys: Object.keys({ ...localStorage }),
+      preferences: JSON.parse(localStorage.getItem('inlayr.preferences')!),
     }));
-    expect(stored).toEqual({ length: 1, flag: '1' });
+    expect(stored).toEqual({
+      keys: ['inlayr.preferences'],
+      preferences: { version: 1, welcomeDismissed: true, units: 'metric', sourceColor: '#aab5c4' },
+    });
     // And it stays closed after a reload, with no second key added.
     await harness.page.reload();
     await harness.page.waitForSelector('#view canvas');

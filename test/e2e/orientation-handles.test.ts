@@ -241,7 +241,7 @@ describe('orientation and placement', () => {
     // Digit keys match the numbers on the group cards: '1' is the first group and
     // '2' the second, so each card's number toggles that card, not the next one.
     const visible = () => h.page.evaluate(() =>
-      [...document.querySelectorAll<HTMLInputElement>('#groups input[type=checkbox]')].map((box) => box.checked));
+      [...document.querySelectorAll<HTMLInputElement>('#groups input.visible')].map((box) => box.checked));
     await h.page.keyboard.press('1');
     expect(await visible()).toEqual([false, true]);
     await h.page.keyboard.press('2');

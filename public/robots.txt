@@ -1,0 +1,41 @@
+# inlayr — 3D inlay artwork tool (https://inlayr3d.com)
+#
+# Owner crawl policy (decided, open question 20 in docs/open-questions.md):
+# search may crawl; AI input and AI training may not. The Content-Signal
+# line follows https://contentsignals.org/ (Cloudflare's mechanism):
+# ai-train=no, search=yes, ai-input=no.
+#
+# Group order follows RFC 9309 section 2.3.3 semantics (longest matching rule
+# wins inside a group): each bot gets its own group, so "Allow: /" plus the
+# bot-specific "Disallow:" lines keep only the listed paths out.
+User-agent: *
+Content-Signal: ai-train=no, search=yes, ai-input=no
+Allow: /
+Disallow: /api/
+
+# Search crawlers: allowed on everything but the JSON API.
+User-agent: OAI-SearchBot
+Content-Signal: ai-train=no, search=yes, ai-input=no
+Allow: /
+Disallow: /api/
+
+User-agent: Claude-SearchBot
+Content-Signal: ai-train=no, search=yes, ai-input=no
+Allow: /
+Disallow: /api/
+
+# AI crawlers: not allowed to crawl any page.
+User-agent: GPTBot
+Disallow: /
+
+User-agent: ClaudeBot
+Disallow: /
+
+User-agent: Google-Extended
+Disallow: /
+
+# Sitemap reference (owner requirement): the sitemap is published, so it is
+# referenced here. Adding a public page means appending a matching <url>
+# entry to public/sitemap.xml in the same change
+# (test/served-files.test.ts pins the pairing).
+Sitemap: https://inlayr3d.com/sitemap.xml

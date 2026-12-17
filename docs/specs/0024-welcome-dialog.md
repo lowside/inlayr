@@ -26,14 +26,12 @@ Feedback all require a click.
 
 ## Storage
 
-Exactly one key, `welcomeDismissed` in `localStorage`, written on the dialog's
-`close` event and only when the checkbox is ticked (spec 0021 AC4 pins the
-no-interaction path to zero writes). A blocked storage API means the welcome
-simply returns on the next visit; it never throws.
-
-When spec 0022 lands, this flag becomes a field of the single
-`inlayr.preferences` document and this section changes wording; the invariants
-do not.
+One field, `welcomeDismissed`, of the single versioned `inlayr.preferences`
+document in `localStorage` (spec 0022), written on the dialog's `close` event and
+only when the checkbox is ticked (spec 0021 AC4 pins the no-interaction path to
+zero writes). Reading the document to decide whether to open never writes. A
+blocked storage API means the welcome simply returns on the next visit; it never
+throws.
 
 ## Acceptance criteria
 
@@ -41,8 +39,9 @@ do not.
   carries the one-line description, the three steps, `#welcomeExample`,
   `#welcomeDismiss` and `#welcomeHelp`.
 - **AC2** — Closing with Esc or ✕ leaves `localStorage.length === 0`.
-- **AC3** — Ticking `#welcomeDismiss` and closing writes exactly
-  `welcomeDismissed = '1'`, and the dialog stays closed after a reload.
+- **AC3** — Ticking `#welcomeDismiss` and closing writes exactly one key,
+  `inlayr.preferences`, whose object carries `welcomeDismissed: true`, and the
+  dialog stays closed after a reload.
 - **AC4** — `#welcomeExample` closes the dialog, loads the example and writes
   nothing (spec 0018 AC5).
 - **AC5** — `#welcomeHelp` closes the dialog, opens Help, and focus is inside

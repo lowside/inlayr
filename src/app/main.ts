@@ -9,7 +9,7 @@ import { checkFeatures, readBrowserEnv } from './feature-detect';
 import { parseStl } from '../core/stl';
 import { parse3mf, mergeMeshes } from '../core/threemf';
 import { selectFace } from '../core/faces';
-import { edgeCounts, groupRisk, kernelReady, manifoldKernel, previewArtwork, solidFromMesh } from '../core/geometry';
+import { edgeCounts, groupRisk, kernelModuleReady, kernelReady, manifoldKernel, outlineClusters, outlineErases, planOutlines, previewArtwork, solidFromMesh } from '../core/geometry';
 import type { Artwork, StrokeMode } from '../core/svg-artwork';
 import { parse as parseProject, serialize as serializeProject } from '../core/project';
 import { fileStem, safeStem } from '../core/file-name';
@@ -18,11 +18,11 @@ import type { TextAlign, TextFont } from '../core/text';
 import bundledFontUrl from '../assets/fonts/AtkinsonHyperlegible-Bold.ttf?url';
 import lockupRaw from '../assets/images/logo-lockup.svg?raw';
 import appIconUrl from '../assets/images/app-icon.svg?url';
-import type { Group, Placement } from '../core/groups';
+import type { Band, ExportGroup, Group, Outline, OutlineEdges, Placement } from '../core/groups';
 import {
-  contoursBounds, copyFaceLayout, createGroup, defaultPlacement, deleteGroup, effectivePlacement, toLayerUnits,
-  directionOf, exportsGroup, fitScaleInBox, flattenGroups, groupsAt, groupsByColor, localBounds,
-  mergeGroups, pasteFaceLayout, placeContour, placedBounds,
+  bandShapeId, bandsOf, contoursBounds, copyFaceLayout, createGroup, defaultOutline, defaultPlacement, deleteGroup, effectivePlacement,
+  toLayerUnits, directionOf, exportsGroup, fitScaleInBox, flattenGroups, groupsAt, groupsByColor, hasOutline, localBounds,
+  mergeGroups, pasteFaceLayout, placeContour, placedBounds, stackDepth,
 } from '../core/groups';
 import type { FaceLayout } from '../core/groups';
 import { createGroupPicker } from './group-picker';
@@ -35,9 +35,15 @@ import type { MeshData } from '../core/mesh';
 import type { Manifold as Solid, Vec2 } from 'manifold-3d';
 import * as THREE from 'three';
 import { Viewport } from './viewport';
-import { renderGroupRows, transformSummary } from './group-rows';
+import { depthStatus, renderGroupRows, transformSummary, wallWarning } from './group-rows';
 import type { GroupRowContext } from './group-rows';
 import { download, wireExportButtons } from './export';
+import { getPreferences, onPreferencesChange, setPreference } from './preferences-store';
+import { createDepthEntry } from './depth-entry';
+import { clearDepthForms, depthDisplay, setDepthForm } from './depth-display';
+import { snapToLayers } from '../core/depth-form';
+import { convertStep, formatField, formatSummary, toMillimetres, unitSuffix } from '../core/units';
+import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
 import type { TransformHandles } from './viewport';
 import './style.css';
 
@@ -130,13 +136,14 @@ root.innerHTML = `
     <label>Model <span class="picker"><input id="model" type="file" accept=".stl,.3mf"><span class="loaded" id="modelLoaded"></span></span></label>
     <details id="howToUse">
       <summary>How to use</summary>
-      <p>Click a flat face to add it, then load artwork. Drag inside the artwork's bounding box to move it; drag the background outside the box to orbit. Squares scale, the centre dot moves and the ring rotates. Hold Shift to constrain movement or snap rotation to 15°; hold Alt on an edge square to stretch that axis alone. Arrow keys nudge (⇧ = 1 mm), R resets, the number keys 1–9 and 0 toggle groups by their card number, ⌘/Ctrl+Z undoes. Press and hold on overlapping artwork to choose which group you move. Every shortcut is listed in Help.</p>
+      <p>Click a flat face to add it, then load artwork. Drag inside the artwork's bounding box to move it; drag the background outside the box to orbit. Squares scale, the centre dot moves and the ring rotates. Hold Shift to constrain movement or snap rotation to 15°; hold Alt on an edge square to stretch that axis alone. Arrow keys nudge (<span id="howNudge">⇧ = 1 mm</span>), R resets, the number keys 1–9 and 0 toggle groups by their card number, ⌘/Ctrl+Z undoes. Press and hold on overlapping artwork to choose which group you move. Every shortcut is listed in Help.</p>
       <p class="hint">If you traced artwork with <strong>vectorizer.ai</strong>, disable its <em>Fill gaps</em> option before exporting. Fill gaps can produce overlapping regions between adjacent colour groups, which causes incorrect colour blending in the preview and wrong bodies on export.</p>
     </details>
     <div class="toolbar history">
       <button id="undo" type="button" title="Undo (⌘/Ctrl+Z)" disabled>Undo</button>
       <button id="redo" type="button" title="Redo (⌘/Ctrl+⇧+Z)" disabled>Redo</button>
     </div>
+    <label>Units <select id="units" aria-label="Units"><option value="metric">Millimetres (mm)</option><option value="imperial">Inches (in)</option></select></label>
     <details id="facesSection" class="sidebar-section">
       <summary>Faces <span id="facesCount" class="section-count"></span></summary>
       <div id="faces"></div>
@@ -153,8 +160,8 @@ root.innerHTML = `
       <label>Text for the active face <textarea id="textValue" rows="2" placeholder="Name or number" disabled></textarea></label>
       <div class="grid">
         <label class="wide">Font <select id="textFont" disabled></select></label>
-        <label>Size (mm)<input id="textSize" type="number" min="0.1" step="0.5" value="8" title="Cap height: the height of a capital H" disabled></label>
-        <label>Spacing (mm)<input id="textSpacing" type="number" step="0.1" value="0" title="Extra space between letters" disabled></label>
+        <label><span id="textSizeLabel">Size (mm)</span><input id="textSize" type="number" min="0.1" step="0.5" value="8" title="Cap height: the height of a capital H" disabled></label>
+        <label><span id="textSpacingLabel">Spacing (mm)</span><input id="textSpacing" type="number" step="0.1" value="0" title="Extra space between letters" disabled></label>
         <label>Align<select id="textAlign" disabled>
           <option value="left">Left</option>
           <option value="center" selected>Centre</option>
@@ -167,12 +174,12 @@ root.innerHTML = `
     <section id="transform" class="transform">
       <h2>Placement <span id="transformFor"></span></h2>
       <div class="grid">
-        <label>X (mm) <span class="scopeTag" id="xScope"></span><input id="x" type="number" step="0.1"></label>
-        <label>Y (mm) <span class="scopeTag" id="yScope"></span><input id="y" type="number" step="0.1"></label>
+        <label><span id="xLabel">X (mm)</span> <span class="scopeTag" id="xScope"></span><input id="x" type="number" step="0.1"></label>
+        <label><span id="yLabel">Y (mm)</span> <span class="scopeTag" id="yScope"></span><input id="y" type="number" step="0.1"></label>
         <label>Rotation (°) <span class="scopeTag" id="rotationScope"></span><input id="rotation" type="number" step="1"></label>
         <label>Scale X (%) <span class="scopeTag" id="scaleXScope"></span><input id="scaleX" type="number" min="0.1" step="1"></label>
         <label>Scale Y (%) <span class="scopeTag" id="scaleYScope"></span><input id="scaleY" type="number" min="0.1" step="1"></label>
-        <label title="Signed: negative carves into the part, positive stands proud of it">Depth (mm) <span class="scopeTag" id="depthScope"></span><input id="depth" type="number" min="-100" step="0.1"></label>
+        <div class="placementDepthRow">Depth <span class="scopeTag" id="depthScope"></span><div id="placementDepth"></div></div>
       </div>
       <label class="toggle draft"><input id="draft" type="checkbox" checked> Draft preview (faster; shapes are not trimmed to the part)</label>
       <p class="hint">Scope: Placement and drag edits affect all groups or only the active one.</p>
@@ -189,8 +196,26 @@ root.innerHTML = `
         <button id="byObject" type="button">One per object</button>
         <button id="merge" type="button">From selection</button>
       </div>
-      <p class="hint">Click a row to select; ⇧-click selects a range. Drag a row onto another to move its objects there.</p>
+      <p class="hint">Click a row to select; ⇧-click (or ⇧+Enter on a focused row) adds a group to the selection. The active group has a solid outline and a filled disc; also-selected groups are dashed. Drag a row onto another to move its objects there.</p>
       <div id="groups"></div>
+    </details>
+    <details id="settingsSection" class="sidebar-section">
+      <summary>Settings</summary>
+      <label>Model colour <input id="sourceColor" type="color"></label>
+      <button id="resetSourceColor" type="button">Reset model colour</button>
+      <label>Default depth form <select id="depthForm"><option value="distance">Distance</option><option value="printer-layers">Printer layers</option></select></label>
+      <label><span id="layerHeightLabel">Default layer height (mm)</span><input id="layerHeight" type="number" min="0.001" step="0.01"></label>
+      <fieldset class="outlinePreset">
+        <legend>Default outline</legend>
+        <p class="hint">These outline settings are a preset. Apply them to a chosen group with <strong>Use default</strong>.</p>
+        <label class="toggle"><input id="presetOn" type="checkbox"> Default outline</label>
+        <div class="grid presetFields">
+          <label title="Distance into the band, measured from the shape's edge"><span id="presetWidthLabel">Width (mm)</span> <input id="presetWidth" type="number" min="0.01" step="0.05"></label>
+          <label title="Which edges the band follows">Edges <select id="presetEdges"><option value="outer">Outer only</option><option value="inner">Inner only</option><option value="both">Both sides</option></select></label>
+          <label>Outline colour <input id="presetColor" type="color"></label>
+          <label>Outline material <input id="presetMaterial" type="text" placeholder="optional"></label>
+        </div>
+      </fieldset>
     </details>
   </div>
   <section class="export">
@@ -234,7 +259,7 @@ root.innerHTML = `
         <li><strong>Load a model</strong> — click "Choose file" next to Model and pick an STL or 3MF, or click <em>Load example</em> to try a sample. <button type="button" class="example-btn-inline" id="helpExample">▶ Load example</button></li>
         <li><strong>Click a flat face</strong> on the 3D model to add it. Spin the view by dragging the background.</li>
         <li><strong>Load artwork</strong> — pick an SVG file for the active face, or type text in the Add text section.</li>
-        <li><strong>Place and size</strong> the artwork using the handles on screen, the arrow keys, or the X/Y/Rotation/Scale/Depth fields. Depth (mm) controls how deep the inlay cuts or how proud it stands: negative = inward pocket, positive = proud of surface.</li>
+        <li><strong>Place and size</strong> the artwork using the handles on screen, the arrow keys, or the X/Y/Rotation/Scale/Depth fields. Depth (<span class="helpUnit">mm</span>) controls how deep the inlay cuts or how proud it stands: negative = inward pocket, positive = proud of surface.</li>
         <li><strong>Generate bodies</strong>, then <strong>Export 3MF</strong>. Each colour group becomes a separate body in the file. After generating, the viewport shows the generated bodies; <strong>← Edit placement</strong> switches back to editing, and any edit returns to it automatically.</li>
       </ol>
     </section>
@@ -247,15 +272,27 @@ root.innerHTML = `
       <dl>
         <dt>Faces</dt><dd>A flat region of your model that you click to add. Each face holds its own artwork, groups, and placement.</dd>
         <dt>Colour groups</dt><dd>Regions from your SVG grouped by &lt;g&gt; elements (or by fill colour). Each group exports as one body with one colour.</dd>
-        <dt>Depth — inward / outward</dt><dd>Negative depth (e.g. −0.5 mm) carves a pocket into the part. Positive depth (e.g. +0.5 mm) stands the artwork proud of the surface. Zero excludes the group from export.</dd>
-        <dt>Clearance</dt><dd>An optional per-group offset in mm. Positive grows the insert for a looser fit; negative shrinks it for a tighter one.</dd>
-        <dt>One body per group</dt><dd>All objects inside a group are unioned into one body. Use separate groups for separate colours in the slicer.</dd>
+        <dt>Depth — inward / outward</dt><dd>Negative depth (e.g. −<span class="helpHalf">0.5</span> <span class="helpUnit">mm</span>) carves a pocket into the part. Positive depth (e.g. +<span class="helpHalf">0.5</span> <span class="helpUnit">mm</span>) stands the artwork proud of the surface. Zero excludes the group from export. The app knows the depth you type, not your slicer's layer height: set it in Settings and per group for variable layers. Printer layers are distinct from underprint base bands.</dd>
+        <dt>Clearance</dt><dd>An optional per-group offset in <span class="helpUnit">mm</span>. Positive grows the insert for a looser fit; negative shrinks it for a tighter one.</dd>
+        <dt>Outline</dt><dd>A solid border of a width you choose, in the chosen units, around the <strong>whole shape</strong> a group belongs to: groups whose regions touch or overlap are one shape and get one border, so the seam between two adjacent colours stays a seam and never grows a second band. Groups in one shape must agree on width, colour, edges and depth, or the border is left out and the message says so. The width does not scale with the artwork.</dd>
+        <dt>One body per group</dt><dd>All objects inside a group are unioned into one body. Use separate groups for separate colours in the slicer. The model uses the Settings colour, blue-grey by default; slicers can match colours to filament.</dd>
+        <dt>Underprint</dt><dd>One or two base-colour layers stacked past a group's depth, so a translucent insert prints over white instead of the part's own material. Each layer is its own body with its own colour, and the pocket is cut to the whole stack — the group card states the total depth.</dd>
       </dl>
+    </section>
+    <section>
+      <h3>What is selected on the model</h3>
+      <dl>
+        <dt><span class="strokeKey solid"></span>Solid outline</dt><dd>The <strong>active group</strong>: the one the handles, the Placement fields and <strong>Active group</strong> scope edit. Its card carries a filled disc and the words "Active group".</dd>
+        <dt><span class="strokeKey dashed"></span>Dashed outline</dt><dd><strong>Also selected</strong>: extra groups you added with ⇧-click or ⇧+Enter, which "From selection" merges. They never take the handles.</dd>
+        <dt><span class="strokeKey dotted"></span>Fine dotted outline</dt><dd>The <strong>group under the pointer</strong> or the <strong>picker row the arrow keys are on</strong>. It is a preview of what a press or Enter would act on, not a selection, so it never changes what the fields edit.</dd>
+        <dt>Faint card, "No body" or "Hidden"</dt><dd>The group exports nothing: its depth is 0 mm, or it is not visible. It stays editable, and reviving its depth brings it back.</dd>
+      </dl>
+      <p class="hint">The same three ranks appear in the group list, so the model and the list never disagree. Cards are reachable with Tab; Enter selects a card and ⇧+Enter adds it to the selection.</p>
     </section>
     <section>
       <h3>Supported inputs</h3>
       <ul>
-        <li><strong>Models:</strong> STL (binary and ASCII), 3MF</li>
+        <li><strong>Models:</strong> STL (binary and ASCII, assumed millimetres), 3MF (uses the file's own unit)</li>
         <li><strong>Artwork:</strong> SVG (paths, shapes, nested groups). Text as SVG requires conversion to paths first, or use the built-in Add text section.</li>
         <li><strong>Fonts:</strong> Atkinson Hyperlegible Bold is bundled; you can also load a local <code>.ttf</code> or <code>.otf</code>.</li>
       </ul>
@@ -277,7 +314,7 @@ root.innerHTML = `
         <tbody>
           <tr><td>⌘/Ctrl+Z</td><td>Undo</td></tr>
           <tr><td>⌘/Ctrl+⇧+Z&nbsp;/ Ctrl+Y</td><td>Redo</td></tr>
-          <tr><td>Arrow keys</td><td>Nudge artwork 0.1 mm (hold ⇧ for 1 mm)</td></tr>
+          <tr><td>Arrow keys</td><td id="nudgeHelp">Nudge artwork 0.1 mm (hold ⇧ for 1 mm)</td></tr>
           <tr><td>R</td><td>Reset placement</td></tr>
           <tr><td>1 – 9, 0</td><td>Toggle group visibility by its card number: <kbd>1</kbd> is the first group, <kbd>2</kbd> the second, … <kbd>9</kbd> the ninth, <kbd>0</kbd> the tenth</td></tr>
           <tr><td>⌘/Ctrl+⇧+C</td><td>Copy face layout</td></tr>
@@ -311,11 +348,11 @@ root.innerHTML = `
       <dt>No cookies</dt>
       <dd>inlayr does not set cookies.</dd>
       <dt>Local storage</dt>
-      <dd>A single session flag is written to <code>sessionStorage</code> to remember that you dismissed the small-screen notice; it is cleared when you close the tab. One further flag is written to <code>localStorage</code> — the key <code>welcomeDismissed</code> — and only when you tick “Do not show this again” in the welcome dialog and close it, so the welcome does not return. Nothing else is stored, and no IndexedDB database is created.</dd>
+      <dd>Your browser remembers if you dismiss the small-screen notice until you close this tab. It also remembers your units, model colour, depth settings, default outline and underprint layers when you change them, and if you choose not to show Welcome again. These settings persist across visits.</dd>
       <dt>Analytics</dt>
-      <dd>When enabled by the site operator, Cloudflare Web Analytics collects aggregate page-view counts. It is cookieless and does not track individuals. Analytics are disabled when no token is configured (the default for self-hosted deployments).</dd>
+      <dd>When enabled, Cloudflare Web Analytics collects aggregate page-view counts without cookies and does not track individuals.</dd>
       <dt>Feedback CAPTCHA</dt>
-      <dd>When the site operator enables it, the page loads Cloudflare Turnstile from <code>challenges.cloudflare.com</code> to check that a person is sending the feedback form. It sets no cookie; it runs only when a site key is configured, and its only job is the feedback form's human check.</dd>
+      <dd>When enabled, Cloudflare Turnstile checks that a person is sending the feedback form. It sets no cookie.</dd>
       <dt>Feedback</dt>
       <dd>If you use the Send feedback form, your message, category, and any diagnostics you choose to include are sent to the site operator. The diagnostics contain your browser version, viewport size, and a summary of what model and artwork you have loaded — never the files themselves.</dd>
     </dl>
@@ -456,9 +493,12 @@ function refreshWallWarnings(): void {
       if (!exportsGroup(group)) { persistentWarnings.delete(group.id); continue; }
       const placed = flattenGroups([group], face.shared)[0];
       if (!placed) { persistentWarnings.delete(group.id); continue; }
-      const risk = groupRisk(source, face.frame, placed.contours, group.depth, placed.direction);
+      // The test runs on the stack's total, not the insert's own depth: the pocket
+      // is cut to every body the group exports (spec 0025, spec 0016).
+      const total = stackDepth(group);
+      const risk = groupRisk(source, face.frame, placed.contours, total, placed.direction);
       if (risk) {
-        persistentWarnings.set(group.id, `⚠ ${face.label}: ${group.name} is ${Math.abs(group.depth).toFixed(1)} mm deep but only ${risk.wall.toFixed(1)} mm of material`);
+        persistentWarnings.set(group.id, `⚠ ${wallWarning(face.label, group, total, risk.wall)}`);
       } else {
         persistentWarnings.delete(group.id);
       }
@@ -596,8 +636,10 @@ function wallWarnings(): string[] {
       if (!exportsGroup(group)) continue;
       const placed = flattenGroups([group], face.shared)[0];
       if (!placed) continue;
-      const risk = groupRisk(source, face.frame, placed.contours, group.depth, placed.direction);
-      if (risk) warnings.push(`${face.label}: ${group.name} is ${Math.abs(group.depth).toFixed(1)} mm deep but only ${risk.wall.toFixed(1)} mm of material`);
+      // The total, not the insert's depth: a stack spends the depth budget too.
+      const total = stackDepth(group);
+      const risk = groupRisk(source, face.frame, placed.contours, total, placed.direction);
+      if (risk) warnings.push(wallWarning(face.label, group, total, risk.wall));
     }
   }
   return warnings;
@@ -721,17 +763,30 @@ function queuePreview({ exact = true }: { exact?: boolean } = {}): void {
 function draftPreview(): boolean {
   const face = current();
   if (!face || !sourceSolid || !draftMeshes.size) return false;
-  // Any group whose geometry inputs changed needs a real re-extrusion.
-  for (const group of face.groups) {
-    if (exportsGroup(group) && draftShape.get(group.id) !== shapeKey(group)) return false;
-  }
+  // A cluster band is a boolean over several groups, so it cannot be a cached
+  // extrusion moved by one matrix: an outlined face takes the clipped path, where
+  // the band is rebuilt from the current cluster (spec 0026).
+  if (face.groups.some((group) => exportsGroup(group) && hasOutline(group.outline))) return false;
+  // Walk the groups' own bands rather than a flattened list: this runs on every
+  // drag frame, and placing every contour just to read a cache key is the cost
+  // draft mode exists to avoid.
   for (const group of face.groups) {
     if (!exportsGroup(group)) continue;
-    const base = draftMeshes.get(group.id);
-    if (!base) return false;
-    viewport.setPreviewTransform(group.id, previewMatrix(base, effectivePlacement(group.placement, face.shared)));
+    const placement = effectivePlacement(group.placement, face.shared);
+    for (const band of bandsOf(group)) {
+      const id = bandShapeId(group.id, band.layer);
+      // Any band whose geometry inputs changed needs a real re-extrusion.
+      if (draftShape.get(id) !== bandKey(group, band)) return false;
+      const base = draftMeshes.get(id);
+      if (!base) return false;
+      viewport.setPreviewTransform(id, previewMatrix(base, placement));
+    }
   }
-  for (const group of face.groups) if (!exportsGroup(group)) viewport.setPreviewTransform(group.id, null);
+  // A group that stopped exporting has no bands to move, so put every one of its
+  // cached meshes back — the layers it had, not just the insert.
+  for (const group of face.groups) {
+    if (!exportsGroup(group)) for (const band of bandsOf(group)) viewport.setPreviewTransform(bandShapeId(group.id, band.layer), null);
+  }
   // Handles must follow the artwork they belong to; without this they freeze at
   // the position they had when the extrusions were built.
   viewport.setHandles(handlesFor(activeGroup()));
@@ -776,18 +831,28 @@ function previewMatrix(base: Placement, placement: Placement): THREE.Matrix4 | n
 function transformPreview(): boolean {
   const face = current();
   if (!face || !sourceSolid) return false;
-  if (previewPlacement.size !== face.groups.filter(exportsGroup).length) return false;
+  // Moving one member of a cluster moves the edge the band follows, so a rigid
+  // move of the cached meshes would leave the band behind (spec 0026).
+  if (face.groups.some((group) => exportsGroup(group) && hasOutline(group.outline))) return false;
+  const exported = face.groups.filter(exportsGroup);
+  // One cached mesh per band (spec 0025), so the count is bands, not groups.
+  const bands = exported.reduce((total, group) => total + (group.underprint ?? []).length + 1, 0);
+  if (previewPlacement.size !== bands) return false;
   const plane = viewport.planeToWorld();
   const moved = new THREE.Matrix4();
-  for (const group of face.groups) {
+  for (const group of exported) {
     const cached = previewPlacement.get(group.id);
     if (!cached) return false;
     const next = effectivePlacement(group.placement, face.shared);
     const delta = placementDelta(cached, next);
     if (!delta) return false;
     moved.copy(plane).multiply(delta).multiply(plane.clone().invert());
-    viewport.setPreviewTransform(group.id, moved.clone());
-    previewPlacement.set(group.id, next);
+    // Every band of the group moves with it; they are rigidly placed together.
+    for (let layer = 0; layer <= (group.underprint ?? []).length; layer++) {
+      const id = bandShapeId(group.id, layer);
+      viewport.setPreviewTransform(id, moved.clone());
+      previewPlacement.set(id, next);
+    }
   }
   viewport.setHandles(handlesFor(activeGroup()));
   return true;
@@ -872,6 +937,12 @@ const viewport = new Viewport(get('view'), {
       // Hovering a row only outlines it; it must not select, or Escape would leave
       // the selection changed by a menu the user cancelled.
       (id) => viewport.setHoverOutline(id),
+      // The current ranks, so a row the user already has chosen can say so. The
+      // active id comes from `activeGroup()`, the same source the handles and the
+      // Placement fields read, so the menu cannot disagree with the model about
+      // which group is primary.
+      activeGroup()?.id ?? null,
+      face.selectedGroupIds,
     );
   },
   onFacePicked: (faceIndex) => pickFace(faceIndex),
@@ -938,19 +1009,25 @@ const viewport = new Viewport(get('view'), {
 get('view').addEventListener('pointerdown', seal);
 
 /**
- * Extrusions cached for draft mode, keyed by group id, with the placement they
- * were built at so a frame only needs one matrix multiply.
+ * Extrusions cached for draft mode, keyed by band id (a group's insert or one of
+ * its underprint layers), with the placement they were built at so a frame only
+ * needs one matrix multiply.
  */
 const draftMeshes = new Map<string, Placement>();
 /**
- * The depth and direction each cached draft mesh was extruded with.
+ * The geometry each cached draft mesh was extruded with: its depth, clearance,
+ * offset and direction.
  *
  * A draft mesh is only reusable while those match: the placement matrix can move
- * it, but depth and direction change the geometry, so a stale cache drew an inward
- * group as the outward block it used to be.
+ * it, but depth, offset and direction change the geometry, so a stale cache drew an
+ * inward group as the outward block it used to be — or a layer where the insert is.
  */
 const draftShape = new Map<string, string>();
-const shapeKey = (group: Group): string => `${group.depth}:${group.clearance}`;
+const shapeKey = (art: ExportGroup): string =>
+  `${art.depth}:${art.clearance}:${art.offset}:${art.direction}:${art.color}`;
+/** The same key from a group's own band, so a draft frame needs no flattening pass. */
+const bandKey = (group: Group, band: Band): string =>
+  `${band.length}:${group.clearance}:${band.offset}:${directionOf(group.depth)}:${band.color}`;
 
 /** How many preview rebuilds have run. Hover and selection must not move it. */
 let previewBuilds = 0;
@@ -959,25 +1036,36 @@ function renderPreview(exact: boolean): void {
   const face = current();
   if (!face || !source) return;
   previewBuilds++;
+  // One entry per band (spec 0025): a layered group draws its insert and each
+  // base layer in its own colour, so the stack is judged before Generate.
   const flat = flattenGroups(face.groups, face.shared);
-  const shapes = flat.map((group) => {
+  let planned: typeof flat;
+  try {
+    // One band per cluster of touching groups, planned in the face plane before
+    // any clip, so a band and the bodies it wraps share one edge (spec 0026).
+    planned = planOutlines(flat).bodies;
+  } catch (err) {
+    statusError(`Outline: ${String(err)}`);
+    planned = flat;
+  }
+  const shapes = planned.map((art) => {
     try {
-      const shape = previewArtwork(manifoldKernel(), sourceSolid!, face.frame, face.contours, group, { exact, draft });
+      const shape = previewArtwork(manifoldKernel(), sourceSolid!, face.frame, face.contours, art, { exact, draft });
       if (!shape) return null;
       if (draft) {
-        draftMeshes.set(group.group.id, effectivePlacement(group.group.placement, face.shared));
-        draftShape.set(group.group.id, shapeKey(group.group));
+        draftMeshes.set(art.id, effectivePlacement(art.group.placement, face.shared));
+        draftShape.set(art.id, shapeKey(art));
       }
-      return { id: group.group.id, color: group.color, mesh: shape.mesh, outside: shape.outside };
+      return { id: art.id, owner: art.group.id, color: art.color, mesh: shape.mesh, outside: shape.outside };
     } catch (err) {
-      statusError(`${group.name}: ${String(err)}`);
+      statusError(`${art.name}: ${String(err)}`);
       return null;
     }
   }).filter((shape): shape is NonNullable<typeof shape> => shape !== null);
   if (!draft) { draftMeshes.clear(); draftShape.clear(); }
   viewport.setPreview(shapes, activeGroup()?.id ?? null);
   previewPlacement.clear();
-  for (const group of flat) previewPlacement.set(group.group.id, effectivePlacement(group.group.placement, face.shared));
+  for (const art of flat) previewPlacement.set(art.id, effectivePlacement(art.group.placement, face.shared));
   viewport.setHighlightVisible(!shapes.length);
   viewport.setHandles(handlesFor(activeGroup()));
   syncHoverGroups();
@@ -1034,12 +1122,12 @@ function syncTransformInputs(): void {
   depthScope.textContent = scopeTag;
   // Tag every Placement field with which groups it will edit, matching the depth label.
   for (const id of ['xScope', 'yScope', 'rotationScope', 'scaleXScope', 'scaleYScope']) get(id).textContent = scopeTag;
-  get<HTMLInputElement>('x').value = placement.x.toFixed(2);
-  get<HTMLInputElement>('y').value = placement.y.toFixed(2);
+  get<HTMLInputElement>('x').value = formatField(placement.x, getPreferences().units);
+  get<HTMLInputElement>('y').value = formatField(placement.y, getPreferences().units);
   get<HTMLInputElement>('rotation').value = placement.rotation.toFixed(1);
   get<HTMLInputElement>('scaleX').value = (placement.scaleX * 100).toFixed(1);
   get<HTMLInputElement>('scaleY').value = (placement.scaleY * 100).toFixed(1);
-  get<HTMLInputElement>('depth').value = group.depth.toFixed(2);
+  placementDepthEntry.sync();
 }
 
 /**
@@ -1059,41 +1147,76 @@ function applyTransformInputs(field: string): void {
   const group = activeGroup();
   const placement = activePlacement();
   if (!group || !placement) return;
-  const x = numberField('x'), y = numberField('y'), rotation = numberField('rotation');
-  const scaleX = numberField('scaleX', { positive: true }), scaleY = numberField('scaleY', { positive: true });
-  const depth = numberField('depth');
-  const move = x !== null && y !== null && rotation !== null;
-  // A cleared or rejected box changes nothing, so it must not record an undo step
-  // either: typing a new depth starts by emptying the old one.
-  if (!move && scaleX === null && scaleY === null && depth === null) return;
-  // One undo step per field edit: typing "12.5" is one change, not four.
+  const value = numberField(field, { positive: field === 'scaleX' || field === 'scaleY' });
+  if (value === null) return;
+  const next = field === 'x' || field === 'y' ? toMillimetres(value, getPreferences().units)
+    : field === 'scaleX' || field === 'scaleY' ? value / 100 : value;
+  const key = field as keyof Placement;
+  if (placement[key] === next) return;
   checkpoint(`field:${field}`);
-  if (move) Object.assign(placement, { x, y, rotation });
-  if (scaleX !== null) placement.scaleX = scaleX / 100;
-  if (scaleY !== null) placement.scaleY = scaleY / 100;
-  if (depth !== null) {
-    // Depth is a group field, but the panel is scoped like every other input: in
-    // "all groups" it sets every group on the face, otherwise only the active one.
-    // It deliberately does not filter on `exportsGroup`: a group at depth 0 is not
-    // exported, and filtering left it at 0 forever, so the panel could zero every
-    // group and then never move one again.
-    const face = current();
-    const targets = groupScope === 'all' && face ? face.groups : [group];
-    // The sign is the direction, so writing the depth also writes the direction.
-    for (const entry of targets) { entry.depth = depth; entry.direction = directionOf(depth); }
-    // B2: show wall warning for every depth edit (panel or row, single or all scope).
-    const msg = targets.length > 1
-      ? `Depth ${depth.toFixed(2)} mm for ${targets.length} groups.`
-      : `${group.name}: ${depth === 0 ? 'excluded from export' : `${depth.toFixed(2)} mm ${group.direction}`}.`;
-    status(withWarnings(msg));
-    refreshWallWarnings();
-  }
+  placement[key] = next;
   updateHandleSummary();
   renderGroups();
   queuePreview();
 }
 
-for (const id of ['x', 'y', 'rotation', 'scaleX', 'scaleY', 'depth']) {
+const placementDepthEntry = createDepthEntry(
+  () => {
+    const group = activeGroup();
+    return { display: group ? depthDisplay(group) : { form: 'distance', height: getPreferences().layerHeight }, depth: group?.depth ?? 0, distanceText: group ? formatField(group.depth, getPreferences().units) : '' };
+  },
+  {
+    onForm: (form) => {
+      const group = activeGroup();
+      if (!group) return;
+      setDepthForm(group, form);
+      renderGroups();
+    },
+    onHeight: (height) => {
+      const group = activeGroup();
+      if (!group || group.layerHeight === height) return;
+      checkpoint(`layerHeight:${group.id}`);
+      group.layerHeight = height;
+      renderGroups();
+      refreshWallWarnings();
+    },
+    onCount: (count) => {
+      const group = activeGroup();
+      if (group) setPanelDepth((group.direction === 'inward' ? -1 : 1) * count * depthDisplay(group).height);
+    },
+    onDistance: (depth) => setPanelDepth(depth),
+    onSnap: () => {
+      const group = activeGroup();
+      if (group) setPanelDepth(snapToLayers(group.depth, depthDisplay(group).height), true);
+    },
+  },
+  { depth: 'depth', height: 'depthHeight', count: 'depthCount' },
+);
+get('placementDepth').append(placementDepthEntry.element);
+placementDepthEntry.element.addEventListener('change', () => seal());
+get('groups').addEventListener('change', (event) => {
+  if ((event.target as HTMLElement).closest('.depthEntry')) seal();
+}, true);
+placementDepthEntry.sync();
+
+function setPanelDepth(depth: number, discrete = false): void {
+  const group = activeGroup();
+  const face = current();
+  if (!group || !face || Math.abs(depth) > 100) return;
+  const targets = groupScope === 'all' ? face.groups : [group];
+  if (targets.every((entry) => entry.depth === depth)) return;
+  checkpoint(discrete ? null : 'field:depth');
+  for (const entry of targets) { entry.depth = depth; entry.direction = directionOf(depth); }
+  status(withWarnings(targets.length > 1
+    ? `Depth ${formatField(depth, getPreferences().units)} ${unitSuffix(getPreferences().units)} for ${targets.length} groups.`
+    : `${group.name}: ${depth === 0 ? 'excluded from export' : `${depthStatus(group, depth)}.`}`));
+  refreshWallWarnings();
+  updateHandleSummary();
+  renderGroups();
+  queuePreview();
+}
+
+for (const id of ['x', 'y', 'rotation', 'scaleX', 'scaleY']) {
   get<HTMLInputElement>(id).addEventListener('input', () => applyTransformInputs(id));
   get<HTMLInputElement>(id).addEventListener('change', () => {
     seal();
@@ -1124,6 +1247,10 @@ function applySelection(ids: string[]): void {
   const face = current();
   if (!face) return;
   face.selectedGroupIds = ids;
+  // The overlays read the same answer the rows and the handles do, so the model and
+  // the list can never disagree about which group is active and which are merely
+  // also selected.
+  syncSelection();
   renderGroups();
   syncTransformInputs();
   updateHandleSummary();
@@ -1146,6 +1273,21 @@ function syncHoverGroups(): void {
   // In All-groups scope a drag moves every group, so hover tints them all and
   // the outline marks the one a click would select (spec 0011).
   if (face && source) viewport.setHoverGroups(face.groups, face.shared, groupScope === 'all');
+  syncSelection();
+}
+
+/**
+ * Hands the viewport the current selection in the two ranks it draws.
+ *
+ * The active id comes from `activeGroup()`, the same function the handles and the
+ * Placement panel use, so the solid outline is always around the group those
+ * controls edit — including before the first row click, when the first group is
+ * active by fallback.
+ */
+function syncSelection(): void {
+  const face = current();
+  const active = activeGroup();
+  viewport.setSelection(active?.id ?? null, face ? face.selectedGroupIds.filter((id) => id !== active?.id) : []);
 }
 
 /* ---------- faces UI ---------- */
@@ -1294,10 +1436,33 @@ function showActiveFace({ frame = true }: { frame?: boolean } = {}): void {
 
 /* ---------- groups UI ---------- */
 
+/**
+ * The active face's clusters, for the group cards: an outline edits the whole
+ * shape it belongs to, so a card must say which groups share one (spec 0026).
+ *
+ * Returns an empty array until the boolean kernel is ready, which happens once
+ * per session; the rows re-render after it is, and the preview already waits.
+ */
+let clusterShapes: { id: string; name: string }[][] = [];
+function syncClusterShapes(): void {
+  const face = current();
+  if (!face || !kernelModuleReady()) { clusterShapes = []; return; }
+  // Inserts only: an underprint layer has its group's footprint, so it adds
+  // nothing to a shape (spec 0025's ADR-0026).
+  const inserts = flattenGroups(face.groups, face.shared).filter((art) => art.layer === 0);
+  try {
+    clusterShapes = outlineClusters(inserts).map((cluster) => cluster.map((art) => ({ id: art.group.id, name: art.group.name })));
+  } catch {
+    // A degenerate clearance is reported by the preview; the cards then name no neighbours.
+    clusterShapes = [];
+  }
+}
+
 /** Everything the group-row builder needs from this module, injected explicitly. */
 function groupRowContext(): GroupRowContext {
   const face = current();
   if (!face) throw new Error('No active face');
+  syncClusterShapes();
   return {
     face,
     checkpoint: (key = null) => checkpoint(key),
@@ -1318,6 +1483,25 @@ function groupRowContext(): GroupRowContext {
     onHoverGroup: (id) => viewport.setHoverOutline(id),
     deleteGroup,
     refreshWallWarnings,
+    /** Names of the groups that share a shape with the group: itself first, then the rest in card order. */
+    shapeOf: (id: string) => {
+      const own = face.groups.find((group) => group.id === id)?.name ?? id;
+      const cluster = clusterShapes.find((entries) => entries.some((entry) => entry.id === id)) ?? [];
+      // The group itself first, so `A + B` and "One shape with B" read from its card.
+      return [own, ...cluster.filter((entry) => entry.id !== id).map((entry) => entry.name)];
+    },
+    outlinePreset: () => getPreferences().outlinePreset,
+    outlineErases: (group, next) => {
+      if (!kernelModuleReady()) return false;
+      try {
+        return outlineErases(flattenGroups(face.groups, face.shared), group.id, next);
+      } catch {
+        // A degenerate clearance already reports itself; the outline edit stands.
+        return false;
+      }
+    },
+    underprintPreset: () => getPreferences().underprintPreset,
+    saveUnderprintPreset: (layers) => setPreference('underprintPreset', layers),
   };
 }
 
@@ -1566,29 +1750,14 @@ get<HTMLButtonElement>('closeWelcome').addEventListener('click', () => get<HTMLD
 /* ---------- welcome dialog (first run) ---------- */
 
 /**
- * Persistent opt-out of the welcome dialog. The only localStorage key the app
- * writes, and only when the user ticks "Do not show this again" and closes it
- * (spec 0021 AC4 pins the no-interaction path to zero writes).
+ * Persistent opt-out of the welcome dialog: one field of the preferences object
+ * (spec 0022). Esc and the ✕ both end as a `close` event, so the checkbox alone
+ * decides persistence; reading never writes, so a visitor who ticks nothing
+ * leaves localStorage empty (spec 0021 AC4).
  */
-const WELCOME_KEY = 'welcomeDismissed';
-
-/** True when the visitor asked not to see the welcome again; false if storage is blocked. */
-function welcomeAlreadyDismissed(): boolean {
-  try {
-    return localStorage.getItem(WELCOME_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-// Esc and the ✕ both end as a `close` event; the checkbox alone decides persistence.
 get<HTMLDialogElement>('welcome').addEventListener('close', () => {
   if (!get<HTMLInputElement>('welcomeDismiss').checked) return;
-  try {
-    localStorage.setItem(WELCOME_KEY, '1');
-  } catch {
-    // Storage blocked (private mode, disabled site data): the welcome simply returns.
-  }
+  setPreference('welcomeDismissed', true);
 });
 
 get<HTMLButtonElement>('welcomeExample').addEventListener('click', () => {
@@ -1602,7 +1771,146 @@ get<HTMLButtonElement>('welcomeHelp').addEventListener('click', () => {
   openDialog('help', get('openHelp'));
 });
 
-if (!welcomeAlreadyDismissed()) get<HTMLDialogElement>('welcome').showModal();
+if (!getPreferences().welcomeDismissed) get<HTMLDialogElement>('welcome').showModal();
+
+/* ---------- default outline preset (spec 0026, spec 0022's `outlinePreset`) ---------- */
+
+/**
+ * The Settings editor for the outline preset. It writes the preference on a user
+ * edit only — a read never writes (spec 0021 AC4) — and nothing here touches a
+ * group: a card applies the preset by its own explicit **Use default**.
+ */
+function syncPresetEditor(): void {
+  const preset = getPreferences().outlinePreset;
+  const fallback = defaultOutline();
+  get<HTMLInputElement>('presetOn').checked = preset !== null;
+  const units = getPreferences().units;
+  const width = preset?.width ?? fallback.width;
+  get<HTMLInputElement>('presetWidth').value = units === 'metric' ? String(width) : formatField(width, units);
+  get<HTMLInputElement>('presetWidth').step = String(convertStep(0.05, units));
+  get('presetWidthLabel').textContent = `Width (${unitSuffix(units)})`;
+  get<HTMLSelectElement>('presetEdges').value = preset?.edges ?? fallback.edges;
+  get<HTMLInputElement>('presetColor').value = preset?.color ?? fallback.color;
+  get<HTMLInputElement>('presetMaterial').value = preset?.material ?? '';
+  for (const field of get<HTMLElement>('settingsSection').querySelectorAll<HTMLInputElement | HTMLSelectElement>('.presetFields input, .presetFields select')) {
+    field.disabled = preset === null;
+  }
+}
+
+/** Writes the whole preset from the editor, so no field is ever half-set. */
+function writePresetFromEditor(widthChanged: boolean): void {
+  const width = toMillimetres(Number(get<HTMLInputElement>('presetWidth').value), getPreferences().units);
+  const current = getPreferences().outlinePreset ?? defaultOutline();
+  const material = get<HTMLInputElement>('presetMaterial').value.trim();
+  const next: Outline = {
+    // A cleared or non-positive width keeps the stored one, as every dimension box does.
+    width: widthChanged && Number.isFinite(width) && width > 0 ? width : current.width,
+    color: get<HTMLInputElement>('presetColor').value,
+    edges: get<HTMLSelectElement>('presetEdges').value as OutlineEdges,
+  };
+  if (material) next.material = material;
+  setPreference('outlinePreset', next);
+}
+
+get<HTMLInputElement>('presetOn').addEventListener('change', (event) => {
+  const on = (event.currentTarget as HTMLInputElement).checked;
+  setPreference('outlinePreset', on ? defaultOutline() : null);
+  status(on ? `Default outline saved: ${getPreferences().units === 'metric' ? '0.4' : formatField(0.4, getPreferences().units)} ${unitSuffix(getPreferences().units)}, outer only. Use default in a group card applies it.` : 'Default outline cleared.');
+});
+for (const id of ['presetWidth', 'presetEdges', 'presetColor', 'presetMaterial']) {
+  get<HTMLElement>(id).addEventListener('change', () => {
+    if (!getPreferences().outlinePreset) return;
+    writePresetFromEditor(id === 'presetWidth');
+  });
+}
+get<HTMLSelectElement>('depthForm').onchange = (event) => {
+  setPreference('depthForm', (event.currentTarget as HTMLSelectElement).value as 'distance' | 'printer-layers');
+};
+get<HTMLInputElement>('layerHeight').onchange = (event) => {
+  const input = event.currentTarget as HTMLInputElement;
+  const height = Number(input.value);
+  if (input.value.trim() && Number.isFinite(height) && height > 0) setPreference('layerHeight', toMillimetres(height, getPreferences().units));
+  syncDepthPreferences();
+};
+function syncDepthPreferences(): void {
+  const preferences = getPreferences();
+  get<HTMLSelectElement>('depthForm').value = preferences.depthForm;
+  const input = get<HTMLInputElement>('layerHeight');
+  input.value = preferences.units === 'metric' ? String(preferences.layerHeight) : formatField(preferences.layerHeight, preferences.units);
+  input.step = preferences.units === 'metric' ? '0.01' : '0.0004';
+  input.min = preferences.units === 'metric' ? '0.001' : '0.00004';
+  get('layerHeightLabel').textContent = `Default layer height (${unitSuffix(preferences.units)})`;
+}
+let textSizeMm = 8;
+let textSpacingMm = 0;
+for (const id of ['textSize', 'textSpacing']) {
+  get<HTMLInputElement>(id).addEventListener('input', () => {
+    const value = numberField(id);
+    if (value === null) return;
+    if (id === 'textSize') textSizeMm = toMillimetres(value, getPreferences().units);
+    else textSpacingMm = toMillimetres(value, getPreferences().units);
+  });
+}
+let displayedUnits: 'metric' | 'imperial' = 'metric';
+function syncUnitControls(): void {
+  const units = getPreferences().units;
+  const changed = units !== displayedUnits;
+  if (changed) {
+    for (const id of ['textSize', 'textSpacing']) {
+      const input = get<HTMLInputElement>(id);
+      if (input.value !== '') input.value = formatField(id === 'textSize' ? textSizeMm : textSpacingMm, units);
+    }
+    displayedUnits = units;
+  }
+  get<HTMLSelectElement>('units').value = units;
+  for (const [id, name] of [['x', 'X'], ['y', 'Y'], ['textSize', 'Size'], ['textSpacing', 'Spacing']]) {
+    get(`${id}Label`).textContent = `${name} (${unitSuffix(units)})`;
+  }
+  for (const [id, step] of [['x', 0.1], ['y', 0.1], ['textSize', 0.5], ['textSpacing', 0.1]] as const) {
+    get<HTMLInputElement>(id).step = String(convertStep(step, units));
+  }
+  get('nudgeHelp').textContent = units === 'metric' ? 'Nudge artwork 0.1 mm (hold ⇧ for 1 mm)' : 'Nudge artwork 0.004 in (hold ⇧ for 0.039 in)';
+  get('howNudge').textContent = units === 'metric' ? '⇧ = 1 mm' : '⇧ = 0.039 in';
+  for (const node of document.querySelectorAll('.helpUnit')) node.textContent = unitSuffix(units);
+  for (const node of document.querySelectorAll('.helpHalf')) node.textContent = units === 'metric' ? '0.5' : formatField(0.5, units);
+  get<HTMLInputElement>('textSize').min = String(convertStep(0.1, units));
+  get<HTMLInputElement>('presetWidth').min = units === 'metric' ? '0.01' : '0.0004';
+  placementDepthEntry.sync(changed);
+}
+get<HTMLSelectElement>('units').onchange = (event) => {
+  const units = (event.currentTarget as HTMLSelectElement).value as 'metric' | 'imperial';
+  setPreference('units', units);
+  status(`Units: ${units === 'metric' ? 'millimetres' : 'inches'}. Dimensions now show ${units === 'metric' ? 'millimetres' : 'inches'}; projects and exports stay in millimetres.`);
+};
+get<HTMLInputElement>('sourceColor').oninput = (event) => viewport.setSourceColor((event.currentTarget as HTMLInputElement).value);
+get<HTMLInputElement>('sourceColor').onchange = (event) => {
+  const color = (event.currentTarget as HTMLInputElement).value;
+  setPreference('sourceColor', color);
+  status(`Model colour ${color} — exports and previews in this colour.`);
+};
+get<HTMLButtonElement>('resetSourceColor').onclick = () => {
+  setPreference('sourceColor', DEFAULT_SOURCE_COLOR);
+  status(`Model colour ${DEFAULT_SOURCE_COLOR} — exports and previews in this colour.`);
+};
+syncDepthPreferences();
+syncUnitControls();
+onPreferencesChange(() => {
+  syncUnitControls();
+  const color = getPreferences().sourceColor;
+  get<HTMLInputElement>('sourceColor').value = color;
+  get<HTMLButtonElement>('resetSourceColor').disabled = color === DEFAULT_SOURCE_COLOR;
+  viewport.setSourceColor(color);
+  refreshWallWarnings();
+  syncDepthPreferences();
+  syncPresetEditor();
+  syncTransformInputs();
+  // A card shows each Use default only while there is a preset to use, and Save
+  // as default only while its stack differs from the underprint preset.
+  if (current()) renderGroups();
+});
+syncPresetEditor();
+get<HTMLInputElement>('sourceColor').value = getPreferences().sourceColor;
+get<HTMLButtonElement>('resetSourceColor').disabled = getPreferences().sourceColor === DEFAULT_SOURCE_COLOR;
 
 // The Help dialog's inline example link. The left panel has no example trigger:
 // the welcome dialog and Help are the two entry points.
@@ -1792,13 +2100,13 @@ get('addText').onclick = async () => {
     await bundledFont;
     const font = fonts.get(get<HTMLSelectElement>('textFont').value);
     if (!font) throw new Error('Choose a font first.');
-    const size = Number(get<HTMLInputElement>('textSize').value);
+    const size = get<HTMLInputElement>('textSize').value === '' ? NaN : textSizeMm;
     const before = snapshot(state);
     const { group, dropped } = addText(face, font, {
       text: get<HTMLTextAreaElement>('textValue').value,
       fontId: font.id,
       size,
-      spacing: Number(get<HTMLInputElement>('textSpacing').value || 0),
+      spacing: get<HTMLInputElement>('textSpacing').value === '' ? 0 : textSpacingMm,
       align: get<HTMLSelectElement>('textAlign').value as TextAlign,
     });
     // Recorded only once the text rendered, so a rejected one leaves no undo step.
@@ -1810,9 +2118,10 @@ get('addText').onclick = async () => {
     renderGroups();
     await kernelReady;
     queuePreview();
-    const small = size < SMALL_TEXT_MM ? ` Text under ${SMALL_TEXT_MM} mm tall may not print cleanly.` : '';
+    const units = getPreferences().units;
+    const small = size < SMALL_TEXT_MM ? ` Text under ${units === 'metric' ? SMALL_TEXT_MM : formatSummary(SMALL_TEXT_MM, units)} ${unitSuffix(units)} tall may not print cleanly.` : '';
     const lost = dropped.length ? ` Left out: ${dropped.join('; ')}.` : '';
-    status(`Added "${group.name}" to ${face.label}: ${group.objects.length} glyphs, ${size} mm cap height.${small}${lost}`);
+    status(`Added "${group.name}" to ${face.label}: ${group.objects.length} glyphs, ${units === 'metric' ? size : formatField(size, units)} ${unitSuffix(units)} cap height.${small}${lost}`);
     // One text per placement is the common case: fold the block so the next task
     // is visible without scrolling past the same form twice.
     (get('addText').closest('details') as HTMLDetailsElement).open = false;
@@ -1964,7 +2273,8 @@ window.addEventListener('keydown', (event) => {
   // Text fields keep their own native undo and typing.
   if (inField) return;
   if (event.metaKey || event.ctrlKey || event.altKey) return;
-  const step = event.shiftKey ? 1 : 0.1;
+  const units = getPreferences().units;
+  const step = toMillimetres(convertStep(event.shiftKey ? 1 : 0.1, units), units);
   const nudge: Record<string, [number, number]> = {
     ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, step], ArrowDown: [0, -step],
   };
@@ -2043,6 +2353,9 @@ get('generate').onclick = async () => {
     const notes: string[] = [];
     if (produced.excluded.length) notes.push(`Left out: ${produced.excluded.map((entry) => `${entry.name} (${entry.group.visible ? 'zero depth' : 'hidden'})`).join(', ')}.`);
     if (produced.missing.length) notes.push(`Not on the face, so left out: ${produced.missing.join(', ')}.`);
+    // Outline bands that could not be built are reported, never silently dropped:
+    // the file would otherwise carry an unbordered mark the user asked to border.
+    if (produced.notes.length) notes.push(`Outline: ${produced.notes.join('; ')}.`);
     const note = notes.length ? ` ${notes.join(' ')}` : '';
     if (!produced.bodies.length) {
       // Nothing to export: keeping `generated` true enabled the export buttons for
@@ -2096,7 +2409,7 @@ get<HTMLInputElement>('rawExport').onchange = () => {
 };
 
 wireExportButtons(get('export3mf'), {
-  state: () => ({ source, result, generated, mode: exportMode, stem: downloadStem() }),
+  state: () => ({ source, result, generated, mode: exportMode, stem: downloadStem(), sourceColor: getPreferences().sourceColor }),
   status,
   statusError,
 });
@@ -2136,6 +2449,7 @@ get<HTMLInputElement>('projectFile').addEventListener('change', async (event) =>
     const projectFonts = new Map(embedded.map((entry) => [entry.id, loadFont(entry.bytes, entry.id, true)]));
     // Rebuild every face before touching app state, so a bad file changes nothing.
     const workspace = restoreWorkspace(project, model, { fonts: (id) => fonts.get(id) ?? projectFonts.get(id) });
+    clearDepthForms();
     for (const [id, font] of projectFonts) fonts.set(id, font);
     renderFontOptions();
     modelBytes = bytes;
@@ -2214,6 +2528,10 @@ declare global {
       hoveredGroupId(): string | null;
       /** Whether the hover outline's line segments are drawn on the canvas; false when no group is hovered. */
       hoverOutlineDrawn(): boolean;
+      /** Whether the solid active-group outline is drawn on the canvas. */
+      activeOutlineDrawn(): boolean;
+      /** Ids drawn with the dashed "also selected" outline, in selection order. */
+      selectionOutlineIds(): string[];
       /** A face-plane point whose topmost group is `id`, or null if fully covered. */
       groupPoint(groupId: string): [number, number] | null;
       /** How many times the preview has been rebuilt; hover and select must not move it. */
@@ -2285,6 +2603,8 @@ window.inlayr = {
   activeGroupId: () => activeGroup()?.id ?? null,
   hoveredGroupId: () => viewport.hoveredGroupId(),
   hoverOutlineDrawn: () => viewport.hoverOutlineVisible(),
+  activeOutlineDrawn: () => viewport.activeOutlineVisible(),
+  selectionOutlineIds: () => viewport.selectionOutlineIds(),
   groupPoint: (groupId) => {
     const face = current();
     if (!face) return null;

@@ -22,6 +22,7 @@ export interface ExportState {
   mode: 'pocketed' | 'raw';
   /** Download name stem: the open project, else the model. */
   stem: string;
+  sourceColor: string;
 }
 
 export interface ExportContext {
@@ -55,26 +56,33 @@ export function download(data: Uint8Array, name: string, type: string): void {
  * `summary` is the same answer in words for the status line.
  */
 async function output(
-  { source, result, generated, mode, stem }: ExportState,
+  { source, result, generated, mode, stem, sourceColor }: ExportState,
 ): Promise<{ bodies: ExportBody[]; name: string; summary: string }> {
   if (!source) throw new Error('Load a model first');
   if (!generated || !result) throw new Error('Generate bodies before exporting');
   const inward = result.inserts.filter((entry) => entry.art.direction === 'inward');
   const count = result.bodies.length;
-  const artwork = `${count} artwork bod${count === 1 ? 'y' : 'ies'}`;
+  // Outline bands are bodies too (spec 0026), one per outlined shape; say how many
+  // so a file with more bodies than groups is not a surprise in the slicer.
+  const outlines = result.inserts.filter((entry) => entry.art.outlineBand).length;
+  const banded = outlines ? `, ${outlines} of them outline${outlines === 1 ? '' : 's'}` : '';
+  const artwork = `${count} artwork bod${count === 1 ? 'y' : 'ies'}${banded}`;
+  // Count pockets by group, not by body: a layered group's insert and its base
+  // layers are one pocket cut to the whole stack (spec 0025).
+  const pockets = new Set(inward.map((entry) => entry.art.group.id)).size;
   if (mode === 'raw' || !inward.length) {
     return {
-      bodies: [{ name: 'Source', color: '#aab5c4', mesh: source }, ...result.bodies],
+      bodies: [{ name: 'Source', color: sourceColor, mesh: source }, ...result.bodies],
       name: `${stem}-inlay.3mf`,
-      summary: `the model${inward.length ? ', with no pockets cut,' : ''} plus ${artwork}.`,
+      summary: `the model${pockets ? ', with no pockets cut,' : ''} plus ${artwork}.`,
     };
   }
   const pocketed = await cutPockets(source, inward);
   const pieces = pocketed.pieces > 1 ? ` The pockets split the model into ${pocketed.pieces} pieces.` : '';
   return {
-    bodies: [{ name: 'Source', color: '#aab5c4', mesh: pocketed.mesh }, ...result.bodies],
+    bodies: [{ name: 'Source', color: sourceColor, mesh: pocketed.mesh }, ...result.bodies],
     name: `${stem}-pocketed.3mf`,
-    summary: `the model with ${inward.length} pocket${inward.length === 1 ? '' : 's'} cut for its inward artwork, plus ${artwork}.${pieces}`,
+    summary: `the model with ${pockets} pocket${pockets === 1 ? '' : 's'} cut for its inward artwork, plus ${artwork}.${pieces}`,
   };
 }
 
@@ -87,7 +95,9 @@ export function wireExportButtons(threeMf: HTMLElement, ctx: ExportContext): voi
       status('Building the 3MF…');
       const { bodies, name, summary } = await output(state());
       download(write3mf(bodies), name, 'model/3mf');
-      status(`Exported ${name}: ${summary} Open it in your slicer.`);
+      const same = bodies.slice(1).filter((body) => body.color.toLowerCase() === bodies[0].color.toLowerCase());
+      const warning = same.length ? ` The model and ${same.map((body) => body.name).join(', ')} share colour ${bodies[0].color}, so a slicer puts them on one filament.` : '';
+      status(`Exported ${name}: ${summary} Open it in your slicer.${warning}`);
     } catch (err) { err_status(String(err)); }
   };
 }

@@ -61,6 +61,21 @@ pockets split the source (spec 0002 AC5). The warning is advice, not a gate.
 - **AC6** — The warning text names the face and the group and gives both
   measurements, so the fix (lower the depth) is obvious without opening CAD.
 
+## Change from specs 0025 and 0027
+
+`groupRisk` measures one depth per group. Spec
+[0025](0025-underprint-layers.md) adds base layers past that depth, so the test
+now runs on the total (`|depth| + Σ thickness`) and the message states the
+breakdown (`0.5 mm insert + 2 × 0.4 mm underprint`); see `stackDepth` in
+`src/core/groups.ts` and `wallWarning` in `src/app/group-rows.ts`.
+The judgement rule, the reporting paths, the warning list and "advice, not a gate"
+do not change; AC2–AC5 keep their meaning with `total` substituted for `depth`.
+
+Spec [0027](0027-extrusion-layer-form.md) adds a display formulation: in layer
+form the warning's message also names the count (`6.5 × 0.2 mm`), beside the same
+millimetres. Both numbers come from the same measured wall, which is **never**
+snapped to a layer grid — a wall is the part's thickness, not a printed stack.
+
 ## Non-goals
 
 Sampling exact contour interiors beyond ring/centroid points (fine strokes are

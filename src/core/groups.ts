@@ -8,6 +8,62 @@
 import type { Vec2 } from 'manifold-3d';
 import type { Artwork, Bounds2 } from './svg-artwork.js';
 
+/**
+ * One base-colour band stacked past a group's own extrusion depth (spec 0025).
+ *
+ * A layer is a colour volume with its own footprint, not a tint of the group's
+ * colour: it exports as its own body with its own hex.
+ */
+export interface UnderLayer {
+  /** Millimetres of material this layer occupies, past everything above it. */
+  thickness: number;
+  /** Hex, as `Group.color` is. */
+  color: string;
+  /** Free-text material name for the body and the future filament slot (spec 0009). */
+  material?: string;
+}
+
+/** Base layers a group may carry: one or two, the owner's use case and the AMS budget. */
+export const MAX_UNDERPRINT_LAYERS = 2;
+
+/** The layer `+ Add layer` writes: two 0.2 mm passes of a 0.4 mm nozzle, in white. */
+export const defaultUnderLayer = (): UnderLayer => ({ thickness: 0.4, color: '#ffffff', material: 'White base' });
+
+/**
+ * Which edges a cluster's outline band follows (spec 0026).
+ *
+ * `outer` grows the cluster's union outward, `inner` cuts the band out of its
+ * rim, `both` does one of each and narrows the bodies by `width`.
+ */
+export type OutlineEdges = 'outer' | 'inner' | 'both';
+
+/**
+ * The outline band of the cluster a group belongs to (spec 0026).
+ *
+ * The band is one solid around the *cluster's* silhouette — the union of every
+ * group section that touches or intersects this one — not around the group
+ * alone. Members of a cluster whose card has an outline draw exactly one band,
+ * owned by the first such member in group order.
+ */
+export interface Outline {
+  /** Millimetres from the cluster's edge into the band, measured after clearance. */
+  width: number;
+  /** Hex, as `Group.color`; a band is a colour volume, so it is its own body. */
+  color: string;
+  /** Which edges the band follows. Default `outer`. */
+  edges: OutlineEdges;
+  /** Optional material name for the body and the future filament slot (spec 0009). */
+  material?: string;
+}
+
+/** True when the outline asks for a band: absent, null or a zero width means off. */
+export function hasOutline(outline: Outline | null | undefined): outline is Outline {
+  return !!outline && Number.isFinite(outline.width) && outline.width > 0;
+}
+
+/** The outline a fresh toggle starts from: a 0.4 mm white rim, outside the edge. */
+export const defaultOutline = (): Outline => ({ width: 0.4, color: '#ffffff', edges: 'outer' });
+
 export interface Group {
   id: string;
   name: string;
@@ -19,6 +75,8 @@ export interface Group {
    * is the direction, so the two can never disagree.
    */
   depth: number;
+  /** Optional printer-layer ruler in millimetres; absent uses device preferences. */
+  layerHeight?: number;
   /** Derived from the sign of `depth`; kept in step so rows and geometry agree. */
   direction: 'inward' | 'outward';
   visible: boolean;
@@ -32,6 +90,17 @@ export interface Group {
    * Zero never calls offset(), so the mesh is byte-identical to pre-clearance.
    */
   clearance: number;
+  /**
+   * Base layers stacked past this group's own depth, nearest the insert first
+   * (spec 0025). Empty means today's single body, and the geometry is
+   * byte-identical to a group built before the field existed.
+   */
+  underprint: UnderLayer[];
+  /**
+   * Outline band settings for this group's cluster (spec 0026). `null` means no
+   * band: geometry is then byte-identical to a build with no outline at all.
+   */
+  outline: Outline | null;
 }
 
 export interface Placement {
@@ -59,7 +128,8 @@ export function directionOf(depth: number): 'inward' | 'outward' {
 export function createGroup(name: string, objects: Artwork[], color: string): Group {
   return {
     id: `group-${nextGroup++}`, name, color, objects, depth: -0.5, direction: 'inward',
-    visible: true, fillRule: 'evenodd', placement: defaultPlacement(), clearance: 0,
+    visible: true, fillRule: 'evenodd', placement: defaultPlacement(), clearance: 0, underprint: [],
+    outline: null,
   };
 }
 
@@ -301,21 +371,74 @@ export function placeContour(contour: Vec2[], placement: Placement): Vec2[] {
   return contour.map(([px, py]) => [x + scaleX * px * cos - scaleY * py * sin, y + scaleX * px * sin + scaleY * py * cos]);
 }
 
-/** Flattened groups ready for clipping: one entry per exported group. */
+/** One colour volume a group exports: the insert, then each underprint layer. */
+export interface Band {
+  /** 0 for the insert, then 1.. for underprint layers, nearest the insert first. */
+  layer: number;
+  /** Distance from the face plane to this band's near end, in millimetres. */
+  offset: number;
+  /** Band length along the group's direction, in millimetres. */
+  length: number;
+  color: string;
+}
+
+/**
+ * The bands a group is made of, nearest the face first: the insert at its own
+ * depth, then each underprint layer stacked past it in the same direction.
+ *
+ * `offset` is what makes the stack a stack: every band's start sits where the
+ * band above it ends, so adjacent bands share a face exactly and never overlap.
+ */
+export function bandsOf(group: Group): Band[] {
+  const depth = Math.abs(group.depth);
+  const bands: Band[] = [{ layer: 0, offset: 0, length: depth, color: group.color }];
+  let offset = depth;
+  for (const [index, layer] of (group.underprint ?? []).entries()) {
+    bands.push({ layer: index + 1, offset, length: layer.thickness, color: layer.color });
+    offset += layer.thickness;
+  }
+  return bands;
+}
+
+/** Stable id for one band's geometry: unique per group, and stable across frames. */
+export const bandShapeId = (groupId: string, layer: number): string =>
+  layer === 0 ? groupId : `${groupId}:base-${layer}`;
+
+/** `|depth| + Σ thickness`: how far a group reaches past the face, in millimetres. */
+export function stackDepth(group: Group): number {
+  return (group.underprint ?? []).reduce((total, layer) => total + layer.thickness, Math.abs(group.depth));
+}
+
 export interface ExportGroup {
+  /** Unique per body within a face: the insert, then one per underprint layer. */
+  id: string;
   name: string;
   color: string;
   contours: Vec2[][];
   regions: Vec2[][][];
   fillRule: 'evenodd' | 'nonzero';
   direction: 'inward' | 'outward';
+  /** This band's length, always positive; the sign lives on `direction`. */
   depth: number;
   clearance: number;
+  /** Distance from the face plane to this band's near end, in millimetres. */
+  offset: number;
+  /** 0 for the insert, then 1.. for underprint layers. */
+  layer: number;
   group: Group;
+  /**
+   * True for a cluster outline band (spec 0026), which is its own body and colour;
+   * its id is `<group id>:outline`, after the cluster's earliest group.
+   */
+  outlineBand: boolean;
+  /** Final section from the outline planner; skips the fill rule and clearance. */
+  prepared?: Vec2[][];
 }
 
 export function flattenGroups(groups: Group[], shared: Placement = defaultPlacement()): ExportGroup[] {
-  return groups.filter(exportsGroup).map((group) => {
+  const flat: ExportGroup[] = [];
+  for (const group of groups) {
+    if (!exportsGroup(group)) continue;
     const placement = effectivePlacement(group.placement, shared);
     const contours: Vec2[][] = [];
     const regions: Vec2[][][] = [];
@@ -326,8 +449,18 @@ export function flattenGroups(groups: Group[], shared: Placement = defaultPlacem
     }
     // Geometry takes a positive distance plus a direction; the sign is translated
     // here, once, so every caller cannot interpret a negative depth differently.
-    return { name: group.name, color: group.color, contours, regions, fillRule: group.fillRule, direction: directionOf(group.depth), depth: Math.abs(group.depth), clearance: group.clearance, group };
-  });
+    const direction = directionOf(group.depth);
+    // Bands share the group's section and placement; only their offset and length
+    // differ, so a layer can never drift from the insert it sits under.
+    for (const band of bandsOf(group)) {
+      flat.push({
+        id: bandShapeId(group.id, band.layer), name: group.name, color: band.color, contours, regions,
+        fillRule: group.fillRule, direction, depth: band.length, clearance: group.clearance,
+        offset: band.offset, layer: band.layer, group, outlineBand: false,
+      });
+    }
+  }
+  return flat;
 }
 
 /**

@@ -72,15 +72,46 @@ Two rows, in this order: the second needs the first's single stored document.
 
 | # | Item | Spec | Why |
 |---|------|------|-----|
-| 22 | **Preferences object** — one versioned `localStorage` document behind one read/write API with change events, absorbing the `welcomeDismissed` flag · prerequisite of 23 | [0022](specs/0022-preferences-store.md) (proposed) | Each remembered setting otherwise adds its own key, its own read/write path and its own sentence in the privacy dialog |
-| 23 | **Units toggle** — millimetres or inches on every user-visible dimension, persisted; geometry, project files and exports stay in millimetres | [0023](specs/0023-unit-preference.md) (proposed) | Calipers and print notes arrive in inches, so every number is converted by hand before it is typed |
+| 22 | **Preferences object** — one versioned `localStorage` document behind one read/write API with change events, absorbing the `welcomeDismissed` flag · **done** | [0022](specs/0022-preferences-store.md) | Each remembered setting otherwise adds its own key, its own read/write path and its own sentence in the privacy dialog |
+| 23 | **Units toggle** — millimetres or inches on user-visible dimensions, persisted per device; geometry, project files and exports stay in millimetres · **done** | [0023](specs/0023-unit-preference.md) | Calipers and print notes arrive in inches, so every number is converted by hand before it is typed |
+
+### P1.7 — print colour and depth control (owner request, 2026-12-14)
+
+Three rows, in this order: the first two add group-level colour volumes (bodies at
+the group's own depth, project version 7, pocket still free of seat allowance);
+the third is the formulation every depth in the app is entered in.
+
+| # | Item | Spec | Why |
+|---|------|------|-----|
+| 0025 | **Underprint layers** — one or two base-colour layers past a group's extrusion depth, per group · **done** | [0025](specs/0025-underprint-layers.md) | Translucent inlays on a dark part show the part's colour through the insert, so clear red prints as maroon. The base has to be modelled and pocketed with the insert or the slicer has nowhere to put it |
+| 0026 | **Outline around the overall shape** — a solid border of a chosen width on the outer edge, the inner edge or both, running around the union silhouette of groups that touch or intersect, with holes outlined on their own perimeter · **done** | [0026](specs/0026-group-outline.md) | A keyline reads as a finished mark, and the border has to follow the shape the maker sees rather than one group at a time; today the only section modifier grows the fill as well |
+| 0027 | **Depth as layer height × count** — enter and read an extrusion as printer layers, per group with a device default, while millimetres stay the stored truth · **done** | [0027](specs/0027-extrusion-layer-form.md) | A slicer deposits whole layers, so a 1.25 mm floor becomes 5 or 6 by the printer's choice; the maker does that division by hand today, for every group |
+
+### P1.8 — colour control (owner request, 2026-12-15)
+
+Two rows, independent of each other. Neither adds a project field: the first is a
+device preference, the second edits colours the project already stores. Both stay
+on today's one-hex-per-body export and hand over to spec 0009's filament slots
+when that lands.
+
+| # | Item | Spec | Why |
+|---|------|------|-----|
+| 0028 | **Model colour** — a Settings colour picker for the colour the model itself exports and previews in, remembered on the device; today's blue-grey `#aab5c4` stays the default · **done** (BambuStudio mapping awaits owner verification) | [0028](specs/0028-source-colour.md) | The part always opens in the slicer as grey whatever it prints in, so it is re-assigned by hand on every export; a slicer that matches colours to filaments needs the spool's real colour to find |
+| 0029 | **Group colour editing** — extend the existing per-group swatch: bulk apply over the selection, a palette of colours in use, pick from artwork (and from screen where supported), colour names, replace everywhere, and keep a chosen colour through move and merge. A group stays one colour | [0029](specs/0029-group-colour-editing.md) (proposed) | Underprint and outline tripled the swatches per group, and every one is set card by card; a move or merge also throws away a chosen colour |
+| 0030 | **Robots and sitemap** — publish `robots.txt` (RFC 9309: neutral `User-agent: *` with `Content-Signal: ai-train=no, search=yes, ai-input=no`, `Allow: /` / `Disallow: /api/`, plus the owner's AI policy — search crawlers `OAI-SearchBot`/`Claude-SearchBot` mirror `*`, training crawlers `GPTBot`/`ClaudeBot`/`Google-Extended` are `Disallow: /`) and `sitemap.xml` (Sitemaps 0.9, the one canonical app URL) from `public/`, so `/robots.txt` and `/sitemap.xml` stop falling through to the SPA fallback's `text/html` 200. `Sitemap: https://inlayr3d.com/sitemap.xml` references the published sitemap (owner requirement: a published sitemap is always referenced) | [0030](specs/0030-robots-sitemap.md) | Both URLs currently answer `index.html` as `text/html`, which is neither the RFC 9309 plain-text format nor crawlable XML, and there is no crawl policy |
+
+### P1.9 — agent-facing content negotiation (2026-12-16)
+
+| # | Item | Spec | Why |
+|---|------|------|-----|
+| 0031 | **Markdown content negotiation** — `GET /` answers `text/markdown` for agents that name it in Accept: page metadata plus the app's own product/help copy (`site-text.ts`, pinned to `src/app/main.ts` by a sync test), `Vary: Accept`, 406 only when every offered type is `q=0`; browsers keep HTML unchanged, no Cloudflare paid Markdown service involved · **done** | [0031](specs/0031-markdown-negotiation.md) | The page's body is an empty SPA mount point, so an agent fetching it as Markdown got a shell; the paid Cloudflare setting was the only offered path |
 
 ### P2 — later
 
 | # | Item | Spec | Why |
 |---|------|------|-----|
 | 7 | **Text support** (via font-to-path) · **done** (opentype.js, bundled Atkinson Hyperlegible Bold under OFL 1.1; project files are version 3) | [0006](specs/0006-text.md) | Most common artwork people have; currently "convert to paths first" |
-| 12 | **Hover preview / selection highlight** for a group under the pointer · **done**, including the click-and-hold picker for overlapping groups | [0011](specs/0011-hover-and-selection.md) | With several groups overlapping, a drag currently grabs *the active group*, whichever that is. Hover feedback would make the target unambiguous |
+| 12 | **Hover preview / selection highlight** for a group under the pointer · **done**, including the click-and-hold picker for overlapping groups, and the three-rank visual language below (AC11–AC14) | [0011](specs/0011-hover-and-selection.md) | With several groups overlapping, a drag currently grabs *the active group*, whichever that is. Hover feedback would make the target unambiguous |
 | 8 | **Print-ready material mapping** — filament slots rather than hex · stays on the roadmap (owner, 2026-12-12) | [0009](specs/0009-material-mapping.md) (proposed) | BambuStudio reads 3MF colour, but per-plate filament intent is not carried |
 | 9 | **V-bit / chamfer profile** for engraved lettering · **deferred, out of scope** (owner, 2026-12-12) | [0010](specs/0010-vbit-profile.md) (deferred) | Engraving is a secondary job and wants a V floor, not a flat one |
 
@@ -150,6 +181,30 @@ P1.5b fixes from the play review (R13-R16) have since shipped.
 | 20 | **Browser support** — WebGL2/WASM/Fetch detection at startup; full-page panel naming what is missing; WebGL context-loss + WASM-init-failure handlers; dismissible small-viewport notice (< 1000 px or coarse pointer) | [0020](specs/0020-browser-support.md) | ✓ |
 | 21 | **Privacy** — network audit (zero cross-origin requests on the unconfigured dev server); privacy dialog stating facts (local processing, no cookies, `sessionStorage` notice flag + `localStorage` welcome flag, optional analytics, Turnstile for feedback); no-cross-origin e2e test | [0021](specs/0021-privacy.md) | ✓ |
 | 0024 | **Welcome dialog** — first-run modal: one-line description, three steps, the example, a Learn-more hand-off to Help, and a "Do not show this again" opt-out; the only storage write is `welcomeDismissed`, and only when the box is ticked | [0024](specs/0024-welcome-dialog.md) | ✓ |
+
+## Selection clarity (owner report, 2026-12-16)
+
+> "the highlighting when selecting e.g. different groups is not at all
+> intuitive, I can't tell what's being actually selected and what isn't."
+
+The state existed but only one thing was ever drawn: hover replaced the active
+group's outline instead of adding to it, and a multi-selection was invisible on
+the model. Fixed as one visual language rather than a tweak — the same three
+ranks on the model, the group cards and the picker (ADR-0037):
+
+| Rank | Meaning | On the model | On the card |
+|---|---|---|---|
+| Active | the group the handles, Placement fields and Active-group scope edit (`selectedGroupIds[0]`, or the first group before any click) | solid accent outline, own colour lit | solid accent border, filled disc, "Active group · …" |
+| Also selected | ⇧-click / ⇧+Enter extras, what "From selection" merges | dashed accent outline | dashed border, hollow ring, "Also selected" |
+| Hover / pick candidate | the group under the pointer, or the picker row the arrow keys are on | fine white dotted outline, no tint | (hover only; the picker badges the row that is already active) |
+
+Pattern and weight carry the rank, so nothing depends on telling two hues apart;
+each overlay draws a dark halo so its pattern reads over a saturated group colour;
+group cards gained focus, Enter/⇧+Enter selection and `aria-current`, and the
+picker gained `aria-activedescendant` plus an "active" badge. A group that exports
+nothing now says why ("No body (depth 0 mm)" / "Hidden") instead of only fading.
+Behaviour is unchanged: hover still selects nothing, Escape still leaves the
+selection alone, and no path re-clips geometry.
 
 ## Deferred
 

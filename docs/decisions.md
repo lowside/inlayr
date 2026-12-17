@@ -315,7 +315,7 @@ splitting fields back into keys and teaching the privacy copy the new names. The
 real cost is the accepted ones: a corrupt document loses every setting at once,
 and a downgrade resets the document.
 
-## ADR-0025 — Units are a display setting; millimetres remain the only stored and exported unit · proposed (spec 0023)
+## ADR-0025 — Units are a display setting; millimetres remain the only stored and exported unit
 
 `UnitSystem` (`metric` | `imperial`) selects how dimensions are formatted and
 parsed. Stored authoring state, geometry, thresholds, project files and the 3MF's
@@ -323,7 +323,11 @@ parsed. Stored authoring state, geometry, thresholds, project files and the 3MF'
 `toMillimetres`, with `1 in = 25.4 mm` exactly, are the only conversions in the
 app; imperial formats to 3 decimals with half-away-from-zero rounding and never
 renders a non-zero value as zero. The setting is device-level, in the preferences
-object (ADR-0024), not a project field.
+object (ADR-0024), not a project field, and **decimal inches are the whole of the
+imperial display**: no fraction parser, no denominator setting, no fraction
+rendering. The unit also never travels in a project file — a shared `.inlayr`
+opens in the reader's unit, because the file records the part rather than who
+drew it.
 
 *Reason:* a unit that reached the model would have to reach every contour, the
 pocket boolean, the wall raycast, the `depth >= wall` comparison and the project
@@ -335,4 +339,415 @@ clipper, keeps a project portable between a metric and an inch user, and leaves
 
 *Cost of reversing:* low for the conversion layer, higher for the decision. A
 project-level unit is a project-file field and version bump; a fractional-inch
+display changes the formatter only. Both are additive and both are declined by
+the owner (2026-12-14, `docs/open-questions.md` items 6 and 7).
+
+## ADR-0026 — Underprint layers are bodies stacked past the group's depth, and the pocket follows the stack
+
+A group may carry an ordered list of base layers (`Group.underprint`), each a
+thickness, a colour and an optional material, occupying consecutive bands past
+the group's own extrusion depth **in the group's own direction**. Each band is
+built exactly as an insert is (`prism ∩ solid` inward, `prism − solid` outward),
+is its own exported body, and joins the pocket union, so the pocket is as deep as
+the whole stack. The wall-thickness test runs on the total, `|depth| + Σ
+thickness`, never on the insert alone. `pocketDepth = insertDepth` (ADR-0011) is
+preserved, not reopened: the stack's deepest band is the insert for that
+comparison.
+
+Every band keeps its **group's exact footprint** — the section after `clearance`,
+plus any outline band over it (ADR-0027). There is no inset and no outset: the
+base is not a hidden stack and not a deliberate keyline, because either would be
+a second footprint rule and a second section modifier wearing the same field. An
+inset or outset base is a non-goal (owner, 2026-12-14, `docs/open-questions.md`
+item 8).
+
+The app-level default is a **preset**, `underprintPreset` in the preferences
+object (ADR-0024), applied only by an explicit action — never automatically to
+existing groups, never on project open.
+
+*Reason:* a translucent insert shows whatever is behind it, and with one body per
+group there is nothing behind it but the part. Stacking volumes is the only
+construction that keeps the print a single solid with no boolean in CAD, which is
+the whole product thesis (ADR-0002, ADR-0010). Per-group truth rather than an
+app-wide switch keeps the depth budget visible where the depth is: a device
+preference that silently added 0.8 mm to every group's cut would change geometry
+the user never opened. A preset is the useful half of a default with none of
+that.
+
+*Cost of reversing:* project files are version 7 and a group field; reverting
+means dropping the field and the extra bodies, and every file then opens with the
+insert only — the pockets it recorded are deeper than the inserts, which a slicer
+prints as a void. That asymmetry is why the stack is written to the project
+rather than derived from the device preset.
+
+## ADR-0027 — An outline follows the union silhouette of a connected cluster of groups, at the cluster's own depth
+
+The owner's goal (2026-12-14) is **an outline of the overall shape**, not a border
+per group. So the unit of an outline is a *cluster*: the set of groups on one face
+whose sections touch or intersect, found by geometric intersection of their
+sections — `grow(S_a, ε) ∩ S_b` non-empty for a sub-micron epsilon is a touch;
+anything weaker (a bounding-box overlap, a shared colour, a row order) does not
+join a cluster. Isolated groups are clusters of one. `Group.outline` is
+`{ width, color, edges, material? }`; the *setting* stays on the group, and groups
+in one cluster are expected to carry the same values — the cluster's band is
+computed once from the union.
+
+Given the cluster section `U = ⋃ S_i` (each `S_i` after `clearance`, and any
+underprint footprint, so the band wraps what the print actually covers), `outer`
+adds the band `grow(U,w) − U` and leaves every `S_i` alone; `inner` adds
+`U − shrink(U,w)` and narrows each body to its share of `shrink(U,w)`; `both`
+straddles with `w` on each side and narrows by `w`. `grow` is
+`CrossSection.offset(w, 'Round', 2.0, 16)`, the same call, join type and segment
+count as clearance. The band is its own exported body, at the cluster depth and
+clipped by the same direction rule as any insert, and it joins the pocket union.
+
+Two consequences the per-group framing got wrong, and this ADR records:
+
+- **The interior seam gets no band.** Where two clustered groups abut, `U` has no
+  edge there, so no band is built and no two bands can overlap. A two-colour mark
+  whose regions are one drawn shape now prints its line only where the shape ends.
+  This is what the owner asked for and it removes the per-group overlap warning
+  entirely rather than reporting it.
+- **A hole is still an edge.** `U` carries the holes the fill rule leaves empty
+  (a ring's centre, a counter), so `outer` draws each hole's rim too. A ring's
+  inner and outer edges both come from `outer` alone; the interior of the union
+  is never outlined.
+
+Depth is the cluster's: the groups in it must agree on direction and depth for a
+body to have one answer, and a cluster whose groups disagree is refused with a
+named error rather than split into per-group bands. `outer` is the default (owner:
+the most common use case) and leaves each group's own body untouched.
+
+*Reason:* one 3MF object carries one `pindex`, so a second colour is a second
+body — a border that is not a body would be a texture inlayr cannot write (spec
+0009 tier A). The union is also the only formulation that answers the original
+complaint (two abutting colour regions need a border without a seam) rather than
+warning about it, which is why the per-group framing it supersedes is recorded
+here as replaced, not kept as a mode. Reusing clearance's offset keeps one
+definition of "a constant width along a curved edge" in the app.
+
+*Cost of reversing:* low. Bodies, a cluster walk over sections and a JSON field;
+dropping them restores today's export exactly, since `null` and `width: 0` are the
+pre-spec path. The accepted costs are that the band's footprint depends on
+neighbours (moving one group changes another's border, and the band body is not
+per-group, so its name and colour must be decided by the cluster), and that groups
+which disagree on width, colour, depth or edges need a rule — a refusal here,
+since silently picking one group's numbers would be a wrong print.
+
+## ADR-0028 — A depth is stored in millimetres and may be *entered* as printer layers
+
+`Group.depth` stays one signed millimetre double. A `DepthForm`
+(`'distance'` | `'printer-layers'`) decides how that depth is typed and shown, per
+group with a device default, and a layer height (device default 0.2 mm, per-group
+override on the group) is the ruler a count is expressed against. Only a typed
+count moves the stored value: it becomes `±count × height`. A value already off
+the grid is shown as a fractional count with its millimetres beside it and an
+explicit **Snap** action, and is never moved by a display switch. The count is
+never stored; it is derived from the millimetres and the height.
+
+*Reason:* this is ADR-0025's rule for a second axis. A slicer deposits whole
+layers, so the useful unit of a pocket floor is a layer, but the useful unit of a
+wall comparison, a pocket boolean, an export coordinate and a project file is a
+millimetre. Converting on entry and formatting on display keeps one stored truth,
+keeps every existing rule (`depth >= wall`, `pocketDepth = insertDepth`, the depth
+cap, byte-identical geometry when untouched) literally unchanged, and makes the
+feature verifiable without touching the clipper. Storing both a count and a
+height would reintroduce exactly the two-truths defect ADR-0023 removed from depth
+and direction. The layer height is a **user setting defaulting to 0.2 mm**
+(device-level, with a per-group override) rather than a read of slicer metadata:
+the only place a file carries one is BambuStudio's private
+`Metadata/model_settings.config`, the same format ADR-0018 refuses to write, and
+inlayr never reads it either — authoring stays independent of one slicer's
+undocumented format (owner, 2026-12-14, `docs/open-questions.md` item 11).
+
+*Cost of reversing:* low. Two pure functions and two preference fields; the stored
+geometry never depended on them. The accepted cost is that the formulation is
+device-level, so the same project reads in counts on one machine and millimetres on
+another while generating identical meshes — the same trade ADR-0025 took for units.
+
+## ADR-0029 — The source body's colour is a device preference, written through the existing material entry · proposed (spec 0028)
+
+The colour the `Source` body exports in is one additive field of the preferences
+document (ADR-0024), `sourceColor`, a lowercase `#rrggbb` defaulting to today's
+`#aab5c4`. It applies to the `Source` body in **both** export paths, raw and
+pocketed, and nowhere else: group, layer and outline bodies keep their own
+colours. It travels exactly as every other body's colour does, as a `<base>` in
+the one `<basematerials>` group with the object's `pindex`. No archive part is
+added, no slot or extruder is written, and `Application` stays `svg-to-3mf`
+(ADR-0018). A source colour equal to another body's is written as one shared
+material and reported in the status line, never refused. When spec 0009's slot
+table lands, the preference only *seeds* slot 1's colour at default assignment;
+the project's slots are the truth after that.
+
+*Reason:* the colour describes the spool the part prints in, which belongs to
+the device and the user, not to the part — the same reading ADR-0025 gave units.
+A preference field costs no project version and no new file mechanism, and the
+default keeps every untouched export byte-identical. Writing it through the
+existing material entry means the colour reaches a slicer exactly as far as
+group colours already do: no further (the object-level `pindex` path is still
+unverified in BambuStudio, spec 0009 tier B) and no less.
+
+*Cost of reversing:* low. One preference field and one value in `output()`;
+removing it restores the literal grey, and the preference parser drops the
+unknown key silently.
+
+**Device only, and settled as such.** The owner declined a `project.sourceColor`
+field and its version hop (2026-12-16, `docs/open-questions.md` item 12): the
+same file opened on two machines exports in each machine's spool colour, which is
+the reading this ADR already took, and spec 0009's slot table remains the one
+project-level answer when it lands. Reversing that is the same version hop as
+before, seeded from the device value, so nothing here forecloses it.
+
+## ADR-0030 — A group stays one colour; its colour is the artwork override, and colour editing widens reach rather than adding colour sources · proposed (spec 0029)
+
+`Group.color` remains the single colour of a group's own bodies, with underprint
+layers and outlines keeping their own single colours (ADR-0026, ADR-0027). The
+artwork's own SVG fills only **seed** a group's colour — regroup, split, a new
+group — and are never exported, never rewritten in the stored SVG, and never a
+second colour inside a group. There is therefore no separate "SVG colour
+override": the group colour is it. Colour-editing improvements (bulk apply over
+the selection, a palette derived from colours in use, pick-from-artwork, names,
+replace everywhere) edit these existing fields and add no stored field and no
+project version. A bulk outline-colour edit on part of an outline cluster offers
+to extend to the rest of the cluster rather than silently creating or silently
+resolving ADR-0027's disagreement refusal.
+
+*Reason:* one 3MF object carries one `pindex`, and a group is one section and one
+depth, so a second colour inside a group is a second body and therefore a second
+group — the existing split commands already produce it. Keeping the SVG text
+untouched keeps the original fills recoverable and avoids two places a colour
+lives. A derived palette cannot go stale, and spec 0009's slot table is the
+stored palette when it lands, so storing one now would be a third truth.
+
+*Cost of reversing:* moderate for per-object colour (a body per object colour
+inside a group, a new body-naming rule and a pocket-union change); low for every
+editing feature, since none is stored.
+
+**Build order (owner, 2026-12-16, `docs/open-questions.md` item 16).** Bulk apply
+over the selection, the palette of colours in use, and keeping a chosen colour
+through move and merge come first — the three that remove the most repeated work
+and none of which needs a stored field: bulk apply and the palette edit
+`group.color` / `underprint[].color` / `outline.color` where they already are, and
+keep-through-move is ADR-0031's two assignments. Colour names, the artwork and
+screen eyedroppers, replace everywhere and the artwork-colour notice follow. A
+palette applied across a selection (one colour per group, in order) stays
+deferred to spec 0009, because that is a colour-to-slot mapping and belongs with
+the slot table.
+
+## ADR-0031 — A move keeps the destination's colour and a merge keeps the first selected group's · proposed (spec 0029)
+
+`moveObjects` no longer assigns `dominantColor` to the destination: the objects
+move and the destination's `Group.color` is untouched. `mergeGroups` keeps
+`chosen[0].color` — the first selected group, the group whose name the merge
+keeps — instead of recomputing from the merged objects. `dominantColor` stays, and
+seeds a colour only where a group did not exist before: `groupsFromSvg`,
+`groupsByColor`, `One per object`, a new text group (`createGroup(textName(…),
+objects, TEXT_COLOR)` in `src/core/workspace.ts`). The artwork colour of a group
+stays reachable through **Use artwork colour** on the card, which takes the
+dominant colour of the group's own objects.
+
+*Reason:* a colour is a decision the user made, and both commands were throwing
+it away to re-derive something the artwork already said. Keeping it needs no
+stored field: the alternative — keeping only hand-set colours — needs a
+`userSetColor` flag on every group, a project version hop, a migration and a rule
+for what a regroup does to the flag, to distinguish two colours that are already
+distinguishable by the user. The owner's answer (2026-12-16,
+`docs/open-questions.md` item 17) is the simple form.
+
+*Cost of reversing:* low. Two assignments in `src/core/groups.ts` and their tests;
+restoring `dominantColor` in both places restores today's behaviour exactly. The
+accepted cost is the behaviour change ADR-0030 already named as a risk: dragging a
+red object into a group no longer makes the group red, so the card must offer the
+one-click way back.
+
+## ADR-0032 — Renaming follows the colour for auto-named groups only · proposed (spec 0029)
+
+When a group's fill changes, its name is rewritten to `colorName(newColor)`
+**only if** the current name equals `colorName(oldColor)` — that is, the name is
+still the one the app generated: a CSS-style name (`Red`, `Navy`) or
+`Color #abcdef`. Any other name is the user's and is never touched. No flag is
+stored; the test is a comparison against the derived auto name of the colour
+being replaced, which `colorName` already produces at the creation sites that
+name a group after a colour: `groupsByColor` and `groupsFromSvg`'s colour-named
+groups. The other creation paths name a group from something else — the SVG's own
+group name, the object's name, `Ungrouped`, `textName(params.text)` — so their
+names never match a `colorName` and are never rewritten.
+
+*Reason:* a name like `Red` that survives a change to `#00ff00` is a lie, and the
+lie is the app's to fix, not the user's. A typed name (`Sign panel`, `Border`) is
+the user's and must not be overwritten by a colour edit. Deriving "is this name
+auto?" from the name itself costs no project field, no version hop and no
+migration; a `nameIsAuto` flag would be a second truth for the same fact and would
+have to be maintained by every rename path (owner, 2026-12-16,
+`docs/open-questions.md` item 18).
+
+*Cost of reversing:* low. One pure predicate beside `colorName` in
+`src/core/groups.ts`, used by the fill-edit path. The one accepted loss is a group
+the user deliberately renamed to `Red` while it was blue: it is then
+indistinguishable from an auto name and follows the colour. That is the price of
+deriving the fact instead of storing it, and it is the smaller error than a dead
+`Red`.
+
+## ADR-0033 — No default group colour and no recent-colours list · proposed (spec 0029)
+
+Neither is built. There is no stored default fill per face, no device-level default
+in place of `TEXT_COLOR = '#000000'` for new text groups, and no recent-colours
+list in the preferences document (ADR-0024). Spec 0029's palette of colours in use
+— derived on every render from the colours the project already carries — and
+replace-everywhere are the answer to "show me the colours I use" and "reuse that
+one".
+
+*Reason:* each option buys a convenience the app already provides a better version
+of. A per-face default is a project-file field and a version hop for a value the
+palette derives for free. A recent-colours list writes `localStorage` on every
+pick, which spec 0021's write-on-deliberate-action rule refuses, and it is a
+second list of colours beside the one the project already stores. A device default
+for text groups replaces a black that is a deliberate choice — an unset group is
+visibly unset — with a preference the user never asked to set. The owner's answer
+(2026-12-16, `docs/open-questions.md` item 19) is to wait for a real job.
+
+*Cost of reversing:* low and additive in every direction: a `defaultFill` on
+`FaceWork` is a version hop with a seed from the current colour; a device default
+is one preference field (ADR-0024 already accepts new fields); a recent list is
+one array with a cap. Nothing built now blocks any of them.
+
+## ADR-0034 — The 3D preview draws the model in its export colour, with no contrast floor yet · accepted (spec 0028)
+
+The viewport's model surface is `getPreferences().sourceColor` — `setSourceColor`
+recolours it in place and `setModel` reads the preference at build time — so
+preview, result view and the exported `Source` body are one colour, and there is
+no second swatch showing a colour the part is not drawn in. `SURFACE` survives
+only as the fallback when the preference is missing. No contrast floor, no
+luminance clamp, no automatic lightening: the face-pick highlight (`0xB8F200`) and
+the white handles are drawn against whatever the user chose.
+
+*Reason:* the app's standing rule is that preview and 3MF cannot drift
+(`src/core/groups.ts`), and a grey preview of a black part is the same surprise
+the owner reported from the slicer, one step earlier. A contrast floor is a real
+cost — one more rule deciding a colour the file does not carry, so the preview
+would show a shade the export does not — and it is only worth paying against a
+real part that is hard to work with. The owner's answer (2026-12-16,
+`docs/open-questions.md` item 13) is to follow now and add the floor if such a
+part appears.
+
+*Cost of reversing:* low, and additive. Adding the floor later is one function
+over `sourceColor` feeding `setSourceColor`, with the export colour untouched; the
+accepted interim cost is that a near-white or near-black part makes the highlight
+and handles hard to see (spec 0028 risk, unconfirmed on a real part).
+
+## ADR-0035 — Near colours warn through one shared RGB-distance helper · proposed (specs 0028, 0009)
+
+One function — an RGB Euclidean distance over normalised hex, compared against
+spec 0009's threshold of **32 of 441** — decides whether two body colours are "the
+same" for every warning inlayr gives: spec 0028's source-versus-body notice at
+export, spec 0029's shared-fill notices, and spec 0009's slot ambiguity warning.
+Each caller decides its own wording and what it compares (source against every
+body; slot against used slot); none of them re-implements the measure or the
+constant. Equality alone is not a separate case: it is distance 0, so it is
+covered by the same test and reports through the same string.
+
+*Reason:* a colour-matching slicer clusters by nearness, not equality, so an exact
+match test under-reports the failure the user actually hits — a dark-grey part and
+a black inlay land on one spool without being equal. Two specs and three call
+sites wanting that fact is exactly the case for one helper: a threshold written
+twice drifts, and the drift is invisible until a print comes out single-coloured.
+The owner's answer (2026-12-16, `docs/open-questions.md` item 14) is the shared
+threshold rather than either spec owning a copy.
+
+*Cost of reversing:* low. One pure function and one constant; returning to
+exact-match is deleting the comparison at each call site. The accepted cost is the
+noise: a user who deliberately prints black text on a black part sees the warning
+on every export. It warns and never refuses, and the threshold is the same one
+spec 0009 needs anyway.
+
+## ADR-0036 — A loaded 3MF's own colour is offered after load and never written silently · proposed (spec 0028)
+
+`parse3mf` already recovers each body's colour and the load path drops it. The
+load path keeps recovering it and, when the file carried a colour, the status line
+after a load offers **Use the model's colour** naming the hex; pressing it calls
+the same preference write the Settings control does, one deliberate action. Doing
+nothing loads the model as today: no preference write, no recolour. A file with no
+colour at all (or the reader's white fallback, which is not evidence of a choice)
+offers nothing.
+
+*Reason:* the model's colour is a better guess at the spool than a fixed grey, but
+it is the file's claim about a previous print, not this user's spool — writing it
+silently would let an imported file change a device setting behind the user, and
+spec 0021's invariant is a write only on a deliberate action. Offering it is one
+click, is visible in the status line where the user is already looking after a
+load, and costs no project field. The owner's answer (2026-12-16,
+`docs/open-questions.md` item 15) is the offer.
+
+*Cost of reversing:* low. One status-line action and the colour `parse3mf` already
+returns; removing the action restores today's drop. The accepted cost is one more
+thing to read after every 3MF load, which is why it appears only when the file
+carried a real colour.
+
 display (`docs/open-questions.md` item 6) changes the formatter only.
+
+## ADR-0037 — Selection state is ranked, and each rank has its own line pattern
+
+`selectedGroupIds` is not a set with one meaning. `[0]` is the **active** group —
+the one the handles, the Placement fields and Active-group scope edit — and the
+rest are **also selected**: the extras ⇧-click adds and "From selection" merges.
+Hover is a third, weaker state that never enters the array. The model draws all
+three at once and states the rank by **line pattern and weight** (solid / dashed /
+fine dotted), with the same three ranks restated on the group cards (filled disc /
+hollow ring / plain) and in the picker (an "active" badge on the primary row and a
+quieter "selected" badge on the other chosen ones). Colour is decorative: it stays
+the brand accent for the two selection ranks and white for hover, and every layer
+draws a dark halo so the pattern reads over a saturated group colour.
+
+*Reason:* the owner could not tell what was selected. The cause was structural,
+not cosmetic — only one outline was ever drawn, so hovering a second group erased
+the mark on the active one, and a multi-selection had no representation on the
+model at all. Pattern-first differentiation also survives greyscale, the commonest
+colour-vision deficiencies, and a bright filament colour that happens to sit near
+the accent. Adding `setSelection`/`activeOutlineDrawn`/`selectionOutlineIds` keeps
+the ranks one piece of state read from `activeGroup()`, so the model, the cards and
+the fields cannot disagree.
+
+One rank is **primary**. The picker badges `activeGroup()`'s row "active" and every
+other selected row "selected", because a menu that labelled all of them "active"
+answered "what am I replacing?" with three different groups at once. The question
+of whether the picker should split the labels (item 65) was put to the owner, who
+answered that it should: one primary, the rest merely selected.
+
+*Cost of reversing:* low. The ranks are two fields on `Viewport` and three
+`GroupOutline` instances; a different visual language replaces the styles and the
+CSS rules and leaves the state untouched. The picker's split is a single derived
+set in `open()`, so collapsing it back to one label is one line.
+
+## ADR-0038 — Markdown-for-agents is app-owned negotiation over the document's metadata plus pinned site text · accepted (spec 0031)
+
+`wrangler.jsonc` routes `"/"` to the Worker (`assets.run_worker_first`), and
+the Worker negotiates by Accept header: requests naming `text/markdown` get
+a Markdown rendering built from the document's own head metadata (og title,
+description, canonical, og image) via `@mixmark-io/domino`, followed by the
+curated site text in `src/worker/site-text.ts` — the app's product/help copy
+(About, Quick start, Key concepts, Supported inputs, Limitations, Saving your
+work, Privacy), taken from the Welcome, Help and Privacy dialogs in
+`src/app/main.ts` and pinned to them by a sync test. Every other request gets
+the HTML asset response unchanged. Both variants carry `Vary: Accept`; the
+Markdown carries `text/markdown; charset=utf-8` and `no-store`. No
+Cloudflare paid Markdown for Agents / `content_converter` setting is involved
+anywhere.
+
+*Reason:* the paid Cloudflare service is off the table, and the document is a
+single-page client whose body is an empty mount point — a DOM→Markdown
+conversion of the served body yields an empty page, and metadata alone does
+not give an agent the site's real content. The product copy exists in the app
+(`src/app/main.ts`), so the Markdown re-renders exactly that, anchored by
+tests so the two cannot drift; copy is never invented and developer docs are
+never served. Scoping conversion to the one document route and to `text/html`
+asset responses keeps assets, the JSON API and every other path on the free
+asset router, so the feature's whole cost is the Worker invocation on `/`.
+
+*Cost of reversing:* low-moderate. Deleting `"/"` from `run_worker_first`
+restores pure asset serving; the two modules (`negotiate.ts`, `markdown.ts`)
+and their tests come out clean. The accepted costs: one Worker invocation
+per `/` request (billed, unlike asset-router requests which are free and
+unlimited — on the free plan, exhausted Workers quota turns into 429s on
+`/` instead of asset fallback), and the Markdown say what the metadata
+says, no more — a richer rendering would need server-side content the app
+does not have.

@@ -34,10 +34,15 @@ export interface HarnessOptions {
    * and privacy specs are about that dialog. Pass false to see it.
    */
   welcomeDismissed?: boolean;
+  /**
+   * Seed the pre-0022 single-key flag (`welcomeDismissed = '1'`) instead of the
+   * preferences object, for the migration read-precedence path.
+   */
+  legacyWelcomeDismissed?: boolean;
 }
 
 export async function startHarness(options: HarnessOptions = {}): Promise<Harness> {
-  const { welcomeDismissed = true } = options;
+  const { welcomeDismissed = true, legacyWelcomeDismissed = false } = options;
   const dir = await mkdtemp(join(tmpdir(), 'inlayr-e2e-'));
   const server: ViteDevServer = await createServer({
     configFile: false,
@@ -56,9 +61,18 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const browser: Browser = await chromium.launch();
   const context: BrowserContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   // addInitScript runs before the page's own scripts on every navigation, so the
-  // flag is already there when main.ts decides whether to open the welcome.
-  if (welcomeDismissed) {
+  // stored document is already there when main.ts decides whether to open the
+  // welcome. Seeding the preferences object is what the app itself writes
+  // (spec 0022), not the legacy single-key flag it migrates from.
+  if (legacyWelcomeDismissed) {
     await context.addInitScript(() => localStorage.setItem('welcomeDismissed', '1'));
+  } else if (welcomeDismissed) {
+    // Seed only an empty store, so a document the app wrote survives a reload.
+    await context.addInitScript(() => {
+      if (localStorage.getItem('inlayr.preferences') === null) {
+        localStorage.setItem('inlayr.preferences', '{"version":1,"welcomeDismissed":true,"units":"metric"}');
+      }
+    });
   }
   const page = await context.newPage();
   const failures: string[] = [];

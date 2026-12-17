@@ -13,18 +13,20 @@
  */
 
 import { directionOf } from './groups.js';
-import type { Group, Placement } from './groups.js';
+import type { Group, Outline, OutlineEdges, Placement, UnderLayer } from './groups.js';
 import type { StrokeMode } from './svg-artwork.js';
 import type { TextParams } from './text.js';
 
 /**
+ * 7: groups carry `underprint` base layers (spec 0025) and an optional cluster
+ *    outline band (spec 0026).
  * 6: placement scale is per axis (`scaleX`/`scaleY`), so artwork can stretch.
  * 5: group depth is signed (negative carves inward), so the sign is the direction.
  * 4: per-group clearance offset.
  * 3: faces carry typed texts and the project embeds loaded fonts.
  * 2: several faces, each with its own artwork. Older versions migrate on open.
  */
-export const PROJECT_VERSION = 6;
+export const PROJECT_VERSION = 7;
 
 export interface ProjectModel {
   name: string;
@@ -57,6 +59,8 @@ export interface ProjectGroup {
   color: string;
   /** Signed: negative carves into the part, positive stands proud of it. */
   depth: number;
+  /** Optional printer-layer ruler; absent uses the device default. */
+  layerHeight?: number;
   /** Written for older readers; always agrees with the sign of `depth`. */
   direction: Group['direction'];
   visible: boolean;
@@ -66,6 +70,17 @@ export interface ProjectGroup {
   objectIndexes: number[];
   /** Clearance offset in mm; absent in v3 files, default 0. */
   clearance?: number;
+  /**
+   * Base layers stacked past `depth`, nearest the insert first; absent or empty
+   * means none (v7, spec 0025). Each is a colour volume with its own body, so the
+   * stack has to travel with the project rather than with a device preference.
+   */
+  underprint?: UnderLayer[];
+  /**
+   * Cluster outline band (v7, spec 0026); absent or null means none. The
+   * cluster itself is never stored: it is derived from the sections on every generate.
+   */
+  outline?: Outline | null;
 }
 
 export interface ProjectFace {
@@ -144,6 +159,7 @@ export async function serialize(input: SerializeInput): Promise<string> {
         name: group.name,
         color: group.color,
         depth: round(group.depth),
+        ...(group.layerHeight !== undefined ? { layerHeight: group.layerHeight } : {}),
         // Derived on write, so a file can never record a direction its depth denies.
         direction: directionOf(group.depth),
         visible: group.visible,
@@ -151,6 +167,8 @@ export async function serialize(input: SerializeInput): Promise<string> {
         placement: roundPlacement(group.placement),
         objectIndexes: group.objects.map((object) => face.objects.indexOf(object)),
         clearance: round(group.clearance),
+        underprint: (group.underprint ?? []).map(roundLayer),
+        outline: writeOutline(group.outline),
       })),
       texts: face.texts.map(({ params }) => ({
         text: params.text,
@@ -251,7 +269,22 @@ function migrateV4(project: Project): Project {
 }
 
 /**
- * Version 5 placements carried one `scale`. Version 6 scales each axis on its
+ * Version 6 had no underprint layers and no outline. Absent means none, and the
+ * geometry of such a group is byte-identical to what version 6 built for it
+ * (specs 0025, 0026).
+ */
+function migrateV6(project: Project): Project {
+  return {
+    ...project,
+    version: PROJECT_VERSION,
+    faces: project.faces.map((face) => ({
+      ...face,
+      groups: face.groups.map((group) => ({ ...group, underprint: group.underprint ?? [], outline: group.outline ?? null })),
+    })),
+  };
+}
+
+/** Version 5 placements carried one `scale`. Version 6 scales each axis on its
  * own, so an old placement becomes `scaleX = scaleY = scale`.
  */
 function migrateV5(project: ProjectV5): Project {
@@ -324,13 +357,44 @@ export async function parse(text: string): Promise<ParsedProject> {
   const signed = stored.version < 5 ? migrateV4(cleared) : cleared;
   // Every branch above may still hold a v5 placement, and the cast is safe because
   // a v6 file is the only one that reaches here unmigrated, and it has no `scale`.
-  const project = stored.version < 6 ? migrateV5(signed as unknown as ProjectV5) : signed;
+  const split = stored.version < 6 ? migrateV5(signed as unknown as ProjectV5) : signed;
+  const project = stored.version < 7 ? migrateV6(split) : split;
   const fonts = project.fonts.map((font) => ({ id: font.id, name: font.name, bytes: decodeBase64(font.data) }));
   return { project, modelBytes, fonts };
 }
 
 function round(value: number): number {
   return Number.isFinite(value) ? Math.round(value * 1e6) / 1e6 : 0;
+}
+
+/**
+ * A stored base layer, rounded like every other number so a second save is
+ * byte-identical. `material` is omitted when empty rather than written as "".
+ */
+function roundLayer(layer: UnderLayer): UnderLayer {
+  const stored: UnderLayer = { thickness: round(layer.thickness), color: layer.color };
+  if (layer.material) stored.material = layer.material;
+  return stored;
+}
+
+const EDGES: readonly OutlineEdges[] = ['outer', 'inner', 'both'];
+
+/**
+ * A group's outline as the file holds it, or null when it has none.
+ *
+ * A width that is not a positive finite number is written as `null`: an outline
+ * file with `width: 0` and an absent outline mean the same thing, and one form is
+ * enough.
+ */
+function writeOutline(outline: Outline | null): Outline | null {
+  if (!outline || !(outline.width > 0) || !Number.isFinite(outline.width)) return null;
+  const stored: Outline = {
+    width: round(outline.width),
+    color: outline.color,
+    edges: EDGES.includes(outline.edges) ? outline.edges : 'outer',
+  };
+  if (outline.material) stored.material = outline.material;
+  return stored;
 }
 
 function roundPlacement(placement: Placement): Placement {

@@ -1,6 +1,6 @@
 # 0023 — Millimetres or inches, chosen by a visible toggle
 
-**Status:** proposed (needs spec 0022) · **Horizon:** P1.6 · **Owner request:**
+**Status:** implemented · **Horizon:** P1.6 · **Owner request:**
 2026-12-14 — makers who read their calipers and their prints in inches convert
 every number by hand, and every number in the tool today is millimetres.
 
@@ -235,6 +235,15 @@ style of `test/group-export.test.ts`. AC1–AC3, AC8, AC11 and AC12 are new case
 reads labels and the status line. AC6 and AC10's round-trip half extend
 `test/e2e/persistence.test.ts` and `test/project.test.ts` respectively.
 
+## Pending change (spec 0027)
+
+Spec [0027](0027-extrusion-layer-form.md) adds a second axis to the same
+presentation-only rule: a layer height is a millimetre dimension and follows the
+unit (`0.2 mm` ↔ `0.008 in`, with `step` converted like every other), while a
+**layer count is unitless** and never converts. A depth in layer form shows both
+the count and the millimetre figure, so `toDisplay` still formats every number on
+screen and the stored values, project files and exports stay millimetres.
+
 ## Non-goals
 
 - Converting the internal unit, the geometry, the thresholds or the project format.
@@ -243,8 +252,8 @@ reads labels and the status line. AC6 and AC10's round-trip half extend
 - A per-project unit, a per-group unit, or mixed display.
 - Unit-aware artwork: SVG coordinates, `viewBox` units and the px-per-mm factor are
   the document's, not the UI's.
-- Fractional inches (`3/8"`), feet-and-inches, or a "both units" readout — see open
-  questions.
+- Fractional inches (`3/8"`), feet-and-inches, or a "both units" readout. Decimals
+  are final (ADR-0025); the "both units" readout stays an open question.
 - Localisation of the unit names or the decimal separator.
 - Rewriting `README.md` and `docs/` examples in inches; product documentation stays
   metric.
@@ -284,20 +293,23 @@ readout), `docs/specs/0021-privacy.md` (stored-facts sentence),
   odd string is chosen.
 - **The unit does not travel with a project.** Two people opening the same file
   read different numbers for the same part. That is the device-level decision
-  above, and open question 3 is the place to revisit it.
+  above, taken deliberately (ADR-0025, `docs/open-questions.md` item 7): the file
+  records the part, not the reader.
 
 ## Open questions
 
-1. **Decimal inches or fractional?** Makers often read `3/8"` on a rule, but
-   fractional display needs a denominator table, a tolerance, and a rule for values
-   between the lines. It shapes the formatter, so it should be answered before the
-   build starts. See `docs/open-questions.md` item 6.
+1. ~~**Decimal inches or fractional?**~~ **Answered:** decimal only. No fraction
+   parser, no denominator setting, no fraction display; `0.500 in` is the whole
+   formatter, so `toDisplay` never needs a tolerance or a between-the-lines rule.
+   `docs/open-questions.md` item 6, ADR-0025.
 2. **Should the first run follow the browser locale** (US → inches) instead of
    always metric? A wrong guess is one visible toggle away from fixed, but it makes
    the first number a user sees dependent on a header that is often wrong.
-3. **Should a project remember its authoring unit** (a project-file field and a
-   version bump) so a shared file opens in the units it was drawn in? Today's answer
-   is no: device-level only.
+3. ~~**Should a project remember its authoring unit** (a project-file field and a
+   version bump) so a shared file opens in the units it was drawn in?~~ **Answered:**
+   no. The unit stays a device preference in the preferences object, so a shared
+   `.inlayr` opens in the reader's unit; the file records the part, not who drew it.
+   `docs/open-questions.md` item 7, ADR-0025.
 4. **Dual display** — a title or tooltip on each field giving the other unit
    (`0.5 mm / 0.020 in`) — for people who quote one unit and print in the other.
 5. **Decimal separators.** `<input type="number">` rejects `0,5` in an
