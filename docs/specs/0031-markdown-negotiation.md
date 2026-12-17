@@ -39,18 +39,31 @@ scoped to the two representations the app serves):
   the default HTML rather than 406, so pre-existing clients see no change.
 - No Accept header serves HTML (§12.5.1: absent means "any acceptable").
 
-**Markdown body** (`src/worker/markdown.ts`): the Worker fetches the document
-from the `ASSETS` binding and renders Markdown from the page's own content —
-og title (falling back to `<title>`), `meta description`, canonical URL,
-og image, og description — plus a sentence stating the page is
-client-rendered. This is deliberately *not* an HTML scraper of arbitrary
-markup: it reads named metadata fields and asserts them against the served
-document in tests, so an HTML restructure changes the output visibly. A DOM
-conversion of the SPA body (turndown or similar) was rejected because the body
-is an empty mount point — the conversion would produce an empty page. The
-HTML parser is `@mixmark-io/domino` (Mozilla's domino, BSD-2-Clause/MIT), a
-pure-JS DOM with no Node APIs, verified running under the deployed Workers
-runtime via `wrangler dev`.
+**Markdown body** (`src/worker/markdown.ts` + `src/worker/site-text.ts`): the
+Worker fetches the document from the `ASSETS` binding and renders two parts.
+
+1. *Page metadata* — og title (falling back to `<title>`), `meta description`,
+   canonical URL, og image, og description. This is deliberately *not* an
+   HTML scraper of arbitrary markup: it reads named metadata fields and
+   asserts them against the served document in tests, so an HTML restructure
+   changes the output visibly.
+2. *Site text* — the product/help content an agent actually needs (About,
+   Quick start, Key concepts, Supported inputs, Limitations, Saving your
+   work, Privacy). The rendered app is client-side, so this copy cannot be
+   extracted from the served HTML; it is curated from the app's own
+   user-facing copy — the Welcome, Help and Privacy dialogs in
+   `src/app/main.ts` — in `site-text.ts`, never invented and never from
+   developer docs. A sync test pins every section heading and a substantive
+   anchor phrase per section against `main.ts` (the same contract
+   `.agents/play-probes.sh` enforces for README phrases), and a vocabulary
+   test rejects internal terms (specs, ADRs, tooling) from the site text, so
+   the Markdown cannot drift from the app copy or leak internals.
+
+A DOM conversion of the SPA body (turndown or similar) was rejected because
+the body is an empty mount point — the conversion would produce an empty
+page. The HTML parser is `@mixmark-io/domino` (Mozilla's domino,
+BSD-2-Clause/MIT), a pure-JS DOM with no Node APIs, verified running under
+the deployed Workers runtime via `wrangler dev`.
 
 **Headers.** The Markdown response carries
 `Content-Type: text/markdown; charset=utf-8`, the base security headers, and
@@ -80,10 +93,17 @@ option; adding it later is one header line once a tokenizer exists.
   (`test/markdown-negotiation.test.ts`).
 - **AC2** — `GET /` with `text/markdown` in the Accept (named, and not
   `q=0`) returns `200`, `Content-Type: text/markdown; charset=utf-8`,
-  `Vary: Accept`, and a body rendered from the served document: the og
-  title/`<title>`, the meta description, the canonical URL — asserted
-  against the built `dist/index.html` (or the source with Vite's
+  `Vary: Accept`, and a body whose metadata part is rendered from the served
+  document: the og title/`<title>`, the meta description, the canonical URL —
+  asserted against the built `dist/index.html` (or the source with Vite's
   `%VITE_SITE_URL%` substitution applied), not a fixture.
+- **AC2b** — the Markdown body carries meaningful product content, not
+  metadata alone: the site-text sections (About inlayr, Quick start, Key
+  concepts, Supported inputs, Limitations, Saving your work, Privacy) appear
+  in the output, after the metadata. `test/markdown-negotiation.test.ts`
+  pins each section's heading and an anchor phrase against
+  `src/app/main.ts`, and rejects developer-internal vocabulary from the
+  site text.
 - **AC3** — q-values are honored: higher-q named types win; an equal-q tie
   between `text/html` and `text/markdown` resolves to Markdown; wildcards
   elect HTML only; malformed Accept parts are ignored, not fatal.

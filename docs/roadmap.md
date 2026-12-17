@@ -104,7 +104,7 @@ when that lands.
 
 | # | Item | Spec | Why |
 |---|------|------|-----|
-| 0031 | **Markdown content negotiation** — `GET /` answers `text/markdown` for agents that name it in Accept (metadata-derived Markdown, `Vary: Accept`, 406 only when every offered type is `q=0`), browsers keep HTML unchanged, no Cloudflare paid Markdown service involved · **done** | [0031](specs/0031-markdown-negotiation.md) | The page's body is an empty SPA mount point, so an agent fetching it as Markdown got a shell; the paid Cloudflare setting was the only offered path |
+| 0031 | **Markdown content negotiation** — `GET /` answers `text/markdown` for agents that name it in Accept: page metadata plus the app's own product/help copy (`site-text.ts`, pinned to `src/app/main.ts` by a sync test), `Vary: Accept`, 406 only when every offered type is `q=0`; browsers keep HTML unchanged, no Cloudflare paid Markdown service involved · **done** | [0031](specs/0031-markdown-negotiation.md) | The page's body is an empty SPA mount point, so an agent fetching it as Markdown got a shell; the paid Cloudflare setting was the only offered path |
 
 ### P2 — later
 

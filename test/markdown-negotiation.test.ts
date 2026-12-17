@@ -16,6 +16,7 @@ import { JSDOM } from 'jsdom';
 import worker, { type AssetsFetcher, type Env } from '../src/worker/index';
 import { negotiateDocument } from '../src/worker/negotiate';
 import { markdownFor } from '../src/worker/markdown';
+import { SITE_SECTIONS } from '../src/worker/site-text';
 
 const root = new URL('..', import.meta.url).pathname;
 // Vite substitutes %VITE_SITE_URL% from .env at build time (envPrefix default),
@@ -116,10 +117,14 @@ describe('markdownFor', () => {
     expect(md.endsWith('\n')).toBe(true);
   });
 
-  it('tells the agent the page is client-rendered, so the Markdown carries metadata', () => {
+  it('carries the site text after the metadata', () => {
     const md = markdownFor(indexHtml)!;
-    expect(md).toMatch(/browser application/i);
-    expect(md).toMatch(/rendered by JavaScript/i);
+    expect(md).toContain('## About inlayr');
+    expect(md).toContain('## Quick start');
+    expect(md).toContain('## Key concepts');
+    // Metadata first, then content: an agent reading top-down gets the page
+    // identity and then the product copy.
+    expect(md.indexOf('## About inlayr')).toBeGreaterThan(md.indexOf('# inlayr'));
   });
 
   it('omits absent fields instead of faking them, and returns null with neither title nor description', () => {
@@ -129,6 +134,57 @@ describe('markdownFor', () => {
     expect(titled).toContain('# Only a title');
     expect(titled).not.toContain('Canonical page');
     expect(titled).not.toContain('Preview image');
+  });
+});
+
+// --- site text sync ----------------------------------------------------
+
+describe('site text stays in sync with the app copy', () => {
+  const mainTs = readFileSync(join(root, 'src', 'app', 'main.ts'), 'utf8');
+
+  it('every site-text section heading exists in the app copy', () => {
+    // Headings are the Help/Privacy dialog section names, with one
+    // exception: 'About inlayr' is the curated name for the Welcome
+    // dialog's one-line introduction (its anchor is pinned below).
+    const curated = new Set(['About inlayr']);
+    for (const { heading } of SITE_SECTIONS) {
+      if (curated.has(heading)) continue;
+      expect(mainTs, `Section heading "${heading}" not found in src/app/main.ts`).toContain(heading);
+    }
+  });
+
+  it('every substantive site-text sentence is anchored in src/app/main.ts', () => {
+    // Each content line must contain at least one phrase that appears
+    // verbatim in the app's own user-facing copy. If a pinned phrase
+    // disappears from main.ts, the site text must be re-curated in the same
+    // PR — the same contract .agents/play-probes.sh enforces for the README.
+    const anchors: Record<string, string> = {
+      'About inlayr': 'inlayr cuts SVG artwork into the flat face of a 3D model and exports separate, coloured inlay bodies ready to slice',
+      'Quick start': 'Click a flat face',
+      'Key concepts': 'Each face holds its own artwork, groups, and placement',
+      'Supported inputs': 'STL (binary and ASCII, assumed millimetres), 3MF (uses the file\'s own unit)',
+      'Limitations': 'horizontal left-to-right only; one font per text block',
+      'Saving your work': 'depths and clearances',
+      'Privacy': 'never uploaded to any server',
+    };
+    for (const section of SITE_SECTIONS) {
+      const anchor = anchors[section.heading];
+      expect(anchor, `No anchor phrase recorded for site-text section "${section.heading}" — add one so the section cannot drift`).toBeDefined();
+      if (!anchor) continue;
+      expect(mainTs, `Site-text section "${section.heading}" is anchored to a phrase that no longer exists in src/app/main.ts`).toContain(anchor);
+      const rendered = section.lines.join('\n');
+      expect(
+        rendered,
+        `Site-text section "${section.heading}" no longer contains its anchor phrase — the Worker Markdown and the app copy have drifted`,
+      ).toContain(anchor);
+    }
+  });
+
+  it('site text contains no developer-internal vocabulary', () => {
+    const rendered = SITE_SECTIONS.map((s) => s.lines.join('\n')).join('\n').toLowerCase();
+    for (const forbidden of ['spec 00', 'adr-0', 'roadmap', 'worktree', 'vitest', 'playwright', 'run_worker_first']) {
+      expect(rendered.includes(forbidden), `Site text leaks internal vocabulary: "${forbidden}"`).toBe(false);
+    }
   });
 });
 
@@ -161,6 +217,14 @@ describe('GET / content negotiation', () => {
     // Truthful against the real document, not a fixture.
     expect(body).toContain('Project SVG artwork onto a flat face of an STL or 3MF model');
     expect(body).toContain('https://inlayr3d.com/');
+    // Meaningful product content, not metadata alone: the agent gets the app's
+    // own quick-start and concepts copy alongside the page metadata.
+    expect(body).toContain('## Quick start');
+    expect(body).toContain('Load a model (STL or 3MF) or the bundled example.');
+    expect(body).toContain('## Key concepts');
+    expect(body).toContain('Each face holds its own artwork, groups, and placement.');
+    expect(body).toContain('## Privacy');
+    expect(body).toContain('never uploaded to any server');
   });
 
   it('answers 406 when every offered type is excluded with q=0', async () => {
