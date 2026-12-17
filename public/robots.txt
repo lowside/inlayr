@@ -34,8 +34,8 @@ Disallow: /
 User-agent: Google-Extended
 Disallow: /
 
-# No sitemap.xml reference yet: the sitemap lists exactly one URL, the app's
-# own canonical location, which a crawler already has. If public pages are
-# ever added, add matching <url> entries to public/sitemap.xml AND a
-# "Sitemap: https://inlayr3d.com/sitemap.xml" line here, in the same change
+# Sitemap reference (owner requirement): the sitemap is published, so it is
+# referenced here. Adding a public page means appending a matching <url>
+# entry to public/sitemap.xml in the same change
 # (test/served-files.test.ts pins the pairing).
+Sitemap: https://inlayr3d.com/sitemap.xml

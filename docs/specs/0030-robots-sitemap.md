@@ -17,7 +17,7 @@ asset router — no Worker code, no routing change:
 
 | File | Content |
 |---|---|
-| `public/robots.txt` | The neutral `User-agent: *` group: `Content-Signal: ai-train=no, search=yes, ai-input=no` (Cloudflare's mechanism, https://contentsignals.org/), `Allow: /`, `Disallow: /api/`. Per-agent groups decide the AI policy (owner, open question 20): search crawlers `OAI-SearchBot` and `Claude-SearchBot` get the same signals and rules as `*`; training crawlers `GPTBot`, `ClaudeBot` and `Google-Extended` get `Disallow: /` site-wide. No `Sitemap:` line yet (see below). |
+| `public/robots.txt` | The neutral `User-agent: *` group: `Content-Signal: ai-train=no, search=yes, ai-input=no` (Cloudflare's mechanism, https://contentsignals.org/), `Allow: /`, `Disallow: /api/`. Per-agent groups decide the AI policy (owner, open question 20): search crawlers `OAI-SearchBot` and `Claude-SearchBot` get the same signals and rules as `*`; training crawlers `GPTBot`, `ClaudeBot` and `Google-Extended` get `Disallow: /` site-wide. `Sitemap: https://inlayr3d.com/sitemap.xml` references the published sitemap (see below). |
 | `public/sitemap.xml` | Sitemaps 0.9 `urlset` with one `<url>`: the canonical app URL `https://inlayr3d.com/`. |
 
 The app is a single page (`src/app/main.ts` registers no client-side routing;
@@ -29,11 +29,12 @@ JSON API:
 - Nothing else needs disallowing: `/assets/*`, `/licenses/` and `public/`
   files are the app's own content.
 
-`robots.txt` deliberately omits `Sitemap: https://inlayr3d.com/sitemap.xml`
-until the sitemap lists a second URL: with one entry the file tells a crawler
-nothing it does not already know, and the pair is kept in step by mirror
-comments in both files — adding a page means adding a `<url>` entry here and
-the `Sitemap:` line in `robots.txt` in the same change.
+`robots.txt` references the published sitemap with
+`Sitemap: https://inlayr3d.com/sitemap.xml` (owner requirement, 2026-12-16:
+a sitemap is referenced from robots.txt whenever one exists — even with one
+entry the declaration tells crawlers which host's file to trust). The pair is
+kept in step by mirror comments in both files — adding a page means adding a
+`<url>` entry to `public/sitemap.xml` in the same change.
 
 RFC 9309 §2.4 permits UTF-8 comment lines; the policy statements
 (`User-agent`, `Allow`, `Disallowed`) use only ASCII to stay on the safe side
@@ -66,9 +67,10 @@ exact triple on every group so it cannot drift.
 - **AC2** — `public/sitemap.xml` served at `/sitemap.xml`; unit tests pin the
   0.9 namespace and its exact `<loc>` list (today: only
   `https://inlayr3d.com/`).
-- **AC3** — `robots.txt` and `sitemap.xml` cannot drift apart in silence: the
-  tests require every `Sitemap:` line to target a URL the sitemap actually
-  publishes, and vice versa.
+- **AC3** — `robots.txt` must carry exactly
+  `Sitemap: https://inlayr3d.com/sitemap.xml`, pointing at the sitemap file
+  the build actually publishes (`/sitemap.xml` on the production origin);
+  the pair cannot drift apart in silence (`test/served-files.test.ts`).
 - **AC4** — Both paths pass through `src/worker/index.ts` to the asset router
   unchanged (stub-ASSETS tests), so production serving with
   `run_worker_first: ["/api", "/api/*"]` needs no Worker change.

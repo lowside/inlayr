@@ -173,21 +173,22 @@ describe('public/sitemap.xml — sitemap contract', () => {
   });
 
   it('robots.txt and sitemap.xml agree on whether a sitemap is published', () => {
-    // Every sitemap URL must live on the same host robots.txt is served from,
-    // so the pair cannot drift onto a staging or preview domain. Every
-    // "Sitemap:" line in robots.txt must point at a URL the sitemap actually
-    // publishes (today: none, because a single-entry sitemap tells crawlers
-    // nothing they lack — the comment in both files says what to change
-    // together when the first real page joins).
+    // Every <loc> must live on the same host robots.txt is served from, so
+    // the pair cannot drift onto a staging or preview domain. The owner
+    // requires a published sitemap to be referenced from robots.txt, so the
+    // exact line must exist, exactly once, pointing at the sitemap file this
+    // build actually publishes (/sitemap.xml on the production origin — the
+    // same file this test reads from public/ and passes through the Worker
+    // below).
+    expect(robotsTxt).toMatch(/^Sitemap: https:\/\/inlayr3d\.com\/sitemap\.xml$/m);
     const sitemapUrls = parseLocs(sitemapXml).map((loc) => new URL(loc));
     for (const url of sitemapUrls) {
       expect(url.origin).toBe(new URL(SITE).origin);
     }
     const sitemapLines = [...robotsTxt.matchAll(/^Sitemap: (.+)$/gm)].map((m) => m[1]);
-    for (const line of sitemapLines) {
-      expect(sitemapUrls.some((url) => new URL(line).origin === url.origin));
-    }
-    expect(sitemapLines.length).toBe(0);
+    expect(sitemapLines.length).toBe(1);
+    expect(new URL(sitemapLines[0]).origin).toBe(new URL(SITE).origin);
+    expect(new URL(sitemapLines[0]).pathname).toBe('/sitemap.xml');
   });
 });
 

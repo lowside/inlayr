@@ -4,10 +4,10 @@
 
   The app is a single-page tool, so the sitemap lists exactly the public
   URLs that exist. When a real public page is added (not an SPA route —
-  those all render this same document), append one <url> entry below and
-  add a matching "Sitemap: https://inlayr3d.com/sitemap.xml" line to
-  public/robots.txt, which currently omits the reference because a
-  single-entry sitemap is not useful to crawlers.
+  those all render this same document), append one <url> entry below.
+  public/robots.txt already references this file with
+  "Sitemap: https://inlayr3d.com/sitemap.xml"
+  (test/served-files.test.ts pins the pairing).
 -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
