@@ -76,3 +76,12 @@ Questions that block or shape a spec. Answered ones move into
    in place of black for new text groups, and no recent-colours list in
    preferences; the palette of colours in use and replace-everywhere cover the
    need. See ADR-0033.
+20. ~~**Should AI crawlers get their own robots.txt rules and Content-Signal
+   values, and which?**~~ **Answered 2026-12-16:** search may crawl; AI input
+   and AI training may not. Per-agent groups: `OAI-SearchBot` and
+   `Claude-SearchBot` follow the site policy (`Allow: /`, `Disallow: /api/`);
+   `GPTBot`, `ClaudeBot` and `Google-Extended` are `Disallow: /`. Content-Signal:
+   every crawling group broadcasts `ai-train=no, search=yes, ai-input=no` (the
+   contentsignals.org "Allow Search Only" preset), so the signals and the
+   agent rules agree. See spec
+   [0030](specs/0030-robots-sitemap.md).
