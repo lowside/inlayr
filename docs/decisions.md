@@ -516,3 +516,80 @@ stored palette when it lands, so storing one now would be a third truth.
 *Cost of reversing:* moderate for per-object colour (a body per object colour
 inside a group, a new body-naming rule and a pocket-union change); low for every
 editing feature, since none is stored.
+
+## ADR-0031 — A move keeps the destination's colour and a merge keeps the first selected group's · proposed (spec 0029)
+
+`moveObjects` no longer assigns `dominantColor` to the destination: the objects
+move and the destination's `Group.color` is untouched. `mergeGroups` keeps
+`chosen[0].color` — the first selected group, the group whose name the merge
+keeps — instead of recomputing from the merged objects. `dominantColor` stays, and
+seeds a colour only where a group did not exist before: `groupsFromSvg`,
+`groupsByColor`, `One per object`, a new text group (`createGroup(textName(…),
+objects, TEXT_COLOR)` in `src/core/workspace.ts`). The artwork colour of a group
+stays reachable through **Use artwork colour** on the card, which takes the
+dominant colour of the group's own objects.
+
+*Reason:* a colour is a decision the user made, and both commands were throwing
+it away to re-derive something the artwork already said. Keeping it needs no
+stored field: the alternative — keeping only hand-set colours — needs a
+`userSetColor` flag on every group, a project version hop, a migration and a rule
+for what a regroup does to the flag, to distinguish two colours that are already
+distinguishable by the user. The owner's answer (2026-12-16,
+`docs/open-questions.md` item 17) is the simple form.
+
+*Cost of reversing:* low. Two assignments in `src/core/groups.ts` and their tests;
+restoring `dominantColor` in both places restores today's behaviour exactly. The
+accepted cost is the behaviour change ADR-0030 already named as a risk: dragging a
+red object into a group no longer makes the group red, so the card must offer the
+one-click way back.
+
+## ADR-0032 — Renaming follows the colour for auto-named groups only · proposed (spec 0029)
+
+When a group's fill changes, its name is rewritten to `colorName(newColor)`
+**only if** the current name equals `colorName(oldColor)` — that is, the name is
+still the one the app generated: a CSS-style name (`Red`, `Navy`) or
+`Color #abcdef`. Any other name is the user's and is never touched. No flag is
+stored; the test is a comparison against the derived auto name of the colour
+being replaced, which `colorName` already produces at the creation sites that
+name a group after a colour: `groupsByColor` and `groupsFromSvg`'s colour-named
+groups. The other creation paths name a group from something else — the SVG's own
+group name, the object's name, `Ungrouped`, `textName(params.text)` — so their
+names never match a `colorName` and are never rewritten.
+
+*Reason:* a name like `Red` that survives a change to `#00ff00` is a lie, and the
+lie is the app's to fix, not the user's. A typed name (`Sign panel`, `Border`) is
+the user's and must not be overwritten by a colour edit. Deriving "is this name
+auto?" from the name itself costs no project field, no version hop and no
+migration; a `nameIsAuto` flag would be a second truth for the same fact and would
+have to be maintained by every rename path (owner, 2026-12-16,
+`docs/open-questions.md` item 18).
+
+*Cost of reversing:* low. One pure predicate beside `colorName` in
+`src/core/groups.ts`, used by the fill-edit path. The one accepted loss is a group
+the user deliberately renamed to `Red` while it was blue: it is then
+indistinguishable from an auto name and follows the colour. That is the price of
+deriving the fact instead of storing it, and it is the smaller error than a dead
+`Red`.
+
+## ADR-0033 — No default group colour and no recent-colours list · proposed (spec 0029)
+
+Neither is built. There is no stored default fill per face, no device-level default
+in place of `TEXT_COLOR = '#000000'` for new text groups, and no recent-colours
+list in the preferences document (ADR-0024). Spec 0029's palette of colours in use
+— derived on every render from the colours the project already carries — and
+replace-everywhere are the answer to "show me the colours I use" and "reuse that
+one".
+
+*Reason:* each option buys a convenience the app already provides a better version
+of. A per-face default is a project-file field and a version hop for a value the
+palette derives for free. A recent-colours list writes `localStorage` on every
+pick, which spec 0021's write-on-deliberate-action rule refuses, and it is a
+second list of colours beside the one the project already stores. A device default
+for text groups replaces a black that is a deliberate choice — an unset group is
+visibly unset — with a preference the user never asked to set. The owner's answer
+(2026-12-16, `docs/open-questions.md` item 19) is to wait for a real job.
+
+*Cost of reversing:* low and additive in every direction: a `defaultFill` on
+`FaceWork` is a version hop with a seed from the current colour; a device default
+is one preference field (ADR-0024 already accepts new fields); a recent list is
+one array with a cap. Nothing built now blocks any of them.
