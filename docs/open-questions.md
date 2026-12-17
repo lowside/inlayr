@@ -85,12 +85,12 @@ Questions that block or shape a spec. Answered ones move into
    contentsignals.org "Allow Search Only" preset), so the signals and the
    agent rules agree. See spec
    [0030](specs/0030-robots-sitemap.md).
-21. **Where does body identity live — derived, or first-class preserved from
-   import?** Unresolved. Recommended: derived connected components indexed by
-   minimum triangle index, which preserves the project format and the
-   hash-checked re-derivation trick; the accepted cost is that `parseStl`'s
-   position weld decides what a body is, so two STL bodies sharing exact vertex
-   coordinates are one body. See spec [0032](specs/0032-object-scoped-inlay.md).
+21. ~~**Where does body identity live — derived, or first-class preserved from
+   import?**~~ **Answered:** derive connected components, ordered by minimum
+   triangle index, for initial object-scoped inlay. STL position welding can
+   join touching bodies into one component; preserving imported body identities
+   is a separate future enhancement. See ADR-0039 and spec
+   [0032](specs/0032-object-scoped-inlay.md).
 22. **Is applying artwork to another face a copy or a link?** Unresolved.
    Recommended: copy (0014's model), because a link raises which face owns an
    edit and would need a format hop before the multi-artwork list needs one. See

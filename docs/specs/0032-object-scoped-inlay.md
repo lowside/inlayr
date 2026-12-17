@@ -3,7 +3,8 @@
 **Status:** proposed (documentation only, no implementation) · **Horizon:** P2.1 ·
 **Source:** the 2026-12-17 read-only requirements report on object-scoped inlay,
 which verified six Manifold-4.0.0 experiments against this repo's own dependency ·
-**Depends on:** open questions 21–27 in `docs/open-questions.md`.
+**Decision:** ADR-0039 · **Depends on:** open questions 23, 25 and 27 in
+`docs/open-questions.md`.
 
 ## Story
 
@@ -39,20 +40,19 @@ Verified by code reading and the report's six Manifold experiments (no app run):
 
 ## Model
 
-### Body identity is derived, not stored (Q1)
+### Body identity is derived, not stored (ADR-0039)
 
-- Recommended: **derived connected components**, computed once at load by
-  edge-adjacency (or `Manifold.decompose`), exposed as either a per-triangle index
-  or a `bodies: {id, name, triangles}[]` side table built in `setSource`.
-- Components are ordered deterministically — recommended: by minimum triangle
-  index, which is cheap and independent of Manifold's internal ordering (verified:
-  `decompose()` returned stable order regardless of union order).
+- **Derived connected components**, computed once at load by edge-adjacency
+  (or `Manifold.decompose`), exposed as either a per-triangle index or a
+  `bodies: {id, triangles}[]` side table built in `setSource`.
+- Components are ordered deterministically by minimum triangle index, independent
+  of Manifold's internal ordering.
 - A `bodyId` written to a project file, if ever, must be that deterministic index
   and re-derives from the hash-checked model, exactly like today's
   `triangle = face.triangles[0]`.
-- 3MF object names are kept for display only; they are not stable across a
-  re-export, ids are. Until a decision preserves them (Q1), the status line uses
-  positional labels (`Body 2 of 3`).
+- Imported body names and identities are not preserved in this initial scope;
+  the status line uses positional labels (`Body 2 of 3`). Preserving first-class
+  imported identities is a separate future roadmap enhancement.
 - Face picking stays exactly as it is: regions are still derived from the merged
   mesh (`planar-regions.ts`, `selectFace`); scope only narrows what each region
   clips against. No body-selection step is added before the click.
@@ -109,8 +109,8 @@ Verified by code reading and the report's six Manifold experiments (no app run):
   2-shell, doubled-volume result.
 - **AC3** — Pocketed export cuts only the owning body; the other body's volume is
   unchanged.
-- **AC4** — A body is identified by its minimum triangle index and is stable
-  across save/open of the same model bytes.
+- **AC4** — Bodies are ordered by minimum triangle index, and their derived
+  identities are stable across save/open of the same model bytes.
 - **AC5** — Two faces of the same body still produce one merged pocket cut.
 - **AC6** — `pieces` in the export summary is per body; the two-body one-pocket
   case does not claim a split.
@@ -122,23 +122,19 @@ Verified by code reading and the report's six Manifold experiments (no app run):
 
 ## Open questions
 
-1. **Q1 — where does body identity live?** Derived connected component
-   (recommended) vs first-class bodies preserved from 3MF/STL. Accepted cost of
-   the recommendation: `parseStl`'s position welding defines what a body is.
-   Open-questions item 21.
-2. **Q3 — is owning-body scoping the default for every face, with this opt-out?**
+1. **Q3 — is owning-body scoping the default for every face, with this opt-out?**
    Recommended yes; it also sets the migration default for old projects.
    Open-questions item 23.
-3. **Q5 — one exported object per source body?** Recommended once this lands;
+2. **Q5 — one exported object per source body?** Recommended once this lands;
    it is a visible change to the current export contract (ADR-0003).
    Open-questions item 25.
-4. **Q7 — per-body piece-count wording?** Recommended: fix independently of this
+3. **Q7 — per-body piece-count wording?** Recommended: fix independently of this
    spec, since it already misreports. Open-questions item 27.
 
 ## Non-goals
 
-- First-class, editor-visible bodies with names the user can rename and stored
-  identities (that is Q1's rejected branch unless the owner chooses it).
+- First-class identities preserved from import, including editor-visible bodies
+  and renameable names; these are a separate future roadmap enhancement.
 - Mesh editing or per-body artwork assignment beyond the picked face.
 - Making face picking body-aware; the click already answers the body.
 - Format hops beyond the one scope field.
