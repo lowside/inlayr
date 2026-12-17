@@ -277,13 +277,13 @@ the asset router serves them at the root with content types from the file
 extension:
 
 - `/robots.txt` (`public/robots.txt`) — RFC 9309 crawl policy: a neutral
-  `User-agent: *` group, `Allow: /` with `Disallow: /api/` (longest match
-  wins, so the JSON API stays out of indexes while every document is
-  crawlable), plus the owner's AI policy (open question 20): search crawlers
-  `OAI-SearchBot` and `Claude-SearchBot` mirror the `*` group, training
-  crawlers `GPTBot`, `ClaudeBot` and `Google-Extended` are `Disallow: /`. The
-  `Content-Signal` line is absent until the owner answers that half of
-  question 20.
+  `User-agent: *` group with `Content-Signal: ai-train=no, search=yes,
+  ai-input=no` (contentsignals.org: search only, no AI input or training),
+  `Allow: /` and `Disallow: /api/` (longest match wins, so the JSON API stays
+  out of indexes while every document is crawlable), plus the owner's AI
+  policy (open question 20): search crawlers `OAI-SearchBot` and
+  `Claude-SearchBot` mirror the `*` group, training crawlers `GPTBot`,
+  `ClaudeBot` and `Google-Extended` are `Disallow: /`.
 - `/sitemap.xml` (`public/sitemap.xml`) — Sitemaps 0.9 `urlset` with the
   canonical app URL; the app is a single page, so that is its only entry
   today. `robots.txt` gains its `Sitemap:` line only when a second URL joins,

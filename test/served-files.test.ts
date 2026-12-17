@@ -55,23 +55,36 @@ function passthroughRequest(path: string): Request {
 }
 
 /** Parses robots.txt into ordered User-agent groups with their rules. */
-function groups(robots: string): Array<{ agents: string[]; allow: string[]; disallow: string[]; other: string[] }> {
-  const parsed: Array<{ agents: string[]; allow: string[]; disallow: string[]; other: string[] }> = [];
+function groups(robots: string): Array<{
+  agents: string[];
+  allow: string[];
+  disallow: string[];
+  contentSignal?: string;
+}> {
+  const parsed: Array<{
+    agents: string[];
+    allow: string[];
+    disallow: string[];
+    contentSignal?: string;
+  }> = [];
   for (const line of robots.split('\n')) {
     const row = line.split('#')[0].trim();
     if (!row) continue;
-    const [rawKey, ...rest] = row.split(':');
-    const key = rawKey.trim().toLowerCase();
-    const value = rest.join(':').trim();
+    const colon = row.indexOf(':');
+    if (colon < 0) continue;
+    const key = row.slice(0, colon).trim().toLowerCase();
+    // Content-Signal keeps its full "key: value, key: value" payload, so only
+    // the first colon separates the directive from the value.
+    const value = row.slice(colon + 1).trim();
     if (key === 'user-agent') {
-      parsed.push({ agents: [value], allow: [], disallow: [], other: [] });
+      parsed.push({ agents: [value], allow: [], disallow: [] });
       continue;
     }
     const group = parsed.at(-1);
     if (!group) continue;
     if (key === 'allow') group.allow.push(value);
     else if (key === 'disallow') group.disallow.push(value);
-    else group.other.push(`${rawKey.trim()}: ${value}`);
+    else if (key === 'content-signal') group.contentSignal = value;
   }
   return parsed;
 }
@@ -122,10 +135,21 @@ describe('public/robots.txt — owner crawl policy (open question 20)', () => {
     }
   });
 
-  it('omits Content-Signal until the owner answers it', () => {
-    // Held per the coordinator's instruction: no Content-Signal line until
-    // the owner decides (item 70, still unanswered, ai-train/search/ai-input).
-    expect(/^Content-Signal:/im.test(robotsTxt)).toBe(false);
+  it('carries the owner Content-Signal on every crawling group', () => {
+    // Owner policy (open question 20, answered 2026-12-16): search may crawl,
+    // AI input and AI training may not, matching the allow-search/disallow-
+    // training agent rules. Crawling groups (the * and search bots, which
+    // grant "Allow: /") broadcast the contentsignals.org preset
+    // "Content-Signal: ai-train=no, search=yes, ai-input=no"; the fully
+    // disallowed groups have no crawl to signal for.
+    const SIGNAL = 'ai-train=no, search=yes, ai-input=no';
+    for (const group of groups(robotsTxt)) {
+      if (group.allow.length > 0) {
+        expect(group.contentSignal, `group ${group.agents}`).toBe(SIGNAL);
+      } else {
+        expect(group.disallow).toContain('/');
+      }
+    }
   });
 });
 

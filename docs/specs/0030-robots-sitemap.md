@@ -17,7 +17,7 @@ asset router — no Worker code, no routing change:
 
 | File | Content |
 |---|---|
-| `public/robots.txt` | The neutral `User-agent: *` group: `Allow: /`, `Disallow: /api/`. Per-agent groups decide the AI policy (owner, open question 20): search crawlers `OAI-SearchBot` and `Claude-SearchBot` get the same `Allow: /` + `Disallow: /api/` treatment as `*`; training crawlers `GPTBot`, `ClaudeBot` and `Google-Extended` get `Disallow: /` site-wide. No `Sitemap:` line yet (see below). |
+| `public/robots.txt` | The neutral `User-agent: *` group: `Content-Signal: ai-train=no, search=yes, ai-input=no` (Cloudflare's mechanism, https://contentsignals.org/), `Allow: /`, `Disallow: /api/`. Per-agent groups decide the AI policy (owner, open question 20): search crawlers `OAI-SearchBot` and `Claude-SearchBot` get the same signals and rules as `*`; training crawlers `GPTBot`, `ClaudeBot` and `Google-Extended` get `Disallow: /` site-wide. No `Sitemap:` line yet (see below). |
 | `public/sitemap.xml` | Sitemaps 0.9 `urlset` with one `<url>`: the canonical app URL `https://inlayr3d.com/`. |
 
 The app is a single page (`src/app/main.ts` registers no client-side routing;
@@ -46,10 +46,11 @@ The AI-crawler policy is the owner's (open question 20, answered
 names are used; no legacy alias (e.g. `Claude-Web`) is listed because a
 site-wide block is already expressed by its successor's group.
 
-`Content-Signal` values (`ai-train`, `search`, `ai-input`) are still
-**undecided** and no `Content-Signal` line ships until the owner answers;
-`test/served-files.test.ts` asserts the line is absent so it cannot appear by
-accident.
+`Content-Signal` completes that policy (owner answered the same day): every
+crawling group broadcasts `ai-train=no, search=yes, ai-input=no`, the
+contentsignals.org "Allow Search Only" preset, so the signals and the
+per-agent rules say the same thing. `test/served-files.test.ts` asserts the
+exact triple on every group so it cannot drift.
 
 ## Acceptance criteria
 
@@ -58,8 +59,10 @@ accident.
   (`test/served-files.test.ts`).
 - **AC1b** — AI policy as the owner decided (open question 20): search bots
   `OAI-SearchBot`/`Claude-SearchBot` get crawl with `/api/` excluded; training
-  bots `GPTBot`/`ClaudeBot`/`Google-Extended` are `Disallow: /`; no
-  `Content-Signal` line until that decision lands.
+  bots `GPTBot`/`ClaudeBot`/`Google-Extended` are `Disallow: /`.
+- **AC1c** — Content-Signal as the owner decided (open question 20): every
+  crawling group broadcasts exactly
+  `Content-Signal: ai-train=no, search=yes, ai-input=no`.
 - **AC2** — `public/sitemap.xml` served at `/sitemap.xml`; unit tests pin the
   0.9 namespace and its exact `<loc>` list (today: only
   `https://inlayr3d.com/`).

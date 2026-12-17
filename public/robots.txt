@@ -1,26 +1,30 @@
 # inlayr — 3D inlay artwork tool (https://inlayr3d.com)
 #
 # Owner crawl policy (decided, open question 20 in docs/open-questions.md):
-# search bots may crawl; AI training bots may not. Content-Signal stays
-# undecided and is held out until the owner answers it.
+# search may crawl; AI input and AI training may not. The Content-Signal
+# line follows https://contentsignals.org/ (Cloudflare's mechanism):
+# ai-train=no, search=yes, ai-input=no.
 #
 # Group order follows RFC 9309 section 2.3.3 semantics (longest matching rule
 # wins inside a group): each bot gets its own group, so "Allow: /" plus the
 # bot-specific "Disallow:" lines keep only the listed paths out.
 User-agent: *
+Content-Signal: ai-train=no, search=yes, ai-input=no
 Allow: /
 Disallow: /api/
 
 # Search crawlers: allowed on everything but the JSON API.
 User-agent: OAI-SearchBot
+Content-Signal: ai-train=no, search=yes, ai-input=no
 Allow: /
 Disallow: /api/
 
 User-agent: Claude-SearchBot
+Content-Signal: ai-train=no, search=yes, ai-input=no
 Allow: /
 Disallow: /api/
 
-# AI training crawlers: not allowed to crawl any page.
+# AI crawlers: not allowed to crawl any page.
 User-agent: GPTBot
 Disallow: /
 
