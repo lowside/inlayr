@@ -81,7 +81,10 @@ place a mapping lives. Open question 6.
 
 ## Proposed features
 
-Each feature stands alone; the order is a recommendation (open question 1).
+Each feature stands alone. The build order is decided (ADR-0030, question 1
+below): bulk apply (1), the palette (2) and keeping a chosen colour through move
+and merge (6) first — none needs a stored field; colour names (4), the two
+eyedroppers (3), replace everywhere (5) and the artwork-colour notice (7) follow.
 
 ### 1. Bulk apply over the selection
 
@@ -137,8 +140,9 @@ Two different pickers, kept apart because they behave differently:
   stored, user-meaningful name of a colour is spec 0009's slot name
   (`PLA Black`), and two naming fields for one colour would disagree.
 - A group whose name is still its auto-generated colour name (`Red`,
-  `Color #abcdef`) is **renamed** when its fill changes; a name the user typed is
-  never touched. Open question 3.
+  `Color #abcdef`) is **renamed** when its fill changes — the name is compared
+  against `colorName` of the colour it is leaving, so no flag is stored; a name
+  the user typed is never touched. ADR-0032.
 
 ### 5. Find and replace a colour
 
@@ -147,14 +151,15 @@ Two different pickers, kept apart because they behave differently:
   it, on every face, as one undo entry. The status line counts the bodies
   changed.
 - This is the "per-face defaults" ask in its useful form: changing what a colour
-  *is* across the job. A stored default colour per face is open question 4.
+  *is* across the job. A stored default colour per face is declined (ADR-0033).
 
 ### 6. Keep a chosen colour through move and merge
 
 - A move keeps the destination's colour; a merge keeps the first selected
   group's colour (the group whose name it keeps). `dominantColor` then seeds a
   colour only for a group that did not exist before: a regroup, a split, a new
-  text group. Open question 2 — this changes shipped behaviour.
+  text group. ADR-0031 — this changes shipped behaviour, and feature 7 is the
+  way back.
 
 ### 7. Show when a group's colour differs from its artwork
 
@@ -184,8 +189,8 @@ Per-object colour inside a group is a non-goal, recorded in ADR-0030.
 - **Project file: unchanged.** Every colour this spec edits is already stored
   (`group.color`, `underprint[].color`, `outline.color`, version 7). The palette
   and names are derived. No version hop.
-- **Preferences: unchanged.** A recent-colours list is not proposed (open
-  question 5).
+- **Preferences: unchanged.** No recent-colours list, and no device default fill
+  in place of `TEXT_COLOR` for new text groups (ADR-0033).
 
 ## Acceptance criteria
 
@@ -206,16 +211,18 @@ Per-object colour inside a group is a non-goal, recorded in ADR-0030.
   change and no undo entry.
 - **AC6** — Screen eyedropper: present when `'EyeDropper' in window`, absent
   otherwise; never throws when the user cancels the native sampler.
-- **AC7** — Names: `#000080` shows `Navy`, `#000081` shows `≈ Navy`; renaming
-  follows the colour only for groups still carrying an auto name.
+- **AC7** — Names: `#000080` shows `Navy`, `#000081` shows `≈ Navy`; a group
+  named `Navy` while `#000080` becomes `Green` on a change to `#008000`, and a
+  group renamed by hand keeps that name through any colour change.
 - **AC8** — Shared colour notices, all warnings, never refusals: a base layer in
   its group's fill; an outline in its group's fill (existing, now re-run for
   every group a bulk edit touched); two touching groups in one fill.
 - **AC9** — Replace everywhere: every body of the old hex on every face takes the
   new hex, in one undo entry, and the status line counts them.
-- **AC10** — Move and merge keep colour (if open question 2 is answered *keep*):
-  moving an object into a group whose colour was set by the user leaves that
-  colour; merging keeps the first selected group's colour.
+- **AC10** — Move and merge keep colour: moving an object into a group leaves
+  that group's colour whatever the object was filled with, merging keeps the
+  first selected group's colour, and **Use artwork colour** then restores the
+  dominant colour of the merged objects.
 - **AC11** — No change to files: a project saved after any of these edits has
   the same shape as today's version 7, and an untouched project exports
   byte-identically.
@@ -240,8 +247,9 @@ AC11 extends `test/project.test.ts`.
 
 ## Seams touched
 
-`src/core/groups.ts` (`moveObjects`, `mergeGroups` colour rule; a
-`nearestColorName` beside `colorName`; a `paletteOf` over faces),
+`src/core/groups.ts` (`moveObjects`, `mergeGroups` colour rule; an
+`isAutoName` beside `colorName` and a `nearestColorName` for the display name; a
+`paletteOf` over faces),
 `src/app/group-rows.ts` (palette row, names, artwork chips, Use artwork colour,
 re-run of `sameColourWarning`), `src/app/main.ts` (selection toolbar Colour
 control, pick-from-artwork mode, screen eyedropper detection, Replace
@@ -258,35 +266,40 @@ everywhere), `src/app/group-picker.ts` / hit test (armed pick),
   would repeat the error ADR-0027 refuses.
 - **Names imply precision.** `≈ Navy` next to a filament that is not navy can
   mislead; the name is a hint and spec 0009's slot name is the real one.
+- **A typed name that reads like an auto name follows the colour.** "Is this name
+  auto?" is derived by comparing it with `colorName` of the colour it is leaving
+  (ADR-0032), so a group the user deliberately called `Red` while it was blue is
+  renamed with the colour. Storing a flag would remove that, at the cost of a
+  project version hop.
 - **The screen eyedropper samples shading.** A pick from the lit 3D preview is
   not the colour of the group; that is why the artwork picker is the primary one.
 
 ## Open questions
 
-1. **Which of the seven features, in which order?** Options: (a) all, in the
-   order listed; (b) a first cut of bulk apply, palette and keep-through-move
-   (1, 2, 6), the rest later; (c) wait for spec 0009 and build them against
-   slots. **Recommendation: (b)** — those three remove the most repeated work and
-   none needs a stored field; names, eyedroppers and replace-everywhere follow.
+1. ~~**Which of the seven features, in which order?**~~ **Answered:** a first cut
+   of bulk apply (1), the palette (2) and keep-through-move (6); colour names (4),
+   the two eyedroppers (3), replace everywhere (5) and the artwork-colour notice
+   (7) follow. The three that come first are the ones that remove the most
+   repeated work and none needs a stored field. Applying a palette across a
+   selection stays deferred to spec 0009. ADR-0030,
    `docs/open-questions.md` item 16.
-2. **Should a move or merge keep the chosen colour?** Options: (a) keep (move:
-   destination's; merge: first selected); (b) recompute from the artwork, as
-   today; (c) keep only when the colour was set by hand, which needs a stored
-   "user-set" flag and a version hop. **Recommendation: (a)** — simpler than (c),
-   and feature 7 gives back the artwork colour on demand.
+2. ~~**Should a move or merge keep the chosen colour?**~~ **Answered:** keep it —
+   a move keeps the destination's colour, a merge keeps the first selected
+   group's, and feature 7's **Use artwork colour** gives the artwork's colour back
+   on demand. The hand-set-flag variant is declined because it costs a project
+   version hop to record what the user can see. ADR-0031,
    `docs/open-questions.md` item 17.
-3. **Should an auto-named group's name follow its colour?** Options: (a) rename
-   only auto-named groups; (b) never rename; (c) always rename. **Recommendation:
-   (a)**; a typed name is the user's and stays. `docs/open-questions.md` item 18.
-4. **Per-face default colours?** Options: (a) none — find and replace plus the
-   palette cover it; (b) a stored default fill per face for new text groups and
-   regroups (project version hop); (c) a device-level default for new text
-   groups only, replacing `TEXT_COLOR`. **Recommendation: (a)** until a concrete
-   job needs (b). `docs/open-questions.md` item 19.
-5. **A remembered recent-colours list in preferences?** Additive, no version
-   bump, but every pick would write `localStorage`, which spec 0021 wants only on
-   deliberate actions. **Recommendation: no**; the derived palette is the
-   project's own history. Folded into item 19.
+3. ~~**Should an auto-named group's name follow its colour?**~~ **Answered:**
+   rename only auto-named groups — the name is compared with `colorName` of the
+   colour it is leaving, so a typed name is never touched and no flag is stored.
+   ADR-0032, `docs/open-questions.md` item 18.
+4. ~~**Per-face default colours?**~~ **Answered:** none — find and replace plus
+   the palette cover it, so no project field and no version hop. ADR-0033,
+   `docs/open-questions.md` item 19.
+5. ~~**A remembered recent-colours list in preferences?**~~ **Answered:** no. The
+   derived palette is the project's own history, and a list would write
+   `localStorage` on every pick, against spec 0021's write-on-deliberate-action
+   rule. ADR-0033, `docs/open-questions.md` item 19.
 6. **Apply a palette across a selection** (one colour per group, in order)? This
    is a colour-to-slot mapping. **Recommendation: no, defer to spec 0009.**
    Folded into item 16.

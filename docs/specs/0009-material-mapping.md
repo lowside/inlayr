@@ -111,7 +111,9 @@ interface Group {
 - **Ambiguity warning.** If two used slots have colours closer than a fixed
   threshold (RGB Euclidean distance < 32 of 441), export still completes and the
   status line names both slots: a colour-matching slicer will put them on one
-  filament.
+  filament. The threshold and the measure live in **one shared helper** that spec
+  0028's source-versus-body warning also calls (ADR-0035), so the two features
+  cannot drift; neither spec owns a private copy of the constant.
 - **Tier C, only behind a developer flag until the spike passes.** Write
   `Metadata/model_settings.config` with `extruder = slot` per object.
   `Application` stays `svg-to-3mf`.
@@ -133,7 +135,8 @@ interface Group {
 - **AC5** — Body order is source, then slot ascending, then existing order;
   names are unchanged.
 - **AC6** — Two used slots whose colours are within the threshold produce a
-  warning naming both. Two that are not produce none.
+  warning naming both. Two that are not produce none. The comparison is a call
+  into the shared distance helper of ADR-0035, the same one spec 0028 AC6 uses.
 - **AC7** — `slots`, `sourceSlot` and every `group.slot` survive save and open.
   An older project opens with the default assignment and exports the same
   colours as before.
@@ -177,7 +180,8 @@ written into ADR-0018, not asserted in CI.
 `slot`, `write3mf` writes per-slot materials and the description),
 `src/core/project.ts` (version bump, migration), `src/app/group-rows.ts` (slot
 selector), `src/app/export.ts` (`output()` sets the source body's colour from
-slot 1).
+slot 1), and the shared RGB-distance helper of ADR-0035 (its only definition;
+spec 0028 AC6 and this spec's AC6 both call it).
 
 ## Risks
 

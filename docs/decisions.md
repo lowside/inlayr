@@ -489,8 +489,14 @@ unverified in BambuStudio, spec 0009 tier B) and no less.
 
 *Cost of reversing:* low. One preference field and one value in `output()`;
 removing it restores the literal grey, and the preference parser drops the
-unknown key silently. Moving it into the project later (open question 12) is a
-version hop that can seed from the device value.
+unknown key silently.
+
+**Device only, and settled as such.** The owner declined a `project.sourceColor`
+field and its version hop (2026-12-16, `docs/open-questions.md` item 12): the
+same file opened on two machines exports in each machine's spool colour, which is
+the reading this ADR already took, and spec 0009's slot table remains the one
+project-level answer when it lands. Reversing that is the same version hop as
+before, seeded from the device value, so nothing here forecloses it.
 
 ## ADR-0030 — A group stays one colour; its colour is the artwork override, and colour editing widens reach rather than adding colour sources · proposed (spec 0029)
 
@@ -516,3 +522,163 @@ stored palette when it lands, so storing one now would be a third truth.
 *Cost of reversing:* moderate for per-object colour (a body per object colour
 inside a group, a new body-naming rule and a pocket-union change); low for every
 editing feature, since none is stored.
+
+**Build order (owner, 2026-12-16, `docs/open-questions.md` item 16).** Bulk apply
+over the selection, the palette of colours in use, and keeping a chosen colour
+through move and merge come first — the three that remove the most repeated work
+and none of which needs a stored field: bulk apply and the palette edit
+`group.color` / `underprint[].color` / `outline.color` where they already are, and
+keep-through-move is ADR-0031's two assignments. Colour names, the artwork and
+screen eyedroppers, replace everywhere and the artwork-colour notice follow. A
+palette applied across a selection (one colour per group, in order) stays
+deferred to spec 0009, because that is a colour-to-slot mapping and belongs with
+the slot table.
+
+## ADR-0031 — A move keeps the destination's colour and a merge keeps the first selected group's · proposed (spec 0029)
+
+`moveObjects` no longer assigns `dominantColor` to the destination: the objects
+move and the destination's `Group.color` is untouched. `mergeGroups` keeps
+`chosen[0].color` — the first selected group, the group whose name the merge
+keeps — instead of recomputing from the merged objects. `dominantColor` stays, and
+seeds a colour only where a group did not exist before: `groupsFromSvg`,
+`groupsByColor`, `One per object`, a new text group (`createGroup(textName(…),
+objects, TEXT_COLOR)` in `src/core/workspace.ts`). The artwork colour of a group
+stays reachable through **Use artwork colour** on the card, which takes the
+dominant colour of the group's own objects.
+
+*Reason:* a colour is a decision the user made, and both commands were throwing
+it away to re-derive something the artwork already said. Keeping it needs no
+stored field: the alternative — keeping only hand-set colours — needs a
+`userSetColor` flag on every group, a project version hop, a migration and a rule
+for what a regroup does to the flag, to distinguish two colours that are already
+distinguishable by the user. The owner's answer (2026-12-16,
+`docs/open-questions.md` item 17) is the simple form.
+
+*Cost of reversing:* low. Two assignments in `src/core/groups.ts` and their tests;
+restoring `dominantColor` in both places restores today's behaviour exactly. The
+accepted cost is the behaviour change ADR-0030 already named as a risk: dragging a
+red object into a group no longer makes the group red, so the card must offer the
+one-click way back.
+
+## ADR-0032 — Renaming follows the colour for auto-named groups only · proposed (spec 0029)
+
+When a group's fill changes, its name is rewritten to `colorName(newColor)`
+**only if** the current name equals `colorName(oldColor)` — that is, the name is
+still the one the app generated: a CSS-style name (`Red`, `Navy`) or
+`Color #abcdef`. Any other name is the user's and is never touched. No flag is
+stored; the test is a comparison against the derived auto name of the colour
+being replaced, which `colorName` already produces at the creation sites that
+name a group after a colour: `groupsByColor` and `groupsFromSvg`'s colour-named
+groups. The other creation paths name a group from something else — the SVG's own
+group name, the object's name, `Ungrouped`, `textName(params.text)` — so their
+names never match a `colorName` and are never rewritten.
+
+*Reason:* a name like `Red` that survives a change to `#00ff00` is a lie, and the
+lie is the app's to fix, not the user's. A typed name (`Sign panel`, `Border`) is
+the user's and must not be overwritten by a colour edit. Deriving "is this name
+auto?" from the name itself costs no project field, no version hop and no
+migration; a `nameIsAuto` flag would be a second truth for the same fact and would
+have to be maintained by every rename path (owner, 2026-12-16,
+`docs/open-questions.md` item 18).
+
+*Cost of reversing:* low. One pure predicate beside `colorName` in
+`src/core/groups.ts`, used by the fill-edit path. The one accepted loss is a group
+the user deliberately renamed to `Red` while it was blue: it is then
+indistinguishable from an auto name and follows the colour. That is the price of
+deriving the fact instead of storing it, and it is the smaller error than a dead
+`Red`.
+
+## ADR-0033 — No default group colour and no recent-colours list · proposed (spec 0029)
+
+Neither is built. There is no stored default fill per face, no device-level default
+in place of `TEXT_COLOR = '#000000'` for new text groups, and no recent-colours
+list in the preferences document (ADR-0024). Spec 0029's palette of colours in use
+— derived on every render from the colours the project already carries — and
+replace-everywhere are the answer to "show me the colours I use" and "reuse that
+one".
+
+*Reason:* each option buys a convenience the app already provides a better version
+of. A per-face default is a project-file field and a version hop for a value the
+palette derives for free. A recent-colours list writes `localStorage` on every
+pick, which spec 0021's write-on-deliberate-action rule refuses, and it is a
+second list of colours beside the one the project already stores. A device default
+for text groups replaces a black that is a deliberate choice — an unset group is
+visibly unset — with a preference the user never asked to set. The owner's answer
+(2026-12-16, `docs/open-questions.md` item 19) is to wait for a real job.
+
+*Cost of reversing:* low and additive in every direction: a `defaultFill` on
+`FaceWork` is a version hop with a seed from the current colour; a device default
+is one preference field (ADR-0024 already accepts new fields); a recent list is
+one array with a cap. Nothing built now blocks any of them.
+
+## ADR-0034 — The 3D preview draws the model in its export colour, with no contrast floor yet · accepted (spec 0028)
+
+The viewport's model surface is `getPreferences().sourceColor` — `setSourceColor`
+recolours it in place and `setModel` reads the preference at build time — so
+preview, result view and the exported `Source` body are one colour, and there is
+no second swatch showing a colour the part is not drawn in. `SURFACE` survives
+only as the fallback when the preference is missing. No contrast floor, no
+luminance clamp, no automatic lightening: the face-pick highlight (`0xB8F200`) and
+the white handles are drawn against whatever the user chose.
+
+*Reason:* the app's standing rule is that preview and 3MF cannot drift
+(`src/core/groups.ts`), and a grey preview of a black part is the same surprise
+the owner reported from the slicer, one step earlier. A contrast floor is a real
+cost — one more rule deciding a colour the file does not carry, so the preview
+would show a shade the export does not — and it is only worth paying against a
+real part that is hard to work with. The owner's answer (2026-12-16,
+`docs/open-questions.md` item 13) is to follow now and add the floor if such a
+part appears.
+
+*Cost of reversing:* low, and additive. Adding the floor later is one function
+over `sourceColor` feeding `setSourceColor`, with the export colour untouched; the
+accepted interim cost is that a near-white or near-black part makes the highlight
+and handles hard to see (spec 0028 risk, unconfirmed on a real part).
+
+## ADR-0035 — Near colours warn through one shared RGB-distance helper · proposed (specs 0028, 0009)
+
+One function — an RGB Euclidean distance over normalised hex, compared against
+spec 0009's threshold of **32 of 441** — decides whether two body colours are "the
+same" for every warning inlayr gives: spec 0028's source-versus-body notice at
+export, spec 0029's shared-fill notices, and spec 0009's slot ambiguity warning.
+Each caller decides its own wording and what it compares (source against every
+body; slot against used slot); none of them re-implements the measure or the
+constant. Equality alone is not a separate case: it is distance 0, so it is
+covered by the same test and reports through the same string.
+
+*Reason:* a colour-matching slicer clusters by nearness, not equality, so an exact
+match test under-reports the failure the user actually hits — a dark-grey part and
+a black inlay land on one spool without being equal. Two specs and three call
+sites wanting that fact is exactly the case for one helper: a threshold written
+twice drifts, and the drift is invisible until a print comes out single-coloured.
+The owner's answer (2026-12-16, `docs/open-questions.md` item 14) is the shared
+threshold rather than either spec owning a copy.
+
+*Cost of reversing:* low. One pure function and one constant; returning to
+exact-match is deleting the comparison at each call site. The accepted cost is the
+noise: a user who deliberately prints black text on a black part sees the warning
+on every export. It warns and never refuses, and the threshold is the same one
+spec 0009 needs anyway.
+
+## ADR-0036 — A loaded 3MF's own colour is offered after load and never written silently · proposed (spec 0028)
+
+`parse3mf` already recovers each body's colour and the load path drops it. The
+load path keeps recovering it and, when the file carried a colour, the status line
+after a load offers **Use the model's colour** naming the hex; pressing it calls
+the same preference write the Settings control does, one deliberate action. Doing
+nothing loads the model as today: no preference write, no recolour. A file with no
+colour at all (or the reader's white fallback, which is not evidence of a choice)
+offers nothing.
+
+*Reason:* the model's colour is a better guess at the spool than a fixed grey, but
+it is the file's claim about a previous print, not this user's spool — writing it
+silently would let an imported file change a device setting behind the user, and
+spec 0021's invariant is a write only on a deliberate action. Offering it is one
+click, is visible in the status line where the user is already looking after a
+load, and costs no project field. The owner's answer (2026-12-16,
+`docs/open-questions.md` item 15) is the offer.
+
+*Cost of reversing:* low. One status-line action and the colour `parse3mf` already
+returns; removing the action restores today's drop. The accepted cost is one more
+thing to read after every 3MF load, which is why it appears only when the file
+carried a real colour.
