@@ -106,6 +106,25 @@ when that lands.
 |---|------|------|-----|
 | 0031 | **Markdown content negotiation** — `GET /` answers `text/markdown` for agents that name it in Accept: page metadata plus the app's own product/help copy (`site-text.ts`, pinned to `src/app/main.ts` by a sync test), `Vary: Accept`, 406 only when every offered type is `q=0`; browsers keep HTML unchanged, no Cloudflare paid Markdown service involved · **done** | [0031](specs/0031-markdown-negotiation.md) | The page's body is an empty SPA mount point, so an agent fetching it as Markdown got a shell; the paid Cloudflare setting was the only offered path |
 
+### P2.1 — multi-body artwork (owner report, 2026-12-17)
+
+A read-only requirements report on object-scoped inlay investigated three
+requests and verified six Manifold-4.0.0 experiments against this repo's own
+dependency. Three separately scoped specs came out of it; all three are
+documentation only until the owner answers their open questions
+(`docs/open-questions.md` items 21–27). The report's caveats are recorded in the
+specs: the app today has **no body identity at all** (an STL loader weld by
+position can fuse two touching bodies into one shell, so "the body owning a
+face" is derived, and scoped to the picked triangle's component, not the whole
+face region), and **the pocket piece-count warning already misreports on
+multi-body sources** ("split into 2 pieces" when nothing split).
+
+| # | Item | Spec | Why |
+|---|------|------|-----|
+| 0032 | **Object-scoped inlay** — clip/pocket defaults to the body owning the picked triangle, with a per-face whole-source opt-out | [0032](specs/0032-object-scoped-inlay.md) (proposed) | Artwork crossing a gap onto a neighbouring body currently becomes a second inlay shell unconditionally; the owner wants one body at a time |
+| 0033 | **Apply artwork to another face** — copy artwork + layout in one action, with explicit Mirror X / Mirror Y (also wiring R9's dormant Mirror Y) | [0033](specs/0033-apply-artwork-to-face.md) (proposed, extends 0014) | A matched pair still needs re-importing and re-grouping the same SVG by hand today |
+| 0034 | **Multi-SVG workflow** — C1: multi-file import, one file per chosen face (no format change); C2: several artworks on one face (project version hop). C1 ships first | [0034](specs/0034-multi-svg-workflow.md) (proposed) | Assigning each SVG to a face today means upload → switch face → upload; several artworks on one face currently overwrite each other |
+
 ### P2 — later
 
 | # | Item | Spec | Why |
