@@ -37,34 +37,29 @@ Questions that block or shape a spec. Answered ones move into
 11. ~~**Should inlayr read a layer height from the loaded 3MF?**~~ **Answered:** no.
    The height is a user setting defaulting to 0.2 mm, and inlayr never reads
    BambuStudio's `Metadata/model_settings.config`. See ADR-0028.
-12. **Should the model colour also be settable per project?** Spec
-   [0028](specs/0028-source-colour.md) stores it as a device preference, as asked.
-   Options: device only; device default plus an optional project override (a
-   project version hop); project only. *Recommendation:* device only now — spec
-   0009's slot table is the project-level answer, and a separate project field
-   would be a second truth for one colour. See ADR-0029.
-13. **Should the 3D preview draw the model in its export colour?** Options:
-   follow the colour; keep the blue-grey and show the export colour as a swatch;
-   follow with a contrast floor so the face highlight and white handles stay
-   visible. *Recommendation:* follow, and add the contrast floor only if a real
-   part shows the problem. Spec 0028.
-14. **Warn when the model and an inlay share a colour exactly, or when they are
-   merely close?** A colour-matching slicer clusters near colours onto one
-   filament. Options: exact match; spec 0009's RGB-distance threshold; both,
-   worded differently. *Recommendation:* the 0009 threshold, through one helper
-   both specs use. Spec 0028.
-15. **Should a 3MF model's own colour seed the model colour?** Today the loader
-   drops it. Options: keep ignoring it; use it for the session only; offer "Use
-   the model's colour" after load. *Recommendation:* offer it — one click, no
-   silent preference write. Spec 0028.
-16. **Which group colour-editing features, in what order?** Spec
-   [0029](specs/0029-group-colour-editing.md) proposes bulk apply, a palette,
-   two eyedroppers, colour names, replace everywhere, keeping a chosen colour
-   through move and merge, and showing artwork colours on the card. Applying a
-   palette across a selection is deferred to spec 0009. Options: all in order;
-   bulk apply, palette and keep-through-move first; wait for 0009 and build on
-   slots. *Recommendation:* bulk apply, palette and keep-through-move first. See
-   ADR-0030.
+12. ~~**Should the model colour also be settable per project?**~~ **Answered:**
+   device only. No `project.sourceColor`, no version hop; a shared `.inlayr`
+   exports in the reader's model colour. Spec 0009's slot table stays the
+   project-level answer when it lands, and it seeds slot 1 from this preference.
+   See ADR-0029 and spec [0028](specs/0028-source-colour.md).
+13. ~~**Should the 3D preview draw the model in its export colour?**~~ **Answered:**
+   yes, it follows the export colour — one colour for preview, result view and
+   file. No contrast floor yet; it is added only if a real part shows the face
+   highlight or the white handles disappearing. See ADR-0034.
+14. ~~**Warn when the model and an inlay share a colour exactly, or when they are
+   merely close?**~~ **Answered:** near colours warn, not just equal ones — one
+   RGB-Euclidean threshold, spec 0009's distance of 32 of 441, reached through a
+   single shared helper both specs call, so neither can drift from the other. See
+   ADR-0035.
+15. ~~**Should a 3MF model's own colour seed the model colour?**~~ **Answered:**
+   offered, never applied. After a load whose file carried a colour, the status
+   line offers **Use the model's colour**; pressing it writes the preference,
+   ignoring it writes nothing. See ADR-0036.
+16. ~~**Which group colour-editing features, in what order?**~~ **Answered:** bulk
+   apply, the palette of colours in use, and keeping a chosen colour through move
+   and merge are built first — none needs a stored field; colour names, the two
+   eyedroppers, replace everywhere and the artwork-colour notice follow. Applying
+   a palette across a selection stays deferred to spec 0009. See ADR-0030.
 17. ~~**Should moving objects into a group, or merging groups, keep the colour the
    user chose?**~~ **Answered:** keep it — a move keeps the destination group's
    colour and a merge keeps the first selected group's. The artwork's colour comes

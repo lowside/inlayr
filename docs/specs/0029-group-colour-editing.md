@@ -81,7 +81,10 @@ place a mapping lives. Open question 6.
 
 ## Proposed features
 
-Each feature stands alone; the order is a recommendation (open question 1).
+Each feature stands alone. The build order is decided (ADR-0030, question 1
+below): bulk apply (1), the palette (2) and keeping a chosen colour through move
+and merge (6) first — none needs a stored field; colour names (4), the two
+eyedroppers (3), replace everywhere (5) and the artwork-colour notice (7) follow.
 
 ### 1. Bulk apply over the selection
 
@@ -273,11 +276,12 @@ everywhere), `src/app/group-picker.ts` / hit test (armed pick),
 
 ## Open questions
 
-1. **Which of the seven features, in which order?** Options: (a) all, in the
-   order listed; (b) a first cut of bulk apply, palette and keep-through-move
-   (1, 2, 6), the rest later; (c) wait for spec 0009 and build them against
-   slots. **Recommendation: (b)** — those three remove the most repeated work and
-   none needs a stored field; names, eyedroppers and replace-everywhere follow.
+1. ~~**Which of the seven features, in which order?**~~ **Answered:** a first cut
+   of bulk apply (1), the palette (2) and keep-through-move (6); colour names (4),
+   the two eyedroppers (3), replace everywhere (5) and the artwork-colour notice
+   (7) follow. The three that come first are the ones that remove the most
+   repeated work and none needs a stored field. Applying a palette across a
+   selection stays deferred to spec 0009. ADR-0030,
    `docs/open-questions.md` item 16.
 2. ~~**Should a move or merge keep the chosen colour?**~~ **Answered:** keep it —
    a move keeps the destination's colour, a merge keeps the first selected
