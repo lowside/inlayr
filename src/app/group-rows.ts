@@ -278,7 +278,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   row.draggable = true;
   row.innerHTML = `
     <legend><input class="name" type="text" aria-label="Group name"><span class="count">${index + 1} · ${group.objects.length} object${group.objects.length === 1 ? '' : 's'}</span>${context.summaryOnly ? `<button class="fold" type="button" title="Show this group's depth, clearance and move controls" aria-expanded="${expandedView}"></button>` : ''}</legend>
-    ${activeTag}${clusterTag}<p class="stateLine"${exportsGroup(group) ? ' hidden' : ''}><span class="stateBadge"></span></p><p class="transform">${transformSummary(group, face.shared)}</p>
+    ${activeTag}<p class="stateLine"${exportsGroup(group) ? ' hidden' : ''}><span class="stateBadge"></span></p><p class="transform">${transformSummary(group, face.shared)}</p>
     <div class="row">
       <label title="Dominant fill colour">Colour <input class="color" type="color"></label>
       <label class="toggle"><input class="visible" type="checkbox"> Visible</label>
