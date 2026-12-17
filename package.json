@@ -19,6 +19,7 @@
     "test:all": "npm test && npm run test:e2e"
   },
   "dependencies": {
+    "@mixmark-io/domino": "2.3.0",
     "fflate": "^0.8.4",
     "manifold-3d": "^4.0.0",
     "opentype.js": "^2.0.1",

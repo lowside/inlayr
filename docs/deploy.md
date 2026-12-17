@@ -302,12 +302,17 @@ the robots/sitemap agreement check).
 - `assets.directory: "dist"` — the bundle the build command writes.
 - `assets.not_found_handling: "single-page-application"` — unmatched navigation
   requests get `index.html` with a `200`.
-- `assets.run_worker_first: ["/api", "/api/*"]` — only API routes invoke the
-  Worker script first. The bare `/api` is listed separately because, unlike a
-  Pages `_routes.json`, `"/api/*"` does not match `/api` itself; without it
-  `/api` would fall through to the SPA fallback. Everything else is served by
-  the asset router, which keeps asset requests free and unlimited
+- `assets.run_worker_first: ["/api", "/api/*", "/"]` — API routes and the
+  document invoke the Worker script first. The bare `/api` is listed separately
+  because, unlike a Pages `_routes.json`, `"/api/*"` does not match `/api`
+  itself; without it `/api` would fall through to the SPA fallback. `/` runs
+  the Worker so it can negotiate `text/markdown` for agents (spec 0031) while
+  browser requests pass through to the asset unchanged; everything else is
+  served by the asset router, which keeps asset requests free and unlimited
   ([pricing](https://developers.cloudflare.com/workers/platform/pricing/)).
+  Keep this list narrow: Worker-routed requests are billed as Worker
+  invocations, and on the free plan exhausted Worker quota surfaces as 429s
+  on the routed paths instead of an asset fallback.
 
 ## Third-party license notices
 
