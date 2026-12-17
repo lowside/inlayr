@@ -210,6 +210,45 @@ export function outlineStatus(shape: string[], group: Pick<Group, 'depth' | 'out
 const expanded = new Set<string>();
 const bandHeights = new WeakMap<UnderLayer, number>();
 
+/**
+ * A structural path from one element down to `element`, as
+ * `tag.class:index>tag.class:index…`.
+ *
+ * A rebuild replaces every node with an equivalent one, so an identity that
+ * survives it cannot be the node itself nor the first class it happens to carry:
+ * the underprint block has one `.layerColor` per layer row, and "first `.layerColor`
+ * in the card" restores focus to layer 1 when the user was editing layer 2. The path
+ * does survive, because the row's DOM is derived deterministically from the group:
+ * the same control is at the same place in the same card every time it is built.
+ */
+function focusPath(from: HTMLElement, element: HTMLElement): string {
+  const parts: string[] = [];
+  let node: HTMLElement | null = element;
+  while (node && node !== from) {
+    const parent: HTMLElement | null = node.parentElement;
+    if (!parent) return '';
+    const className = typeof node.className === 'string' ? node.className.split(/\s+/).filter(Boolean)[0] : '';
+    const index = [...parent.children].indexOf(node);
+    parts.unshift(`${node.tagName.toLowerCase()}${className ? `.${className}` : ''}:${index}`);
+    node = parent;
+  }
+  return node === from ? parts.join('>') : '';
+}
+
+/** Resolves a `focusPath` against a freshly built card; null if that node is gone. */
+function focusByPath(from: HTMLElement, path: string): HTMLElement | null {
+  if (!path) return null;
+  let node: HTMLElement = from;
+  for (const part of path.split('>')) {
+    const at = part.lastIndexOf(':');
+    if (at < 0) return null;
+    const child = node.children[Number(part.slice(at + 1))] as HTMLElement | undefined;
+    if (!child) return null;
+    node = child;
+  }
+  return node === from ? null : node;
+}
+
 /** Rebuilds the whole list from the active face's groups. */
 export function renderGroupRows(list: HTMLElement, context: GroupRowContext): void {
   const { face } = context;
@@ -220,11 +259,12 @@ export function renderGroupRows(list: HTMLElement, context: GroupRowContext): vo
   // the unit tests' minimal DOM, where the global constructor is not defined.
   const focusedElement = list.ownerDocument.activeElement as HTMLElement | null;
   const previous = focusedElement && list.contains(focusedElement) ? focusedElement : null;
-  const focused = previous?.closest<HTMLElement>('fieldset[data-id]')?.dataset.id ?? null;
-  // A field inside the card keeps its own place; the card itself is the fallback.
-  const control = previous && previous !== previous.closest('fieldset') && previous.className
-    ? `.${previous.className.split(/\s+/)[0]!}`
-    : '';
+  const focusedCard = previous?.closest<HTMLElement>('fieldset[data-id]') ?? null;
+  const focused = focusedCard?.dataset.id ?? null;
+  // The exact control, not the first element sharing its class: a card holds one
+  // `.layerColor` per underprint layer, so a class lookup would silently move focus
+  // to a sibling layer's field.
+  const control = previous && focusedCard && previous !== focusedCard ? focusPath(focusedCard, previous) : '';
   list.replaceChildren();
   if (!face.groups.length) {
     list.innerHTML = `<p class="hint">No groups on ${escapeHtml(face.label)} yet. Load an SVG or add text.</p>`;
@@ -237,7 +277,7 @@ export function renderGroupRows(list: HTMLElement, context: GroupRowContext): vo
   }
   if (focused) {
     const card = list.querySelector<HTMLElement>(`fieldset[data-id="${focused}"]`);
-    const target = (control && card?.querySelector<HTMLElement>(control)) || card;
+    const target = (card && focusByPath(card, control)) || card;
     target?.focus();
   }
 }
@@ -254,6 +294,11 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   // colour alone never has to carry the difference (spec 0011).
   const active = context.activeGroup()?.id === group.id;
   const selected = face.selectedGroupIds.includes(group.id);
+  // `selected` means "in the selection set", which can be empty while a group is
+  // still active: `activeGroup()` falls back to the first group so the Placement
+  // fields always edit something. The card therefore needs the solid accent from
+  // `.active` alone, not only from `.selected`, or the group the fields are editing
+  // loses every mark the moment the selection empties.
   if (selected) row.classList.add('selected');
   if (active) row.classList.add('active');
   row.dataset.rank = active ? 'active' : selected ? 'selected' : 'idle';

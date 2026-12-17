@@ -27,6 +27,10 @@ export interface GroupPicker {
    * `selectedIds` is the face's current selection, so a row the user already has
    * active can say so instead of looking like any other candidate: the picker is
    * about changing a choice, and it should name the choice it would change.
+   *
+   * Whether one of those ids should read "active" and the rest "also selected" is
+   * an open owner question (item 65), so this still badges every selected id the
+   * same way. Do not split the labels here before that answer.
    */
   open(
     groups: Group[],
@@ -52,9 +56,19 @@ export function createGroupPicker(host: HTMLElement): GroupPicker {
   const list = document.createElement('div');
   list.className = 'group-picker';
   list.hidden = true;
-  list.setAttribute('role', 'listbox');
+  // `role="menu"` rather than `listbox`: the rows are commands ("make this group
+  // active"), and a menu is the pattern where the widget itself may hold focus
+  // while `aria-activedescendant` names the row inside it. A listbox whose element
+  // never receives focus carries an inert activedescendant claim in some screen
+  // readers, so the role has to match what the widget actually does.
+  list.setAttribute('role', 'menu');
   list.setAttribute('aria-label', 'Groups under the pointer');
+  // The picker keeps DOM focus so the activedescendant below is a real pointer to
+  // the row the arrow keys are on, and so Escape/Enter keep working after a click
+  // that moved focus elsewhere. Focus is returned to whatever had it on close.
+  list.tabIndex = -1;
   host.appendChild(list);
+  let restoreFocusTo: HTMLElement | null = null;
 
   let pick: ((id: string) => void) | null = null;
   let hover: ((id: string) => void) | null = null;
@@ -66,10 +80,10 @@ export function createGroupPicker(host: HTMLElement): GroupPicker {
       const element = row as HTMLElement;
       const current = index === highlighted;
       element.classList.toggle('highlight', current);
-      // The listbox's aria-selected belongs to the option the arrow keys are on;
-      // which group is already active is carried by `data-current` and its badge,
-      // because those are different questions once a menu is open.
-      element.setAttribute('aria-selected', String(current));
+      // A menu's items are not selected; the arrow-key row is the "focused" one, so
+      // it is named by aria-activedescendant on the focused menu itself. Which group
+      // is already active is a different question, carried by `data-current` and the
+      // badge in the row.
       if (current) list.setAttribute('aria-activedescendant', element.id);
     }
     if (!list.children.length) list.removeAttribute('aria-activedescendant');
@@ -92,10 +106,16 @@ export function createGroupPicker(host: HTMLElement): GroupPicker {
 
   function close(): void {
     list.hidden = true;
+    list.removeAttribute('aria-activedescendant');
     list.replaceChildren();
     entries = [];
     pick = null;
     hover = null;
+    // Hand focus back to whatever opened the picker, so closing a menu does not
+    // dump the keyboard user on the body.
+    const back = restoreFocusTo;
+    restoreFocusTo = null;
+    if (back && back.isConnected) back.focus();
   }
 
   // A click inside the list must not reach the canvas and start a drag or a face pick.
@@ -107,19 +127,26 @@ export function createGroupPicker(host: HTMLElement): GroupPicker {
     open(groups, anchor, onPick, onHover, selectedIds = []) {
       close();
       if (!groups.length) return;
+      restoreFocusTo = host.ownerDocument.activeElement as HTMLElement | null;
       entries = groups;
       pick = onPick;
       hover = onHover;
       highlighted = 0;
+      const chosen = new Set(selectedIds);
       list.replaceChildren(...groups.map((group, index) => {
+        // `tabindex="-1"`: the menu holds focus and names the row, so tabbing onto
+        // each item would double up the keyboard path the arrow keys already own.
         const row = document.createElement('button');
         row.type = 'button';
+        row.tabIndex = -1;
         row.className = 'row';
         row.id = `group-picker-row-${index}`;
-        row.setAttribute('role', 'option');
-        // Saying which row is already active answers "what am I changing?" before
-        // the choice is made, and the badge keeps it readable without colour.
-        const isCurrent = selectedIds.includes(group.id);
+        row.setAttribute('role', 'menuitem');
+        // Saying which row is already selected answers "what am I changing?" before
+        // the choice is made. Whether one of them should read "active" and the rest
+        // "also selected" is item 65, still open: until it is answered every selected
+        // row is labelled the same way.
+        const isCurrent = chosen.has(group.id);
         row.dataset.current = String(isCurrent);
         const swatch = document.createElement('span');
         swatch.className = 'swatch';
@@ -146,12 +173,22 @@ export function createGroupPicker(host: HTMLElement): GroupPicker {
         return row;
       }));
       list.hidden = false;
-      // Keep the list inside the window: flip left/up when it would overflow.
+      // Keep the list inside the window: flip left/up when it would overflow. Read
+      // the viewport off the list's own document rather than the bare `window`
+      // global, so the picker works wherever its host document came from.
+      const view = list.ownerDocument.defaultView;
+      const innerWidth = view?.innerWidth ?? 0;
+      const innerHeight = view?.innerHeight ?? 0;
       const width = 210, height = groups.length * ROW_HEIGHT + 8;
-      const left = anchor.x + width > window.innerWidth ? anchor.x - width : anchor.x;
-      const top = anchor.y + height > window.innerHeight ? anchor.y - height : anchor.y;
+      // Without a view there is no viewport to overflow, so never flip.
+      const left = innerWidth && anchor.x + width > innerWidth ? anchor.x - width : anchor.x;
+      const top = innerHeight && anchor.y + height > innerHeight ? anchor.y - height : anchor.y;
       list.style.left = `${Math.max(4, left)}px`;
       list.style.top = `${Math.max(4, top)}px`;
+      // Focus the menu itself, not a row: the arrow keys keep driving `highlighted`
+      // through the window handler, and aria-activedescendant now points at a row
+      // inside the focused element rather than at a node the AT cannot reach.
+      list.focus({ preventScroll: true });
       paint();
       hover?.(entries[0]!.id);
     },

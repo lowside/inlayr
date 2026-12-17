@@ -440,18 +440,39 @@ describe('active, also-selected and hover read as three ranks', () => {
     expect(await pickerRows()).toHaveLength(3);
     // The menu is about changing a choice, so the row that is already active says so
     // and the arrow-key row is marked independently of it.
-    const state = await harness.page.evaluate(() => ({
-      current: [...document.querySelectorAll<HTMLElement>('.group-picker .row')]
-        .filter((row) => row.dataset.current === 'true').map((row) => row.querySelector('.name')!.textContent),
-      activeName: document.querySelector<HTMLInputElement>('#groups fieldset.active .name')?.value ?? null,
-      activeDescendant: document.querySelector('.group-picker')!.getAttribute('aria-activedescendant'),
-      highlighted: document.querySelectorAll('.group-picker .row.highlight').length,
-    }));
+    const state = await harness.page.evaluate(() => {
+      const menu = document.querySelector<HTMLElement>('.group-picker')!;
+      const named = menu.getAttribute('aria-activedescendant');
+      return {
+        current: [...document.querySelectorAll<HTMLElement>('.group-picker .row')]
+          .filter((row) => row.dataset.current === 'true').map((row) => row.querySelector('.name')!.textContent),
+        activeName: document.querySelector<HTMLInputElement>('#groups fieldset.active .name')?.value ?? null,
+        role: menu.getAttribute('role'),
+        itemRoles: [...menu.querySelectorAll('[role]')].map((node) => node.getAttribute('role')),
+        // The ARIA claim is only real if the element carrying
+        // aria-activedescendant is itself focused and the id resolves to a row.
+        focused: document.activeElement === menu,
+        resolvesToRow: Boolean(named && menu.querySelector(`#${CSS.escape(named)}`)),
+        activeDescendant: named,
+        highlighted: document.querySelectorAll('.group-picker .row.highlight').length,
+      };
+    });
     expect(state.current).toEqual([state.activeName]);
+    expect(state.role).toBe('menu');
+    expect(state.itemRoles.every((role) => role === 'menuitem')).toBe(true);
+    // A listbox that never takes focus carries an inert activedescendant claim; a
+    // menu that takes focus and names a real row inside it is the honest pairing.
+    expect(state.focused).toBe(true);
+    expect(state.resolvesToRow).toBe(true);
     expect(state.activeDescendant).toBe('group-picker-row-0');
     expect(state.highlighted).toBe(1);
     await harness.page.keyboard.press('Escape');
     await harness.page.mouse.up();
+    // Closing must not leave focus on a node that no longer exists.
+    expect(await harness.page.evaluate(() => {
+      const active = document.activeElement;
+      return active === null || active.isConnected;
+    })).toBe(true);
   }, 240_000);
 });
 

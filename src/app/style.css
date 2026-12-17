@@ -95,6 +95,11 @@ fieldset.group{cursor:pointer}
    and plain cards take neither. Pattern and glyph carry it, so a greyscale or
    colour-blind reading still separates active from merely selected. */
 fieldset.group.selected{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+/* The active card keeps the solid accent on its own account. `activeGroup()` falls
+   back to the first group when the selection is empty, so a card can be active
+   without being in `selectedGroupIds`; without this rule the group the Placement
+   fields edit lost every mark after a deselect. */
+fieldset.group.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 fieldset.group.selected:not(.active){border-style:dashed;box-shadow:none}
 /* The rank glyph leads each rank line: a filled accent disc for the active group, a
    hollow accent ring for one that is only also selected. Shape and fill carry it,
@@ -217,6 +222,10 @@ button:disabled:hover{background:var(--cube-left)}
 /* The row that is already the active group says so: the menu is about changing a
    choice, and it names the choice it would change. */
 .group-picker .row .currentBadge{font-size:.65rem;text-transform:uppercase;letter-spacing:.06em;color:var(--accent);border:1px solid var(--accent-soft);border-radius:3px;padding:0 4px;flex:none}
+/* A menu that takes focus must show it, or the arrow-key row looks unowned. A
+   pointer-opened menu does not match :focus-visible, so this only appears when the
+   menu was opened from the keyboard. */
+.group-picker:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .group-picker .row .swatch{width:11px;height:11px;border-radius:2px;border:1px solid #0006;flex:none}
 .group-picker .row .name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .group-picker .row .depth{color:#8fa0b6;font-size:.72rem;white-space:nowrap}

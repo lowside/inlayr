@@ -64,12 +64,17 @@ never moves something I did not mean to move.
 - **What is drawn:**
   - *Active group scope:* the hovered group's footprint outline (its placed
     contours as a line loop on the face plane, `depthTest: false`, so an inward
-    group below the surface still shows) and a light emissive tint on its preview
-    mesh. The group's name appears in a small label near the pointer (the
-    element spec 0008 adds for its live readout).
-  - *All groups scope:* a drag moves everything, so the tint goes on every group.
-    The outline and the name label are for the group under the pointer, which is
-    the one a click would select.
+    group below the surface still shows) and **no mesh tint**. The candidate is a
+    preview of a press, so it is drawn as a line pattern and deliberately not lit:
+    a tint would put it in the same visual family as the selected ranks, which do
+    glow. The group's name appears in a small label near the pointer (the element
+    spec 0008 adds for its live readout).
+  - *All groups scope:* a drag moves everything, so the candidate tint does go on
+    every group (`HOVER_GLOW`, the weakest of the three), because in that scope the
+    press really would move the whole artwork. The outline and the name label stay
+    on the group under the pointer, which is the one a click would select. Only the
+    active and also-selected ranks tint in Active-group scope: `ACTIVE_GLOW` and
+    `SELECTED_GLOW` on those groups alone.
   - *Three ranks, three patterns (AC11–AC14).* The active group keeps a **solid**
     accent outline and its own colour lit on its mesh; the extra ids of a
     multi-selection get a **dashed** accent outline; the hover/pick candidate gets
@@ -79,8 +84,9 @@ never moves something I did not mean to move.
     three ranks appear on the group cards (filled disc / hollow ring / neither,
     solid / dashed / plain border) and in the picker, which badges the row that is
     already active.
-  - Hovering a **group row** in the list shows the same outline and tint for that
-    group, which answers "which shape is Skin?" without dragging it.
+  - Hovering a **group row** in the list shows the same dotted outline for that
+    group (and the hover tint only in All-groups scope, as above), which answers
+    "which shape is Skin?" without dragging it.
   - Nothing moves, and no geometry is rebuilt.
 - **Click selects.** Press and release within 4 px on artwork sets
   `selectedGroupIds = [topmost id]` and does not pick a face. Shift/⌘/Ctrl-click
@@ -105,13 +111,22 @@ never moves something I did not mean to move.
   With one group under the pointer the timer does nothing, so the common case is
   unchanged and no extra UI appears.
 
-  *The picker itself.* Not a modal: a non-blocking list anchored at the pointer
-  that does not take focus away from the canvas.
+  *The picker itself.* Not a modal: a non-blocking menu anchored at the pointer
+  that leaves the model visible. It does take DOM focus, deliberately: the
+  arrow-key row is named by `aria-activedescendant`, and that claim is only real
+  when the element carrying it is focused (AC16). Closing hands focus back to
+  whatever had it, so the keyboard is never dropped on the body.
+  It is `role="menu"` of `role="menuitem"` rows rather than a listbox, because the
+  rows are commands — "make this group active" — and a listbox whose element never
+  focuses carries an inert activedescendant claim.
   - One row per group under the pointer, **topmost first**, each with its colour
-    swatch and editable name. This is exactly `groupsAt`'s order, so the list and
-    the outline cannot disagree.
-  - Hovering or arrowing to a row draws that group's outline and tint (no
-    geometry rebuild), so the choice is visible on the model before it is made.
+    swatch and its name. This is exactly `groupsAt`'s order, so the list and the
+    outline cannot disagree. A row already in the selection is badged and carries
+    `data-current="true"`; whether only the active id should be badged and the rest
+    read "also selected" is item 65, still open.
+  - Hovering or arrowing to a row draws that group's dotted candidate outline (no
+    geometry rebuild, and no tint in Active-group scope, as above), so the choice
+    is visible on the model before it is made.
   - Enter or click picks the row: `selectedGroupIds = [id]`, then the picker
     closes. Escape, a click elsewhere, or moving the pointer more than ~24 px from
     the anchor closes it with no change.
@@ -222,9 +237,25 @@ All browser ACs use `boxStl()` from `test/e2e/fixtures.ts` and a new
   focusable, Enter selects it, ⇧+Enter toggles it in the selection, focus survives
   the list rebuild a selection triggers, and the active card carries
   `aria-current="true"`.
-- **AC14** — The picker names the choice it would change: the row of the group
-  that is already active carries `data-current=true` and an "active" badge, while
+- **AC14** — The picker names the choice it would change: a row whose group is
+  already in the selection carries `data-current=true` and an "active" badge, while
   `aria-activedescendant` and the `highlight` class stay on the arrow-key row.
+  *Open (item 65):* whether only the active id should carry that badge and the rest
+  read "also selected" is an owner decision, so every selected id is labelled alike
+  until it is answered.
+- **AC15** — The card carries the rank the state actually has, and a rebuild keeps
+  the keyboard where it was. With `selectedGroupIds` empty, the first group is still
+  `activeGroup()` (the Placement fields edit it), so its card is `active` and solid
+  and says "Active group", and every other card is `idle`. In a two-group selection
+  exactly one card is `active` and the other is `selected`. Focus inside an
+  underprint row survives `renderGroupRows` on the **same** row's control: the unit
+  test focuses layer 2's colour field and asserts focus returns to the second
+  `.layer`, not to the first one sharing its class.
+- **AC16** — The picker's ARIA matches what it does. It is `role="menu"` holding
+  `role="menuitem"` rows, it takes DOM focus on open, `aria-activedescendant`
+  resolves to a row inside it, and closing returns focus to the element that had it
+  (when that element is still connected). A listbox that never took focus would make
+  the activedescendant an inert claim.
 
 ## Test mapping
 
@@ -234,7 +265,11 @@ tests (or a new `test/hit.test.ts`). AC2–AC14 are a new
 above. AC3 and AC4's `previewBuilds()` checks are the cost guarantee in testable
 form; AC11–AC14 live in that file's "active, also-selected and hover read as
 three ranks" block, using the `activeOutlineDrawn`, `selectionOutlineIds` and
-`data-rank` hooks.
+`data-rank` hooks. AC15 and AC16 are unit tests in `test/underprint.test.ts`,
+whose jsdom harness already renders real group cards and now also mounts the real
+picker: they cover the empty-selection rank, one-active-one-dashed, focus
+returning to the second underprint layer's own control, and the picker's
+menu/focus/activedescendant contract.
 
 ## Non-goals
 
