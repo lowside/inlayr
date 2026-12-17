@@ -61,6 +61,39 @@ async function setup(): Promise<void> {
   await harness.page.waitForFunction(() => window.inlayr.handles() !== null, undefined, { timeout: 60_000 });
 }
 
+describe('deferred sidebar polish', () => {
+  it('keeps depth and direction together and creates a group only after confirmation', async () => {
+    await setup();
+    const [id] = await groupIds();
+    await clickFold(id);
+    const card = harness.page.locator(`#groups fieldset[data-id="${id}"]`);
+    expect(await card.locator('.depthRow .direction').count()).toBe(1);
+    await card.locator('.direction').selectOption('outward');
+    expect(Number(await card.locator('.depth').inputValue())).toBeGreaterThan(0);
+    await card.locator('.target').selectOption('__new');
+    const dialog = harness.page.getByRole('dialog', { name: 'New group' });
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    expect((await groupIds()).length).toBe(2);
+    await card.locator('.target').selectOption('__new');
+    await dialog.getByLabel('Group name').fill('New colour');
+    await dialog.getByRole('button', { name: 'Create group' }).click();
+    await harness.page.waitForFunction(() => [...document.querySelectorAll<HTMLInputElement>('#groups .name')].some((input) => input.value === 'New colour'));
+    expect(await harness.page.locator('#groups .name').evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value))).toContain('New colour');
+  }, 240_000);
+
+  it('collapses and restores the sidebar at a narrow viewport', async () => {
+    await harness.page.setViewportSize({ width: 600, height: 800 });
+    const toggle = harness.page.locator('#sidebarToggle');
+    expect(await toggle.getAttribute('aria-expanded')).toBe('true');
+    await toggle.click();
+    expect(await toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(await harness.page.locator('#sidebar').evaluate((node) => (node as HTMLElement).inert)).toBe(true);
+    await toggle.click();
+    expect(await toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(await harness.page.locator('#sidebar').evaluate((node) => (node as HTMLElement).inert)).toBe(false);
+  }, 240_000);
+});
+
 describe('group card fold (R5) — multiple cards open at once', () => {
   it('opening card 2 leaves card 1 open', async () => {
     await setup();

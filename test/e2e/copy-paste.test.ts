@@ -150,6 +150,25 @@ describe('copy / paste layout', () => {
     expect(redDepth).toBeCloseTo(-0.75, 2);
   }, 240_000);
 
+  it('pastes a layout mirrored on Y from the face disclosure', async () => {
+    const { topId, bottomId } = await loadTwoFaces();
+    await harness.page.evaluate((id) => document.querySelector<HTMLButtonElement>(`.face[data-id="${id}"] .activate`)!.click(), topId);
+    await waitStatus('Face 1 active');
+    await harness.page.evaluate(() => {
+      const y = document.querySelector<HTMLInputElement>('#y')!;
+      y.value = '3';
+      y.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await harness.page.locator(`.face[data-id="${topId}"] summary`).click();
+    await harness.page.locator(`.face[data-id="${topId}"] .copy-layout`).click();
+    await harness.page.locator(`.face[data-id="${bottomId}"] summary`).click();
+    await harness.page.locator(`.face[data-id="${bottomId}"] .paste-mirror-y`).click();
+    await waitStatus('Layout mirrored on Y');
+    const shared = await harness.page.evaluate((id) => window.inlayr.faceShared(id), bottomId);
+    expect(shared!.y).toBeCloseTo(-3, 1);
+    expect(shared!.scaleY).toBeLessThan(0);
+  }, 240_000);
+
   it('AC3 — group on target not in clipboard keeps its pre-paste placement', async () => {
     const { topId, bottomId } = await loadTwoFaces();
 

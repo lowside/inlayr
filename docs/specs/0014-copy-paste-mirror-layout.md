@@ -133,6 +133,7 @@ buttons beside the existing Activate/Delete pair:
 | **Copy layout** | enabled when a face has at least one group |
 | **Paste layout** | enabled when the clipboard is non-empty |
 | **Paste + Mirror X** | enabled when the clipboard is non-empty |
+| **Paste + Mirror Y** | enabled when the clipboard is non-empty |
 
 "Copy layout" is always visible, and disabled only when the active face has no
 groups (there is nothing to copy). "Paste" buttons are greyed when the clipboard
@@ -151,9 +152,8 @@ how `R`, the arrow nudge and the 1–9/0 group toggles work):
 | Ctrl/⌘ + Shift + V | Paste layout onto the active face |
 | Ctrl/⌘ + Shift + M | Paste + Mirror X onto the active face |
 
-**Mirror Y is not wired.** `applyLayout(faceId, mirror?: 'x' | 'y')` and
-`mirrorPlacement`/`pasteFaceLayout` support `'y'`, but only `'x'` has a call
-site: no button and no shortcut reaches Mirror Y today (roadmap R9).
+Face-row layout actions are behind a disclosure to keep multiple faces compact.
+Mirror Y is available there; the existing mirror shortcut continues to use X.
 
 These do not conflict with existing shortcuts: Ctrl+C/V/Z are native text-
 field shortcuts and are only blocked when the target is an editable field

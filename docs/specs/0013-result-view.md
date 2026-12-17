@@ -41,6 +41,7 @@ so the user can keep editing without any extra step.
 successful generate. While in result mode it reads "← Edit placement" and
 returns to placement mode (calling `showActiveFace({ frame: false })`). The
 button is hidden when `generated === false` because there are no bodies to view.
+A "Generated result" chip on the viewport is visible only in result mode.
 
 **What is shown in result mode.** `result.bodies` from every face, displayed
 through the existing `viewport.setPreview` API. Each body has a name, a colour
