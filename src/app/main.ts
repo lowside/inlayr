@@ -937,9 +937,11 @@ const viewport = new Viewport(get('view'), {
       // Hovering a row only outlines it; it must not select, or Escape would leave
       // the selection changed by a menu the user cancelled.
       (id) => viewport.setHoverOutline(id),
-      // The current selection, so a row the user already has selected can say so.
-      // Whether one id should read "active" and the rest "also selected" is item 65,
-      // an open owner question; until it is answered the labels stay as they are.
+      // The current ranks, so a row the user already has chosen can say so. The
+      // active id comes from `activeGroup()`, the same source the handles and the
+      // Placement fields read, so the menu cannot disagree with the model about
+      // which group is primary.
+      activeGroup()?.id ?? null,
       face.selectedGroupIds,
     );
   },

@@ -474,6 +474,49 @@ describe('active, also-selected and hover read as three ranks', () => {
       return active === null || active.isConnected;
     })).toBe(true);
   }, 240_000);
+
+  it('badges only the primary group "active" and the rest "selected" in a multi-selection', async () => {
+    await setup();
+    const ids = await harness.page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('#groups fieldset[data-id]')].map((row) => row.dataset.id!));
+    // Two ranks at once: A is the primary (the first selected id, which is what the
+    // handles and the Placement fields edit) and C is only also selected.
+    await harness.page.locator(`#groups fieldset[data-id="${ids[2]}"]`).click({ modifiers: ['Shift'] });
+    await harness.page.waitForFunction(() => window.inlayr.selectionOutlineIds().length === 1);
+    expect(await activeGroupId()).toBe(ids[0]);
+    // C is the third card, so the also-selected rank lands in the last slot.
+    expect(await cardRanks()).toEqual(['active', 'idle', 'selected']);
+
+    const stack = (await overlapPoint(3))!;
+    await hold(await clientPoint(stack[0], stack[1]));
+    expect(await pickerRows()).toHaveLength(3);
+    // The menu answers "which of these am I changing?" for every selected row, and
+    // only one row may ever look primary. Before item 65 was answered every selected
+    // row claimed "active", which misdescribed the group the fields would not edit.
+    const badges = await harness.page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('.group-picker .row')].map((row) => ({
+        name: row.querySelector('.name')!.textContent,
+        current: row.dataset.current === 'true',
+        selected: row.dataset.selected === 'true',
+        badge: row.querySelector('.currentBadge')?.textContent ?? null,
+      })));
+    // Rows are topmost first, so the stack reads C, B, A: only A is primary and only
+    // C is the also-selected one; B, which is under the pointer but not chosen, is
+    // neither and must not borrow either word.
+    expect(badges.map((row) => row.name)).toEqual(['C', 'B', 'A']);
+    expect(badges.map((row) => row.badge)).toEqual(['selected', null, 'active']);
+    // Exactly one primary, and the also-selected row says "selected" in words.
+    expect(badges.filter((row) => row.badge === 'active')).toHaveLength(1);
+    expect(badges.filter((row) => row.badge === 'selected')).toHaveLength(1);
+    expect(badges.filter((row) => row.badge === null)).toHaveLength(1);
+    // The two ranks are carried by data, so the styling is not the only claim.
+    expect(badges.find((row) => row.badge === 'active')).toMatchObject({ current: true, selected: false });
+    expect(badges.find((row) => row.badge === 'selected')).toMatchObject({ current: false, selected: true });
+    await harness.page.keyboard.press('Escape');
+    await harness.page.mouse.up();
+    // Escape changed nothing: the two ranks survive the cancelled menu.
+    expect(await cardRanks()).toEqual(['active', 'idle', 'selected']);
+  }, 240_000);
 });
 
 describe('press-drag moves the pressed group (AC6)', () => {

@@ -747,7 +747,7 @@ describe('AC16 — the picker takes focus so its activedescendant is a real poin
 
     const picker = createGroupPicker(host);
     const groups = [layered(-0.5, [], 'Alpha'), layered(-0.5, [], 'Beta')];
-    picker.open(groups, { x: 10, y: 10 }, () => {}, () => {}, [groups[0]!.id]);
+    picker.open(groups, { x: 10, y: 10 }, () => {}, () => {}, groups[0]!.id, [groups[0]!.id]);
 
     const menu = host.querySelector<HTMLElement>('.group-picker')!;
     const named = menu.getAttribute('aria-activedescendant');
@@ -759,11 +759,32 @@ describe('AC16 — the picker takes focus so its activedescendant is a real poin
     expect(dom.window.document.activeElement).toBe(menu);
     expect(named).toBeTruthy();
     expect(menu.querySelector(`#${named}`)).not.toBeNull();
-    // Only the selected row says so.
+    // Only the primary row is active.
     expect([...menu.querySelectorAll<HTMLElement>('.row')].map((row) => row.dataset.current))
       .toEqual(['true', 'false']);
 
     picker.close();
     expect(dom.window.document.activeElement).toBe(opener);
+  });
+
+  it('badges only the primary "active" and the other chosen rows "selected"', async () => {
+    const { createGroupPicker } = await import('../src/app/group-picker');
+    const host = dom.window.document.createElement('div');
+    dom.window.document.body.appendChild(host);
+    const picker = createGroupPicker(host);
+    const groups = [layered(-0.5, [], 'Alpha'), layered(-0.5, [], 'Beta'), layered(-0.5, [], 'Gamma')];
+    // A two-group selection: Alpha is primary, Gamma is only also selected, Beta is
+    // under the pointer but not chosen.
+    picker.open(groups, { x: 10, y: 10 }, () => {}, () => {}, groups[0]!.id, [groups[0]!.id, groups[2]!.id]);
+    const rows = [...host.querySelectorAll<HTMLElement>('.group-picker .row')];
+    expect(rows.map((row) => row.querySelector('.name')!.textContent)).toEqual(['Alpha', 'Beta', 'Gamma']);
+    // Exactly one row can call itself active, and the extra one is one rank down in
+    // words as well as in `data-selected`, so a multi-selection never presents
+    // several rows as the group the Placement fields would edit.
+    expect(rows.map((row) => row.querySelector('.currentBadge')?.textContent ?? null))
+      .toEqual(['active', null, 'selected']);
+    expect(rows.map((row) => [row.dataset.current, row.dataset.selected]))
+      .toEqual([['true', 'false'], ['false', 'false'], ['false', 'true']]);
+    picker.close();
   });
 });
