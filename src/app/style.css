@@ -222,6 +222,10 @@ button:disabled:hover{background:var(--cube-left)}
 /* The row that is already the active group says so: the menu is about changing a
    choice, and it names the choice it would change. */
 .group-picker .row .currentBadge{font-size:.65rem;text-transform:uppercase;letter-spacing:.06em;color:var(--accent);border:1px solid var(--accent-soft);border-radius:3px;padding:0 4px;flex:none}
+/* The rest of a multi-selection is one rank down: the same dashed border the card
+   and the model use for "also selected", in the quieter text colour, so only one
+   row can ever look primary. */
+.group-picker .row .currentBadge.selected{color:#9fb0c6;border-style:dashed;border-color:var(--cube-top);text-transform:none;letter-spacing:0}
 /* A menu that takes focus must show it, or the arrow-key row looks unowned. A
    pointer-opened menu does not match :focus-visible, so this only appears when the
    menu was opened from the keyboard. */

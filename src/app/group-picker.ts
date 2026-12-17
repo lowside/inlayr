@@ -24,19 +24,19 @@ export interface GroupPicker {
   /**
    * Opens the list at a client point. `groups` is topmost first.
    *
-   * `selectedIds` is the face's current selection, so a row the user already has
-   * active can say so instead of looking like any other candidate: the picker is
-   * about changing a choice, and it should name the choice it would change.
-   *
-   * Whether one of those ids should read "active" and the rest "also selected" is
-   * an open owner question (item 65), so this still badges every selected id the
-   * same way. Do not split the labels here before that answer.
+   * `activeId` and `selectedIds` are the face's current ranks, so a row the user
+   * already has chosen says so instead of looking like any other candidate: the
+   * picker is about changing a choice, and it should name the choice it would
+   * change. Exactly one id can be active (the group the handles and the Placement
+   * fields edit); every other selected id is one rank below it and reads
+   * "Selected", so a multi-selection never presents several rows as primary.
    */
   open(
     groups: Group[],
     anchor: { x: number; y: number },
     onPick: (id: string) => void,
     onHover: (id: string) => void,
+    activeId?: string | null,
     selectedIds?: string[],
   ): void;
   close(): void;
@@ -124,7 +124,7 @@ export function createGroupPicker(host: HTMLElement): GroupPicker {
   list.addEventListener('wheel', (event) => event.stopPropagation());
 
   return {
-    open(groups, anchor, onPick, onHover, selectedIds = []) {
+    open(groups, anchor, onPick, onHover, activeId = null, selectedIds = []) {
       close();
       if (!groups.length) return;
       restoreFocusTo = host.ownerDocument.activeElement as HTMLElement | null;
@@ -133,6 +133,9 @@ export function createGroupPicker(host: HTMLElement): GroupPicker {
       hover = onHover;
       highlighted = 0;
       const chosen = new Set(selectedIds);
+      // Everything selected that is not the primary is one rank down, so it cannot
+      // borrow the primary's word.
+      const secondary = new Set([...chosen].filter((id) => id !== activeId));
       list.replaceChildren(...groups.map((group, index) => {
         // `tabindex="-1"`: the menu holds focus and names the row, so tabbing onto
         // each item would double up the keyboard path the arrow keys already own.
@@ -142,12 +145,13 @@ export function createGroupPicker(host: HTMLElement): GroupPicker {
         row.className = 'row';
         row.id = `group-picker-row-${index}`;
         row.setAttribute('role', 'menuitem');
-        // Saying which row is already selected answers "what am I changing?" before
-        // the choice is made. Whether one of them should read "active" and the rest
-        // "also selected" is item 65, still open: until it is answered every selected
-        // row is labelled the same way.
-        const isCurrent = chosen.has(group.id);
+        // Saying which row is already chosen answers "what am I changing?" before
+        // the choice is made. Only the primary group is "active"; the rest of a
+        // multi-selection is "selected", the same words the cards and the model use.
+        const isCurrent = group.id === activeId;
+        const isSelected = secondary.has(group.id);
         row.dataset.current = String(isCurrent);
+        row.dataset.selected = String(isSelected);
         const swatch = document.createElement('span');
         swatch.className = 'swatch';
         swatch.style.background = group.color;
@@ -161,10 +165,10 @@ export function createGroupPicker(host: HTMLElement): GroupPicker {
         const formulation = display.form === 'printer-layers' && group.depth !== 0 ? ` (${countText(group.depth, display.height)} × ${toDisplay(display.height, units)})` : '';
         depth.textContent = `${formatSummary(group.depth, units)} ${unitSuffix(units)}${formulation} ${group.direction}`;
         row.append(swatch, name);
-        if (isCurrent) {
+        if (isCurrent || isSelected) {
           const badge = document.createElement('span');
-          badge.className = 'currentBadge';
-          badge.textContent = 'active';
+          badge.className = isCurrent ? 'currentBadge' : 'currentBadge selected';
+          badge.textContent = isCurrent ? 'active' : 'selected';
           row.append(badge);
         }
         row.append(depth);

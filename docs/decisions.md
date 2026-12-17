@@ -693,10 +693,10 @@ rest are **also selected**: the extras ⇧-click adds and "From selection" merge
 Hover is a third, weaker state that never enters the array. The model draws all
 three at once and states the rank by **line pattern and weight** (solid / dashed /
 fine dotted), with the same three ranks restated on the group cards (filled disc /
-hollow ring / plain) and in the picker (an "active" badge on the row a pick would
-replace). Colour is decorative: it stays the brand accent for the two selection
-ranks and white for hover, and every layer draws a dark halo so the pattern reads
-over a saturated group colour.
+hollow ring / plain) and in the picker (an "active" badge on the primary row and a
+quieter "selected" badge on the other chosen ones). Colour is decorative: it stays
+the brand accent for the two selection ranks and white for hover, and every layer
+draws a dark halo so the pattern reads over a saturated group colour.
 
 *Reason:* the owner could not tell what was selected. The cause was structural,
 not cosmetic — only one outline was ever drawn, so hovering a second group erased
@@ -707,9 +707,16 @@ the accent. Adding `setSelection`/`activeOutlineDrawn`/`selectionOutlineIds` kee
 the ranks one piece of state read from `activeGroup()`, so the model, the cards and
 the fields cannot disagree.
 
+One rank is **primary**. The picker badges `activeGroup()`'s row "active" and every
+other selected row "selected", because a menu that labelled all of them "active"
+answered "what am I replacing?" with three different groups at once. The question
+of whether the picker should split the labels (item 65) was put to the owner, who
+answered that it should: one primary, the rest merely selected.
+
 *Cost of reversing:* low. The ranks are two fields on `Viewport` and three
 `GroupOutline` instances; a different visual language replaces the styles and the
-CSS rules and leaves the state untouched.
+CSS rules and leaves the state untouched. The picker's split is a single derived
+set in `open()`, so collapsing it back to one label is one line.
 
 ## ADR-0038 — Markdown-for-agents is app-owned negotiation over the document's metadata plus pinned site text · accepted (spec 0031)
 
@@ -741,6 +748,6 @@ restores pure asset serving; the two modules (`negotiate.ts`, `markdown.ts`)
 and their tests come out clean. The accepted costs: one Worker invocation
 per `/` request (billed, unlike asset-router requests which are free and
 unlimited — on the free plan, exhausted Workers quota turns into 429s on
-`/` instead of asset fallback), and the Markdown says what the metadata
+`/` instead of asset fallback), and the Markdown say what the metadata
 says, no more — a richer rendering would need server-side content the app
 does not have.

@@ -121,9 +121,12 @@ never moves something I did not mean to move.
   focuses carries an inert activedescendant claim.
   - One row per group under the pointer, **topmost first**, each with its colour
     swatch and its name. This is exactly `groupsAt`'s order, so the list and the
-    outline cannot disagree. A row already in the selection is badged and carries
-    `data-current="true"`; whether only the active id should be badged and the rest
-    read "also selected" is item 65, still open.
+    outline cannot disagree. **One row is primary.** The group `activeGroup()`
+    returns — the one the handles, the Placement fields and the Active-group scope
+    already edit — carries `data-current="true"` and the badge "active". Any other
+    id in the selection carries `data-selected="true"` and the quieter badge
+    "selected", so a multi-selection never presents several rows as the group the
+    fields would change (ADR-0037 records the decision; item 65 was the question).
   - Hovering or arrowing to a row draws that group's dotted candidate outline (no
     geometry rebuild, and no tint in Active-group scope, as above), so the choice
     is visible on the model before it is made.
@@ -237,12 +240,12 @@ All browser ACs use `boxStl()` from `test/e2e/fixtures.ts` and a new
   focusable, Enter selects it, ⇧+Enter toggles it in the selection, focus survives
   the list rebuild a selection triggers, and the active card carries
   `aria-current="true"`.
-- **AC14** — The picker names the choice it would change: a row whose group is
-  already in the selection carries `data-current=true` and an "active" badge, while
-  `aria-activedescendant` and the `highlight` class stay on the arrow-key row.
-  *Open (item 65):* whether only the active id should carry that badge and the rest
-  read "also selected" is an owner decision, so every selected id is labelled alike
-  until it is answered.
+- **AC14** — The picker names the choice it would change, and only one row is
+  primary: with a two-group selection open, the `activeGroup()` row carries
+  `data-current=true` and the badge "active", the other selected row carries
+  `data-selected=true` and the badge "selected", an unselected row under the
+  pointer carries neither, and `aria-activedescendant` plus the `highlight` class
+  stay on the arrow-key row.
 - **AC15** — The card carries the rank the state actually has, and a rebuild keeps
   the keyboard where it was. With `selectedGroupIds` empty, the first group is still
   `activeGroup()` (the Placement fields edit it), so its card is `active` and solid
