@@ -21,8 +21,20 @@ export interface PickerRow {
 }
 
 export interface GroupPicker {
-  /** Opens the list at a client point. `groups` is topmost first. */
-  open(groups: Group[], anchor: { x: number; y: number }, onPick: (id: string) => void, onHover: (id: string) => void): void;
+  /**
+   * Opens the list at a client point. `groups` is topmost first.
+   *
+   * `selectedIds` is the face's current selection, so a row the user already has
+   * active can say so instead of looking like any other candidate: the picker is
+   * about changing a choice, and it should name the choice it would change.
+   */
+  open(
+    groups: Group[],
+    anchor: { x: number; y: number },
+    onPick: (id: string) => void,
+    onHover: (id: string) => void,
+    selectedIds?: string[],
+  ): void;
   close(): void;
   /** Ids currently offered, topmost first; empty when closed. */
   rows(): string[];
@@ -52,9 +64,15 @@ export function createGroupPicker(host: HTMLElement): GroupPicker {
   const paint = (): void => {
     for (const [index, row] of [...list.children].entries()) {
       const element = row as HTMLElement;
-      element.classList.toggle('highlight', index === highlighted);
-      element.setAttribute('aria-selected', String(index === highlighted));
+      const current = index === highlighted;
+      element.classList.toggle('highlight', current);
+      // The listbox's aria-selected belongs to the option the arrow keys are on;
+      // which group is already active is carried by `data-current` and its badge,
+      // because those are different questions once a menu is open.
+      element.setAttribute('aria-selected', String(current));
+      if (current) list.setAttribute('aria-activedescendant', element.id);
     }
+    if (!list.children.length) list.removeAttribute('aria-activedescendant');
   };
 
   const choose = (index: number): void => {
@@ -86,7 +104,7 @@ export function createGroupPicker(host: HTMLElement): GroupPicker {
   list.addEventListener('wheel', (event) => event.stopPropagation());
 
   return {
-    open(groups, anchor, onPick, onHover) {
+    open(groups, anchor, onPick, onHover, selectedIds = []) {
       close();
       if (!groups.length) return;
       entries = groups;
@@ -97,7 +115,12 @@ export function createGroupPicker(host: HTMLElement): GroupPicker {
         const row = document.createElement('button');
         row.type = 'button';
         row.className = 'row';
+        row.id = `group-picker-row-${index}`;
         row.setAttribute('role', 'option');
+        // Saying which row is already active answers "what am I changing?" before
+        // the choice is made, and the badge keeps it readable without colour.
+        const isCurrent = selectedIds.includes(group.id);
+        row.dataset.current = String(isCurrent);
         const swatch = document.createElement('span');
         swatch.className = 'swatch';
         swatch.style.background = group.color;
@@ -110,7 +133,14 @@ export function createGroupPicker(host: HTMLElement): GroupPicker {
         const units = getPreferences().units;
         const formulation = display.form === 'printer-layers' && group.depth !== 0 ? ` (${countText(group.depth, display.height)} × ${toDisplay(display.height, units)})` : '';
         depth.textContent = `${formatSummary(group.depth, units)} ${unitSuffix(units)}${formulation} ${group.direction}`;
-        row.append(swatch, name, depth);
+        row.append(swatch, name);
+        if (isCurrent) {
+          const badge = document.createElement('span');
+          badge.className = 'currentBadge';
+          badge.textContent = 'active';
+          row.append(badge);
+        }
+        row.append(depth);
         row.addEventListener('pointerenter', () => highlight(index));
         row.addEventListener('click', (event) => { event.stopPropagation(); choose(index); });
         return row;

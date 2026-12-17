@@ -213,6 +213,18 @@ const bandHeights = new WeakMap<UnderLayer, number>();
 /** Rebuilds the whole list from the active face's groups. */
 export function renderGroupRows(list: HTMLElement, context: GroupRowContext): void {
   const { face } = context;
+  // A selection rebuilds the list, which would drop keyboard focus to the body and
+  // make the second ⇧+Enter land nowhere. Remember which card held focus and put it
+  // back after the swap, so selecting from the keyboard is repeatable.
+  // Duck-typed rather than `instanceof HTMLElement`: the row builder also runs under
+  // the unit tests' minimal DOM, where the global constructor is not defined.
+  const focusedElement = list.ownerDocument.activeElement as HTMLElement | null;
+  const previous = focusedElement && list.contains(focusedElement) ? focusedElement : null;
+  const focused = previous?.closest<HTMLElement>('fieldset[data-id]')?.dataset.id ?? null;
+  // A field inside the card keeps its own place; the card itself is the fallback.
+  const control = previous && previous !== previous.closest('fieldset') && previous.className
+    ? `.${previous.className.split(/\s+/)[0]!}`
+    : '';
   list.replaceChildren();
   if (!face.groups.length) {
     list.innerHTML = `<p class="hint">No groups on ${escapeHtml(face.label)} yet. Load an SVG or add text.</p>`;
@@ -223,6 +235,11 @@ export function renderGroupRows(list: HTMLElement, context: GroupRowContext): vo
   for (const [index, group] of face.groups.entries()) {
     list.appendChild(buildRow(index, group, context, !context.summaryOnly || expanded.has(group.id)));
   }
+  if (focused) {
+    const card = list.querySelector<HTMLElement>(`fieldset[data-id="${focused}"]`);
+    const target = (control && card?.querySelector<HTMLElement>(control)) || card;
+    target?.focus();
+  }
 }
 
 function buildRow(index: number, group: Group, context: GroupRowContext, expandedView: boolean): HTMLElement {
@@ -231,13 +248,17 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   const row = document.createElement('fieldset');
   row.className = 'group';
   row.dataset.id = group.id;
-  if (face.selectedGroupIds.includes(group.id)) row.classList.add('selected');
+  // Three ranks, the same three the model draws: active (solid accent outline),
+  // also selected (dashed), plain. A row is `selected` when either selection kind
+  // applies and `active` only for the one the handles, fields and scope edit, so
+  // colour alone never has to carry the difference (spec 0011).
+  const active = context.activeGroup()?.id === group.id;
+  const selected = face.selectedGroupIds.includes(group.id);
+  if (selected) row.classList.add('selected');
+  if (active) row.classList.add('active');
+  row.dataset.rank = active ? 'active' : selected ? 'selected' : 'idle';
   if (!exportsGroup(group)) row.classList.add('excluded');
   if (!expandedView) row.classList.add('folded');
-  // The highlighted card is the active group in either scope: its handles colour
-  // and the "Active group" scope follow it. Label it, or "All groups" reads as if
-  // the highlight were wrong.
-  const active = face.groups.length > 1 && context.activeGroup()?.id === group.id;
   // An outline builds a band around the whole shape this group belongs to, so the
   // card names its cluster before the band appears (spec 0026's cluster indicator).
   const shape = context.shapeOf?.(group.id) ?? [group.name];
@@ -246,13 +267,18 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   const clusterTag = shape.length > 1
     ? `<p class="clusterTag">One shape with ${shape.slice(1).map(escapeHtml).join(', ')} — the outline runs around all ${shape.length}.</p>`
     : '';
-  const activeTag = active
-    ? `<p class="activeTag">Active group · Placement edits ${context.scope === 'all' ? 'all groups' : 'this group'}</p>`
-    : '';
+  // The active card is the one the handles and the "Active group" scope follow, so
+  // say which groups Placement edits. Without it "All groups" reads as if the
+  // highlight were wrong.
+  const activeTag = active && face.groups.length > 1
+    ? `<p class="activeTag"><span class="rankGlyph" aria-hidden="true"></span>Active group · Placement edits ${context.scope === 'all' ? 'all groups' : 'this group'}</p>`
+    : selected && face.groups.length > 1
+      ? '<p class="activeTag also"><span class="rankGlyph" aria-hidden="true"></span>Also selected · ⇧/⌘-click to add or remove</p>'
+      : '';
   row.draggable = true;
   row.innerHTML = `
     <legend><input class="name" type="text" aria-label="Group name"><span class="count">${index + 1} · ${group.objects.length} object${group.objects.length === 1 ? '' : 's'}</span>${context.summaryOnly ? `<button class="fold" type="button" title="Show this group's depth, clearance and move controls" aria-expanded="${expandedView}"></button>` : ''}</legend>
-    ${activeTag}<p class="transform">${transformSummary(group, face.shared)}</p>
+    ${activeTag}${clusterTag}<p class="stateLine"${exportsGroup(group) ? ' hidden' : ''}><span class="stateBadge"></span></p><p class="transform">${transformSummary(group, face.shared)}</p>
     <div class="row">
       <label title="Dominant fill colour">Colour <input class="color" type="color"></label>
       <label class="toggle"><input class="visible" type="checkbox"> Visible</label>
@@ -322,12 +348,26 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   color.value = group.color;
   color.oninput = () => { checkpoint(`color:${group.id}`); group.color = color.value; queuePreview(); };
 
+  // The "No body" / "Hidden" line is derived from the same rule that decides
+  // export, so the card says why the group is faint the moment that changes rather
+  // than waiting for the next full list rebuild.
+  const stateLine = row.querySelector<HTMLElement>('.stateLine');
+  const stateBadge = stateLine?.querySelector<HTMLElement>('.stateBadge') ?? null;
+  const syncState = (): void => {
+    const excluded = !exportsGroup(group);
+    row.classList.toggle('excluded', excluded);
+    if (!stateLine) return;
+    stateLine.hidden = !excluded;
+    if (stateBadge) stateBadge.textContent = group.visible ? 'No body (depth 0 mm)' : 'Hidden';
+  };
+  syncState();
+
   const visible = row.querySelector<HTMLInputElement>('.visible')!;
   visible.checked = group.visible;
   visible.onchange = () => {
     checkpoint();
     group.visible = visible.checked;
-    row.classList.toggle('excluded', !exportsGroup(group));
+    syncState();
     queuePreview();
   };
 
@@ -337,8 +377,9 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     group.depth = value;
     group.direction = directionOf(value);
     row.querySelector<HTMLSelectElement>('.direction')!.value = group.direction;
-    row.classList.toggle('excluded', !exportsGroup(group));
-    row.querySelector<HTMLElement>('.transform')!.textContent = transformSummary(group, face.shared);
+    syncState();
+    const summary = row.querySelector<HTMLElement>('.transform');
+    if (summary) summary.textContent = transformSummary(group, face.shared);
     status(withWarnings(`${group.name}: ${value === 0 ? 'excluded from export' : `${depthStatus(group, value)}.`}`));
     context.refreshWallWarnings();
     context.syncTransformInputs();
@@ -388,7 +429,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     group.direction = next;
     group.depth = next === 'inward' ? -Math.abs(group.depth) : Math.abs(group.depth);
     entry.sync();
-    row.classList.toggle('excluded', !exportsGroup(group));
+    syncState();
     const summary = row.querySelector<HTMLElement>('.transform');
     if (summary) summary.textContent = transformSummary(group, context.face.shared);
     context.syncTransformInputs();
@@ -621,9 +662,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     status(`Deleted group ${group.name}${names ? ` (${names})` : ''}.`);
   };
 
-  row.onclick = (event) => {
-    if ((event.target as HTMLElement).closest('input,select,button')) return;
-    const additive = event.shiftKey || event.metaKey || event.ctrlKey;
+  const select = (additive: boolean): void => {
     // A selection change must not rebuild geometry; it moves handles and tint only.
     context.applySelection(additive
       ? face.selectedGroupIds.includes(group.id)
@@ -631,6 +670,26 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
         : [...face.selectedGroupIds, group.id]
       : [group.id]);
   };
+
+  row.onclick = (event) => {
+    if ((event.target as HTMLElement).closest('input,select,button')) return;
+    select(event.shiftKey || event.metaKey || event.ctrlKey);
+  };
+
+  // A card is a selectable item, so it has to be reachable and operable without a
+  // pointer: Tab to it, Enter or Space selects (⇧ adds to the selection) exactly as
+  // a click does. Its own fields stay separately tabbable inside it.
+  row.tabIndex = 0;
+  row.setAttribute('aria-label', `${group.name}, ${active ? 'active group' : selected ? 'also selected' : 'not selected'}`);
+  // `aria-current` is the standard way to say "this is the one in effect", which is
+  // exactly what the active card means; screen readers announce it on focus.
+  if (active) row.setAttribute('aria-current', 'true');
+  row.addEventListener('keydown', (event) => {
+    if (event.target !== row || (event.key !== 'Enter' && event.key !== ' ')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    select(event.shiftKey);
+  });
 
   // Hovering a row outlines that group on the model, so "which shape is Skin?"
   // is answered without dragging anything (spec 0011 AC8). Leaving the row (or

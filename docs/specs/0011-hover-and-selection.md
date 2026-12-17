@@ -1,6 +1,6 @@
 # 0011 — Hover preview and selection highlight
 
-**Status:** implemented (`src/core/groups.ts` `groupsAt`, `src/app/group-picker.ts`, ADR-0020) · **Horizon:** P2 · **Owner need:** with several groups
+**Status:** implemented (`src/core/groups.ts` `groupsAt`, `src/app/group-picker.ts`, ADR-0020; the three-rank language in ADR-0037) · **Horizon:** P2 · **Owner need:** with several groups
 overlapping, it is unclear what a press on the artwork will move, and the only
 way to choose a group is its row in the list.
 
@@ -70,6 +70,15 @@ never moves something I did not mean to move.
   - *All groups scope:* a drag moves everything, so the tint goes on every group.
     The outline and the name label are for the group under the pointer, which is
     the one a click would select.
+  - *Three ranks, three patterns (AC11–AC14).* The active group keeps a **solid**
+    accent outline and its own colour lit on its mesh; the extra ids of a
+    multi-selection get a **dashed** accent outline; the hover/pick candidate gets
+    a **fine white dotted** outline with no tint. Weight and pattern carry the
+    rank, so nothing depends on telling two hues apart, and every layer draws a
+    dark halo so the pattern still reads over a saturated group colour. The same
+    three ranks appear on the group cards (filled disc / hollow ring / neither,
+    solid / dashed / plain border) and in the picker, which badges the row that is
+    already active.
   - Hovering a **group row** in the list shows the same outline and tint for that
     group, which answers "which shape is Skin?" without dragging it.
   - Nothing moves, and no geometry is rebuilt.
@@ -199,14 +208,33 @@ All browser ACs use `boxStl()` from `test/e2e/fixtures.ts` and a new
 - **AC9** — A press on bare model surface outside every group still orbits the
   camera, and a click there still picks the face under it. Existing e2e specs
   pass unchanged.
+- **AC11** — The three states are on screen at once and separate by pattern, not
+  colour. With A active and no pointer on the model, A's solid outline is drawn
+  and its card is `data-rank=active` ("Active group"). Hovering B adds the dotted
+  candidate outline **without** removing A's, leaves A active, and leaves B's card
+  `idle`. Hovering A itself draws no candidate outline. All three layers are
+  distinguishable in a greyscale screenshot.
+- **AC12** — ⇧-click on B (or ⇧+Enter on its focused card) adds the dashed
+  "also selected" rank: `selectionOutlineIds()` is `[B]`, A keeps its solid
+  outline, the cards read `active`/`selected`/`idle`, and B's card says "Also
+  selected" in words. Selecting a single group again clears the rank everywhere.
+- **AC13** — The selection is operable and announced without a pointer: a card is
+  focusable, Enter selects it, ⇧+Enter toggles it in the selection, focus survives
+  the list rebuild a selection triggers, and the active card carries
+  `aria-current="true"`.
+- **AC14** — The picker names the choice it would change: the row of the group
+  that is already active carries `data-current=true` and an "active" badge, while
+  `aria-activedescendant` and the `highlight` class stay on the arrow-key row.
 
 ## Test mapping
 
 AC1 is a unit test in `test/svg-groups.test.ts` next to the existing grouping
-tests (or a new `test/hit.test.ts`). AC2–AC9 are a new
+tests (or a new `test/hit.test.ts`). AC2–AC14 are a new
 `test/e2e/selection.test.ts`, driven through `harness.pointOnFace` and the hooks
 above. AC3 and AC4's `previewBuilds()` checks are the cost guarantee in testable
-form.
+form; AC11–AC14 live in that file's "active, also-selected and hover read as
+three ranks" block, using the `activeOutlineDrawn`, `selectionOutlineIds` and
+`data-rank` hooks.
 
 ## Non-goals
 
@@ -245,6 +273,7 @@ hooks), `src/app/group-rows.ts` (row hover, row click uses the no-rebuild path).
   the drag and click above. Feedback while the timer runs (a subtle press state on
   the outline) tells the user something is about to happen rather than looking
   frozen.
-- **Two highlight styles** (outline for one group, tint for all in All groups
-  scope) must stay visually distinct from the `selected` row and the existing
-  ghost, or hover reads as selection.
+- **Three overlay ranks must stay visually distinct** from each other and from the
+  ghost, or hover reads as selection. Resolved by pattern-first differentiation
+  (ADR-0037): solid active, dashed also-selected, fine dotted hover, each with a
+  dark halo, plus the same ranks on the group cards and in the picker.

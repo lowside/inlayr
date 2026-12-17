@@ -105,7 +105,7 @@ when that lands.
 | # | Item | Spec | Why |
 |---|------|------|-----|
 | 7 | **Text support** (via font-to-path) · **done** (opentype.js, bundled Atkinson Hyperlegible Bold under OFL 1.1; project files are version 3) | [0006](specs/0006-text.md) | Most common artwork people have; currently "convert to paths first" |
-| 12 | **Hover preview / selection highlight** for a group under the pointer · **done**, including the click-and-hold picker for overlapping groups | [0011](specs/0011-hover-and-selection.md) | With several groups overlapping, a drag currently grabs *the active group*, whichever that is. Hover feedback would make the target unambiguous |
+| 12 | **Hover preview / selection highlight** for a group under the pointer · **done**, including the click-and-hold picker for overlapping groups, and the three-rank visual language below (AC11–AC14) | [0011](specs/0011-hover-and-selection.md) | With several groups overlapping, a drag currently grabs *the active group*, whichever that is. Hover feedback would make the target unambiguous |
 | 8 | **Print-ready material mapping** — filament slots rather than hex · stays on the roadmap (owner, 2026-12-12) | [0009](specs/0009-material-mapping.md) (proposed) | BambuStudio reads 3MF colour, but per-plate filament intent is not carried |
 | 9 | **V-bit / chamfer profile** for engraved lettering · **deferred, out of scope** (owner, 2026-12-12) | [0010](specs/0010-vbit-profile.md) (deferred) | Engraving is a secondary job and wants a V floor, not a flat one |
 
@@ -175,6 +175,30 @@ P1.5b fixes from the play review (R13-R16) have since shipped.
 | 20 | **Browser support** — WebGL2/WASM/Fetch detection at startup; full-page panel naming what is missing; WebGL context-loss + WASM-init-failure handlers; dismissible small-viewport notice (< 1000 px or coarse pointer) | [0020](specs/0020-browser-support.md) | ✓ |
 | 21 | **Privacy** — network audit (zero cross-origin requests on the unconfigured dev server); privacy dialog stating facts (local processing, no cookies, `sessionStorage` notice flag + `localStorage` welcome flag, optional analytics, Turnstile for feedback); no-cross-origin e2e test | [0021](specs/0021-privacy.md) | ✓ |
 | 0024 | **Welcome dialog** — first-run modal: one-line description, three steps, the example, a Learn-more hand-off to Help, and a "Do not show this again" opt-out; the only storage write is `welcomeDismissed`, and only when the box is ticked | [0024](specs/0024-welcome-dialog.md) | ✓ |
+
+## Selection clarity (owner report, 2026-12-16)
+
+> "the highlighting when selecting e.g. different groups is not at all
+> intuitive, I can't tell what's being actually selected and what isn't."
+
+The state existed but only one thing was ever drawn: hover replaced the active
+group's outline instead of adding to it, and a multi-selection was invisible on
+the model. Fixed as one visual language rather than a tweak — the same three
+ranks on the model, the group cards and the picker (ADR-0037):
+
+| Rank | Meaning | On the model | On the card |
+|---|---|---|---|
+| Active | the group the handles, Placement fields and Active-group scope edit (`selectedGroupIds[0]`, or the first group before any click) | solid accent outline, own colour lit | solid accent border, filled disc, "Active group · …" |
+| Also selected | ⇧-click / ⇧+Enter extras, what "From selection" merges | dashed accent outline | dashed border, hollow ring, "Also selected" |
+| Hover / pick candidate | the group under the pointer, or the picker row the arrow keys are on | fine white dotted outline, no tint | (hover only; the picker badges the row that is already active) |
+
+Pattern and weight carry the rank, so nothing depends on telling two hues apart;
+each overlay draws a dark halo so its pattern reads over a saturated group colour;
+group cards gained focus, Enter/⇧+Enter selection and `aria-current`, and the
+picker gained `aria-activedescendant` plus an "active" badge. A group that exports
+nothing now says why ("No body (depth 0 mm)" / "Hidden") instead of only fading.
+Behaviour is unchanged: hover still selects nothing, Escape still leaves the
+selection alone, and no path re-clips geometry.
 
 ## Deferred
 

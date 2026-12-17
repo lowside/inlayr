@@ -68,6 +68,8 @@ shortcuts are ignored while you are typing in a field.
 - Wall thickness warnings when a pocket is deeper than the remaining material.
 - **Watertightness report**: after generate, any body that is not a closed solid is named in the status line and added to the warning list. A clean generate says "All watertight."
 - Scope defaults to **All groups**: one set of handles moves, rotates, and scales every group together.
+- **Three selection ranks you can tell apart at a glance**: the active group gets a solid accent outline and its card a filled disc; ⇧-selected groups get a dashed outline and a hollow ring; the group under the pointer (or the picker row the arrow keys are on) gets a fine dotted outline. Pattern and weight carry the meaning, not colour alone, and the picker badges the row that is already active.
+- Group cards are keyboard-operable: Tab to a card, Enter selects it, ⇧+Enter adds it to the selection.
 
 ## Usage
 

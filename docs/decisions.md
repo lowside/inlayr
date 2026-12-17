@@ -682,3 +682,31 @@ load, and costs no project field. The owner's answer (2026-12-16,
 returns; removing the action restores today's drop. The accepted cost is one more
 thing to read after every 3MF load, which is why it appears only when the file
 carried a real colour.
+
+display (`docs/open-questions.md` item 6) changes the formatter only.
+
+## ADR-0037 — Selection state is ranked, and each rank has its own line pattern
+
+`selectedGroupIds` is not a set with one meaning. `[0]` is the **active** group —
+the one the handles, the Placement fields and Active-group scope edit — and the
+rest are **also selected**: the extras ⇧-click adds and "From selection" merges.
+Hover is a third, weaker state that never enters the array. The model draws all
+three at once and states the rank by **line pattern and weight** (solid / dashed /
+fine dotted), with the same three ranks restated on the group cards (filled disc /
+hollow ring / plain) and in the picker (an "active" badge on the row a pick would
+replace). Colour is decorative: it stays the brand accent for the two selection
+ranks and white for hover, and every layer draws a dark halo so the pattern reads
+over a saturated group colour.
+
+*Reason:* the owner could not tell what was selected. The cause was structural,
+not cosmetic — only one outline was ever drawn, so hovering a second group erased
+the mark on the active one, and a multi-selection had no representation on the
+model at all. Pattern-first differentiation also survives greyscale, the commonest
+colour-vision deficiencies, and a bright filament colour that happens to sit near
+the accent. Adding `setSelection`/`activeOutlineDrawn`/`selectionOutlineIds` keeps
+the ranks one piece of state read from `activeGroup()`, so the model, the cards and
+the fields cannot disagree.
+
+*Cost of reversing:* low. The ranks are two fields on `Viewport` and three
+`GroupOutline` instances; a different visual language replaces the styles and the
+CSS rules and leaves the state untouched.
