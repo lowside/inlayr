@@ -270,6 +270,31 @@ The policy is:
 - API responses additionally send `Cache-Control: no-store` and a closed
   `default-src 'none'` policy.
 
+## Crawlers: robots.txt and sitemap.xml
+
+Two static files ship from `public/` and need no routing or Worker change —
+the asset router serves them at the root with content types from the file
+extension:
+
+- `/robots.txt` (`public/robots.txt`) — RFC 9309 crawl policy: a neutral
+  `User-agent: *` group, `Allow: /` with `Disallow: /api/` (longest match
+  wins, so the JSON API stays out of indexes while every document is
+  crawlable), plus the owner's AI policy (open question 20): search crawlers
+  `OAI-SearchBot` and `Claude-SearchBot` mirror the `*` group, training
+  crawlers `GPTBot`, `ClaudeBot` and `Google-Extended` are `Disallow: /`. The
+  `Content-Signal` line is absent until the owner answers that half of
+  question 20.
+- `/sitemap.xml` (`public/sitemap.xml`) — Sitemaps 0.9 `urlset` with the
+  canonical app URL; the app is a single page, so that is its only entry
+  today. `robots.txt` gains its `Sitemap:` line only when a second URL joins,
+  and the pair carries mirror comments so the two edits happen together.
+
+Before these files existed, both paths fell through
+`not_found_handling: "single-page-application"` and answered `index.html` as
+`200 text/html` — wrong content type for both protocols. Changes to either
+file are pinned by `test/served-files.test.ts` (directives, `<loc>` list, and
+the robots/sitemap agreement check).
+
 ## Routing
 
 `wrangler.jsonc` sets:
