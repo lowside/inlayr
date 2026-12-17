@@ -612,3 +612,158 @@ describe('AC13 — the stack reads on the card before Generate', () => {
     expect(extremeZ(draft!.mesh, 'min')).toBeCloseTo(-0.9, 5);
   });
 });
+
+// ─── Spec 0011 AC15 — card ranks and keyboard focus identity ──────────────────
+
+describe('AC15 — the card carries the right rank and keeps the exact control', () => {
+  /**
+   * Two groups on one face, rendered the way `main.ts` renders them, with a
+   * `renderGroups` that re-renders in place so a click or a focus move behaves as it
+   * does in the app.
+   */
+  function twoGroups(selected: string[]) {
+    const groups = [layered(-0.5, [], 'Alpha'), layered(-0.5, [], 'Beta')];
+    const face_: FaceWork = {
+      groups, shared: defaultPlacement(), label: 'Face 1', selectedGroupIds: selected,
+    } as unknown as FaceWork;
+    const list = document.createElement('div');
+    const context = {
+      face: face_,
+      checkpoint: () => {},
+      renderFaces: () => {},
+      renderGroups: () => renderGroupRows(list, context),
+      queuePreview: () => {},
+      syncTransformInputs: () => {},
+      updateHandleSummary: () => {},
+      scope: 'group',
+      summaryOnly: false,
+      status: () => {},
+      withWarnings: (message: string) => message,
+      // Mirrors main.ts: the first selected id, or the first group when nothing is
+      // selected, so the Placement fields always edit something.
+      activeGroup: () => groups.find((entry) => entry.id === face_.selectedGroupIds[0]) ?? groups[0] ?? null,
+      applySelection: (ids: string[]) => { face_.selectedGroupIds = ids; },
+      onHoverGroup: () => {},
+      deleteGroup: (entries: Group[], id: string) => entries.filter((entry) => entry.id !== id),
+      refreshWallWarnings: () => {},
+      underprintPreset: () => [],
+      saveUnderprintPreset: () => {},
+    } as unknown as GroupRowContext;
+    renderGroupRows(list, context);
+    const card = (id: string) => list.querySelector<HTMLElement>(`fieldset[data-id="${id}"]`)!;
+    /** Selects `ids` and re-renders, exactly as `applySelection` + `renderGroups` do. */
+    const select = (ids: string[]) => { face_.selectedGroupIds = ids; renderGroupRows(list, context); };
+    return { list, groups, card, select };
+  }
+
+  it('keeps the active card solid and labelled when the selection is empty', () => {
+    const { groups, card } = twoGroups([]);
+    // `activeGroup()` still names group 0, so the card whose numbers the Placement
+    // fields edit must carry the solid rank even with nothing in `selectedGroupIds`.
+    expect(card(groups[0]!.id).classList.contains('active')).toBe(true);
+    expect(card(groups[0]!.id).classList.contains('selected')).toBe(false);
+    expect(card(groups[0]!.id).dataset.rank).toBe('active');
+    expect(card(groups[0]!.id).querySelector('.activeTag')?.textContent).toContain('Active group');
+    expect(card(groups[1]!.id).dataset.rank).toBe('idle');
+  });
+
+  it('gives a two-group selection exactly one active card and one dashed card', () => {
+    const { groups, card, select } = twoGroups([]);
+    select([groups[0]!.id, groups[1]!.id]);
+    expect(card(groups[0]!.id).dataset.rank).toBe('active');
+    expect(card(groups[1]!.id).dataset.rank).toBe('selected');
+    expect(card(groups[1]!.id).classList.contains('active')).toBe(false);
+    expect(card(groups[1]!.id).querySelector('.activeTag')?.textContent).toContain('Also selected');
+  });
+
+  it('restores the active card\'s solid rank when the selection empties again', () => {
+    const { groups, card, select } = twoGroups([]);
+    select([groups[0]!.id, groups[1]!.id]);
+    select([]);
+    expect(card(groups[0]!.id).dataset.rank).toBe('active');
+    expect(card(groups[0]!.id).classList.contains('active')).toBe(true);
+  });
+
+  it('restores focus to the exact underprint control, not a sibling layer\'s', () => {
+    const layers_ = [{ thickness: 0.4, color: '#ffffff' }, { thickness: 0.3, color: '#e8e8e8' }];
+    const group = layered(-0.5, layers_);
+    const list = document.createElement('div');
+    // jsdom only moves activeElement to a node that is in the document.
+    dom.window.document.body.appendChild(list);
+    const face_: FaceWork = {
+      groups: [group], shared: defaultPlacement(), label: 'Face 1', selectedGroupIds: [group.id],
+    } as unknown as FaceWork;
+    const context = {
+      face: face_,
+      checkpoint: () => {},
+      renderFaces: () => {},
+      renderGroups: () => renderGroupRows(list, context),
+      queuePreview: () => {},
+      syncTransformInputs: () => {},
+      updateHandleSummary: () => {},
+      scope: 'group',
+      summaryOnly: false,
+      status: () => {},
+      withWarnings: (message: string) => message,
+      activeGroup: () => group,
+      applySelection: () => {},
+      onHoverGroup: () => {},
+      deleteGroup: (entries: Group[], id: string) => entries.filter((entry) => entry.id !== id),
+      refreshWallWarnings: () => {},
+      underprintPreset: () => [],
+      saveUnderprintPreset: () => {},
+    } as unknown as GroupRowContext;
+    renderGroupRows(list, context);
+
+    // Focus the SECOND layer's colour field: the one a first-class-match lookup
+    // would have silently replaced with the first layer's.
+    const secondLayer = list.querySelectorAll<HTMLElement>('.layer')[1]!;
+    const target = secondLayer.querySelector<HTMLInputElement>('.layerColor')!;
+    target.focus();
+    expect(dom.window.document.activeElement).toBe(target);
+
+    // A re-render replaces every node; focus must land on the equivalent control in
+    // the same layer row, not on layer 1 and not on the card.
+    renderGroupRows(list, context);
+    const restored = dom.window.document.activeElement as HTMLElement;
+    expect(restored).not.toBe(target);
+    expect(restored.className).toContain('layerColor');
+    expect(restored.closest('.layer')).not.toBeNull();
+    expect([...list.querySelectorAll<HTMLElement>('.layer')].indexOf(restored.closest<HTMLElement>('.layer')!)).toBe(1);
+  });
+});
+
+// ─── Spec 0011 AC16 — the picker is a real menu, not an inert activedescendant ─
+
+describe('AC16 — the picker takes focus so its activedescendant is a real pointer', () => {
+  it('is a focused menu whose named row resolves, and returns focus on close', async () => {
+    const { createGroupPicker } = await import('../src/app/group-picker');
+    const host = dom.window.document.createElement('div');
+    dom.window.document.body.appendChild(host);
+    const opener = dom.window.document.createElement('button');
+    opener.textContent = 'opener';
+    dom.window.document.body.appendChild(opener);
+    opener.focus();
+
+    const picker = createGroupPicker(host);
+    const groups = [layered(-0.5, [], 'Alpha'), layered(-0.5, [], 'Beta')];
+    picker.open(groups, { x: 10, y: 10 }, () => {}, () => {}, [groups[0]!.id]);
+
+    const menu = host.querySelector<HTMLElement>('.group-picker')!;
+    const named = menu.getAttribute('aria-activedescendant');
+    // A listbox whose element never holds focus makes activedescendant inert in some
+    // screen readers; a menu that holds focus and names an item inside it is honest.
+    expect(menu.getAttribute('role')).toBe('menu');
+    expect([...menu.querySelectorAll('[role]')].map((node) => node.getAttribute('role')))
+      .toEqual(['menuitem', 'menuitem']);
+    expect(dom.window.document.activeElement).toBe(menu);
+    expect(named).toBeTruthy();
+    expect(menu.querySelector(`#${named}`)).not.toBeNull();
+    // Only the selected row says so.
+    expect([...menu.querySelectorAll<HTMLElement>('.row')].map((row) => row.dataset.current))
+      .toEqual(['true', 'false']);
+
+    picker.close();
+    expect(dom.window.document.activeElement).toBe(opener);
+  });
+});

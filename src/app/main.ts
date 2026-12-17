@@ -196,7 +196,7 @@ root.innerHTML = `
         <button id="byObject" type="button">One per object</button>
         <button id="merge" type="button">From selection</button>
       </div>
-      <p class="hint">Click a row to select; ⇧-click selects a range. Drag a row onto another to move its objects there.</p>
+      <p class="hint">Click a row to select; ⇧-click (or ⇧+Enter on a focused row) adds a group to the selection. The active group has a solid outline and a filled disc; also-selected groups are dashed. Drag a row onto another to move its objects there.</p>
       <div id="groups"></div>
     </details>
     <details id="settingsSection" class="sidebar-section">
@@ -278,6 +278,16 @@ root.innerHTML = `
         <dt>One body per group</dt><dd>All objects inside a group are unioned into one body. Use separate groups for separate colours in the slicer. The model uses the Settings colour, blue-grey by default; slicers can match colours to filament.</dd>
         <dt>Underprint</dt><dd>One or two base-colour layers stacked past a group's depth, so a translucent insert prints over white instead of the part's own material. Each layer is its own body with its own colour, and the pocket is cut to the whole stack — the group card states the total depth.</dd>
       </dl>
+    </section>
+    <section>
+      <h3>What is selected on the model</h3>
+      <dl>
+        <dt><span class="strokeKey solid"></span>Solid outline</dt><dd>The <strong>active group</strong>: the one the handles, the Placement fields and <strong>Active group</strong> scope edit. Its card carries a filled disc and the words "Active group".</dd>
+        <dt><span class="strokeKey dashed"></span>Dashed outline</dt><dd><strong>Also selected</strong>: extra groups you added with ⇧-click or ⇧+Enter, which "From selection" merges. They never take the handles.</dd>
+        <dt><span class="strokeKey dotted"></span>Fine dotted outline</dt><dd>The <strong>group under the pointer</strong> or the <strong>picker row the arrow keys are on</strong>. It is a preview of what a press or Enter would act on, not a selection, so it never changes what the fields edit.</dd>
+        <dt>Faint card, "No body" or "Hidden"</dt><dd>The group exports nothing: its depth is 0 mm, or it is not visible. It stays editable, and reviving its depth brings it back.</dd>
+      </dl>
+      <p class="hint">The same three ranks appear in the group list, so the model and the list never disagree. Cards are reachable with Tab; Enter selects a card and ⇧+Enter adds it to the selection.</p>
     </section>
     <section>
       <h3>Supported inputs</h3>
@@ -927,6 +937,10 @@ const viewport = new Viewport(get('view'), {
       // Hovering a row only outlines it; it must not select, or Escape would leave
       // the selection changed by a menu the user cancelled.
       (id) => viewport.setHoverOutline(id),
+      // The current selection, so a row the user already has selected can say so.
+      // Whether one id should read "active" and the rest "also selected" is item 65,
+      // an open owner question; until it is answered the labels stay as they are.
+      face.selectedGroupIds,
     );
   },
   onFacePicked: (faceIndex) => pickFace(faceIndex),
@@ -1231,6 +1245,10 @@ function applySelection(ids: string[]): void {
   const face = current();
   if (!face) return;
   face.selectedGroupIds = ids;
+  // The overlays read the same answer the rows and the handles do, so the model and
+  // the list can never disagree about which group is active and which are merely
+  // also selected.
+  syncSelection();
   renderGroups();
   syncTransformInputs();
   updateHandleSummary();
@@ -1253,6 +1271,21 @@ function syncHoverGroups(): void {
   // In All-groups scope a drag moves every group, so hover tints them all and
   // the outline marks the one a click would select (spec 0011).
   if (face && source) viewport.setHoverGroups(face.groups, face.shared, groupScope === 'all');
+  syncSelection();
+}
+
+/**
+ * Hands the viewport the current selection in the two ranks it draws.
+ *
+ * The active id comes from `activeGroup()`, the same function the handles and the
+ * Placement panel use, so the solid outline is always around the group those
+ * controls edit — including before the first row click, when the first group is
+ * active by fallback.
+ */
+function syncSelection(): void {
+  const face = current();
+  const active = activeGroup();
+  viewport.setSelection(active?.id ?? null, face ? face.selectedGroupIds.filter((id) => id !== active?.id) : []);
 }
 
 /* ---------- faces UI ---------- */
@@ -2493,6 +2526,10 @@ declare global {
       hoveredGroupId(): string | null;
       /** Whether the hover outline's line segments are drawn on the canvas; false when no group is hovered. */
       hoverOutlineDrawn(): boolean;
+      /** Whether the solid active-group outline is drawn on the canvas. */
+      activeOutlineDrawn(): boolean;
+      /** Ids drawn with the dashed "also selected" outline, in selection order. */
+      selectionOutlineIds(): string[];
       /** A face-plane point whose topmost group is `id`, or null if fully covered. */
       groupPoint(groupId: string): [number, number] | null;
       /** How many times the preview has been rebuilt; hover and select must not move it. */
@@ -2564,6 +2601,8 @@ window.inlayr = {
   activeGroupId: () => activeGroup()?.id ?? null,
   hoveredGroupId: () => viewport.hoveredGroupId(),
   hoverOutlineDrawn: () => viewport.hoverOutlineVisible(),
+  activeOutlineDrawn: () => viewport.activeOutlineVisible(),
+  selectionOutlineIds: () => viewport.selectionOutlineIds(),
   groupPoint: (groupId) => {
     const face = current();
     if (!face) return null;

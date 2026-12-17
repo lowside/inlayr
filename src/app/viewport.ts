@@ -13,6 +13,9 @@
 
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
+import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
+import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import type { FaceSelection } from '../core/faces.js';
 import type { Group, Placement } from '../core/groups.js';
 import { effectivePlacement, placeContour } from '../core/groups.js';
@@ -216,7 +219,163 @@ const overlayMaterial = (color: THREE.ColorRepresentation, opacity = 0.95) =>
 const overlayLine = (color: THREE.ColorRepresentation, opacity: number) =>
   new THREE.LineBasicMaterial({ color, depthTest: false, transparent: true, opacity });
 
-const HOVER_COLOR = 0xB8F200;
+/**
+ * Brand accent: the active group, its handles and the selected face all share it,
+ * so "the thing the fields and handles edit" reads as one idea across the app.
+ */
+const ACCENT_COLOR = 0xB8F200;
+const HOVER_COLOR = ACCENT_COLOR;
+
+/**
+ * The three overlay outlines state their rank by line pattern and weight, never by
+ * colour alone: active is solid and heaviest, a multi-selection is dashed, and the
+ * hover/pick candidate is a fine dotted line that sits under both. Dashes are sized
+ * in screen pixels each frame (`GroupOutline.setDash`), so the patterns stay legible
+ * at any zoom and still separate in a greyscale screenshot.
+ */
+const ACTIVE_STROKE = { color: ACCENT_COLOR, width: 3.2, opacity: 1, dash: null };
+const SELECTED_STROKE = { color: ACCENT_COLOR, width: 2.4, opacity: 1, dash: { line: 7, gap: 5 } };
+const HOVER_STROKE = { color: 0xffffff, width: 2, opacity: 1, dash: { line: 2, gap: 4 } };
+/** How much wider the dark halo is than its line. Enough to separate it from a
+ * group colour, small enough that the coloured line — not the halo — carries the
+ * pattern. */
+const HALO_PIXELS = 1.4;
+/**
+ * Draw order of the overlay ranks, lowest first. Each rank puts its dark halo at
+ * the stated order and its own line half a step above, and the handles draw at 10
+ * over all of them: an active edge outranks a dashed one, which outranks the fine
+ * hover dots, whatever order they were added to the scene.
+ */
+const OVERLAY_ORDER = { hover: 6, selected: 7, active: 8 };
+/**
+ * How hard each rank lights its own preview mesh, as a multiple of the group's own
+ * colour rather than a wash of another hue: the colour is the filament and must not
+ * shift, so the active group reads as "lit" in its own colour and the weaker ranks
+ * as progressively dimmer. The outline pattern carries which rank it is.
+ */
+const ACTIVE_GLOW = 0.3;
+const SELECTED_GLOW = 0.12;
+const HOVER_GLOW = 0.2;
+
+/**
+ * One overlay outline layer: thick, optionally dashed lines over the face plane.
+ *
+ * `THREE.Line` is always one pixel wide on the platforms this app runs on, so the
+ * solid/dashed/dotted distinction that carries the state would collapse; Line2
+ * draws in screen pixels and dashes against the geometry's own line distances.
+ * Geometry is rebuilt only when the group or its placement changes, so a hover that
+ * stays put allocates nothing (spec 0011's cost budget).
+ */
+class GroupOutline {
+  readonly object: LineSegments2;
+  /**
+   * A wider near-black copy of the same geometry, drawn under the visible line, so
+   * every pattern keeps its edge on a saturated group colour: white dots over bright
+   * blue and accent dashes over lime both need the dark border to read as lines
+   * rather than as noise in the fill. It shares the geometry, so it costs one draw
+   * call and no memory.
+   */
+  readonly halo: LineSegments2;
+  private readonly material: LineMaterial;
+  private readonly haloMaterial: LineMaterial;
+  private readonly dashPixels: { line: number; gap: number } | null;
+  private signature = '';
+
+  constructor(style: { color: number; width: number; opacity: number; dash: { line: number; gap: number } | null }, renderOrder: number) {
+    this.material = new LineMaterial({
+      color: style.color,
+      linewidth: style.width,
+      transparent: true,
+      opacity: style.opacity,
+      depthTest: false,
+      depthWrite: false,
+      dashed: style.dash !== null,
+    });
+    this.dashPixels = style.dash;
+    this.haloMaterial = new LineMaterial({
+      color: 0x0b0c0e,
+      linewidth: style.width + HALO_PIXELS,
+      transparent: true,
+      opacity: 0.85,
+      depthTest: false,
+      depthWrite: false,
+      dashed: style.dash !== null,
+    });
+    this.object = new LineSegments2(new LineSegmentsGeometry(), this.material);
+    this.halo = new LineSegments2(this.object.geometry, this.haloMaterial);
+    for (const line of [this.object, this.halo]) {
+      line.matrixAutoUpdate = false;
+      // The outline sits on the face plane and is redrawn from data, so a bounding
+      // sphere computed from stale vertex data must not cull it.
+      line.frustumCulled = false;
+      line.visible = false;
+    }
+    // The halo goes a fraction under its own line, and both under the next rank up,
+    // so the rank order survives any order the layers happen to be added in.
+    this.halo.renderOrder = renderOrder;
+    this.object.renderOrder = renderOrder + 0.5;
+  }
+
+  /**
+   * Draws one group's footprint, on one matrix, for as long as `signature` holds.
+   *
+   * `build` runs only when the signature changed, so a frame that redraws the same
+   * selection allocates nothing — the hover path runs once per frame.
+   */
+  show(signature: string, build: () => Float32Array | null, matrix: THREE.Matrix4): void {
+    if (this.signature !== signature) {
+      const points = build();
+      if (!points) { this.hide(); return; }
+      const geometry = new LineSegmentsGeometry();
+      geometry.setPositions(points);
+      // The halo shares the geometry, so it is disposed once and swapped in both.
+      this.object.geometry.dispose();
+      this.object.geometry = geometry;
+      this.halo.geometry = geometry;
+      if (this.material.dashed) {
+        this.object.computeLineDistances();
+        this.halo.computeLineDistances();
+      }
+      this.signature = signature;
+    }
+    for (const line of [this.object, this.halo]) {
+      line.matrix.copy(matrix);
+      line.matrixWorldNeedsUpdate = true;
+      line.visible = true;
+    }
+  }
+
+  hide(): void {
+    this.object.visible = false;
+    this.halo.visible = false;
+  }
+
+  /** Adds this layer to a scene, halo under the visible line. */
+  addTo(scene: THREE.Scene): void {
+    scene.add(this.halo, this.object);
+  }
+
+  /** Removes this layer and frees its geometry. */
+  disposeFrom(scene: THREE.Scene): void {
+    scene.remove(this.halo, this.object);
+    this.object.geometry.dispose();
+  }
+
+  /**
+   * Keeps the dash pattern a constant number of pixels: the geometry's line
+   * distances are face-plane millimetres, so the dash length has to be converted
+   * at the current zoom or the pattern would breathe with the camera.
+   */
+  setDash(perPixel: number): void {
+    if (!this.dashPixels) return;
+    const dash = perPixel * this.dashPixels.line, gap = perPixel * this.dashPixels.gap;
+    if (this.material.dashSize === dash && this.material.gapSize === gap) return;
+    this.material.dashSize = dash;
+    this.material.gapSize = gap;
+    this.haloMaterial.dashSize = dash;
+    this.haloMaterial.gapSize = gap;
+  }
+}
 
 export class Viewport {
   readonly scene = new THREE.Scene();
@@ -377,6 +536,12 @@ export class Viewport {
       object.traverse((child) => { child.renderOrder = 10; });
       this.handleGroup.add(object);
     }
+    // Outline layers, weakest under strongest, and all of them under the handles
+    // (renderOrder 10): within one renderOrder the later add draws on top, so the
+    // solid active edge wins wherever it shares an edge with a dash while the grab
+    // squares stay on top of every overlay.
+    this.hoverOutline.addTo(this.scene);
+    this.activeOutline.addTo(this.scene);
     this.scene.add(this.previewGroup, this.gizmo, this.handleGroup, this.hoverFace);
 
     new ResizeObserver(() => this.resize()).observe(host);
@@ -409,7 +574,7 @@ export class Viewport {
     if (this.flight) this.stepFlight();
     const moved = this.controls.update();
     if (this.hoverPending) this.updateHover();
-    this.drawHover();
+    this.drawOverlays();
     // updateHover/drawHover set `dirty` when what they draw changed; a hover
     // that resolved to "nothing changed" costs no redraw.
     if (!this.dirty && !moved) return;
@@ -618,8 +783,12 @@ export class Viewport {
     // A face switch (or the result view, which passes null) ends any hover: the
     // outlined group belonged to the previous context.
     if (!face) {
+      // A face switch ends every overlay that belonged to the previous context:
+      // the outlines are the model view of one face's selection.
       this.hoverOutlineId = null;
       this.hoverFromPointer = null;
+      this.activeId = null;
+      this.alsoIds = [];
       this.dirty = true;
     }
     this.highlight?.removeFromParent();
@@ -706,19 +875,40 @@ export class Viewport {
   /** Group currently outlined for hover; drawn from its preview mesh. */
   private hoverOutlineId: string | null = null;
   /**
-   * Face groups, in the app's own data, so hover can draw one group's placed
-   * footprint without rebuilding any geometry (spec 0011). Null when the app has
-   * none to show; the ids are matched against `shapeMeshes` for the tint.
+   * The group the handles, numeric fields and Active-group scope edit. The app's
+   * `activeGroup()` decides it, so the model and the list cannot disagree about
+   * which one is active — including the fallback to the first group when nothing
+   * has been selected yet.
+   */
+  private activeId: string | null = null;
+  /**
+   * The extra ids a ⇧/⌘-click added. They are what "From selection" merges, so they
+   * are drawn as a second rank rather than being invisible on the model.
+   */
+  private alsoIds: string[] = [];
+  /**
+   * Face groups, in the app's own data, so the outlines can be drawn from one
+   * group's placed footprint without rebuilding any geometry (spec 0011). Null
+   * when the app has none to show; the ids are matched against `shapeMeshes` for
+   * the tint.
    */
   private hoverGroups: Group[] | null = null;
   private hoverShared: Placement | null = null;
   /** In All-groups scope a drag moves everything, so hover tints every group. */
   private hoverTintAll = false;
   /**
-   * The hover outline's line segments, built once per hovered group and reused
-   * while the pointer stays on it. `null` until something is hovered.
+   * The three outline layers. Each is a `LineSegments2` drawn on the face plane
+   * with depthTest off, so an inward group below the surface still shows.
+   *
+   * They are ordered so the ranking is legible from the line pattern alone: solid
+   * accent for the active group, dashed accent for a multi-selection, fine white
+   * dots for the hover/pick candidate. The active layer is added last, so where all
+   * three cover the same edge the heaviest, solid one wins.
    */
-  private hoverOutline: THREE.LineSegments | null = null;
+  private readonly activeOutline = new GroupOutline(ACTIVE_STROKE, OVERLAY_ORDER.active);
+  private readonly hoverOutline = new GroupOutline(HOVER_STROKE, OVERLAY_ORDER.hover);
+  /** Dashed outlines for the selected groups other than the active one, keyed by id. */
+  private readonly selectionOutlines = new Map<string, GroupOutline>();
   /** Id of the last group the canvas pointer hover resolved to, or null. */
   private hoverFromPointer: string | null = null;
   /**
@@ -739,12 +929,33 @@ export class Viewport {
   }
 
   /**
-   * Outlines one group on the face plane, or clears the outline.
+   * Records what the app has selected: one active id plus the extra ids.
    *
-   * Drawn as a flat line loop with depthTest off, so an inward group below the
-   * surface is still visible while it is being hovered. Canvas hover reaches this
-   * through `updateHover`; rows and the picker call it directly, which clears the
-   * canvas hover so a later pointer move re-resolves from scratch.
+   * Drawn as a solid accent outline on the active group and a dashed one on each
+   * extra, which is the same distinction the group list makes between its active
+   * card and its other selected cards, so the two views cannot disagree.
+   */
+  setSelection(activeId: string | null, alsoIds: string[]): void {
+    if (activeId === this.activeId && alsoIds.length === this.alsoIds.length
+      && alsoIds.every((id, index) => id === this.alsoIds[index])) return;
+    this.activeId = activeId;
+    this.alsoIds = [...alsoIds];
+    this.dirty = true;
+  }
+
+  /** True when `id` is selected in either rank. */
+  private isSelected(id: string | null): boolean {
+    return id !== null && (id === this.activeId || this.alsoIds.includes(id));
+  }
+
+  /**
+   * Outlines one group as the hover/pick candidate, or clears it.
+   *
+   * Drawn as a fine dotted line with depthTest off, so an inward group below the
+   * surface is still visible while it is being hovered, and so it reads as weaker
+   * than the solid active outline if the pointer is over the active group. Canvas
+   * hover reaches this through `updateHover`; rows and the picker call it directly,
+   * which clears the canvas hover so a later pointer move re-resolves from scratch.
    */
   setHoverOutline(id: string | null): void {
     // The caller claims the hover: a row or the picker overrides what the canvas
@@ -762,6 +973,7 @@ export class Viewport {
    * AC3). Cheap enough to call on every state change; it stores references only.
    */
   setHoverGroups(groups: Group[], shared: Placement, tintAll = false): void {
+    if (this.hoverGroups !== groups || this.hoverShared !== shared) this.dirty = true;
     this.hoverGroups = groups;
     this.hoverShared = shared;
     this.hoverTintAll = tintAll;
@@ -774,69 +986,130 @@ export class Viewport {
 
   /** True when the hover outline's line segments are drawn on the canvas. */
   hoverOutlineVisible(): boolean {
-    return Boolean(this.hoverOutline?.visible);
+    return this.hoverOutline.object.visible;
+  }
+
+  /** True when the solid active-group outline is drawn on the canvas. */
+  activeOutlineVisible(): boolean {
+    return this.activeOutline.object.visible;
+  }
+
+  /** Ids currently drawn with the dashed "also selected" outline, in selection order. */
+  selectionOutlineIds(): string[] {
+    return [...this.selectionOutlines].filter(([, outline]) => outline.object.visible).map(([id]) => id);
   }
 
 
+  /** The face group with this id, or null when the app has not supplied one. */
+  private groupById(id: string | null): Group | null {
+    if (!id || !this.hoverGroups) return null;
+    return this.hoverGroups.find((group) => group.id === id) ?? null;
+  }
+
+  /** Signature of everything a group's outline is built from, for the cache in `GroupOutline.show`. */
+  private outlineSignature(group: Group): string {
+    const placement = effectivePlacement(group.placement, this.hoverShared ?? group.placement);
+    return `${group.id}:${group.objects.length}:${[placement.x, placement.y, placement.rotation, placement.scaleX, placement.scaleY].join(',')}`;
+  }
+
   /**
-   * Draws the hover feedback: the outlined group's placed footprint as flat line
-   * segments on the face plane (`depthTest: false`, so an inward group below the
-   * surface still shows) and a light emissive tint on its preview mesh.
+   * Segment pairs tracing every placed contour of one group.
    *
-   * Nothing is rebuilt here — the outline comes from the group's own placed
-   * contours, the tint from a material property — so `previewBuilds()` does not
-   * move (AC3). The outline is hidden while a drag runs: the dragged group is
-   * already obvious.
+   * One segment per contour point, so a multi-contour group (a ring's outer loop
+   * and its hole) outlines every boundary it has.
    */
-  private drawHover(): void {
-    const outlined = this.hoverOutlineId;
-    const group = outlined && this.hoverGroups ? this.hoverGroups.find((entry) => entry.id === outlined) ?? null : null;
-    if (group && this.hoverShared) {
-      const placement = effectivePlacement(group.placement, this.hoverShared);
-      if (!this.hoverOutline) {
-        this.hoverOutline = new THREE.LineSegments(new THREE.BufferGeometry(), overlayLine(HOVER_COLOR, 0.95));
-        this.hoverOutline.renderOrder = 9;
-        this.hoverOutline.matrixAutoUpdate = false;
-        this.scene.add(this.hoverOutline);
-      }
-      // Rebuild only when the group or its placement changed: a hover that stays
-      // put allocates nothing (spec 0011's cost budget).
-      const signature = `${group.id}:${[placement.x, placement.y, placement.rotation, placement.scaleX, placement.scaleY].join(',')}`;
-      if (this.hoverOutline.userData.signature !== signature) {
-        // One segment pair per contour point, so a multi-contour group (a ring's
-        // outer loop and its hole) outlines every boundary it has.
-        const points: number[] = [];
-        for (const object of group.objects) {
-          for (const contour of object.contours) {
-            const placed = placeContour(contour, placement);
-            for (let i = 0; i < placed.length; i++) {
-              const a = placed[i]!, b = placed[(i + 1) % placed.length]!;
-              points.push(a[0], a[1], 0, b[0], b[1], 0);
-            }
-          }
+  private outlinePoints(group: Group): Float32Array | null {
+    if (!this.hoverShared) return null;
+    const placement = effectivePlacement(group.placement, this.hoverShared);
+    const points: number[] = [];
+    for (const object of group.objects) {
+      for (const contour of object.contours) {
+        const placed = placeContour(contour, placement);
+        for (let i = 0; i < placed.length; i++) {
+          const a = placed[i]!, b = placed[(i + 1) % placed.length]!;
+          points.push(a[0], a[1], 0, b[0], b[1], 0);
         }
-        const positions = new Float32Array(points);
-        this.hoverOutline.geometry.dispose();
-        this.hoverOutline.geometry = new THREE.BufferGeometry();
-        this.hoverOutline.geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-        this.hoverOutline.userData.signature = signature;
       }
-      this.hoverOutline.matrix.copy(this.planeBasis);
-      this.hoverOutline.matrixWorldNeedsUpdate = true;
-      this.hoverOutline.visible = !this.drag;
-    } else if (this.hoverOutline) {
-      this.hoverOutline.visible = false;
     }
-    // Tint the hovered group's preview mesh, restoring every other one. In
-    // All-groups scope a drag moves everything, so every group is tinted and
-    // the outline marks the one a click would select.
-    for (const [, entry] of this.shapeMeshes) {
-      const tinted = this.hoverTintAll ? outlined !== null : entry.owner === outlined;
-      const material = entry.materials[0];
-      if (material.emissive) {
-        material.emissive.set(tinted ? HOVER_COLOR : 0x000000);
-        material.emissiveIntensity = tinted ? 0.35 : 1;
+    // A group can own several bodies (its insert and each underprint layer, spec
+    // 0025), so the tints below key on `entry.owner`, never on the mesh id.
+    return points.length ? new Float32Array(points) : null;
+  }
+
+  /**
+   * Draws the selection and hover overlays, and the mesh tints that go with them.
+   *
+   * Three states, three patterns, so "what is selected" and "what the pointer is
+   * over" never depend on colour alone:
+   *
+   * - **Active** (the group the handles and fields edit): solid, heaviest accent
+   *   outline and a dark accent tint on the mesh, so it is marked even with the
+   *   pointer parked on bare model surface.
+   * - **Also selected** (⇧/⌘-click extras, the ones "From selection" merges): the
+   *   same accent, dashed and thinner, and tinted a step weaker.
+   * - **Hover / pick candidate**: fine white dots and no tint, so it reads as a
+   *   preview of a press rather than as a thing that is selected.
+   *
+   * Nothing is rebuilt here but the outline geometry, and only when that group or
+   * its placement changed — the tints are material properties — so
+   * `previewBuilds()` does not move (spec 0011 AC3). Outlines are hidden while a
+   * drag runs: the dragged group is already obvious, and a hover under the pointer
+   * would jitter across the artwork as it moves.
+   */
+  private drawOverlays(): void {
+    const at = this.planeBasis;
+    const active = this.activeId;
+    const hovered = this.hoverOutlineId;
+    const extraIds = this.alsoIds;
+    const draw = (outline: GroupOutline, id: string | null, force = false): void => {
+      const group = this.groupById(id);
+      // The hover layer is suppressed while its group is already selected: the
+      // solid or dashed selection outline says more, and two patterns over one edge
+      // read as noise.
+      if (!group || (!force && this.isSelected(id)) || this.drag) { outline.hide(); return; }
+      outline.show(this.outlineSignature(group), () => this.outlinePoints(group), at);
+    };
+
+    // Hover first, extra selections next, active last: drawn in that order the
+    // solid active edge is on top wherever the layers overlap.
+    draw(this.hoverOutline, hovered);
+    const live = new Set(extraIds);
+    for (const [id, outline] of this.selectionOutlines) {
+      if (live.has(id)) continue;
+      outline.disposeFrom(this.scene);
+      this.selectionOutlines.delete(id);
+    }
+    for (const id of extraIds) {
+      let outline = this.selectionOutlines.get(id);
+      if (!outline) {
+        outline = new GroupOutline(SELECTED_STROKE, OVERLAY_ORDER.selected);
+        this.selectionOutlines.set(id, outline);
+        outline.addTo(this.scene);
       }
+      draw(outline, id, true);
+    }
+    draw(this.activeOutline, active, true);
+
+    // Dash length is a screen distance: recompute it for the current zoom.
+    const perPixel = this.handles ? this.planePerPixel() : 1;
+    this.hoverOutline.setDash(perPixel);
+    for (const outline of this.selectionOutlines.values()) outline.setDash(perPixel);
+
+    // Mesh glow mirrors the outlines, so a group too small for its outline to read
+    // still shows its rank. Selection wins over hover: in All-groups scope a drag
+    // moves everything and every group lights up, but the one the fields edit
+    // glows hardest so it never disappears into the crowd.
+    const extras = new Set(extraIds);
+    const hovering = this.hoverTintAll && hovered !== null;
+    for (const [, entry] of this.shapeMeshes) {
+      const material = entry.materials[0];
+      if (!material.emissive) continue;
+      const owned = entry.owner;
+      const glow = owned === active ? ACTIVE_GLOW
+        : extras.has(owned) ? SELECTED_GLOW
+          : hovering ? HOVER_GLOW : 0;
+      if (material.emissive.getHex() !== material.color.getHex()) material.emissive.copy(material.color);
+      if (material.emissiveIntensity !== glow) material.emissiveIntensity = glow;
     }
   }
 
