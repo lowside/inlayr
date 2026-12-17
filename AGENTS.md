@@ -22,6 +22,12 @@ Every PR author must:
   or copy changes; keep ADRs and open questions consistent when decisions change.
 - If no docs or roadmap update is warranted, explain why in the PR body or
   checklist.
+- If the PR changes what the app looks like or how a surface behaves — layout,
+  styling, dialogs, controls, states — attach or embed rendered screenshots of
+  the changed surface, including the relevant state (before/after when that
+  contrast clarifies the change), with a brief note on how the state was set
+  up. If the PR has no meaningful visual change, say so instead: screenshots
+  are not applicable.
 
 ## Scratch files
 
