@@ -710,3 +710,37 @@ the fields cannot disagree.
 *Cost of reversing:* low. The ranks are two fields on `Viewport` and three
 `GroupOutline` instances; a different visual language replaces the styles and the
 CSS rules and leaves the state untouched.
+
+## ADR-0038 — Markdown-for-agents is app-owned negotiation over the document's metadata plus pinned site text · accepted (spec 0031)
+
+`wrangler.jsonc` routes `"/"` to the Worker (`assets.run_worker_first`), and
+the Worker negotiates by Accept header: requests naming `text/markdown` get
+a Markdown rendering built from the document's own head metadata (og title,
+description, canonical, og image) via `@mixmark-io/domino`, followed by the
+curated site text in `src/worker/site-text.ts` — the app's product/help copy
+(About, Quick start, Key concepts, Supported inputs, Limitations, Saving your
+work, Privacy), taken from the Welcome, Help and Privacy dialogs in
+`src/app/main.ts` and pinned to them by a sync test. Every other request gets
+the HTML asset response unchanged. Both variants carry `Vary: Accept`; the
+Markdown carries `text/markdown; charset=utf-8` and `no-store`. No
+Cloudflare paid Markdown for Agents / `content_converter` setting is involved
+anywhere.
+
+*Reason:* the paid Cloudflare service is off the table, and the document is a
+single-page client whose body is an empty mount point — a DOM→Markdown
+conversion of the served body yields an empty page, and metadata alone does
+not give an agent the site's real content. The product copy exists in the app
+(`src/app/main.ts`), so the Markdown re-renders exactly that, anchored by
+tests so the two cannot drift; copy is never invented and developer docs are
+never served. Scoping conversion to the one document route and to `text/html`
+asset responses keeps assets, the JSON API and every other path on the free
+asset router, so the feature's whole cost is the Worker invocation on `/`.
+
+*Cost of reversing:* low-moderate. Deleting `"/"` from `run_worker_first`
+restores pure asset serving; the two modules (`negotiate.ts`, `markdown.ts`)
+and their tests come out clean. The accepted costs: one Worker invocation
+per `/` request (billed, unlike asset-router requests which are free and
+unlimited — on the free plan, exhausted Workers quota turns into 429s on
+`/` instead of asset fallback), and the Markdown says what the metadata
+says, no more — a richer rendering would need server-side content the app
+does not have.

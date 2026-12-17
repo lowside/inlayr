@@ -100,6 +100,12 @@ when that lands.
 | 0029 | **Group colour editing** — extend the existing per-group swatch: bulk apply over the selection, a palette of colours in use, pick from artwork (and from screen where supported), colour names, replace everywhere, and keep a chosen colour through move and merge. A group stays one colour | [0029](specs/0029-group-colour-editing.md) (proposed) | Underprint and outline tripled the swatches per group, and every one is set card by card; a move or merge also throws away a chosen colour |
 | 0030 | **Robots and sitemap** — publish `robots.txt` (RFC 9309: neutral `User-agent: *` with `Content-Signal: ai-train=no, search=yes, ai-input=no`, `Allow: /` / `Disallow: /api/`, plus the owner's AI policy — search crawlers `OAI-SearchBot`/`Claude-SearchBot` mirror `*`, training crawlers `GPTBot`/`ClaudeBot`/`Google-Extended` are `Disallow: /`) and `sitemap.xml` (Sitemaps 0.9, the one canonical app URL) from `public/`, so `/robots.txt` and `/sitemap.xml` stop falling through to the SPA fallback's `text/html` 200. `Sitemap: https://inlayr3d.com/sitemap.xml` references the published sitemap (owner requirement: a published sitemap is always referenced) | [0030](specs/0030-robots-sitemap.md) | Both URLs currently answer `index.html` as `text/html`, which is neither the RFC 9309 plain-text format nor crawlable XML, and there is no crawl policy |
 
+### P1.9 — agent-facing content negotiation (2026-12-16)
+
+| # | Item | Spec | Why |
+|---|------|------|-----|
+| 0031 | **Markdown content negotiation** — `GET /` answers `text/markdown` for agents that name it in Accept: page metadata plus the app's own product/help copy (`site-text.ts`, pinned to `src/app/main.ts` by a sync test), `Vary: Accept`, 406 only when every offered type is `q=0`; browsers keep HTML unchanged, no Cloudflare paid Markdown service involved · **done** | [0031](specs/0031-markdown-negotiation.md) | The page's body is an empty SPA mount point, so an agent fetching it as Markdown got a shell; the paid Cloudflare setting was the only offered path |
+
 ### P2 — later
 
 | # | Item | Spec | Why |

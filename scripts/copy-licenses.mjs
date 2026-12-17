@@ -140,6 +140,7 @@ ${mdToHtml(mdContent)}
   <a href="manifold-3d-Apache-2.0.txt">manifold-3d (Apache-2.0)</a>
   <a href="opentype-MIT.txt">opentype.js (MIT)</a>
   <a href="fflate-MIT.txt">fflate (MIT)</a>
+  <a href="domino-BSD-2-Clause-MIT.txt">@mixmark-io/domino (BSD-2-Clause AND MIT)</a>
   <a href="AtkinsonHyperlegible-OFL.txt">Atkinson Hyperlegible (OFL 1.1)</a>
 </nav>
 <footer>Generated from <code>THIRD_PARTY_LICENSES.md</code> and <code>licenses/</code>.</footer>

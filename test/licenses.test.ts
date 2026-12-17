@@ -35,6 +35,7 @@ describe('license notices', () => {
       'manifold-3d': 'manifold-3d-Apache-2.0.txt',
       'opentype.js': 'opentype-MIT.txt',
       'fflate': 'fflate-MIT.txt',
+      '@mixmark-io/domino': 'domino-BSD-2-Clause-MIT.txt',
     };
 
     for (const dep of Object.keys(pkg.dependencies)) {
