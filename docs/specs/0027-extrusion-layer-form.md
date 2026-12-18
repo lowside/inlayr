@@ -232,6 +232,10 @@ formulation of its own; its card shows the group's depth in the group's form.
   Settings row writes the preferences document; changing a group's form or height
   writes nothing until Save.
 
+In a group card, the direction selector sits with depth, labels inward as a
+pocket and outward as raised, and explains the signed distance and zero.
+Changing the direction still flips the stored depth's sign.
+
 ## Acceptance criteria
 
 - **AC1** — Defaults change nothing: with `depthForm: 'distance'`, every label,

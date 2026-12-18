@@ -227,18 +227,17 @@ nothing now says why ("No body (depth 0 mm)" / "Hidden") instead of only fading.
 Behaviour is unchanged: hover still selects nothing, Escape still leaves the
 selection alone, and no path re-clips geometry.
 
-## Deferred
+## Deferred UI review outcomes
 
-Deferred findings from the 2026-12-13 UI/UX review, judged real but not
-blocking; recorded for later implementation:
+Findings from the 2026-12-13 UI/UX review:
 
-- **R4** — depth/direction expressed as three separate controls; a redesign, to revisit after the scope-tag and multi-open-card changes settle.
-- **R6** — result-view mode is signalled only by the export button label; add a mode chip on the viewport.
-- **R7** — draft preview could re-clip exactly on release instead of asking for a manual draft toggle; needs performance measurement first.
-- **R9** — the face-row buttons form a wall at higher face counts. Mirror Y exists in the model (`applyLayout(faceId, 'y')`, `mirrorPlacement`/`pasteFaceLayout`) but **no button and no shortcut reaches it** — only Mirror X is wired — so expose both when the row menu is refactored.
-- **R10** — replace the native `window.prompt` group naming with an in-app dialog.
-- **C1** — "raw export" is jargon; add a one-line hint explaining what it does.
-- **C2** — the sidebar is a fixed 360px; make it responsive or collapsible on narrow screens.
+- **R4** — depth and direction grouped and explained on each group card · **done**.
+- **R6** — viewport chip identifies generated result mode · **done**.
+- **R7** — exact reclip on release remains manual. A warm local synthetic measurement took 8–36 ms for 6–30 simple groups but 187 ms for one 200-ring group; automatically blocking after every release is not safe for complex artwork. The Draft preview toggle remains available.
+- **R9** — face layout actions folded into a disclosure; Mirror Y exposed alongside X · **done**.
+- **R10** — in-app group naming dialog · **done**.
+- **C1** — export wording explains the uncut model and overlapping inserts · **done**.
+- **C2** — sidebar shrinks on narrow windows and can be collapsed · **done**.
 
 ## How features get added
 

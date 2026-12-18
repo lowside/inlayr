@@ -46,6 +46,13 @@ the list) and EXPORT (heading, raw toggle, generate/export buttons, project
 save/open). Labels are shortened — "By fill colour", "One per object", "From
 selection" — the hint and titles still carry the full meaning.
 
+The viewport's Hide sidebar control collapses the entire sidebar and exposes a
+Show sidebar control to restore it. The sidebar also shrinks on narrow windows;
+collapsed controls are inert and cannot receive keyboard focus.
+
+Choosing "New group…" in a group's move selector opens an in-app modal. Create
+moves the objects into a named group; Cancel or Escape moves nothing.
+
 ## Acceptance criteria
 
 - **AC1** — Before any text is placed, `details.text` exists and is not `open`;

@@ -136,8 +136,10 @@ describe('result view (spec 0013)', () => {
     await setUp();
     expect(await harness.page.evaluate(() => window.inlayr.viewMode())).toBe('placement');
     expect(await harness.page.evaluate(() => window.inlayr.viewResultVisible())).toBe(false);
+    expect(await harness.page.locator('#resultMode').isVisible()).toBe(false);
 
     await generate();
+    expect(await harness.page.locator('#resultMode').isVisible()).toBe(true);
 
     const afterGenerate = await harness.page.evaluate(() => ({
       mode: window.inlayr.viewMode(),
@@ -163,6 +165,7 @@ describe('result view (spec 0013)', () => {
 
     // Click the button: returns to placement mode (AC2).
     await harness.page.click('#viewResult');
+    expect(await harness.page.locator('#resultMode').isVisible()).toBe(false);
     // viewMode flips synchronously; handles come back after the first preview frame.
     expect(await harness.page.evaluate(() => window.inlayr.viewMode())).toBe('placement');
     await harness.page.waitForFunction(() => window.inlayr.handles() !== null, undefined, { timeout: 10_000 });

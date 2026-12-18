@@ -328,10 +328,13 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
       <label title="Dominant fill colour">Colour <input class="color" type="color"></label>
       <label class="toggle"><input class="visible" type="checkbox"> Visible</label>
     </div>
-    <div class="row depthRow"><div class="depthControl"></div></div>
+    <div class="row depthRow">
+      <div class="depthControl"></div>
+      <label>Direction <select class="direction"><option value="outward">Outward (raised)</option><option value="inward">Inward (pocket)</option></select></label>
+      <p class="hint">Negative depth cuts inward; positive depth raises the artwork. Zero excludes it.</p>
+    </div>
     <div class="row">
       <label title="Clearance offset: positive loosens the fit">Clearance (${unitSuffix(units)}) <input class="clearance" type="number" step="${convertStep(0.05, units)}"></label>
-      <label>Direction <select class="direction"><option value="outward">Outward</option><option value="inward">Inward</option></select></label>
     </div>
     <section class="underprint">
       <p class="underprintLine">${escapeHtml(underprintLine(group))}</p>
@@ -685,15 +688,38 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   const target = row.querySelector<HTMLSelectElement>('.target')!;
   target.onchange = () => {
     if (!group.objects.length) return;
-    const destination = target.value === '__new'
-      ? createGroup(window.prompt('New group name', 'Group') || 'Group', group.objects, group.color)
-      : face.groups.find((other) => other.id === target.value);
-    if (!destination) return;
-    checkpoint();
-    const next = target.value === '__new' ? [...face.groups, destination] : face.groups;
-    face.groups = moveObjects(next, destination, group.objects);
-    context.renderGroups();
-    queuePreview();
+    const move = (destination: Group, isNew: boolean) => {
+      checkpoint();
+      const next = isNew ? [...face.groups, destination] : face.groups;
+      face.groups = moveObjects(next, destination, group.objects);
+      context.renderGroups();
+      queuePreview();
+    };
+    if (target.value !== '__new') {
+      const destination = face.groups.find((other) => other.id === target.value);
+      if (destination) move(destination, false);
+      return;
+    }
+    const dialog = document.createElement('dialog');
+    dialog.setAttribute('aria-label', 'New group');
+    dialog.innerHTML = `<form method="dialog" class="dialog-body">
+      <h2>New group</h2>
+      <label>Group name <input name="name" value="Group" required></label>
+      <div class="feedback-actions"><button value="cancel" formnovalidate>Cancel</button><button value="create">Create group</button></div>
+    </form>`;
+    document.body.append(dialog);
+    dialog.addEventListener('close', () => {
+      if (dialog.returnValue === 'create') {
+        const name = dialog.querySelector<HTMLInputElement>('input')!.value.trim() || 'Group';
+        move(createGroup(name, group.objects, group.color), true);
+      } else {
+        target.value = '';
+        target.focus();
+      }
+      dialog.remove();
+    }, { once: true });
+    dialog.showModal();
+    dialog.querySelector<HTMLInputElement>('input')!.select();
   };
 
   row.querySelector<HTMLButtonElement>('.delete')!.onclick = () => {

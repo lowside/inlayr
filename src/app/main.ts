@@ -128,7 +128,7 @@ const sourceLink = SHOW_SOURCE_LINK
 
 const root = document.querySelector<HTMLDivElement>('#app')!;
 root.innerHTML = `
-<aside>
+<aside id="sidebar">
   <div id="sidebarContent">
     <h1 class="app-logo" aria-label="inlayr">${lockupRaw}</h1>
     <p id="status" role="status">Load an STL or 3MF to start.</p>
@@ -220,7 +220,8 @@ root.innerHTML = `
   </div>
   <section class="export">
     <h2>Export</h2>
-    <label class="toggle"><input id="rawExport" type="checkbox"> Raw export (leave the model uncut)</label>
+    <label class="toggle"><input id="rawExport" type="checkbox"> Export without cutting pockets</label>
+    <p class="hint">Inward inserts overlap the uncut model; subtract them in your slicer.</p>
     <div class="toolbar export">
       <button id="generate">Generate bodies</button>
       <button id="viewResult" hidden>View result</button>
@@ -246,6 +247,8 @@ root.innerHTML = `
   </footer>
 </aside>
 <main id="view">
+  <button id="sidebarToggle" type="button" aria-controls="sidebar" aria-expanded="true">Hide sidebar</button>
+  <span id="resultMode" class="result-mode" hidden>Generated result</span>
 </main>
 <dialog id="help" aria-modal="true" aria-label="inlayr Help">
   <div class="dialog-header">
@@ -305,7 +308,7 @@ root.innerHTML = `
         <li>Text layout: horizontal left-to-right only; one font per text block.</li>
         <li>One colour per group — mixed fills use the group's dominant fill unless you change it.</li>
         <li>Nested groups: an object belongs to its innermost group, and a parent group exports only the objects it owns directly.</li>
-        <li>In raw export mode inward bodies overlap the model; designate them as negative parts in the slicer.</li>
+        <li>When exporting without cutting pockets, inward bodies overlap the model; designate them as negative parts in the slicer.</li>
       </ul>
     </section>
     <section>
@@ -420,6 +423,13 @@ root.innerHTML = `
 </dialog>`;
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+const sidebarToggle = get<HTMLButtonElement>('sidebarToggle');
+sidebarToggle.onclick = () => {
+  const collapsed = root.classList.toggle('sidebar-collapsed');
+  get('sidebar').inert = collapsed;
+  sidebarToggle.setAttribute('aria-expanded', String(!collapsed));
+  sidebarToggle.textContent = collapsed ? 'Show sidebar' : 'Hide sidebar';
+};
 
 /**
  * Sets the status line. tone='error' shows red; 'info' shows grey; 'ok' shows green.
@@ -583,6 +593,7 @@ function syncViewModeButton(): void {
   const btn = get<HTMLButtonElement>('viewResult');
   btn.hidden = !generated;
   btn.textContent = viewMode === 'result' ? '← Edit placement' : 'View result';
+  get('resultMode').hidden = viewMode !== 'result';
 }
 
 /**
@@ -1359,11 +1370,15 @@ function renderFaces(): void {
       <span class="count">${face.triangles.length} tri · ${face.groups.length} group${face.groups.length === 1 ? '' : 's'}</span>
       <button class="activate" type="button"${active ? ' disabled' : ''}>${active ? 'Active' : 'Edit'}</button>
       <button class="delete" type="button" title="Delete face and its artwork">Delete</button>
-      <div class="layout-row">
-        <button class="copy-layout" type="button" title="Copy layout from this face (Ctrl/⌘+Shift+C on the active face)"${hasGroups ? '' : ' disabled'}>Copy layout</button>
-        <button class="paste-layout" type="button" title="${canPaste ? 'Paste layout onto this face (Ctrl/⌘+Shift+V on the active face)' : 'Copy a layout first'}"${canPaste ? '' : ' disabled'}>Paste layout</button>
-        <button class="paste-mirror" type="button" title="${canPaste ? 'Paste layout mirrored on X (Ctrl/⌘+Shift+M on the active face)' : 'Copy a layout first'}"${canPaste ? '' : ' disabled'}>Paste + Mirror X</button>
-      </div>`;
+      <details class="layout-row">
+        <summary>Layout actions</summary>
+        <div>
+          <button class="copy-layout" type="button" title="Copy layout from this face (Ctrl/⌘+Shift+C on the active face)"${hasGroups ? '' : ' disabled'}>Copy layout</button>
+          <button class="paste-layout" type="button" title="${canPaste ? 'Paste layout onto this face (Ctrl/⌘+Shift+V on the active face)' : 'Copy a layout first'}"${canPaste ? '' : ' disabled'}>Paste layout</button>
+          <button class="paste-mirror" type="button" title="${canPaste ? 'Paste layout mirrored on X (Ctrl/⌘+Shift+M on the active face)' : 'Copy a layout first'}"${canPaste ? '' : ' disabled'}>Paste + Mirror X</button>
+          <button class="paste-mirror-y" type="button" title="${canPaste ? 'Paste layout mirrored on Y' : 'Copy a layout first'}"${canPaste ? '' : ' disabled'}>Paste + Mirror Y</button>
+        </div>
+      </details>`;
     const label = row.querySelector<HTMLInputElement>('.label')!;
     label.value = face.label;
     label.onchange = () => {
@@ -1377,6 +1392,7 @@ function renderFaces(): void {
     row.querySelector<HTMLButtonElement>('.copy-layout')!.onclick = () => copyLayout(face.id);
     row.querySelector<HTMLButtonElement>('.paste-layout')!.onclick = () => applyLayout(face.id);
     row.querySelector<HTMLButtonElement>('.paste-mirror')!.onclick = () => applyLayout(face.id, 'x');
+    row.querySelector<HTMLButtonElement>('.paste-mirror-y')!.onclick = () => applyLayout(face.id, 'y');
     row.querySelector<HTMLButtonElement>('.delete')!.onclick = () => {
       checkpoint();
       removeFace(state, face.id);
