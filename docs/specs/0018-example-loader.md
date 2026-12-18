@@ -34,6 +34,8 @@ the source lockup's CSS class: an imported file cannot answer a
 `prefers-color-scheme` query, and `--inlayr-text` does not resolve outside the
 app shell's own stylesheet. Dark reads better than the light-mode `#F6F6F5`
 against the slab's `#aab5c4` preview surface.
+The gray cube faces have cutouts for the lime accents, so their imported
+colour bodies meet without overlapping while retaining the lockup's appearance.
 
 The welcome dialog closes on click and hands off to the loader (`#welcomeExample`);
 the Help dialog closes the same way (`#helpExample`). Both call the one
@@ -60,6 +62,8 @@ the Help dialog closes the same way (`#helpExample`). Both call the one
   example file has no CSS class, no `<style>`, and no `var(--…)` fill.
 - **AC8** — Every group imports at the default −0.5 mm depth and the artwork's
   bounding box covers most of the face, so the lockup reads at a glance on load.
+- **AC9** — The lime accents do not overlap the gray cube faces after import;
+  the visible footprint and colours match the original lockup.
 
 ## Non-goals
 

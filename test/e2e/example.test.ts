@@ -77,6 +77,14 @@ describe('example loader', () => {
     expect(await harness.page.evaluate(() => window.inlayr.handles())).not.toBeNull();
   });
 
+  it('generates all six example bodies', async () => {
+    await loadFromHelp();
+    await harness.page.locator('#generate').click();
+    await waitStatus('Generated 6 bodies');
+    expect(await harness.page.locator('#export3mf').isEnabled()).toBe(true);
+    expect(harness.failures).toHaveLength(0);
+  });
+
   it('reports no failures during load', async () => {
     await loadFromHelp();
     expect(harness.failures).toHaveLength(0);

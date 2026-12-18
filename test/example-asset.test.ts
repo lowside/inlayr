@@ -4,15 +4,16 @@
  * counters as real holes.
  *
  * The file is hand-built from `src/assets/images/logo-lockup_pure_vector.svg`,
- * so the checks here also pin the two edits that file needs to import well: no
- * CSS class or `var()` fill (neither resolves in an imported document), and the
- * wordmark merged into one compound path.
+ * so the checks here also pin the edits that file needs to import well: no
+ * CSS class or `var()` fill (neither resolves in an imported document), the
+ * wordmark merged into one compound path, and non-overlapping cube colours.
  */
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { JSDOM } from 'jsdom';
+import createManifold from 'manifold-3d';
 import { parseArtwork } from '../src/core/svg-artwork';
 import { artworkBounds, centerArtwork, fitScale, fitScaleInBox, groupsFromSvg } from '../src/core/groups';
 
@@ -30,11 +31,6 @@ const imported = () => {
   return { parsed, groups: groupsFromSvg(parsed.objects, parsed.groups.map((group) => group.name)) };
 };
 
-/** The `points`/`d` values of every drawable, in document order. */
-function geometry(text: string): string[] {
-  return [...text.matchAll(/<(?:polygon|path)\b[^>]*?\s(?:points|d)="([^"]+)"/g)]
-    .map((match) => match[1].replace(/\s+/g, ' ').trim());
-}
 
 describe('bundled example artwork', () => {
   it('imports as one group per fill colour, named for the part of the mark it is', () => {
@@ -87,8 +83,49 @@ describe('bundled example artwork', () => {
     expect([cx0 > gx0, cx1 < gx1, cy0 > gy0, cy1 < gy1]).toEqual([true, true, true, true]);
   });
 
-  it('keeps every original coordinate, so the mark is unchanged', () => {
-    expect(geometry(example)).toEqual(geometry(source));
+  it('preserves the visible cube colours without overlapping lime and gray bodies', async () => {
+    const wasm = await createManifold();
+    wasm.setup();
+    const original = parse(source).objects;
+    const updated = parse(example).objects;
+    const colors = ['#545b66', '#3e444d', '#2e323a', '#b8f200', '#99cc00'];
+    const section = (objects: typeof original, color: string) => {
+      const parts = objects.filter((object) => object.color.toLowerCase() === color)
+        .flatMap((object) => object.regions.map((region) =>
+          object.fillRule === 'evenodd' ? wasm.CrossSection.evenOdd(region) : wasm.CrossSection.nonZero(region)));
+      const result = wasm.CrossSection.union(parts);
+      parts.forEach((part) => part.delete());
+      return result;
+    };
+    const originalSections = colors.map((color) => section(original, color));
+    const updatedSections = colors.map((color) => section(updated, color));
+    const lime = wasm.CrossSection.union(originalSections.slice(3));
+    for (let i = 0; i < colors.length; i++) {
+      expect(originalSections[i].area(), `${colors[i]} original area`).toBeGreaterThan(0);
+      const expected = i < 3 ? originalSections[i].subtract(lime) : originalSections[i];
+      const missing = expected.subtract(updatedSections[i]);
+      const extra = updatedSections[i].subtract(expected);
+      expect(missing.area(), `${colors[i]} missing area`).toBeCloseTo(0, 5);
+      expect(extra.area(), `${colors[i]} extra area`).toBeCloseTo(0, 5);
+      missing.delete();
+      extra.delete();
+      if (i < 3) {
+        const overlap = updatedSections[i].intersect(lime);
+        expect(overlap.area(), `${colors[i]} overlaps lime`).toBeCloseTo(0, 5);
+        overlap.delete();
+        expected.delete();
+      }
+    }
+    lime.delete();
+    originalSections.forEach((value) => value.delete());
+    updatedSections.forEach((value) => value.delete());
+  });
+
+  it('retains the original wordmark path', () => {
+    const parser = new dom.window.DOMParser();
+    const originalPath = parser.parseFromString(source, 'image/svg+xml').querySelector('path');
+    const examplePath = parser.parseFromString(example, 'image/svg+xml').querySelector('#wordmark-path');
+    expect(examplePath?.getAttribute('d')).toBe(originalPath?.getAttribute('d'));
   });
 
   it('has no text, strokes or parked layers, so loading it needs no warnings', () => {

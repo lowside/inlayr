@@ -10,13 +10,14 @@
     fills it from a CSS class with a prefers-color-scheme query, which a file
     import cannot resolve.
 
-    Geometry is unchanged from logo-lockup_pure_vector.svg.
+    The gray cube faces are cut around the lime accents so their imported
+    bodies touch without overlapping; the visible lockup remains unchanged.
   -->
   <g id="cube-top" fill="#545b66">
-    <polygon points="60,12 106,35 60,58 14,35" />
+    <path fill-rule="evenodd" d="M14,35 L60,12 L106,35 L60,58 L42,49 L42,45.5 L59,37 L48,31.5 L31,40 L31,43.5 Z M64,23.5 L75,29 L64,34.5 L53,29 Z" />
   </g>
   <g id="cube-left" fill="#3e444d">
-    <polygon points="14,35 60,58 60,108 14,85" />
+    <polygon points="14,35 31,43.5 31,76 42,81.5 42,49 60,58 60,108 14,85" />
   </g>
   <g id="cube-right" fill="#2e323a">
     <polygon points="60,58 106,35 106,85 60,108" />
