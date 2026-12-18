@@ -106,6 +106,26 @@ when that lands.
 |---|------|------|-----|
 | 0031 | **Markdown content negotiation** — `GET /` answers `text/markdown` for agents that name it in Accept: page metadata plus the app's own product/help copy (`site-text.ts`, pinned to `src/app/main.ts` by a sync test), `Vary: Accept`, 406 only when every offered type is `q=0`; browsers keep HTML unchanged, no Cloudflare paid Markdown service involved · **done** | [0031](specs/0031-markdown-negotiation.md) | The page's body is an empty SPA mount point, so an agent fetching it as Markdown got a shell; the paid Cloudflare setting was the only offered path |
 
+### P2.1 — multi-body artwork (owner report, 2026-12-17)
+
+A read-only requirements report on object-scoped inlay investigated three
+requests and verified six Manifold-4.0.0 experiments against this repo's own
+dependency. Three separately scoped specs came out of it; all three are
+documentation only; open questions 23–27 remain unresolved. The owner chose
+derived connected components ordered by minimum triangle index for initial
+object-scoped inlay (ADR-0039, question 21), and independent copies of artwork
+and layout between faces (ADR-0040, question 22). The app today has **no body identity
+at all**; STL's quantised position weld can fuse touching bodies into one
+component, so scope uses the picked triangle's component, not the whole face
+region. The pocket piece-count warning already misreports on multi-body sources
+("split into 2 pieces" when nothing split).
+
+| # | Item | Spec | Why |
+|---|------|------|-----|
+| 0032 | **Object-scoped inlay** — use derived connected components ordered by minimum triangle index; proposed default clips/pockets to the picked triangle's component with a per-face whole-source opt-out | [0032](specs/0032-object-scoped-inlay.md) (proposed) | Artwork crossing a gap onto a neighbouring body currently becomes a second inlay shell unconditionally; the owner wants one body at a time |
+| 0033 | **Apply artwork to another face** — copy artwork + layout in one action; source and destination remain independently editable. Explicit Mirror X / Mirror Y is proposed (question 26) | [0033](specs/0033-apply-artwork-to-face.md) (proposed, extends 0014) | A matched pair still needs re-importing and re-grouping the same SVG by hand today |
+| 0034 | **Multi-SVG workflow** — C1: multi-file import, one file per chosen face (no format change); C2: several artworks on one face (project version hop). C1 ships first | [0034](specs/0034-multi-svg-workflow.md) (proposed) | Assigning each SVG to a face today means upload → switch face → upload; several artworks on one face currently overwrite each other |
+
 ### P2 — later
 
 | # | Item | Spec | Why |
@@ -114,6 +134,7 @@ when that lands.
 | 12 | **Hover preview / selection highlight** for a group under the pointer · **done**, including the click-and-hold picker for overlapping groups, and the three-rank visual language below (AC11–AC14) | [0011](specs/0011-hover-and-selection.md) | With several groups overlapping, a drag currently grabs *the active group*, whichever that is. Hover feedback would make the target unambiguous |
 | 8 | **Print-ready material mapping** — filament slots rather than hex · stays on the roadmap (owner, 2026-12-12) | [0009](specs/0009-material-mapping.md) (proposed) | BambuStudio reads 3MF colour, but per-plate filament intent is not carried |
 | 9 | **V-bit / chamfer profile** for engraved lettering · **deferred, out of scope** (owner, 2026-12-12) | [0010](specs/0010-vbit-profile.md) (deferred) | Engraving is a secondary job and wants a V floor, not a flat one |
+| — | **Preserve first-class imported body identities** — explore retaining source body identities separately from derived mesh components, after initial object-scoped inlay | — | Derived components cannot distinguish STL bodies fused by position welding, and import currently drops 3MF body identity |
 
 ### Won't do (deliberately)
 

@@ -85,3 +85,38 @@ Questions that block or shape a spec. Answered ones move into
    contentsignals.org "Allow Search Only" preset), so the signals and the
    agent rules agree. See spec
    [0030](specs/0030-robots-sitemap.md).
+21. ~~**Where does body identity live — derived, or first-class preserved from
+   import?**~~ **Answered:** derive connected components, ordered by minimum
+   triangle index, for initial object-scoped inlay. STL position welding can
+   join touching bodies into one component; preserving imported body identities
+   is a separate future enhancement. See ADR-0039 and spec
+   [0032](specs/0032-object-scoped-inlay.md).
+22. ~~**Is applying artwork to another face a copy or a link?**~~ **Answered:**
+   copy the artwork and layout; source and destination remain independently
+   editable. See ADR-0040 and spec
+   [0033](specs/0033-apply-artwork-to-face.md).
+23. **Is owning-body scoping the default for every face, with a per-face
+   opt-out?** Unresolved. Recommended: yes, because spanning a gap is currently a
+   legitimate (if accidental) output and the escape hatch keeps it available.
+   The answer also sets the migration default for old projects. See spec
+   [0032](specs/0032-object-scoped-inlay.md).
+24. **Should multi-SVG ship as C1 (one file per face) only for now?**
+   Unresolved. Recommended: C1 first — no format change, and it unblocks the
+   stated "assign each SVG to a face" flow; C2 (several artworks on one face,
+   version hop) only if the owner really needs it. See spec
+   [0034](specs/0034-multi-svg-workflow.md).
+25. **Should the pocketed export write one 3MF object per source body, instead
+   of the single `Source` object containing every shell?** Unresolved.
+   Recommended: yes, once object-scoped inlay lands; otherwise a knife pair
+   arrives in the slicer as one object. This is a visible change to the current
+   export contract (ADR-0003). See spec
+   [0032](specs/0032-object-scoped-inlay.md).
+26. **Which mirror axis does apply-artwork offer, and is it chosen per pair?**
+   Unresolved. Recommended: expose both X and Y, chosen explicitly; no
+   auto-detection of which axis a face pair is symmetric about. See spec
+   [0033](specs/0033-apply-artwork-to-face.md).
+27. **Does the pocket piece-count warning change to per-body wording?**
+   Unresolved. Recommended: yes, and independently of any of these specs — a
+   multi-body source with one pocket already misreports "split into N pieces"
+   today. See spec [0032](specs/0032-object-scoped-inlay.md) and the export
+   summary, `src/app/export.ts`.

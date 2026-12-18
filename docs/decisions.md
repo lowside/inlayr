@@ -751,3 +751,36 @@ unlimited — on the free plan, exhausted Workers quota turns into 429s on
 `/` instead of asset fallback), and the Markdown say what the metadata
 says, no more — a richer rendering would need server-side content the app
 does not have.
+
+## ADR-0039 — Derive body identity from connected components for initial object-scoped inlay · accepted (spec 0032)
+
+For initial object-scoped inlay, derive connected components from the imported
+merged mesh and order them deterministically by minimum triangle index. The
+picked triangle identifies its component; the scope is the face region
+intersected with that component. Body identity itself adds no project field:
+the same hash-checked model re-derives the same component order. The proposed
+per-face scope field and its migration remain subject to open question 23.
+
+*Reason:* the owner chose derived components for the initial work
+(`docs/open-questions.md` item 21). This uses the current merged mesh rather
+than requiring import to preserve a separate body model.
+
+*Cost of reversing:* preserving first-class imported identities is a separate
+future roadmap enhancement, not part of spec 0032's initial scope. STL import
+welds vertices by quantised position, so touching STL bodies can become one
+component and cannot then be distinguished by this derived identity.
+
+## ADR-0040 — Applying artwork and layout copies rather than links faces · accepted (spec 0033)
+
+Applying artwork and layout to another face creates a copy, not a linked
+instance. Source and destination remain independently editable: subsequent
+edits to either face do not change the other. The available mirror axes and
+how they are selected remain open question 26.
+
+*Reason:* the owner chose independent copies (`docs/open-questions.md` item
+22), consistent with spec 0014's copy model and without introducing shared
+edit ownership or a persisted link.
+
+*Cost of reversing:* linked instances would require a separate design for
+shared state, editing semantics and project persistence; this decision does
+not implement them.
