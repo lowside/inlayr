@@ -14,6 +14,22 @@ opening CAD.
 Secondary, later: other makers inlaying flat-ish parts. That is why clearance
 offset exists as a spec even though the owner does not need it.
 
+### Public beta readiness — proposed, not released
+
+A first-time maker should be able to try the demo, save a recoverable job and check a downloaded file before printing. Each row is reviewed separately against staging. A valid mesh can overlap another mesh. Neither a sealed edge trim nor a successful XML parse establishes slicer compatibility.
+
+| ID | Job and acceptance criteria | Existing contracts |
+|---|---|---|
+| G | Measure the downloaded pocketed file. Check closed meshes separately from pairwise shared volume and the flush slab's material balance. Exercise deliberate overlap, holes, partial clipping, contact, raw source, bands and dense artwork. Name intersecting groups without altering artwork, blocking export or changing paint order. | [Baseline](specs/0001-baseline-inlay.md), [pockets](specs/0002-pocket-export.md), [example](specs/0018-example-loader.md), [underprint](specs/0025-underprint-layers.md) |
+| S | Import identical hash-identified exports in Bambu Studio, OrcaSlicer and PrusaSlicer. Document exact versions, choices, repair, registration, names, colours, manual steps and layer evidence for the demo, small coupon, raised text, holes, bands and two faces. Check a slicer-authored input separately. Mark unobserved results untested. | [Materials](specs/0009-material-mapping.md), [3MF input](specs/0017-3mf-model-import.md) |
+| R1 | Protect unsaved edits on close, reload and replacement. Cancel or failure retains the job. Only a successful project save or undo to the saved content makes edited work clean; a 3MF download does not. | [Project](specs/0003-project-file.md), [example](specs/0018-example-loader.md) |
+| R2 | Offer local restore or discard, not automatic replacement. Debounce drafts in IndexedDB using the existing reader/writer; isolate tabs, preserve manual save on quota or corrupt data, migrate old files, explain retention and deletion, and test that no work leaves the browser. | [Privacy](specs/0021-privacy.md), [preferences](specs/0022-preferences-store.md) |
+| U | At 1280×720 and 1280×900 keep the primary action, scope and scrollable warnings reachable by keyboard. At 390×844 show the demo and desktop guidance. Retain the full demo alongside an introduction using at most four colours including the part. | [Sidebar](specs/0012-sidebar-layout.md), [support](specs/0020-browser-support.md), [welcome](specs/0024-welcome-dialog.md) |
+| D | Set width or height before rotation and clipping, aspect locked initially. Measure a 25 mm result in exported local coordinates. Cover inches, both mirrors, rotation, scope, undo and reopening. Compare demo and import; fit with a margin or centre on request, never reposition old jobs on open. | [Handles](specs/0008-handles.md), [units](specs/0023-unit-preference.md), [layout](specs/0014-copy-paste-mirror-layout.md) |
+| V | Rehearse first use and editing a saved job; independently review geometry and data loss, reproduce findings and retest corrections. Separate app checks, slicing, physical prints and maker feedback before choosing invited or wider access. | [Play scenarios](../.agents/play-profile.md) |
+
+Review material slots, group colours, per-body clipping, independent artwork copies and multiple SVGs as a separate change ([0009](specs/0009-material-mapping.md), [0029](specs/0029-group-colour-editing.md), [0032](specs/0032-object-scoped-inlay.md), [0033](specs/0033-apply-artwork-to-face.md), [0034](specs/0034-multi-svg-workflow.md)). Do not assume these are available in staging. Recheck exports and project recovery after a format change. Advisory width/layer checks, colour consolidation without merging bodies, and SVG import guidance are separate proposals, not release gates. Templates, batch jobs, exploded views, full wrap and vendor-specific export are outside this launch.
+
 ## Horizons
 
 ### P0 — finish the current job (ship-quality for one user)
@@ -117,6 +133,15 @@ object name. STL position welding can join touching parts.
 | 0032 | **Object-scoped inlay** — owning body by default for new faces, optional whole source; separate pocketed source objects and per-body split counts · **done** | [0032](specs/0032-object-scoped-inlay.md) | Avoid a second shell on a neighbour; version 8 preserves older prints |
 | 0033 | **Apply artwork to another face** — independent copies of all SVGs and layout as-is or mirrored on X or Y · **done** | [0033](specs/0033-apply-artwork-to-face.md) | Make a matched pair while retaining target colours and text |
 | 0034 | **Multi-SVG workflow** — editable, atomic assignment to distinct faces (C1), additive SVG lists and per-artwork stroke mode (C2, version 9) · **done** | [0034](specs/0034-multi-svg-workflow.md) | Load a pair together or add several designs to one face |
+
+
+### Follow-on proposals (not launch gates)
+
+Three proposals were written during beta readiness and need owner decisions before implementation:
+[0037](specs/0037-printability-hints.md) advisory width and layer checks,
+[0038](specs/0038-colour-consolidation.md) colour consolidation without merging bodies, and
+[0039](specs/0039-svg-diagnostics.md) actionable SVG import diagnostics. Each is
+proposed, not a launch gate, and none changes shipping behaviour yet.
 
 ### P2 — later
 
