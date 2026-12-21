@@ -125,6 +125,73 @@ const cleanReload = async (): Promise<void> => {
   await harness.page.waitForSelector('#view canvas');
 };
 
+/**
+ * The reported P2, end to end: a browser whose welcome is still due, holding a
+ * draft. Before the fix the welcome opened at init and covered `#recovery`, so a
+ * maker had to dismiss a dialog they had no reason to connect to lost work.
+ */
+describe('recovery offer with the welcome still due', () => {
+  /** A first visit with no dismissal flag: welcome due, nothing stored yet. */
+  const firstVisit = async (): Promise<void> => {
+    await harness.close();
+    harness = await startHarness({ welcomeDismissed: false });
+    await harness.page.waitForSelector('#welcome[open]');
+  };
+
+  it('offers the draft immediately, so it can be restored without dismissing the welcome', async () => {
+    await firstVisit();
+    // Read after the swap: `firstVisit` replaces the harness `beforeEach` made.
+    const { page } = harness;
+    // Leaving unsaved work: the example loads clean, then one nudge makes it dirty.
+    // The welcome is closed here by the maker's own click, and the flag stays unset,
+    // so the next load is the reported case: welcome due *and* a draft waiting.
+    await page.locator('#welcomeExample').click();
+    await waitStatus('Example loaded');
+    await page.waitForFunction(() => window.inlayr.faces().length > 0, undefined, { timeout: 60_000 });
+    await page.keyboard.press('ArrowRight');
+    expect(await waitForDraft()).toMatchObject({ version: 7 });
+    expect(await drafts()).toHaveLength(1);
+
+    await reloadAcceptingWarning();
+
+    // The offer is first on screen: the welcome did not open over it. The read is
+    // asynchronous, so wait for the offer rather than sampling the DOM once.
+    await draftButton('recoveryRestore').waitFor({ state: 'visible' });
+    expect(await page.locator('#recovery').isVisible()).toBe(true);
+    expect(await page.locator('#welcome').evaluate((d) => (d as HTMLDialogElement).open)).toBe(false);
+    // Announced, not just present: the text is a live region and holds focus.
+    expect(await page.evaluate(() => document.getElementById('recoveryText')!.getAttribute('role'))).toBe('status');
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe('recoveryRestore');
+    // The offer never replaced the job by itself (spec 0040 AC6).
+    expect(await harness.text('#modelLoaded')).toBe('None loaded');
+
+    // Reachable by keyboard alone, with nothing dismissed first.
+    await page.keyboard.press('Enter');
+    await waitStatus('Opened your unsaved draft');
+    expect(await harness.text('#modelLoaded')).toBe('example-slab.stl');
+    expect(await page.locator('#recovery').isVisible()).toBe(false);
+    expect(await harness.text('#projectLoaded')).toContain('Unsaved changes');
+    // The welcome is postponed, not cancelled: the flag was never written.
+    expect(await page.evaluate(() => localStorage.getItem('inlayr.preferences'))).toBeNull();
+    expect(harness.failures).toEqual([]);
+  }, 240_000);
+
+  it('still shows the welcome on a clean first visit, and stores nothing', async () => {
+    await firstVisit();
+    const { page } = harness;
+    // Long enough for the 800 ms debounce to have fired had there been anything to draft.
+    await page.waitForTimeout(1_500);
+    expect(await page.locator('#welcome').evaluate((d) => (d as HTMLDialogElement).open)).toBe(true);
+    expect(await page.locator('#recovery').isVisible()).toBe(false);
+    // Reading is not writing (spec 0021 AC4): no preferences, no draft database.
+    expect(await page.evaluate(() => localStorage.length)).toBe(0);
+    expect(await page.evaluate(async () => typeof indexedDB.databases === 'function'
+      ? (await indexedDB.databases()).map((entry) => entry.name)
+      : [])).not.toContain('inlayr-recovery');
+    expect(harness.failures).toEqual([]);
+  }, 180_000);
+});
+
 describe('recovery drafts', () => {
   it('offers the draft after a reload, restores it on request, and keeps it dirty', async () => {
     const { page } = harness;

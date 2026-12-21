@@ -78,7 +78,7 @@ duplicating it — which is the honest answer, because they hold the same job.
 | Nothing worth recovering | The reader resolves `null` — no model, or a job equal to its saved baseline — and any stored draft for that key is **deleted**, so a clean job leaves nothing behind. |
 | `pagehide` | The pending debounce is written immediately, for the tab that is closing. |
 | A successful Save | The file is the record: the draft for that key is deleted. |
-| Load on arrival | The app reads the store **once**, offers the newest draft, and does nothing else. |
+| Load on arrival | The app reads the store **once** and offers the newest draft, which is then the first thing on screen. The first-run welcome (spec 0024) opens only when there is no offer, so a modal never covers the offer; the dismissal flag is not written, so the welcome is due again on the next clean visit. |
 | Restore | A click. The draft is parsed by the project-open path, so the job arrives as an opened file would, and is **unsaved**: spec 0003's dirty guard warns and autosave resumes. |
 | Discard | A click. The record is deleted, and a write already armed cannot resurrect it. |
 | A failed write | Autosave stops for the session, one notice appears beside the project controls, and manual Save is untouched (spec 0022's precedent). |
@@ -86,6 +86,15 @@ duplicating it — which is the honest answer, because they hold the same job.
 **Never automatic.** A draft never replaces the job on screen: not on load, not
 after a crash, not when the offer appears. Restore and Discard are both clicks, and
 an offer that is ignored stays ignored until the page is reloaded.
+
+**Seen before anything that would hide it.** The offer is not a status line buried
+under an onboarding modal. When the welcome is due *and* a draft exists, the draft
+wins the screen: `#recovery` is shown and `#recoveryRestore` takes focus, and the
+welcome does not open at all for that visit. The maker's first sight is the work
+they can get back, and one Enter restores it — no dismissing a dialog first, no
+guessing that a hidden bar exists behind it. Declining an unrelated tour is not
+the price of recovering work, and the welcome loses nothing: its flag is untouched,
+so the next visit that finds no draft still shows it.
 
 ### What is offered
 
@@ -156,7 +165,11 @@ never edits anything leaves no `inlayr-recovery` behind — the same invariant s
   write removes the other's. Two tabs on the same job converge on one record.
 - **AC6** — On arrival the newest draft is offered; the job on screen is untouched
   until **Restore** is pressed. **Discard** deletes the record, and a write already
-  armed cannot put it back.
+  armed cannot put it back. The offer is actionable on arrival, without dismissing
+  any other dialog: when spec 0024's welcome is also due, the welcome does not open
+  for that visit, `#recoveryRestore` holds focus, and `#recoveryText` announces the
+  draft through its `status` role. Skipping the tour writes no preference, so a
+  later visit with no draft still shows the welcome.
 - **AC7** — A restored draft is unsaved work: spec 0003's dirty guard warns on
   reload, and autosave continues. Nothing about the draft is loaded from the
   network.
@@ -178,6 +191,10 @@ fake timer set for the debounce, so nothing waits on wall time. AC3's `null`-rea
 deletion, AC6's discard-versus-armed-write, AC8's record classification and AC4's
 retention are unit cases; AC5's keying is the `jobKey` case plus the two-tab e2e.
 AC7, AC8's visible halves, AC9, AC10 and AC11: `test/e2e/recovery.test.ts`.
+AC6's welcome interaction has its own case there: a fresh context with the flag
+absent keeps its draft, and the reload offers it with no dialog over it, focus on
+Restore and the welcome not open; a clean first visit still opens the welcome and
+stores nothing.
 AC10's no-write-on-load also sits in `test/e2e/privacy.test.ts`, beside the
 `localStorage` invariant it parallels.
 

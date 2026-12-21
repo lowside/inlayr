@@ -236,7 +236,7 @@ root.innerHTML = `
       <input id="projectFile" type="file" accept=".inlayr,.json" hidden>
       <p class="loaded" id="projectLoaded"></p>
       <div id="recovery" class="recovery" hidden>
-        <p class="loaded" id="recoveryText"></p>
+        <p class="loaded" id="recoveryText" role="status"></p>
         <div class="toolbar history">
           <button type="button" id="recoveryRestore">Restore draft</button>
           <button type="button" id="recoveryDiscard">Discard draft</button>
@@ -1884,7 +1884,14 @@ get<HTMLButtonElement>('welcomeHelp').addEventListener('click', () => {
   openDialog('help', get('openHelp'));
 });
 
-if (!getPreferences().welcomeDismissed) get<HTMLDialogElement>('welcome').showModal();
+/**
+ * The first-run welcome is opened by `lookForDraft()` below, not here, and only
+ * when no draft is on offer. It is a modal, so opening it first would cover the
+ * recovery bar: a maker would have to dismiss a dialog they cannot connect to the
+ * draft in order to reach Restore, and nothing on screen would say work survives.
+ * Deciding late is the whole fix; the dialog itself (spec 0024) is unchanged.
+ */
+const welcomeDue = !getPreferences().welcomeDismissed;
 
 /* ---------- default outline preset (spec 0026, spec 0022's `outlinePreset`) ---------- */
 
@@ -2674,36 +2681,58 @@ function hideRecovery(): void {
  * The offer, shown once on arrival. Restore and Discard are both clicks; nothing
  * replaces the empty job, and a draft that cannot be opened is either deleted as
  * damaged or offered with the same refusal a file would get (spec 0003 AC3).
+ *
+ * It is announced through `#recoveryText`'s live region and takes focus, because
+ * a draft is the one thing on this page that is about to disappear. That also
+ * makes it reachable without dismissing anything first.
  */
 function offerDraft(draft: Draft, usable: boolean): void {
   offeredDraft = draft;
   const when = new Date(draft.savedAt).toLocaleString();
+  get<HTMLButtonElement>('recoveryRestore').hidden = !usable;
+  // Unhide before writing the text, so the live region is on screen when it
+  // changes; a region revealed in the same task as its content is not announced.
+  get('recovery').hidden = false;
   get('recoveryText').textContent = usable
     ? `Unsaved draft of ${draft.projectName ?? 'this job'} from ${when}.`
     : `A draft of ${draft.projectName ?? 'this job'} from ${when} was written by a newer inlayr and cannot be opened here.`;
-  get<HTMLButtonElement>('recoveryRestore').hidden = !usable;
-  get('recovery').hidden = false;
+  (usable ? get('recoveryRestore') : get('recoveryDiscard')).focus();
 }
 
 async function lookForDraft(): Promise<void> {
-  if (typeof indexedDB === 'undefined') return;
+  if (typeof indexedDB === 'undefined') {
+    if (welcomeDue) openDialog('welcome');
+    return;
+  }
+  // Only the newest record is ever offered, so stop at the first offer and let
+  // the welcome below settle the other way. `lookForDraft` resolves at most once.
+  let offered = false;
   try {
     // Listing first, because opening would create an empty database for a visitor
     // who has never made a draft (spec 0021's no-storage-on-load invariant).
-    if (!(await recoveryExists(indexedDB))) return;
-    const drafts = (await draftStore.list()).filter(isDraft);
-    const newest = pickDraft(drafts);
-    if (!newest) return;
-    const verdict = inspectDraft(newest, PROJECT_VERSION);
-    if (verdict.usable === false && verdict.reason === 'corrupt') {
-      await draftStore.delete(newest.key);
-      return;
+    if (await recoveryExists(indexedDB)) {
+      const drafts = (await draftStore.list()).filter(isDraft);
+      const newest = pickDraft(drafts);
+      if (newest) {
+        const verdict = inspectDraft(newest, PROJECT_VERSION);
+        if (verdict.usable === false && verdict.reason === 'corrupt') {
+          await draftStore.delete(newest.key);
+        } else {
+          offerDraft(newest, verdict.usable);
+          offered = true;
+        }
+      }
     }
-    offerDraft(newest, verdict.usable);
   } catch {
     // A browser that refuses to read its database has no draft to offer; the
     // write path reports the same failure once, beside the project controls.
   }
+  // A draft, when there is one, is the first thing on screen: the welcome would
+  // be a modal over it, so this visit skips the tour entirely. Someone with
+  // unsaved work is not being onboarded, and a welcome that appeared after
+  // Restore would cover the job they just asked for. Nothing is lost: the flag is
+  // not written, so the welcome is due again on the next clean visit (spec 0024).
+  if (!offered && welcomeDue) openDialog('welcome');
 }
 
 get('recoveryRestore').addEventListener('click', () => {
