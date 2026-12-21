@@ -1,0 +1,341 @@
+/**
+ * End-to-end: local recovery drafts (spec 0040).
+ *
+ * The unit tests cover the debounce, the record shape and the retention rule. These
+ * cover what the user sees: a draft is offered on arrival, never opened on its own,
+ * Restore and Discard do exactly what they say, and a failing browser costs only the
+ * draft. Everything runs same-origin; nothing here touches the network.
+ */
+
+import { readFile } from 'node:fs/promises';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { startHarness, type Harness } from './harness';
+import { boxStl, oneGroupSvg } from './fixtures';
+
+let harness: Harness;
+let crossOrigin: string[] = [];
+
+beforeEach(async () => {
+  harness = await startHarness();
+  crossOrigin = [];
+  harness.page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (url.hostname !== '127.0.0.1' && url.hostname !== 'localhost') crossOrigin.push(request.url());
+  });
+}, 180_000);
+afterEach(async () => { await harness?.close(); }, 60_000);
+
+const waitStatus = (needle: string) =>
+  harness.page.waitForFunction((text) => document.getElementById('status')!.textContent!.includes(text), needle, { timeout: 60_000 });
+
+const draftButton = (id: string) => harness.page.locator(`#${id}`);
+
+/**
+ * A picker upload with the file name the test names. The harness helper prefixes
+ * the name with an index, which the loaded-file message then repeats.
+ */
+const pick = (selector: string, name: string, data: string | Uint8Array) =>
+  harness.page.setInputFiles(selector, { name, mimeType: 'application/octet-stream', buffer: Buffer.from(data) });
+
+/**
+ * Every draft the app has stored.
+ *
+ * Read against the database the app itself created: opening it here would make an
+ * empty one with no `drafts` store, which then breaks the app's own write — so a
+ * missing database means "no records", never "create one".
+ */
+const drafts = (): Promise<Record<string, unknown>[]> => harness.page.evaluate(
+  () => new Promise<Record<string, unknown>[]>((resolve) => {
+    if (typeof indexedDB.databases !== 'function') { resolve([]); return; }
+    void indexedDB.databases().then((list) => {
+      if (!list.some((entry) => entry.name === 'inlayr-recovery')) { resolve([]); return; }
+      const request = indexedDB.open('inlayr-recovery', 1);
+      request.onerror = () => resolve([]);
+      request.onsuccess = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains('drafts')) { db.close(); resolve([]); return; }
+        const all = db.transaction('drafts', 'readonly').objectStore('drafts').getAll();
+        all.onsuccess = () => { db.close(); resolve(all.result as Record<string, unknown>[]); };
+        all.onerror = () => { db.close(); resolve([]); };
+      };
+    }, () => resolve([]));
+  }),
+);
+
+/** Waits for the debounced write, then returns the newest record it made. */
+async function waitForDraft(count = 1): Promise<Record<string, unknown>> {
+  await expect.poll(() => drafts().then((records) => records.length), { timeout: 30_000 }).toBe(count);
+  const records = await drafts();
+  return [...records].sort((a, b) => Number(b.savedAt) - Number(a.savedAt))[0]!;
+}
+
+/** Waits until the store holds exactly `count` records. */
+async function waitForDraftCount(count: number): Promise<void> {
+  await expect.poll(() => drafts().then((records) => records.length), { timeout: 30_000 }).toBe(count);
+}
+
+/**
+ * A record an earlier session would have left behind. The app has already created
+ * the store by the time this runs, so the schema is the app's own, not the test's.
+ */
+async function seedDraft(record: Record<string, unknown>): Promise<void> {
+  await harness.page.evaluate((value) => new Promise<void>((resolve, reject) => {
+    const request = indexedDB.open('inlayr-recovery', 1);
+    request.onupgradeneeded = () => { request.result.createObjectStore('drafts', { keyPath: 'key' }); };
+    request.onerror = () => reject(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      const put = db.transaction('drafts', 'readwrite').objectStore('drafts').put(value);
+      put.onsuccess = () => { db.close(); resolve(); };
+      put.onerror = () => { db.close(); reject(put.error); };
+    };
+  }), record);
+}
+
+/** A dirty job: the model, one face, one SVG group, then one placement nudge. */
+async function job(modelName = 'box.stl'): Promise<void> {
+  await pick('#model', modelName, boxStl());
+  await waitStatus(`Loaded ${modelName}`);
+  await harness.page.mouse.click(900, 450);
+  await waitStatus('Added Face 1');
+  await pick('#svg', 'wolf.svg', oneGroupSvg);
+  await waitStatus('onto Face 1');
+  await harness.page.waitForFunction(() => window.inlayr.handles() !== null, undefined, { timeout: 60_000 });
+  await harness.page.keyboard.press('ArrowRight');
+}
+
+/** Reloads, answering the unsaved-work warning the way a user who wants to go does. */
+async function reloadAcceptingWarning(): Promise<void> {
+  // Registered before the navigation; a `beforeunload` blocks it until answered.
+  const warning = harness.page.waitForEvent('dialog').then(async (dialog) => {
+    expect(dialog.type()).toBe('beforeunload');
+    await dialog.accept();
+  });
+  // Accepting destroys the script context, so the evaluate itself is expected to
+  // settle either way; the dialog and the reload below are what is asserted.
+  await harness.page.evaluate(() => location.reload()).catch(() => undefined);
+  await warning;
+  await harness.page.waitForSelector('#view canvas');
+  await harness.page.waitForLoadState('networkidle');
+}
+
+/** Reloads a clean page: no `beforeunload`, so there is no dialog to answer. */
+const cleanReload = async (): Promise<void> => {
+  await harness.page.reload();
+  await harness.page.waitForSelector('#view canvas');
+};
+
+describe('recovery drafts', () => {
+  it('offers the draft after a reload, restores it on request, and keeps it dirty', async () => {
+    const { page } = harness;
+    // Nothing is stored before the first edit: reading is not writing (spec 0021).
+    expect(await page.evaluate(() => typeof indexedDB.databases === 'function'
+      ? indexedDB.databases().then((list) => list.map((entry) => entry.name))
+      : [])).not.toContain('inlayr-recovery');
+
+    await job();
+    const draft = await waitForDraft();
+    expect(draft).toMatchObject({ version: 7, projectName: null });
+    expect(String(draft.bytes)).toContain('"version": 7');
+
+    await reloadAcceptingWarning();
+    // Nothing was replaced: the offer sits beside the project controls.
+    expect(await harness.text('#modelLoaded')).toBe('None loaded');
+    expect(await page.locator('#recovery').isVisible()).toBe(true);
+    expect(await harness.text('#recoveryText')).toMatch(/Unsaved draft .* from/);
+    expect(await draftButton('recoveryRestore').isVisible()).toBe(true);
+    expect(await harness.text('#projectLoaded')).not.toContain('Unsaved changes');
+
+    await draftButton('recoveryRestore').click();
+    await waitStatus('Opened your unsaved draft');
+    expect(await harness.text('#modelLoaded')).toBe('box.stl');
+    expect(await harness.text('#svgLoaded')).toBe('wolf.svg');
+    expect(await page.locator('#recovery').isVisible()).toBe(false);
+    // A restored draft is unsaved work, so it warns and keeps autosaving.
+    expect(await harness.text('#projectLoaded')).toContain('Unsaved changes');
+    expect(await page.evaluate(() => window.inlayr.faces()[0]!.groups)).toEqual(['wolf']);
+    expect(harness.failures).toEqual([]);
+  }, 180_000);
+
+  it('discards the draft for good and never opens it by itself', async () => {
+    const { page } = harness;
+    await job();
+    await waitForDraft();
+    await reloadAcceptingWarning();
+    expect(await page.locator('#recovery').isVisible()).toBe(true);
+
+    await draftButton('recoveryDiscard').click();
+    await waitStatus('Recovery draft discarded.');
+    expect(await page.locator('#recovery').isVisible()).toBe(false);
+    expect(await drafts()).toEqual([]);
+    // The job is still the empty one the visitor started with.
+    expect(await harness.text('#modelLoaded')).toBe('None loaded');
+
+    await cleanReload();
+    expect(await page.locator('#recovery').isVisible()).toBe(false);
+    expect(harness.failures).toEqual([]);
+  }, 180_000);
+
+  it('saving the project clears the draft, because the file is the record', async () => {
+    const { page } = harness;
+    await job();
+    expect(await waitForDraft()).toBeTruthy();
+    const [saved] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+    expect(saved.suggestedFilename()).toBe('box.inlayr');
+    await page.waitForFunction(() => document.getElementById('projectLoaded')!.textContent === 'No project open');
+    await waitForDraftCount(0);
+    expect(await drafts()).toEqual([]);
+    await cleanReload();
+    expect(await page.locator('#recovery').isVisible()).toBe(false);
+  }, 180_000);
+
+  it('keeps one draft per job, so two tabs never overwrite each other', async () => {
+    await job();
+    const first = await waitForDraft();
+    const second = await harness.page.context().newPage();
+    try {
+      await second.goto(harness.page.url());
+      await second.waitForSelector('#view canvas');
+      await second.setInputFiles('#model', { name: 'other.stl', mimeType: 'application/octet-stream', buffer: Buffer.from(boxStl(30)) });
+      await second.waitForFunction(() => document.getElementById('status')!.textContent!.includes('Loaded other.stl'));
+      await second.mouse.click(900, 450);
+      await second.waitForFunction(() => document.getElementById('status')!.textContent!.includes('Added Face 1'));
+      await second.setInputFiles('#svg', { name: 'wolf.svg', mimeType: 'application/octet-stream', buffer: Buffer.from(oneGroupSvg) });
+      await second.waitForFunction(() => document.getElementById('status')!.textContent!.includes('onto Face 1'));
+      await second.keyboard.press('ArrowRight');
+      // The second tab's own debounced write, waited for by count rather than by clock.
+      await waitForDraftCount(2);
+      const both = await drafts();
+      expect(both).toHaveLength(2);
+      expect(new Set(both.map((entry) => entry.key)).size).toBe(2);
+      expect(new Set(both.map((entry) => entry.key))).toContain(first.key);
+      expect(both.map((entry) => String(entry.bytes)).filter((text) => text.includes('other.stl'))).toHaveLength(1);
+    } finally {
+      await second.close();
+    }
+    // The first tab's draft is still there, untouched by the second tab's write.
+    expect((await drafts()).map((entry) => entry.key)).toContain(first.key);
+    expect(harness.failures).toEqual([]);
+  }, 240_000);
+
+  it('turns autosave off with one notice when storage refuses, and manual save still works', async () => {
+    const { page } = harness;
+    await job();
+    await waitForDraft();
+    // Every later write fails the way a full disk does: the request throws.
+    await page.evaluate(() => {
+      IDBObjectStore.prototype.put = () => { throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); };
+    });
+    await page.keyboard.press('ArrowRight');
+    await page.waitForFunction(() => !document.getElementById('autosaveOff')!.hidden, undefined, { timeout: 30_000 });
+    expect(await harness.text('#autosaveOff')).toContain('Autosave is off');
+    expect(await harness.text('#status')).toContain('Autosave is off');
+    // Autosave stops dead: a further edit arms no write at all, so the last good
+    // draft is exactly what is still stored.
+    const before = await drafts();
+    await page.keyboard.press('ArrowRight');
+    expect(await drafts()).toEqual(before);
+    expect(await page.locator('#autosaveOff').isVisible()).toBe(true);
+
+    const [saved] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+    expect(saved.suggestedFilename()).toBe('box.inlayr');
+    const savedProject = JSON.parse((await readFile((await saved.path())!)).toString());
+    expect(savedProject.faces[0].groups[0].name).toBe('wolf');
+    expect(savedProject.version).toBe(7);
+    expect(harness.failures).toEqual([]);
+  }, 240_000);
+
+  it('deletes a damaged draft instead of offering it', async () => {
+    const { page } = harness;
+    await seedDraft({ key: 'broken', version: 7, modelHash: 'abc', projectName: null, savedAt: Date.now(), bytes: '{"version":7,' });
+    await cleanReload();
+    // The app deletes the record on arrival; the offer never appears.
+    await waitForDraftCount(0);
+    expect(await page.locator('#recovery').isVisible()).toBe(false);
+  }, 180_000);
+
+  it('refuses a draft from a newer build, keeping it and saying so', async () => {
+    const { page } = harness;
+    await seedDraft({
+      key: 'future', version: 8, modelHash: 'abc', projectName: 'scales', savedAt: Date.now(),
+      bytes: JSON.stringify({ version: 8, model: { sha256: 'abc' }, faces: [] }),
+    });
+    await cleanReload();
+    await page.waitForFunction(() => !document.getElementById('recovery')!.hidden, undefined, { timeout: 30_000 });
+    expect(await harness.text('#recoveryText')).toContain('written by a newer inlayr and cannot be opened');
+    expect(await draftButton('recoveryRestore').isVisible()).toBe(false);
+    await draftButton('recoveryDiscard').click();
+    await waitStatus('Recovery draft discarded.');
+    expect(await drafts()).toEqual([]);
+  }, 180_000);
+
+  it('opens an older draft exactly as a file would, through the normal migration', async () => {
+    const { page } = harness;
+    await job();
+    await waitForDraft();
+    const [saved] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+    const project = JSON.parse((await readFile((await saved.path())!)).toString());
+    // A version 6 file: no underprint and no outline, as that build wrote it.
+    project.version = 6;
+    for (const face of project.faces) for (const group of face.groups) {
+      delete group.underprint;
+      delete group.outline;
+    }
+    await seedDraft({
+      key: 'older', version: 6, modelHash: project.model.sha256, projectName: 'scales',
+      savedAt: Date.now(), bytes: `${JSON.stringify(project, null, 2)}\n`,
+    });
+    await cleanReload();
+    await page.waitForFunction(() => !document.getElementById('recovery')!.hidden, undefined, { timeout: 30_000 });
+    await draftButton('recoveryRestore').click();
+    await waitStatus('Opened your unsaved draft: 1 face, 1 group');
+    expect(await harness.text('#projectLoaded')).toContain('scales');
+    expect(await page.evaluate(() => window.inlayr.faces()[0]!.groups)).toEqual(['wolf']);
+    expect(harness.failures).toEqual([]);
+  }, 240_000);
+
+  it('makes no cross-origin request while drafting, restoring and saving', async () => {
+    await job();
+    await waitForDraft();
+    await reloadAcceptingWarning();
+    await draftButton('recoveryRestore').click();
+    await waitStatus('Opened your unsaved draft');
+    await harness.page.waitForLoadState('networkidle');
+    const [saved] = await Promise.all([harness.page.waitForEvent('download'), harness.page.click('#save')]);
+    expect(saved.suggestedFilename()).toBe('box.inlayr');
+    expect(crossOrigin).toEqual([]);
+    expect(harness.failures).toEqual([]);
+  }, 180_000);
+});
+
+describe('recovery drafts and the dirty guard', () => {
+  it('does not warn on reload until the restored job is changed again', async () => {
+    const { page } = harness;
+    await job();
+    await waitForDraft();
+    await reloadAcceptingWarning();
+    // The offer alone is not unsaved work: the page is the empty one.
+    await cleanReload();
+    expect(await harness.text('#projectLoaded')).not.toContain('Unsaved changes');
+    await draftButton('recoveryRestore').click();
+    await waitStatus('Opened your unsaved draft');
+    // Now it is unsaved work, and the warning is back.
+    const warned = await page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
+    expect(warned).toBe(true);
+    // Undo back to the empty baseline is not reachable here (history starts fresh),
+    // so a save is the only way to become clean — and it clears the draft too.
+    await saveAndWaitForClean();
+    expect(await drafts()).toEqual([]);
+  }, 240_000);
+});
+
+async function saveAndWaitForClean(): Promise<void> {
+  await Promise.all([harness.page.waitForEvent('download'), harness.page.click('#save')]);
+  await harness.page.waitForFunction(
+    () => !document.getElementById('projectLoaded')!.textContent!.includes('Unsaved changes'),
+    undefined,
+    { timeout: 30_000 },
+  );
+  // The delete is async and follows the download; wait for the store, not for a guess.
+  await waitForDraftCount(0);
+}

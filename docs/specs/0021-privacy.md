@@ -44,7 +44,7 @@ the same way before keeping it if either opt-in's provider changes behaviour.
 | No cookies | None set |
 | sessionStorage | One flag (`vpNoticeShown`) written when the small-screen notice is dismissed; cleared on tab close |
 | localStorage | One versioned object under one key, `inlayr.preferences`, written only on a user action — ticking "Do not show this again" in the welcome dialog and closing it, setting or editing the default outline in Settings (spec 0026), pressing Save as default or Clear default in a group card's underprint block (spec 0025), or changing units, depth settings or model colour; reading it back never writes, so a visitor who changes nothing ends with an empty `localStorage` |
-| IndexedDB | Not used |
+| IndexedDB | One database, `inlayr-recovery`, holding one draft per unsaved job (at most three), written 800 ms after an edit pauses and deleted when the project is saved to a file, discarded, found corrupt, or pushed past the retention limit (spec 0040). Opened only on the first write or the first look for an existing draft, so a visitor who changes nothing leaves none |
 | Analytics | Cloudflare Web Analytics (cookieless, aggregate page-views) only when operator sets a token; disabled by default |
 | Feedback | Only what the user submits + optional diagnostics (never file contents) |
 | Feedback CAPTCHA | When the operator sets `VITE_TURNSTILE_SITE_KEY`, the page loads Cloudflare Turnstile from `challenges.cloudflare.com` to gate the feedback form's human check; it sets no cookie |
@@ -57,12 +57,19 @@ the same way before keeping it if either opt-in's provider changes behaviour.
 - **AC4** — A visitor who never ticks "Do not show this again" ends the session with `localStorage.length === 0`, including one who dismisses the welcome with Esc or ✕. A ticked dismissal writes exactly one key, `inlayr.preferences`, whose object carries `welcomeDismissed: true`, and nothing else.
 - **AC5** — The Privacy dialog opens from the footer link (`#openPrivacy`) and
   states the storage, analytics, Turnstile and feedback facts in user-facing
-  terms, distinguishing tab-lifetime notice dismissal from persistent settings.
+  terms, distinguishing tab-lifetime notice dismissal from persistent settings,
+  and names the recovery draft: where it is kept, that it never leaves the
+  device, that only the most recent jobs keep one, that it is never opened on
+  its own, and what deletes it.
+- **AC6** — Loading the app and editing nothing writes no recovery record and
+  creates no `inlayr-recovery` database; an edit does, and the draft is visible
+  in the browser's own storage.
 
 ## Test mapping
 
-AC1–AC5: `test/e2e/privacy.test.ts`. AC4's ticked-dismissal half also runs in
-`test/e2e/welcome.test.ts`.
+AC1–AC6: `test/e2e/privacy.test.ts`. AC4's ticked-dismissal half also runs in
+`test/e2e/welcome.test.ts`. AC6's "an edit does write one" half lives in
+`test/e2e/recovery.test.ts`, where the record's shape is also asserted.
 
 ## Spec 0022 applied
 
@@ -78,3 +85,13 @@ Settings — and the dialog copy names it; a preset that is off is not written, 
 AC4's visitor who changes nothing still ends with an empty `localStorage`. Spec
 0025 adds the third — saving a group's underprint layers as the device default —
 and the dialog copy names it; an empty underprint preset is not written either.
+
+## Spec 0040 applied
+
+Spec [0040](0040-local-recovery.md) adds the second storage in the app: IndexedDB,
+one `inlayr-recovery` database holding at most three project drafts. The
+"IndexedDB — not used" row above becomes the draft row, the dialog gains a
+**Recovery drafts** entry, and AC6 joins AC1–AC5. The invariants did not change:
+nothing leaves the device, a read never writes (so a visitor who edits nothing
+still leaves no storage behind), and a browser that refuses to store costs only
+the draft.
