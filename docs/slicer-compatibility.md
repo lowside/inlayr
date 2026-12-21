@@ -4,8 +4,9 @@
 The runs below do not establish alignment, colour mapping, repair behaviour or
 printability. The older Bambu Studio 2.9.2.65 observation belongs to different,
 unidentified exports and is not evidence for these hashes. Spec
-[0009](specs/0009-material-mapping.md) AC10 and AC11 remain untested; this work
-adds no slot mapping or vendor metadata.
+[0009](specs/0009-material-mapping.md) AC10 and AC11 were not tested on these
+files. These captures predate the print-slot writer. Re-capture and inventory
+the current exports before drawing conclusions about their slicer behaviour.
 
 ## Capture: isolated, reproducible app workflow
 

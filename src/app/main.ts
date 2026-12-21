@@ -295,6 +295,7 @@ root.innerHTML = `
         <dt>Clearance</dt><dd>An optional per-group offset in <span class="helpUnit">mm</span>. Positive grows the insert for a looser fit; negative shrinks it for a tighter one.</dd>
         <dt>Outline</dt><dd>A solid border of a width you choose, in the chosen units, around the <strong>whole shape</strong> a group belongs to: groups whose regions touch or overlap are one shape and get one border, so the seam between two adjacent colours stays a seam and never grows a second band. Groups in one shape must agree on width, colour, edges and depth, or the border is left out and the message says so. The width does not scale with the artwork.</dd>
         <dt>One body per group</dt><dd>All objects inside a group are unioned into one body. Use separate groups for separate colours in the slicer. All model bodies use the project’s source slot.</dd>
+        <dt>Overlapping artwork</dt><dd>Export names a pair of artwork bodies that share volume. Check the shared area in the slicer. The file still downloads, and neither body is trimmed against the other.</dd>
         <dt>Underprint</dt><dd>One or two base-colour layers stacked past a group's depth, so a translucent insert prints over white instead of the part's own material. Each layer is its own body with its own colour, and the pocket is cut to the whole stack — the group card states the total depth.</dd>
       </dl>
     </section>

@@ -8,11 +8,12 @@
 
 import { writeFilament3mf } from '../core/threemf';
 import { colorsNear } from '../core/color';
-import type { AssignedBody } from '../core/threemf';
+import type { AssignedBody, ExportBody } from '../core/threemf';
 import { cutPockets } from '../core/geometry';
 import type { MeshData } from '../core/mesh';
 import type { FilamentSlot } from '../core/groups';
 import { printSlot } from '../core/filaments';
+import { firstArtworkOverlap } from '../core/overlap';
 import type { Generated } from '../core/workspace';
 
 /** App state an export reads, taken fresh for every click. */
@@ -59,7 +60,7 @@ export function download(data: Uint8Array, name: string, type: string): void {
  * pockets were cut into the model, `-inlay` when the model is left whole.
  * `summary` is the same answer in words for the status line.
  */
-async function output(
+export async function output(
   { source, result, generated, mode, stem, slots, sourceSlot }: ExportState,
 ): Promise<{ bodies: AssignedBody[]; name: string; summary: string }> {
   if (!source) throw new Error('Load a model first');
@@ -101,6 +102,16 @@ async function output(
   };
 }
 
+/** An advisory only: failure to check must not turn a completed download into an error. */
+function overlapNotice(artwork: ExportBody[]): string {
+  try {
+    const pair = firstArtworkOverlap(artwork);
+    return pair ? ` ${pair[0]} and ${pair[1]} overlap. Check which colour prints in the shared area.` : '';
+  } catch {
+    return ' Could not check for overlapping artwork. Check the layers in your slicer.';
+  }
+}
+
 /** Wires the 3MF export button. */
 export function wireExportButtons(threeMf: HTMLElement, ctx: ExportContext): void {
   const { state, status } = ctx;
@@ -113,9 +124,11 @@ export function wireExportButtons(threeMf: HTMLElement, ctx: ExportContext): voi
       if (!state().generated || state().result !== inputs.result) throw new Error('The artwork changed. Generate bodies again.');
       const { bytes, legend, warnings } = writeFilament3mf(bodies, inputs.slots);
       download(bytes, name, 'model/3mf');
-      const same = inputs.result!.bodies.filter((body) => colorsNear(body.color, inputs.slots[inputs.sourceSlot - 1].color));
+      // Exclude every source component, including the uncut raw model.
+      const artwork = inputs.result!.bodies;
+      const same = artwork.filter((body) => colorsNear(body.color, inputs.slots[inputs.sourceSlot - 1].color));
       if (same.length) warnings.push(`The model and ${same.map((body) => body.name).join(', ')} share colour or a close match, so a slicer may put them on one filament.`);
-      status(`Exported ${name}: ${summary} ${legend} ${warnings.join(' ')} Open it in your slicer.`);
+      status(`Exported ${name}: ${summary}${overlapNotice(artwork)} ${legend} ${warnings.join(' ')} Open it in your slicer.`);
     } catch (err) { err_status(String(err)); }
   };
 }
