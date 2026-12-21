@@ -99,6 +99,12 @@ face's SVG list and typed text, groups, placements, depths, clearances and print
 needed to reopen the job weeks later with **Open project…**. See
 [docs/specs/0003-project-file.md](docs/specs/0003-project-file.md).
 
+**Unsaved changes** warns before replacing work. A 3MF export is not a project save.
+After 800 ms without edits, inlayr tries to keep a local recovery draft for up to
+three jobs. Reloading, closing or crashing can interrupt a write: you may get an
+older draft or none. Cancel the browser warning and **Save project…** to keep the
+latest changes. On return, choose **Restore** or **Discard** if offered a draft.
+
 ## Project structure
 
 ```
@@ -124,7 +130,7 @@ inlayr/
 │   │   ├── svg-artwork.ts   # SVG path → polygon flattening, group import
 │   │   ├── svg-viewport.ts  # SVG viewBox and width/height resolution
 │   │   ├── text.ts          # opentype.js glyph layout and flattening
-│   │   ├── project.ts       # .inlayr project file serialisation (v6)
+│   │   ├── project.ts       # .inlayr project file serialisation and migration
 │   │   ├── faces.ts         # Coplanar face selection from triangle index
 │   │   ├── file-name.ts     # Download-name stems and safe filenames
 │   │   ├── history.ts       # Bounded snapshot undo stack
