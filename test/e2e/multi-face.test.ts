@@ -641,7 +641,8 @@ describe('C2: per-face artwork list', () => {
     await loadModelC2();
     await addFaceAndSvg('a.svg', oneGroupSvg);       // wolf (1 group)
     await harness.page.locator('#svg').setInputFiles([{ name: 'b.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(twoGroupsSvg) }]); // adds red+green (2 groups) additively
-    await waitStatus('onto Face');
+    // waitStatus('onto Face') would match the stale message from addFaceAndSvg; wait for real state.
+    await harness.page.waitForFunction(() => window.inlayr.faces()[0].groups.length === 3, undefined, { timeout: 60_000 });
 
     const [face] = await faces();
     // Both artworks' groups appear
@@ -669,7 +670,8 @@ describe('C2: per-face artwork list', () => {
     await loadModelC2();
     await addFaceAndSvg('wolf.svg', oneGroupSvg);
     await harness.upload('#svg', 'blocks.svg', twoGroupsSvg);
-    await waitStatus('onto Face');
+    // waitStatus('onto Face') would match the stale message from addFaceAndSvg; wait for real state.
+    await harness.page.waitForFunction(() => window.inlayr.faces()[0].groups.length === 3, undefined, { timeout: 60_000 });
 
     // 3 groups: wolf, red, green
     expect((await faces())[0].groups).toHaveLength(3);
@@ -698,7 +700,8 @@ describe('C2: per-face artwork list', () => {
     await loadModelC2();
     await addFaceAndSvg('wolf.svg', oneGroupSvg);
     await harness.page.locator('#svg').setInputFiles([{ name: 'blocks.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(twoGroupsSvg) }]);
-    await waitStatus('onto Face');
+    // waitStatus('onto Face') would match the stale message from addFaceAndSvg; wait for real state.
+    await harness.page.waitForFunction(() => window.inlayr.faces()[0].groups.length === 3, undefined, { timeout: 60_000 });
 
     const [saved] = await Promise.all([
       harness.page.waitForEvent('download'), harness.page.locator('#save').click(),
@@ -727,7 +730,8 @@ describe('C2: per-face artwork list', () => {
     await loadModelC2();
     await addFaceAndSvg('wolf.svg', oneGroupSvg);
     await harness.upload('#svg', 'blocks.svg', twoGroupsSvg);
-    await waitStatus('onto Face');
+    // waitStatus('onto Face') would match the stale message from addFaceAndSvg; wait for real state.
+    await harness.page.waitForFunction(() => window.inlayr.faces()[0].groups.length === 3, undefined, { timeout: 60_000 });
 
     const [first] = await Promise.all([harness.page.waitForEvent('download'), harness.page.locator('#save').click()]);
     const [second] = await Promise.all([harness.page.waitForEvent('download'), harness.page.locator('#save').click()]);
@@ -790,7 +794,8 @@ describe('C2: per-face artwork list', () => {
     await loadModelC2();
     await addFaceAndSvg('wolf.svg', oneGroupSvg);
     await harness.upload('#svg', 'blocks.svg', twoGroupsSvg);
-    await waitStatus('onto Face');
+    // waitStatus('onto Face') would match the stale message from addFaceAndSvg; wait for real state.
+    await harness.page.waitForFunction(() => window.inlayr.faces()[0].groups.length === 3, undefined, { timeout: 60_000 });
     expect((await faces())[0].groups).toHaveLength(3);
 
     await harness.page.locator('#undo').click();
