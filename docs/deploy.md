@@ -84,15 +84,32 @@ Run **Actions → Release → Run workflow** on `staging`:
 
 | Input | Default | Meaning |
 |---|---|---|
-| `version` | `patch` | `patch`, `minor`, `major`, or an explicit semver such as `1.2.0`. |
-| `prerelease` | `false` | Mark the GitHub Release as a pre-release. Passed to `gh release create` through `env`, so a boolean input never meets a string comparison. |
+| `version` | `patch` | `patch`, `minor`, `major`, or an explicit semver such as `1.2.0`. Stable promotion requires a version without a prerelease or build suffix. |
+| `prerelease` | `false` | Keep the GitHub Release as a pre-release after merge. When false, promote it to stable after the release PR merges. |
 | `auto_merge` | `false` | Enable auto-merge on the `staging -> main` PR it opens. |
 
-The workflow commits the bump to `staging`, tags it, opens the
-`staging -> main` PR, and creates the GitHub Release. With `auto_merge` set it
-then runs `gh pr merge --auto --merge` on that PR, authenticated as the Release
-GitHub App (see below), so the PR merges by itself once `main`'s requirements
-are satisfied.
+The workflow commits the bump to `staging`, tags it, records the selected
+release intent as a 90-day Actions artifact, creates the GitHub Release as a
+pre-release, and opens the `staging -> main` PR. With `auto_merge` set it
+enables merge as the Release GitHub App (see below), so the PR merges once
+`main`'s requirements are satisfied.
+
+A push to `main` runs **Promote release**. It requires the matching merged
+staging-to-main PR, the original tag at the PR head, an identical merged tree,
+and an unexpired intent artifact from the Release workflow run that created
+that commit. A stable-intent release becomes stable; an intentional pre-release
+stays a pre-release. Stable versions and the existing Latest tag must be
+`vMAJOR.MINOR.PATCH`; promotion only sets Latest when the version exceeds the
+existing Latest, and serialized promotion runs prevent older releases or retries
+from moving Latest backwards. Other actors that edit releases concurrently are
+not serialized by this workflow. It does not run code from an unmerged PR.
+
+If promotion fails, inspect its Actions run and correct the underlying issue,
+then rerun that run. Intent artifacts expire after 90 days; after expiry a
+maintainer must verify the release and promote it manually rather than
+reconstructing intent from editable PR text. A full promotion queue (100
+pending runs) also needs a cancelled run retried. Promotion does not prove
+that Cloudflare deployed successfully.
 
 `auto_merge` is only safe while `main` requires the `test` and `e2e` checks and
 requires branches to be up to date: auto-merge is not a review step, so whatever
