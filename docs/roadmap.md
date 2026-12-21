@@ -90,14 +90,13 @@ the third is the formulation every depth in the app is entered in.
 ### P1.8 — colour control (owner request, 2026-12-15)
 
 Two rows, independent of each other. Neither adds a project field: the first is a
-device preference, the second edits colours the project already stores. Both stay
-on today's one-hex-per-body export and hand over to spec 0009's filament slots
-when that lands.
+device preference, the second edits colours the project already stores. They
+seed the print assignments in spec 0009; subsequent edits are independent.
 
 | # | Item | Spec | Why |
 |---|------|------|-----|
 | 0028 | **Model colour** — a Settings colour picker for the colour the model itself exports and previews in, remembered on the device; today's blue-grey `#aab5c4` stays the default · **done** (BambuStudio mapping awaits owner verification) | [0028](specs/0028-source-colour.md) | The part always opens in the slicer as grey whatever it prints in, so it is re-assigned by hand on every export; a slicer that matches colours to filaments needs the spool's real colour to find |
-| 0029 | **Group colour editing** — extend the existing per-group swatch: bulk apply over the selection, a palette of colours in use, pick from artwork (and from screen where supported), colour names, replace everywhere, and keep a chosen colour through move and merge. A group stays one colour | [0029](specs/0029-group-colour-editing.md) (proposed) | Underprint and outline tripled the swatches per group, and every one is set card by card; a move or merge also throws away a chosen colour |
+| 0029 | **Group colour editing** — bulk apply, job palette, pick from artwork or screen where supported, colour names, replace everywhere, and keep colour through moves and merges · **done** | [0029](specs/0029-group-colour-editing.md) | Set up several groups for the same filament without editing each card or losing the chosen colour when regrouping by hand |
 | 0030 | **Robots and sitemap** — publish `robots.txt` (RFC 9309: neutral `User-agent: *` with `Content-Signal: ai-train=no, search=yes, ai-input=no`, `Allow: /` / `Disallow: /api/`, plus the owner's AI policy — search crawlers `OAI-SearchBot`/`Claude-SearchBot` mirror `*`, training crawlers `GPTBot`/`ClaudeBot`/`Google-Extended` are `Disallow: /`) and `sitemap.xml` (Sitemaps 0.9, the one canonical app URL) from `public/`, so `/robots.txt` and `/sitemap.xml` stop falling through to the SPA fallback's `text/html` 200. `Sitemap: https://inlayr3d.com/sitemap.xml` references the published sitemap (owner requirement: a published sitemap is always referenced) | [0030](specs/0030-robots-sitemap.md) | Both URLs currently answer `index.html` as `text/html`, which is neither the RFC 9309 plain-text format nor crawlable XML, and there is no crawl policy |
 
 ### P1.9 — agent-facing content negotiation (2026-12-16)
@@ -110,21 +109,14 @@ when that lands.
 
 A read-only requirements report on object-scoped inlay investigated three
 requests and verified six Manifold-4.0.0 experiments against this repo's own
-dependency. Three separately scoped specs came out of it; all three are
-documentation only; open questions 23–27 remain unresolved. The owner chose
-derived connected components ordered by minimum triangle index for initial
-object-scoped inlay (ADR-0039, question 21), and independent copies of artwork
-and layout between faces (ADR-0040, question 22). The app today has **no body identity
-at all**; STL's quantised position weld can fuse touching bodies into one
-component, so scope uses the picked triangle's component, not the whole face
-region. The pocket piece-count warning already misreports on multi-body sources
-("split into 2 pieces" when nothing split).
+dependency. The initial body identity is a connected shell, not an imported
+object name. STL position welding can join touching parts.
 
 | # | Item | Spec | Why |
 |---|------|------|-----|
-| 0032 | **Object-scoped inlay** — use derived connected components ordered by minimum triangle index; proposed default clips/pockets to the picked triangle's component with a per-face whole-source opt-out | [0032](specs/0032-object-scoped-inlay.md) (proposed) | Artwork crossing a gap onto a neighbouring body currently becomes a second inlay shell unconditionally; the owner wants one body at a time |
-| 0033 | **Apply artwork to another face** — copy artwork + layout in one action; source and destination remain independently editable. Explicit Mirror X / Mirror Y is proposed (question 26) | [0033](specs/0033-apply-artwork-to-face.md) (proposed, extends 0014) | A matched pair still needs re-importing and re-grouping the same SVG by hand today |
-| 0034 | **Multi-SVG workflow** — C1: multi-file import, one file per chosen face (no format change); C2: several artworks on one face (project version hop). C1 ships first | [0034](specs/0034-multi-svg-workflow.md) (proposed) | Assigning each SVG to a face today means upload → switch face → upload; several artworks on one face currently overwrite each other |
+| 0032 | **Object-scoped inlay** — owning body by default for new faces, optional whole source; separate pocketed source objects and per-body split counts · **done** | [0032](specs/0032-object-scoped-inlay.md) | Avoid a second shell on a neighbour; version 8 preserves older prints |
+| 0033 | **Apply artwork to another face** — independent copies of all SVGs and layout as-is or mirrored on X or Y · **done** | [0033](specs/0033-apply-artwork-to-face.md) | Make a matched pair while retaining target colours and text |
+| 0034 | **Multi-SVG workflow** — editable, atomic assignment to distinct faces (C1), additive SVG lists and per-artwork stroke mode (C2, version 9) · **done** | [0034](specs/0034-multi-svg-workflow.md) | Load a pair together or add several designs to one face |
 
 ### P2 — later
 
@@ -132,7 +124,7 @@ region. The pocket piece-count warning already misreports on multi-body sources
 |---|------|------|-----|
 | 7 | **Text support** (via font-to-path) · **done** (opentype.js, bundled Atkinson Hyperlegible Bold under OFL 1.1; project files are version 3) | [0006](specs/0006-text.md) | Most common artwork people have; currently "convert to paths first" |
 | 12 | **Hover preview / selection highlight** for a group under the pointer · **done**, including the click-and-hold picker for overlapping groups, and the three-rank visual language below (AC11–AC14) | [0011](specs/0011-hover-and-selection.md) | With several groups overlapping, a drag currently grabs *the active group*, whichever that is. Hover feedback would make the target unambiguous |
-| 8 | **Print-ready material mapping** — filament slots rather than hex · stays on the roadmap (owner, 2026-12-12) | [0009](specs/0009-material-mapping.md) (proposed) | BambuStudio reads 3MF colour, but per-plate filament intent is not carried |
+| 8 | **Print-ready material mapping** — project slots, preview, standard 3MF materials and legend implemented (version 10); **manual checks pending** | [0009](specs/0009-material-mapping.md) | Bambu Studio v2.9.2.65 showed the mapping dialog. Automatic matching unconfirmed; review assignments in the slicer. Private extruders remain probe-only |
 | 9 | **V-bit / chamfer profile** for engraved lettering · **deferred, out of scope** (owner, 2026-12-12) | [0010](specs/0010-vbit-profile.md) (deferred) | Engraving is a secondary job and wants a V floor, not a flat one |
 | — | **Preserve first-class imported body identities** — explore retaining source body identities separately from derived mesh components, after initial object-scoped inlay | — | Derived components cannot distinguish STL bodies fused by position welding, and import currently drops 3MF body identity |
 

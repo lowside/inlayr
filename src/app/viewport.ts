@@ -1371,11 +1371,12 @@ export class Viewport {
   }
 
   /** World-space bounds of every drawn preview mesh, for tests and diagnostics. */
-  previewBounds(): { id: string; min: number[]; max: number[] }[] {
+  previewBounds(): { id: string; min: number[]; max: number[]; color: string }[] {
     return this.previewGroup.children.map((child) => {
       child.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(child);
-      return { id: child.name, min: box.min.toArray(), max: box.max.toArray() };
+      const color = `#${this.shapeMeshes.get(child.name)!.materials[0].color.getHexString()}`;
+      return { id: child.name, min: box.min.toArray(), max: box.max.toArray(), color };
     });
   }
 

@@ -1,6 +1,7 @@
 import createManifold from 'manifold-3d';
 import manifoldWasmUrl from 'manifold-3d/manifold.wasm?url';
 import type { CrossSection, Manifold as Solid, ManifoldToplevel, Mat4, Rect, Vec2 } from 'manifold-3d';
+import { sourceBodies } from './mesh';
 import type { MeshData } from './mesh';
 import { hasOutline } from './groups';
 import type { ExportGroup, Group, Outline } from './groups';
@@ -159,6 +160,8 @@ export interface PreviewShape {
 }
 
 export interface PreviewOptions {
+  /** Keep positive clearance inside the picked support on a scoped raised band. */
+  owningBody?: boolean;
   /**
    * Subtract the model solid from the extrusion. Exact, but a boolean against
    * the whole model per group per frame; during a drag pass false and the
@@ -237,63 +240,16 @@ export function previewArtwork(
 ): PreviewShape | null {
   if (options.draft) return draftArtwork(m, frame, art);
   const depth = depthMagnitude(art);
-  if (offFace(art.contours, faceContours)) return null;
-  const section = sectionOf(m, art);
-  if (section.isEmpty()) { section.delete(); return null; }
-  if (options.exact === false) {
-    // Drag approximation: 2D face-plane clip (no expensive 3D booleans).
-    // Shows face boundary visually; exact=true corrects to match clipArtwork on release.
-    const support = supportSection(m, faceContours);
-    let inside = section.intersect(support);
-    let outside = section.subtract(support);
-    section.delete();
-    const delta = clearanceOf(art);
-    if (delta !== 0) {
-      const insideOff = inside.offset(delta, 'Round', 2.0, 16);
-      inside.delete();
-      if (insideOff.isEmpty()) {
-        insideOff.delete(); outside.delete();
-        throw new Error(`${art.name}: clearance ${delta} mm causes a degenerate or self-intersecting body — reduce the magnitude`);
-      }
-      inside = insideOff;
-      const outsideOff = outside.offset(delta, 'Round', 2.0, 16);
-      outside.delete();
-      outside = outsideOff;
-    }
-    const insideSolid = extrudeSection(inside, frame, depth, art.direction, art.offset ?? 0);
-    const outsideSolid = extrudeSection(outside, frame, depth, art.direction, art.offset ?? 0);
-    const mesh = toMesh(insideSolid.getMesh());
-    const discarded = toMesh(outsideSolid.getMesh());
-    insideSolid.delete(); outsideSolid.delete();
-    return { mesh, outside: discarded };
-  }
-  // Exact preview path.
-  //
-  // Inward: skip the 2D face-plane pre-clip so the preview matches clipArtwork.
-  // faceContours covers only coplanar triangles; on a curved/tapered face the
-  // clip would exclude the curved region. prism.intersect(solid) handles the
-  // boundary correctly in 3D.
-  //
-  // Outward: keep the 2D clip. The outward extrusion goes into air above the face
-  // plane; without the clip, artwork beyond the face edge produces floating geometry
-  // that is never bounded by the solid.
-  if (art.direction === 'inward') {
-    // Inward exact: no 2D face-plane pre-clip; prism.intersect(solid) handles the
-    // boundary in 3D, correctly covering curved/tapered regions. The "lost" part is
-    // whatever portion of the full prism lies outside the material.
-    let full = section;
-    const delta = clearanceOf(art);
-    if (delta !== 0) {
-      const offsetted = full.offset(delta, 'Round', 2.0, 16);
-      full.delete();
-      if (offsetted.isEmpty()) {
-        offsetted.delete();
-        throw new Error(`${art.name}: clearance ${delta} mm causes a degenerate or self-intersecting body — reduce the magnitude`);
-      }
-      full = offsetted;
-    }
+  const planar = options.exact === false || art.direction === 'outward';
+  // Coplanar bounds are not a safe cull for exact inward clips: a prism may
+  // meet a curved rim, or a whole-source insert may land on a neighbour alone.
+  if (planar && clearanceOf(art) <= 0 && offFace(art.contours, faceContours)) return null;
+  if (!planar) {
+    const full = sectionWithClearance(m, art);
+    if (full.isEmpty()) { full.delete(); return null; }
     const prism = extrudeSection(full, frame, depth, 'inward', art.offset ?? 0);
     const kept = prism.intersect(solid);
+    if (kept.isEmpty()) { const lost = prism.subtract(solid); prism.delete(); kept.delete(); lost.delete(); return null; }
     const lost = prism.subtract(solid);
     prism.delete();
     const mesh = toMesh(kept.getMesh());
@@ -301,13 +257,15 @@ export function previewArtwork(
     kept.delete(); lost.delete();
     return { mesh, outside: discarded };
   }
-  // Outward exact: 2D face-plane clip + 3D boolean (unchanged). The outward
-  // extrusion goes into air; the face-plane clip keeps it bounded above the face.
+  // A scoped footprint grows before the support clip. Whole-source faces
+  // retain the old order, including raised artwork offset past the face edge.
+  const section = options.owningBody ? sectionWithClearance(m, art) : sectionOf(m, art);
+  if (section.isEmpty()) { section.delete(); return null; }
   const support = supportSection(m, faceContours);
   let inside = section.intersect(support);
   let outside = section.subtract(support);
   section.delete();
-  const delta = clearanceOf(art);
+  const delta = options.owningBody ? 0 : clearanceOf(art);
   if (delta !== 0) {
     const insideOff = inside.offset(delta, 'Round', 2.0, 16);
     inside.delete();
@@ -320,6 +278,14 @@ export function previewArtwork(
     outside.delete();
     outside = outsideOff;
   }
+  if (options.exact === false) {
+    const insideSolid = extrudeSection(inside, frame, depth, art.direction, art.offset ?? 0);
+    const outsideSolid = extrudeSection(outside, frame, depth, art.direction, art.offset ?? 0);
+    const mesh = toMesh(insideSolid.getMesh());
+    const discarded = toMesh(outsideSolid.getMesh());
+    insideSolid.delete(); outsideSolid.delete();
+    return { mesh, outside: discarded };
+  }
   const insideSolid = extrudeSection(inside, frame, depth, 'outward', art.offset ?? 0);
   const outsideSolid = extrudeSection(outside, frame, depth, 'outward', art.offset ?? 0);
   const kept = insideSolid.subtract(solid);
@@ -331,114 +297,116 @@ export function previewArtwork(
   return { mesh, outside: discarded };
 }
 
-/** Result of cutting a set of inserts out of the source part. */
+/** One result per original shell, in source order, even when a cut divides it. */
 export interface PocketResult {
-  /** The source with every inward insert's volume removed. */
   mesh: MeshData;
-  /** How many connected pieces the pocketed source ended up in. */
   pieces: number;
 }
 
-/**
- * Cuts each insert's volume out of the source, so the exported part is printable
- * without a boolean in CAD.
- *
- * `artworks` are the already-clipped insert shapes (`clipArtwork` results) with
- * the artwork they came from, from any number of faces: each face is already
- * baked into its insert meshes, so every pocket unions into one cut from the same
- * source. Only inward inserts are cut, because an outward insert sits on the
- * surface rather than in it. There is no seat allowance: the insert and its
- * pocket share a surface exactly, which is what a multicolour print needs to fuse
- * into one solid.
- */
-export async function cutPockets(source: MeshData, artworks: { art: Artwork; mesh: MeshData }[]): Promise<PocketResult> {
+interface PocketInsert {
+  art: Artwork;
+  mesh: MeshData;
+  /** Absent for whole-source inserts, which may span several shells. */
+  body?: number;
+}
+
+/** One union and subtraction per source body across all faces, with no seat allowance. */
+export async function cutPockets(source: MeshData, artworks: PocketInsert[]): Promise<PocketResult[]> {
   const m = await kernel;
-  const solid = new m.Manifold(new m.Mesh({ numProp: 3, vertProperties: source.vertProperties, triVerts: source.triVerts }));
-  let pockets: Solid | null = null;
-  let result: Solid | null = null;
+  const { meshes } = sourceBodies(source);
+  const cuts = meshes.map(() => [] as Solid[]);
+  const inserts: Solid[] = [];
   try {
-    for (const { art, mesh } of artworks) {
+    for (const { art, mesh, body } of artworks) {
       if (art.direction !== 'inward') continue;
-      const insert = new m.Manifold(new m.Mesh({ numProp: 3, vertProperties: mesh.vertProperties, triVerts: mesh.triVerts }));
-      if (!pockets) {
-        // First insert becomes the pocket body; it must outlive the union.
-        pockets = insert;
-        continue;
+      const insert = solidFromMesh(m, mesh);
+      inserts.push(insert);
+      if (body === undefined) {
+        for (const cut of cuts) cut.push(insert);
+      } else {
+        cuts[body].push(insert);
       }
-      // `add` returns a new solid and leaves `insert` intact; only the previous
-      // union becomes stale.
-      const union: Solid = pockets.add(insert);
-      insert.delete();
-      pockets.delete();
-      pockets = union;
     }
-    if (!pockets || pockets.isEmpty()) return { mesh: toMesh(solid.getMesh()), pieces: 1 };
-    result = solid.subtract(pockets);
-    if (result.isEmpty()) throw new Error('Pocket cut removed the whole part; reduce insert depth');
-    const mesh = toMesh(result.getMesh());
-    const parts = result.decompose();
-    const pieces = parts.length;
-    for (const part of parts) part.delete();
-    return { mesh, pieces };
+    return meshes.map((mesh, id) => {
+      const cut = cuts[id];
+      if (!cut.length) return { mesh, pieces: 1 };
+      const solid = solidFromMesh(m, mesh);
+      const pockets = m.Manifold.union(cut);
+      const result = solid.subtract(pockets);
+      try {
+        if (result.isEmpty()) throw new Error(`Pocket cut removed the whole ${meshes.length === 1 ? 'part' : `body ${id + 1}`}; reduce insert depth`);
+        const parts = result.decompose();
+        const pieces = parts.length;
+        for (const part of parts) part.delete();
+        return { mesh: toMesh(result.getMesh()), pieces };
+      } finally {
+        result.delete();
+        pockets.delete();
+        solid.delete();
+      }
+    });
   } finally {
-    result?.delete();
-    pockets?.delete();
+    for (const insert of inserts) insert.delete();
+  }
+}
+
+export interface ClippedBand {
+  mesh: MeshData;
+  trimmed: boolean;
+}
+
+/** Clip against the caller's chosen solid, reused across all bands on a face. */
+export function clipBand(
+  m: ManifoldToplevel, solid: Solid, frame: Frame, faceContours: Vec2[][], art: Artwork, owningBody: boolean,
+): ClippedBand | null {
+  const depth = depthMagnitude(art);
+  // Inward material can curve beyond the flat face. Raised bands, by contrast,
+  // need planar support to keep a floating extrusion from surviving in air.
+  let section: CrossSection;
+  let requested = 0;
+  if (!owningBody && art.direction === 'outward') {
+    const raw = sectionOf(m, art);
+    const inside = raw.intersect(supportSection(m, faceContours));
+    raw.delete();
+    section = applyClearance(inside, art);
+  } else {
+    section = sectionWithClearance(m, art);
+    if (owningBody) requested = section.area() * depth;
+    if (art.direction === 'outward') {
+      const inside = section.intersect(supportSection(m, faceContours));
+      section.delete();
+      section = inside;
+    }
+  }
+  if (section.isEmpty()) { section.delete(); return null; }
+  const prism = extrudeSection(section, frame, depth, art.direction, art.offset ?? 0);
+  const shape = art.direction === 'outward' ? prism.subtract(solid) : prism.intersect(solid);
+  prism.delete();
+  try {
+    if (shape.isEmpty()) return null;
+    const mesh = toMesh(shape.getMesh());
+    const edges = edgeCounts(mesh);
+    if (edges.nonManifold) throw new Error(`${art.name}: ${edges.free} free edges, ${edges.nonManifold} non-manifold edges`);
+    // Compare to nominal volume, not the prism's epsilon past the face plane.
+    // Tiny discrepancies from the boolean kernel are not lost artwork.
+    const trimmed = owningBody && requested - shape.volume() > Math.max(1e-8, requested * 1e-5);
+    return { mesh, trimmed };
+  } finally {
+    shape.delete();
+  }
+}
+
+/** Clip one artwork against the supplied material, without a cached solid. */
+export async function clipArtwork(source: MeshData, frame: Frame, faceContours: Vec2[][], art: Artwork): Promise<MeshData | null> {
+  const m = await kernel;
+  const solid = solidFromMesh(m, source);
+  try {
+    return clipBand(m, solid, frame, faceContours, art, false)?.mesh ?? null;
+  } finally {
     solid.delete();
   }
 }
 
-/** Uses the selected face as support, then clips the prism against the entire solid. */
-export async function clipArtwork(source: MeshData, frame: Frame, faceContours: Vec2[][], art: Artwork): Promise<MeshData | null> {
-  const depth = depthMagnitude(art);
-  const m = await kernel;
-  const input = new m.Mesh({ numProp: 3, vertProperties: source.vertProperties, triVerts: source.triVerts });
-  const solid = new m.Manifold(input);
-  let shape: Solid | undefined;
-  try {
-    // For inward artwork: skip the 2D face-plane pre-clip against faceContours.
-    // faceContours covers only the coplanar triangles selectFace found; on a
-    // curved/tapered face this is just the flat region. prism.intersect(solid)
-    // below correctly bounds the inlay to wherever the material is — flat,
-    // chamfered, or continuously curved.
-    //
-    // For outward artwork: keep the 2D clip. The outward extrusion extends into
-    // air above the face plane; without the clip, artwork beyond the face edge
-    // would produce floating geometry that is not bounded by the solid.
-    const rawSection = sectionOf(m, art);
-    let supported: CrossSection;
-    if (art.direction === 'inward') {
-      supported = rawSection;
-    } else {
-      supported = rawSection.intersect(supportSection(m, faceContours));
-      rawSection.delete();
-    }
-    const delta = clearanceOf(art);
-    if (delta !== 0) {
-      const offsetted = supported.offset(delta, 'Round', 2.0, 16);
-      supported.delete();
-      if (offsetted.isEmpty()) {
-        offsetted.delete();
-        throw new Error(`${art.name}: clearance ${delta} mm causes a degenerate or self-intersecting body — reduce the magnitude`);
-      }
-      supported = offsetted;
-    }
-    const { matrix, height } = placeMatrix(frame, depth, art.direction, art.offset ?? 0);
-    const rawPrism = supported.extrude(height);
-    const prism = rawPrism.transform(matrix);
-    rawPrism.delete();
-    supported.delete();
-    shape = art.direction === 'outward' ? prism.subtract(solid) : prism.intersect(solid);
-    prism.delete();
-    const result = shape.getMesh();
-    if (result.triVerts.length === 0) return null;
-    const mesh = toMesh(result);
-    const edges = edgeCounts(mesh);
-    if (edges.nonManifold) throw new Error(`${art.name}: ${edges.free} free edges, ${edges.nonManifold} non-manifold edges`);
-    return mesh;
-  } finally {
-    shape?.delete(); solid.delete();
-  }
-}
 /** Result of planning the outline bands of one face's exported groups (spec 0026). */
 export interface OutlinePlan {
   /** Every exported body in group order, each cluster band right after its first member. */
@@ -462,8 +430,11 @@ export interface OutlinePlan {
 const TOUCH_TOLERANCE = 1e-4;
 
 /** The group's section with its clearance applied — the edge a band is measured from. */
-function sectionWithClearance(m: ManifoldToplevel, art: ExportGroup): CrossSection {
-  const section = sectionOf(m, art);
+function sectionWithClearance(m: ManifoldToplevel, art: Artwork): CrossSection {
+  return applyClearance(sectionOf(m, art), art);
+}
+
+function applyClearance(section: CrossSection, art: Artwork): CrossSection {
   const delta = clearanceOf(art);
   if (delta === 0) return section;
   const offset = section.offset(delta, 'Round', 2.0, 16);
@@ -562,6 +533,8 @@ function outlineConflict(cluster: ExportGroup[]): string | null {
   if (byWidth) return `${first.name} has a ${outline.width} mm outline but ${byWidth.name} has ${byWidth.group.outline!.width} mm; both are one shape, so the outlines must match`;
   const byColor = rest.find((art) => art.group.outline!.color !== outline.color);
   if (byColor) return `${first.name} has outline colour ${outline.color} but ${byColor.name} has ${byColor.group.outline!.color}; both are one shape, so the outlines must match`;
+  const bySlot = rest.find((art) => art.group.outline!.slot !== outline.slot);
+  if (bySlot) return `${first.name} and ${bySlot.name} belong to one shape, so their outline print slots must match`;
   const byEdges = rest.find((art) => art.group.outline!.edges !== outline.edges);
   if (byEdges) return `${first.name} has ${outline.edges} edges but ${byEdges.name} has ${byEdges.group.outline!.edges}; both are one shape, so the outlines must match`;
   const byMaterial = rest.find((art) => (art.group.outline!.material ?? '') !== (outline.material ?? ''));
@@ -757,6 +730,19 @@ function rayTri(o: V3, d: V3, a: V3, b: V3, c: V3): number {
   const v = v3dot(d, q) * inv;
   if (v < 0 || u + v > 1) return -1;
   return v3dot(e2, q) * inv;
+}
+
+/** Measure the footprint after clearance. A collapsed offset has no wall
+ * samples; the clipper reports the clearance error at generate time. */
+export function wallFootprint(art: Artwork): Vec2[][] {
+  const delta = clearanceOf(art);
+  if (delta === 0) return art.prepared ?? art.contours;
+  const section = sectionOf(manifoldKernel(), art);
+  const offset = section.offset(delta, 'Round', 2.0, 16);
+  section.delete();
+  const contours = offset.toPolygons();
+  offset.delete();
+  return contours;
 }
 
 /** All ray-mesh intersection t values where t ≥ 0, sorted ascending. */

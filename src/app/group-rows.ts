@@ -7,11 +7,15 @@
  * rather than reaching into module state, so the wiring stays visible.
  */
 
-import type { Group, Outline, OutlineEdges, Placement, UnderLayer } from '../core/groups';
+import type { FilamentSlot, Group, Outline, OutlineEdges, Placement, UnderLayer } from '../core/groups';
 import {
   MAX_UNDERPRINT_LAYERS, createGroup, defaultOutline, defaultUnderLayer, directionOf, effectivePlacement, exportsGroup,
-  hasOutline, moveObjects, stackDepth,
+  dominantColor, hasOutline, moveObjects, stackDepth,
 } from '../core/groups';
+import { applyColor, colorWarnings } from '../core/group-colors';
+import type { ColorTarget } from '../core/group-colors';
+import { bindSwatch, colorChip } from './color-controls';
+import type { ColorControls } from './color-controls';
 import type { FaceWork } from '../core/workspace';
 import type { Artwork } from '../core/svg-artwork';
 import { countText, snapToLayers } from '../core/depth-form';
@@ -22,6 +26,9 @@ import { convertStep, formatField, formatSummary, toDisplay, toMillimetres, unit
 
 export interface GroupRowContext {
   face: FaceWork;
+  colors?: ColorControls;
+  clusters?: () => Group[][];
+  syncBulk?: () => void;
   /** Records the state before an edit; the key lets continuous edits coalesce. */
   checkpoint: (key?: string | null) => void;
   renderFaces: () => void;
@@ -74,6 +81,7 @@ export interface GroupRowContext {
   underprintPreset: () => UnderLayer[];
   /** Stores a stack as the device preset: one preferences write, no undo step. */
   saveUnderprintPreset: (layers: UnderLayer[]) => void;
+  slots: () => FilamentSlot[];
 }
 
 /** Two stacks are the same preset when every layer's stored fields match. */
@@ -86,7 +94,7 @@ export function sameStack(a: readonly UnderLayer[], b: readonly UnderLayer[]): b
 
 /** Layers copied out of a preset, so the group and the preset never share an object. */
 const copyLayers = (layers: readonly UnderLayer[]): UnderLayer[] =>
-  layers.map((layer) => (layer.material ? { ...layer } : { thickness: layer.thickness, color: layer.color }));
+  layers.map(({ thickness, color, material }) => material ? { thickness, color, material } : { thickness, color });
 
 const layerText = (depth: number, height: number): string =>
   `${countText(depth, height)} × ${toDisplay(height, getPreferences().units)}`;
@@ -325,9 +333,11 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     <legend><input class="name" type="text" aria-label="Group name"><span class="count">${index + 1} · ${group.objects.length} object${group.objects.length === 1 ? '' : 's'}</span>${context.summaryOnly ? `<button class="fold" type="button" title="Show this group's depth, clearance and move controls" aria-expanded="${expandedView}"></button>` : ''}</legend>
     ${activeTag}<p class="stateLine"${exportsGroup(group) ? ' hidden' : ''}><span class="stateBadge"></span></p><p class="transform">${transformSummary(group, face.shared)}</p>
     <div class="row">
-      <label title="Dominant fill colour">Colour <input class="color" type="color"></label>
+      <label title="Artwork fill, independent of the print slot">Colour <input class="color" type="color"></label>
+      <label>Print slot <select class="slotSelect"></select></label>
       <label class="toggle"><input class="visible" type="checkbox"> Visible</label>
     </div>
+    <div class="artworkColors" hidden></div>
     <div class="row depthRow">
       <div class="depthControl"></div>
       <label>Direction <select class="direction"><option value="outward">Outward (raised)</option><option value="inward">Inward (pocket)</option></select></label>
@@ -341,7 +351,8 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
       ${(group.underprint ?? []).map((_layer, index) => `
         <div class="layer" data-layer="${index}">
           <div class="layerDepth"></div>
-          <label title="The layer's own colour, exported as its own body">Colour <input class="layerColor" type="color"></label>
+          <label>Colour <input class="layerColor" type="color"></label>
+          <label>Base print slot <select class="layerSlot"></select></label>
           <label>Material <input class="layerMaterial" type="text" placeholder="White base"></label>
           <button class="layerRemove" type="button" title="Remove this layer">Remove</button>
         </div>`).join('')}
@@ -362,6 +373,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     </div>
     <div class="row outlineFields">
       <label>Outline material <input class="outlineMaterial" type="text" placeholder="optional"></label>
+      <label>Outline print slot <select class="outlineSlot"></select></label>
     </div>
     <div class="row">
       <select class="target" aria-label="Move objects to group"><option value="">Move objects to…</option>${face.groups
@@ -392,9 +404,62 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     context.renderGroups();
   });
 
+  const bindSlot = (select: HTMLSelectElement, paint: { slot?: number }) => {
+    const slots = context.slots();
+    for (const [i, slot] of slots.entries()) select.add(new Option(`${i + 1} · ${slot.name} · ${slot.color}`, String(i + 1)));
+    if (!paint.slot) return;
+    select.value = String(paint.slot);
+    select.style.borderLeft = `8px solid ${slots[paint.slot - 1].color}`;
+    select.onchange = () => {
+      checkpoint();
+      paint.slot = Number(select.value);
+      context.renderGroups();
+      queuePreview();
+    };
+  };
+  bindSlot(row.querySelector<HTMLSelectElement>('.slotSelect')!, group);
   const color = row.querySelector<HTMLInputElement>('.color')!;
   color.value = group.color;
-  color.oninput = () => { checkpoint(`color:${group.id}`); group.color = color.value; queuePreview(); };
+  const artwork = row.querySelector<HTMLElement>('.artworkColors')!;
+  const originals = new Set(group.objects.map((object) => object.color.toLowerCase()));
+  const syncArtwork = () => {
+    artwork.hidden = !originals.size || (originals.size === 1 && originals.has(group.color.toLowerCase()));
+  };
+  const editColor = (target: ColorTarget, key: string) => (hex: string, continuous: boolean) => {
+    const result = applyColor([group], target, hex, () => checkpoint(continuous ? key : null));
+    if (!result.changed) return;
+    if (target === 'fill') {
+      if (name.value !== group.name) {
+        name.value = group.name;
+        row.setAttribute('aria-label', `${group.name}, ${active ? 'active group' : selected ? 'also selected' : 'not selected'}`);
+        for (const option of row.parentElement!.querySelectorAll<HTMLOptionElement>('.target option')) {
+          if (option.value === group.id) option.textContent = group.name;
+        }
+        context.syncTransformInputs();
+      }
+      syncArtwork();
+    }
+    const message = target === 'outline' ? outlineStatus(shape, group) : `${group.name}: ${hex}.`;
+    const warnings = colorWarnings(new Set([group]), target === 'fill' ? context.clusters?.() ?? [] : []);
+    status([message, ...warnings].join(' '));
+    queuePreview();
+  };
+  const fill = editColor('fill', `color:${group.id}`);
+  const syncFill = bindSwatch(color, fill, context.colors);
+  const restore = (hex: string) => {
+    color.value = hex;
+    syncFill();
+    fill(hex, false);
+  };
+  artwork.textContent = `Artwork: ${originals.size} colour${originals.size === 1 ? '' : 's'}`;
+  for (const hex of originals) artwork.append(colorChip(hex, 'Artwork colour', restore));
+  const useArtwork = document.createElement('button');
+  useArtwork.type = 'button';
+  useArtwork.className = 'useArtwork';
+  useArtwork.textContent = 'Use artwork colour';
+  useArtwork.onclick = () => restore(dominantColor(group.objects));
+  artwork.append(useArtwork);
+  syncArtwork();
 
   // The "No body" / "Hidden" line is derived from the same rule that decides
   // export, so the card says why the group is faint the moment that changes rather
@@ -511,7 +576,8 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     // white, two 0.2 mm passes.
     const next = underprintPreset[group.underprint.length];
     group.underprint.push(next ? copyLayers([next])[0] : defaultUnderLayer());
-    status(context.withWarnings(`${group.name}: ${group.underprint.length} underprint layer${group.underprint.length === 1 ? '' : 's'}, total ${mm(stackDepth(group))}.`));
+    const added = `${group.name}: ${group.underprint.length} underprint layer${group.underprint.length === 1 ? '' : 's'}, total ${mm(stackDepth(group))}.`;
+    status(context.withWarnings([added, ...colorWarnings(new Set([group]), [])].join(' ')));
     context.renderGroups();
     context.refreshWallWarnings();
     queuePreview();
@@ -525,7 +591,8 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     if (!underprintPreset.length) return;
     checkpoint();
     group.underprint = copyLayers(underprintPreset);
-    status(context.withWarnings(`${group.name}: default underprint applied, ${group.underprint.length} layer${group.underprint.length === 1 ? '' : 's'}, total ${mm(stackDepth(group))}.`));
+    const applied = `${group.name}: default underprint applied, ${group.underprint.length} layer${group.underprint.length === 1 ? '' : 's'}, total ${mm(stackDepth(group))}.`;
+    status(context.withWarnings([applied, ...colorWarnings(new Set([group]), [])].join(' ')));
     context.renderGroups();
     context.refreshWallWarnings();
     queuePreview();
@@ -573,11 +640,8 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
 
     const color = element.querySelector<HTMLInputElement>('.layerColor')!;
     color.value = layer.color;
-    color.oninput = () => {
-      checkpoint(`layerColor:${group.id}:${index}`);
-      layer.color = color.value;
-      queuePreview();
-    };
+    bindSlot(element.querySelector<HTMLSelectElement>('.layerSlot')!, layer);
+    bindSwatch(color, editColor(index === 0 ? 'base1' : 'base2', `layerColor:${group.id}:${index}`), context.colors);
 
     const material = element.querySelector<HTMLInputElement>('.layerMaterial')!;
     material.value = layer.material ?? '';
@@ -605,6 +669,8 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   const outlineEdges = row.querySelector<HTMLSelectElement>('.outlineEdges')!;
   const outlineColor = row.querySelector<HTMLInputElement>('.outlineColor')!;
   const outlineMaterial = row.querySelector<HTMLInputElement>('.outlineMaterial')!;
+  const outlineSlot = row.querySelector<HTMLSelectElement>('.outlineSlot')!;
+  const syncOutlineName = bindSwatch(outlineColor, editColor('outline', `outlineColor:${group.id}`), context.colors);
   const syncOutline = () => {
     const outline = group.outline;
     row.classList.toggle('outlineOff', !hasOutline(outline));
@@ -613,18 +679,16 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     outlineWidth.value = units === 'metric' ? String(width) : formatField(width, units);
     outlineEdges.value = outline?.edges ?? 'outer';
     outlineColor.value = outline?.color ?? defaultOutline().color;
+    syncOutlineName();
     outlineMaterial.value = outline?.material ?? '';
+    outlineSlot.replaceChildren();
+    if (outline) bindSlot(outlineSlot, outline);
   };
   syncOutline();
   const summaryLine = () => {
     const summary = row.querySelector<HTMLElement>('.transform');
     if (summary) summary.textContent = transformSummary(group, context.face.shared);
   };
-  // An outline in the group's own colour is legal but invisible: say so, never
-  // refuse it (a maker may want it as an extra shell in one colour).
-  const sameColourWarning = (): string => hasOutline(group.outline) && group.outline.color.toLowerCase() === group.color.toLowerCase()
-    ? ' The outline is the group\'s own colour, so it will not show.'
-    : '';
   // Every outline field writes the whole `Outline`, never a partial one: a width
   // with no colour would be a band in whatever the swatch happened to show.
   // A mid-edit state — an outline on one group of a cluster only — is legal, and
@@ -641,10 +705,12 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     }
     checkpoint(`outline:${group.id}`);
     group.outline = next;
-    syncOutline();
+    if (next && !next.slot && context.slots().length) context.renderGroups();
+    else syncOutline();
+    context.syncBulk?.();
     summaryLine();
     queuePreview();
-    status(outlineStatus(shape, group) + sameColourWarning());
+    status([outlineStatus(shape, group), ...colorWarnings(new Set([group]), [])].join(' '));
   };
   outlineOn.onchange = () => {
     setOutline(outlineOn.checked
@@ -668,20 +734,12 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   outlineEdges.onchange = () => {
     setOutline({ ...(group.outline ?? defaultOutline()), edges: outlineEdges.value as OutlineEdges });
   };
-  // A swatch fires `input` while dragging and `change` on commit; both write, and
-  // the keyed checkpoint makes them one undo step.
-  outlineColor.oninput = outlineColor.onchange = () => {
-    if (!hasOutline(group.outline)) return;
-    checkpoint(`outlineColor:${group.id}`);
-    group.outline = { ...group.outline, color: outlineColor.value };
-    queuePreview();
-    status(outlineStatus(shape, group) + sameColourWarning());
-  };
   outlineMaterial.onchange = () => {
     if (!hasOutline(group.outline)) return;
     checkpoint();
     const material = outlineMaterial.value.trim();
     group.outline = { ...group.outline, material: material || undefined };
+    syncOutline();
     queuePreview();
   };
 
@@ -692,7 +750,9 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
       checkpoint();
       const next = isNew ? [...face.groups, destination] : face.groups;
       face.groups = moveObjects(next, destination, group.objects);
+      face.selectedGroupIds = [destination.id];
       context.renderGroups();
+      context.syncTransformInputs();
       queuePreview();
     };
     if (target.value !== '__new') {
@@ -711,7 +771,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     dialog.addEventListener('close', () => {
       if (dialog.returnValue === 'create') {
         const name = dialog.querySelector<HTMLInputElement>('input')!.value.trim() || 'Group';
-        move(createGroup(name, group.objects, group.color), true);
+        move({ ...createGroup(name, group.objects, dominantColor(group.objects)), slot: group.slot }, true);
       } else {
         target.value = '';
         target.focus();
@@ -743,7 +803,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   };
 
   row.onclick = (event) => {
-    if ((event.target as HTMLElement).closest('input,select,button')) return;
+    if ((event.target as HTMLElement).closest('input,select,button,label')) return;
     select(event.shiftKey || event.metaKey || event.ctrlKey);
   };
 

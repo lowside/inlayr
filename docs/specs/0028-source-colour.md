@@ -7,7 +7,12 @@ black opens in the slicer as grey, and the maker re-assigns it by hand on every
 export. The owner wants a colour picker for it, with today's grey staying the
 default.
 
-## Current state
+**Version 10 contract:** this device setting seeds new projects and older-file
+migration only. The project source slot controls model preview and all source
+objects in both export modes. This supersedes the pre-slot export and preview
+rules below. See [0009](0009-material-mapping.md) for slicer observations.
+
+## Pre-slot baseline
 
 Verified on `staging`:
 
@@ -107,17 +112,17 @@ the one colour.
   the right answer to find. That is all a standard file can do (spec 0009, "What
   cannot be carried honestly").
 
-## Interaction with spec 0009 (material mapping, proposed)
+## Interaction with spec 0009 (implemented)
 
 Spec 0009 replaces each body's hex with a filament slot whose colour is the
 printed colour, and gives the source `sourceSlot`, default slot 1, "coloured
 with today's source grey `#aab5c4`". With this spec in place:
 
 - **Before 0009 lands**, `sourceColor` is the source body's colour, full stop.
-- **When 0009 lands**, `sourceColor` becomes the colour slot 1 is created with
+- **With 0009**, `sourceColor` becomes the colour slot 1 is created with
   by the default assignment (new projects and the migration of older ones), in
   place of the literal grey. From then on the project's slot table is the truth:
-  editing slot 1 recolours the source, and the device preference no longer
+  editing the selected source slot recolours the source; the preference no longer
   reaches an export whose project already has slots. So the preference is a
   *seed* under 0009, exactly as `outlinePreset` is a template under 0026.
 - **0009 AC3** ("adopting slots does not change a file the owner never

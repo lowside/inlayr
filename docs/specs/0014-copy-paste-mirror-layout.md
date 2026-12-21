@@ -93,7 +93,10 @@ Applying My = (u,v) → (u, −v) gives `(y', rotation', scaleX', scaleY') = (�
 `placeContour` to flip the artwork on that axis before rotating. The placement
 numeric inputs' `positive: true` guard only prevents *typing* a negative value;
 it does not reject programmatic writes. The display shows the raw signed value,
-which makes it visible that the face is mirrored.
+which makes it visible that the face is mirrored. Entering a positive percentage
+changes the magnitude, as do corner, edge and wheel resizes. Each axis keeps its
+sign down to the minimum magnitude of 0.1%, including a text group's compensating
+scale when its face is mirrored.
 
 **Two-layer mirror accuracy.** The copy/paste operation preserves the
 source's two-layer structure (shared + per-group placement). Mirroring the

@@ -11,9 +11,11 @@ Questions that block or shape a spec. Answered ones move into
 3. ~~**Multi-face: paired scales.**~~ **Answered:** one project holds several
    faces, each with its own artwork; they are independent face entries, not a
    shared-artwork pair. See spec [0004](specs/0004-multi-face.md) and ADR-0012.
-4. ~~**Colour to filament.**~~ **Answered for now:** shipped behaviour stays one
-   hex colour per group; the filament-slot mapping is designed but not built.
-   See spec [0009](specs/0009-material-mapping.md) and ADR-0018 (both proposed).
+4. **Colour to filament.** Standard materials and legend implemented. The owner
+   saw the mapping dialog for `01-objects.3mf` in Bambu Studio v2.9.2.65;
+   `03-extruders.3mf` showed three black objects. The cause is unknown.
+   **Open:** automatic matching without edits and private extruder behaviour
+   remain unconfirmed. See [0009](specs/0009-material-mapping.md) and ADR-0018.
 5. ~~**Where do projects live?**~~ **Answered:** one `.inlayr` file with the model
    base64-embedded and SHA-256-checked, no path reference — a project keeps
    working after the model file moves or is deleted. See spec
@@ -38,9 +40,8 @@ Questions that block or shape a spec. Answered ones move into
    The height is a user setting defaulting to 0.2 mm, and inlayr never reads
    BambuStudio's `Metadata/model_settings.config`. See ADR-0028.
 12. ~~**Should the model colour also be settable per project?**~~ **Answered:**
-   device only. No `project.sourceColor`, no version hop; a shared `.inlayr`
-   exports in the reader's model colour. Spec 0009's slot table stays the
-   project-level answer when it lands, and it seeds slot 1 from this preference.
+   device preference only, not `project.sourceColor`. It seeds slot 1 for new
+   models and migration. Version 10 projects use their own source slot.
    See ADR-0029 and spec [0028](specs/0028-source-colour.md).
 13. ~~**Should the 3D preview draw the model in its export colour?**~~ **Answered:**
    yes, it follows the export colour — one colour for preview, result view and
@@ -95,28 +96,23 @@ Questions that block or shape a spec. Answered ones move into
    copy the artwork and layout; source and destination remain independently
    editable. See ADR-0040 and spec
    [0033](specs/0033-apply-artwork-to-face.md).
-23. **Is owning-body scoping the default for every face, with a per-face
-   opt-out?** Unresolved. Recommended: yes, because spanning a gap is currently a
-   legitimate (if accidental) output and the escape hatch keeps it available.
-   The answer also sets the migration default for old projects. See spec
+23. ~~**Is owning-body scoping the default for every face, with a per-face
+   opt-out?**~~ **Answered:** yes for new faces. Older projects keep whole-source
+   clipping on their existing faces to preserve their print. See ADR-0039 and spec
    [0032](specs/0032-object-scoped-inlay.md).
-24. **Should multi-SVG ship as C1 (one file per face) only for now?**
-   Unresolved. Recommended: C1 first — no format change, and it unblocks the
-   stated "assign each SVG to a face" flow; C2 (several artworks on one face,
-   version hop) only if the owner really needs it. See spec
-   [0034](specs/0034-multi-svg-workflow.md).
-25. **Should the pocketed export write one 3MF object per source body, instead
-   of the single `Source` object containing every shell?** Unresolved.
-   Recommended: yes, once object-scoped inlay lands; otherwise a knife pair
-   arrives in the slicer as one object. This is a visible change to the current
-   export contract (ADR-0003). See spec
+24. ~~**Should multi-SVG ship as C1 (one file per face) only for now?**~~
+   **Answered:** support multiple SVGs on the same face as well. C1 needs no
+   format change; C2 uses version 9 after version 8's scope migration. See
+   spec [0034](specs/0034-multi-svg-workflow.md).
+25. ~~**Should the pocketed export write one 3MF object per source body, instead
+   of the single `Source` object containing every shell?**~~ **Answered:** yes.
+   Raw export keeps one untouched `Source`. See ADR-0003, ADR-0039 and spec
    [0032](specs/0032-object-scoped-inlay.md).
-26. **Which mirror axis does apply-artwork offer, and is it chosen per pair?**
-   Unresolved. Recommended: expose both X and Y, chosen explicitly; no
-   auto-detection of which axis a face pair is symmetric about. See spec
+26. ~~**Which mirror axis does apply-artwork offer, and is it chosen per pair?**~~
+   **Answered:** explicitly choose plain copy, Mirror X or Mirror Y on each
+   application. No auto-detection. See ADR-0040 and spec
    [0033](specs/0033-apply-artwork-to-face.md).
 27. **Does the pocket piece-count warning change to per-body wording?**
-   Unresolved. Recommended: yes, and independently of any of these specs — a
-   multi-body source with one pocket already misreports "split into N pieces"
-   today. See spec [0032](specs/0032-object-scoped-inlay.md) and the export
-   summary, `src/app/export.ts`.
+   Wording unresolved. Spec [0032](specs/0032-object-scoped-inlay.md) AC6 counts
+   pieces per original body and reports only actual splits, so a multi-body
+   source with one pocket no longer triggers a false split warning.

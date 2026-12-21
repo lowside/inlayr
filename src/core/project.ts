@@ -13,11 +13,15 @@
  */
 
 import { directionOf } from './groups.js';
-import type { Group, Outline, OutlineEdges, Placement, UnderLayer } from './groups.js';
+import { assignSlots, sourcePalette, validateSlots, visitPaints } from './filaments.js';
+import type { FilamentSlot, Group, Outline, OutlineEdges, Placement, UnderLayer } from './groups.js';
 import type { StrokeMode } from './svg-artwork.js';
 import type { TextParams } from './text.js';
 
 /**
+ * 10: project filament slots and one-based print assignments (spec 0009).
+ * 9: ordered artworks, each with its own stroke mode (spec 0034 C2).
+ * 8: each face chooses owning-body or whole-source clipping (spec 0032).
  * 7: groups carry `underprint` base layers (spec 0025) and an optional cluster
  *    outline band (spec 0026).
  * 6: placement scale is per axis (`scaleX`/`scaleY`), so artwork can stretch.
@@ -26,7 +30,9 @@ import type { TextParams } from './text.js';
  * 3: faces carry typed texts and the project embeds loaded fonts.
  * 2: several faces, each with its own artwork. Older versions migrate on open.
  */
-export const PROJECT_VERSION = 7;
+export const PROJECT_VERSION = 10;
+
+export type ClipScope = 'owning-body' | 'whole-source';
 
 export interface ProjectModel {
   name: string;
@@ -36,10 +42,18 @@ export interface ProjectModel {
   sha256: string;
 }
 
-export interface ProjectArtwork {
+/** Pre-v9 single artwork; kept for migration only. */
+interface ProjectArtwork {
+  name: string;
+  text: string;
+}
+
+/** One artwork entry in the ordered per-face list (v9+, spec 0034 C2). */
+export interface ProjectArtworkEntry {
   name: string;
   /** The SVG source text, unchanged. */
   text: string;
+  strokeMode: StrokeMode;
 }
 
 /** A typed text: the parameters it renders from, never its outlines. */
@@ -81,6 +95,8 @@ export interface ProjectGroup {
    * cluster itself is never stored: it is derived from the sections on every generate.
    */
   outline?: Outline | null;
+  /** Absent until default assignment during serialization or v9 migration. */
+  slot?: number;
 }
 
 export interface ProjectFace {
@@ -92,9 +108,12 @@ export interface ProjectFace {
    * every triangle would only bloat the file.
    */
   triangle: number;
-  /** Each face embeds its own SVG, since faces may use different files; null before any is loaded. */
-  artwork: ProjectArtwork | null;
-  strokeMode: StrokeMode;
+  scope: ClipScope;
+  /**
+   * Ordered artwork list (v9+). Objects concatenate in artwork order, then text
+   * glyphs; `groups[].objectIndexes` are indices into that concatenated list.
+   */
+  artworks: ProjectArtworkEntry[];
   shared: Placement;
   groups: ProjectGroup[];
   /** Texts in the order they were added; their glyphs follow the SVG's objects. */
@@ -108,6 +127,8 @@ export interface Project {
   activeFaceId: string | null;
   /** Loaded fonts some text uses; the bundled font is never embedded. */
   fonts: ProjectFont[];
+  slots: FilamentSlot[];
+  sourceSlot: number;
 }
 
 /** The per-face state the app holds; `FaceWork` satisfies it. */
@@ -115,9 +136,9 @@ export interface SerializeFace {
   id: string;
   label: string;
   triangles: number[];
-  svgName: string;
-  svgText: string | null;
-  strokeMode: StrokeMode;
+  scope: ClipScope;
+  /** Ordered artwork entries; each carries its SVG text and stroke mode. */
+  artworks: ProjectArtworkEntry[];
   shared: Placement;
   objects: Group['objects'];
   groups: Group[];
@@ -130,6 +151,10 @@ export interface SerializeInput {
   activeFaceId: string | null;
   /** Loaded font files available to embed; only those a text uses are written. */
   fonts?: { id: string; name: string; bytes: Uint8Array }[];
+  /** Filament slot table (spec 0009). */
+  slots?: FilamentSlot[];
+  /** 1-based slot for the source body (spec 0009). */
+  sourceSlot?: number;
 }
 
 /**
@@ -151,8 +176,8 @@ export async function serialize(input: SerializeInput): Promise<string> {
       id: face.id,
       label: face.label,
       triangle: face.triangles[0],
-      artwork: face.svgText === null ? null : { name: face.svgName, text: face.svgText },
-      strokeMode: face.strokeMode,
+      scope: face.scope,
+      artworks: face.artworks.map(({ name, text, strokeMode }) => ({ name, text, strokeMode })),
       shared: roundPlacement(face.shared),
       groups: face.groups.map((group) => ({
         id: group.id,
@@ -169,6 +194,7 @@ export async function serialize(input: SerializeInput): Promise<string> {
         clearance: round(group.clearance),
         underprint: (group.underprint ?? []).map(roundLayer),
         outline: writeOutline(group.outline),
+        slot: group.slot,
       })),
       texts: face.texts.map(({ params }) => ({
         text: params.text,
@@ -180,7 +206,11 @@ export async function serialize(input: SerializeInput): Promise<string> {
     })),
     activeFaceId: input.activeFaceId,
     fonts: (input.fonts ?? []).filter((font) => used.has(font.id)).map((font) => ({ id: font.id, name: font.name, data: base64(font.bytes) })),
+    slots: input.slots?.length ? input.slots.map(({ color, name }) => ({ color, name })) : sourcePalette().slots,
+    sourceSlot: input.sourceSlot ?? 1,
   };
+  assignSlots(project);
+  validateSlots(project);
   return `${JSON.stringify(project, null, 2)}\n`;
 }
 
@@ -190,6 +220,10 @@ export interface ParsedProject {
   /** Embedded font files, decoded, for the caller to parse before restoring texts. */
   fonts: { id: string; name: string; bytes: Uint8Array }[];
 }
+
+type ProjectV9 = Omit<Project, 'slots' | 'sourceSlot'>;
+type FaceV8 = Omit<ProjectFace, 'artworks'> & { artwork: ProjectArtwork | null; strokeMode: StrokeMode };
+type ProjectV8 = Omit<ProjectV9, 'faces'> & { faces: FaceV8[] };
 
 /** Version 1 layout: one artwork and its groups, on at most one face. */
 interface ProjectV1 {
@@ -210,17 +244,18 @@ interface ProjectV1 {
  * picked has nowhere to put its artwork; refusing it says so instead of
  * silently opening an empty project.
  */
-function migrateV1(project: ProjectV1): Project {
+function migrateV1(project: ProjectV1): ProjectV8 {
   if (project.face === null) {
     throw new Error('This version 1 project was saved before a face was selected; open its model and SVG directly');
   }
   return {
-    version: PROJECT_VERSION,
+    version: 2,
     model: project.model,
     faces: [{
       id: 'face-1',
       label: 'Face 1',
       triangle: project.face,
+      scope: 'whole-source',
       artwork: project.artwork,
       strokeMode: project.strokeMode,
       shared: project.shared,
@@ -233,14 +268,15 @@ function migrateV1(project: ProjectV1): Project {
 }
 
 /** Version 2 had no texts and no fonts. */
-function migrateV2(project: Project): Project {
-  return { ...project, faces: project.faces.map((face) => ({ ...face, texts: face.texts ?? [] })), fonts: project.fonts ?? [] };
+function migrateV2(project: ProjectV8): ProjectV8 {
+  return { ...project, version: 3, faces: project.faces.map((face) => ({ ...face, texts: face.texts ?? [] })), fonts: project.fonts ?? [] };
 }
 
 /** Version 3 had no per-group clearance. */
-function migrateV3(project: Project): Project {
+function migrateV3(project: ProjectV8): ProjectV8 {
   return {
     ...project,
+    version: 4,
     faces: project.faces.map((face) => ({
       ...face,
       groups: face.groups.map((group) => ({ ...group, clearance: group.clearance ?? 0 })),
@@ -253,10 +289,10 @@ function migrateV3(project: Project): Project {
  * carries the direction, so an old inward group has to become a negative depth or
  * it would silently flip to an outward block on open.
  */
-function migrateV4(project: Project): Project {
+function migrateV4(project: ProjectV8): ProjectV8 {
   return {
     ...project,
-    version: PROJECT_VERSION,
+    version: 5,
     faces: project.faces.map((face) => ({
       ...face,
       groups: face.groups.map((group) => ({
@@ -273,10 +309,10 @@ function migrateV4(project: Project): Project {
  * geometry of such a group is byte-identical to what version 6 built for it
  * (specs 0025, 0026).
  */
-function migrateV6(project: Project): Project {
+function migrateV6(project: ProjectV8): ProjectV8 {
   return {
     ...project,
-    version: PROJECT_VERSION,
+    version: 7,
     faces: project.faces.map((face) => ({
       ...face,
       groups: face.groups.map((group) => ({ ...group, underprint: group.underprint ?? [], outline: group.outline ?? null })),
@@ -284,13 +320,39 @@ function migrateV6(project: Project): Project {
   };
 }
 
+/** Preserve existing prints: only newly picked faces default to owning-body. */
+function migrateV7(project: ProjectV8): ProjectV8 {
+  return {
+    ...project,
+    version: 8,
+    faces: project.faces.map((face) => ({ ...face, scope: 'whole-source' })),
+  };
+}
+
+function migrateV8(project: ProjectV8): ProjectV9 {
+  return {
+    ...project,
+    version: 9,
+    faces: project.faces.map(({ artwork, strokeMode, ...face }) => ({
+      ...face, artworks: artwork ? [{ ...artwork, strokeMode }] : [],
+    })),
+  };
+}
+
+function migrateV9(project: ProjectV9, sourceColor?: string): Project {
+  const mapped = { ...project, version: 10, ...sourcePalette(sourceColor) };
+  visitPaints(mapped.faces, (paint) => { delete paint.slot; });
+  assignSlots(mapped);
+  return mapped;
+}
+
 /** Version 5 placements carried one `scale`. Version 6 scales each axis on its
  * own, so an old placement becomes `scaleX = scaleY = scale`.
  */
-function migrateV5(project: ProjectV5): Project {
+function migrateV5(project: ProjectV5): ProjectV8 {
   return {
     ...project,
-    version: PROJECT_VERSION,
+    version: 6,
     faces: project.faces.map((face) => ({
       ...face,
       shared: splitScale(face.shared),
@@ -313,7 +375,7 @@ interface ProjectGroupV5 extends Omit<ProjectGroup, 'placement'> {
 interface ProjectV5 {
   version: number;
   model: ProjectModel;
-  faces: (Omit<ProjectFace, 'shared' | 'groups'> & { shared: PlacementV5; groups: ProjectGroupV5[] })[];
+  faces: (Omit<FaceV8, 'shared' | 'groups'> & { shared: PlacementV5; groups: ProjectGroupV5[] })[];
   activeFaceId: string | null;
   fonts: ProjectFont[];
 }
@@ -329,7 +391,7 @@ function splitScale(placement: PlacementV5): Placement {
  * Refuses a newer version outright rather than loading part of it, and rejects a
  * model whose bytes do not match the recorded hash.
  */
-export async function parse(text: string): Promise<ParsedProject> {
+export async function parse(text: string, sourceColor?: string): Promise<ParsedProject> {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -352,13 +414,22 @@ export async function parse(text: string): Promise<ParsedProject> {
   if (await sha256(modelBytes) !== stored.model.sha256) {
     throw new Error('Project model data does not match its recorded hash');
   }
-  const migrated = stored.version === 1 ? migrateV1(stored as ProjectV1) : migrateV2(stored as Project);
-  const cleared = stored.version < 4 ? migrateV3(migrated) : migrated;
-  const signed = stored.version < 5 ? migrateV4(cleared) : cleared;
-  // Every branch above may still hold a v5 placement, and the cast is safe because
-  // a v6 file is the only one that reaches here unmigrated, and it has no `scale`.
-  const split = stored.version < 6 ? migrateV5(signed as unknown as ProjectV5) : signed;
-  const project = stored.version < 7 ? migrateV6(split) : split;
+  let data = raw;
+  if (stored.version === 1) data = migrateV1(data as ProjectV1);
+  if (stored.version < 3) data = migrateV2(data as ProjectV8);
+  if (stored.version < 4) data = migrateV3(data as ProjectV8);
+  if (stored.version < 5) data = migrateV4(data as ProjectV8);
+  if (stored.version < 6) data = migrateV5(data as ProjectV5);
+  if (stored.version < 7) data = migrateV6(data as ProjectV8);
+  if (stored.version < 8) data = migrateV7(data as ProjectV8);
+  if (stored.version < 9) data = migrateV8(data as ProjectV8);
+  const project = stored.version < 10 ? migrateV9(data as ProjectV9, sourceColor) : data as Project;
+  validateSlots(project);
+  for (const face of project.faces) {
+    if (face.scope !== 'owning-body' && face.scope !== 'whole-source') {
+      throw new Error(`${face.label}: invalid clipping scope`);
+    }
+  }
   const fonts = project.fonts.map((font) => ({ id: font.id, name: font.name, bytes: decodeBase64(font.data) }));
   return { project, modelBytes, fonts };
 }
@@ -374,6 +445,7 @@ function round(value: number): number {
 function roundLayer(layer: UnderLayer): UnderLayer {
   const stored: UnderLayer = { thickness: round(layer.thickness), color: layer.color };
   if (layer.material) stored.material = layer.material;
+  if (layer.slot !== undefined) stored.slot = layer.slot;
   return stored;
 }
 
@@ -394,6 +466,7 @@ function writeOutline(outline: Outline | null): Outline | null {
     edges: EDGES.includes(outline.edges) ? outline.edges : 'outer',
   };
   if (outline.material) stored.material = outline.material;
+  if (outline.slot !== undefined) stored.slot = outline.slot;
   return stored;
 }
 

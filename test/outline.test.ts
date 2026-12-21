@@ -22,6 +22,7 @@ import { describe, it, expect } from 'vitest';
 import createManifold from 'manifold-3d';
 import { clipArtwork, cutPockets, edgeCounts, outlineClusters, outlineErases, planOutlines } from '../src/core/geometry';
 import { createGroup, defaultPlacement, flattenGroups } from '../src/core/groups';
+import { applyColor, extendOutlines } from '../src/core/group-colors';
 import { write3mf } from '../src/core/threemf';
 import { generateBodies } from '../src/core/workspace';
 import type { FaceWork } from '../src/core/workspace';
@@ -72,6 +73,31 @@ async function generate(groups: Group[]): Promise<{ names: string[]; volumes: (n
   }
   return { names, volumes, notes: plan.notes };
 }
+
+describe('0029 — partial outline colour selections', () => {
+  it('offers the whole transitive shape, leaves distant groups alone and never adds an outline', async () => {
+    const a = makeGroup('A', [rect(-8, -2, -4, 2)], outline('outer'));
+    const b = makeGroup('B', [rect(-4, -2, 0, 2)], outline('outer'));
+    const c = makeGroup('C', [rect(0, -2, 4, 2)], outline('outer'));
+    const d = makeGroup('D', [rect(6, -2, 8, 2)], null);
+    const groups = [a, b, c, d];
+    const clusters = outlineClusters(flatOf(groups)).map((cluster) => cluster.map((art) => art.group));
+    const declined = extendOutlines([a], clusters, () => false);
+    applyColor(declined, 'outline', '#000080', () => {});
+    expect((await generate(groups)).notes[0]).toContain('A has outline colour #000080 but B has #ffffff');
+    const accepted = extendOutlines([a, d], clusters, (selected, others) => {
+      expect(selected).toEqual([a]);
+      expect(others).toEqual([b, c]);
+      return true;
+    });
+    expect(applyColor(accepted, 'outline', '#000080', () => {}).skipped).toEqual([d]);
+    expect(d.outline).toBeNull();
+    const built = await generate(groups);
+    expect(built.notes).toEqual([]);
+    expect(built.names).toEqual(['A', 'A outline', 'B', 'C', 'D']);
+    expect(built.volumes[1]).toBeGreaterThan(0);
+  });
+});
 
 // ─── AC1 — the default is invisible ───────────────────────────────────────────
 
@@ -254,7 +280,7 @@ describe('AC9 — the pocket cuts the band out with the body', () => {
       expect(mesh).not.toBeNull();
       bodies.push({ art, mesh: mesh! });
     }
-    const pocketed = await cutPockets(box, bodies);
+    const [pocketed] = await cutPockets(box, bodies);
     const removed = signedVolume(box) - signedVolume(pocketed.mesh);
     const inserted = bodies.reduce((total, body) => total + Math.abs(signedVolume(body.mesh)), 0);
     expect(removed / inserted).toBeGreaterThan(0.99);
@@ -499,8 +525,8 @@ describe('AC16 — cluster disagreement', () => {
 describe('AC1 — the 3MF is byte-identical with no outline', () => {
   /** One face holding the given groups, as generate sees it. */
   const faceWith = (groups: Group[]): FaceWork => ({
-    id: 'face-1', label: 'Face 1', triangles: [], frame, contours: face, objects: [], groups,
-    shared: defaultPlacement(), svgText: null, svgName: '', strokeMode: 'fill', texts: [],
+    id: 'face-1', label: 'Face 1', scope: 'whole-source', triangles: [], frame, contours: face, objects: [], groups,
+    shared: defaultPlacement(), artworks: [], texts: [],
   } as unknown as FaceWork);
 
   it('null, width 0 and a never-set field write the same bytes, and an outline adds one body', async () => {

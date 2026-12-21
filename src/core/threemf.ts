@@ -6,7 +6,7 @@
  * basematerials / colorgroup so a round-trip keeps per-body colour.
  *
  * Writing: one <object> per body, all materials in a single basematerials
- * group, so slicers show each body with its SVG fill colour.
+ * group, keyed by colour or, for explicit filament assignments, by slot.
  */
 
 import { unzipSync, zipSync, strToU8, strFromU8 } from 'fflate';
@@ -14,6 +14,7 @@ import type { MeshData } from './mesh.js';
 import { emptyMesh } from './mesh.js';
 import { parseXml, localName, child, children, findByLocalName, escapeXml } from './xml.js';
 import type { XNode } from './xml.js';
+import { colorsNear, normalizeColor } from './color.js';
 
 export interface ImportedBody {
   name: string;
@@ -21,21 +22,6 @@ export interface ImportedBody {
   mesh: MeshData;
 }
 
-/** `#RRGGBBAA` / `#RRGGBB` / `#RGB` -> `#rrggbb`. Falls back to white. */
-export function normalizeColor(input: string | undefined, fallback = '#ffffff'): string {
-  if (!input) return fallback;
-  const hex = input.trim().replace(/^#/, '');
-  if (hex.length === 6 || hex.length === 8) {
-    if (!/^[0-9a-fA-F]+$/.test(hex.slice(0, 6))) return fallback;
-    return `#${hex.slice(0, 6).toLowerCase()}`;
-  }
-  if (hex.length === 3) {
-    return `#${hex[0]}${hex[0]}${hex[1]}${hex[1]}${hex[2]}${hex[2]}`.toLowerCase();
-  }
-  // Some files write 3MF's bare 8-digit form without the leading hash.
-  if (hex.length === 9 && /^#/.test(input.trim())) return normalizeColor(input.trim().slice(1, 7));
-  return fallback;
-}
 
 interface MaterialTable {
   /** resource id -> array of display colours indexed by pindex */
@@ -264,27 +250,90 @@ export function write3mf(bodies: ExportBody[], title = 'svg-to-3mf'): Uint8Array
 
   // Deduplicate colours into a basematerials group; each object points at its index.
   const colorIndex = new Map<string, number>();
-  const palette: string[] = [];
-  for (const b of solid) {
-    const color = normalizeColor(b.color);
-    if (!colorIndex.has(color)) {
-      colorIndex.set(color, palette.length);
-      palette.push(color);
+  const palette: Material[] = [];
+  const objects = solid.map((body) => {
+    const color = normalizeColor(body.color);
+    let pindex = colorIndex.get(color);
+    if (pindex === undefined) {
+      pindex = palette.length;
+      colorIndex.set(color, pindex);
+      palette.push({ name: `color_${pindex}`, color });
+    }
+    return { body, pindex };
+  });
+  return serialize3mf(objects, palette, title);
+}
+
+interface Material { name: string; color: string }
+export interface AssignedBody extends ExportBody { slot: number; source?: boolean }
+type Probe = 'triangles' | 'extruders';
+
+/** The source objects precede all inserts. Slot numbers are one-based;
+ * only the used slots receive dense, zero-based 3MF property indices. */
+export function writeFilament3mf(
+  bodies: readonly AssignedBody[],
+  slots: readonly Material[],
+  probe?: Probe,
+) {
+  const grouped = new Map<number, AssignedBody[]>();
+  for (const body of bodies) {
+    if (!body.mesh.triVerts.length) continue;
+    if (!slots[body.slot - 1]) throw new Error(`Unknown filament ${body.slot} for ${body.name}`);
+    const group = grouped.get(body.slot);
+    if (group) group.push(body);
+    else grouped.set(body.slot, [body]);
+  }
+
+  const palette: Material[] = [];
+  const objects: { body: AssignedBody; pindex: number }[] = [];
+  let sourceCount = 0;
+  const sentences: string[] = [];
+  const warnings: string[] = [];
+  const used = [...grouped.keys()].sort((a, b) => a - b);
+  for (const [pindex, slot] of used.entries()) {
+    const { name, color } = slots[slot - 1];
+    const group = grouped.get(slot)!;
+    palette.push({ name: `Filament ${slot} · ${name}`, color: normalizeColor(color) });
+    sentences.push(`Filament ${slot} (${name}): ${group.map((body) => body.name).join(', ')}.`);
+    for (const body of group) {
+      if (body.source ?? body === bodies[0]) objects.splice(sourceCount++, 0, { body, pindex });
+      else objects.push({ body, pindex });
+    }
+    for (let i = 0; i < pindex; i++) {
+      if (colorsNear(palette[i].color, color)) {
+        warnings.push(`Filament ${used[i]} and Filament ${slot} are close in colour. A slicer may map both to one filament.`);
+      }
     }
   }
+  const legend = sentences.join(' ');
+  // Only the Node probe and tests may request experimental files. Vite strips
+  // these branches, including the private archive part, from the browser build.
+  const extruders = import.meta.env.SSR && probe === 'extruders' ? objects.map(({ body }) => body.slot) : undefined;
+  const bytes = serialize3mf(objects, palette, 'svg-to-3mf', legend, import.meta.env.SSR && probe === 'triangles', extruders);
+  return { bytes, legend, warnings };
+}
+
+function serialize3mf(
+  objects: { body: ExportBody; pindex: number }[],
+  palette: Material[],
+  title: string,
+  legend = '',
+  triangles = false,
+  extruders?: number[],
+): Uint8Array {
 
   const resources: string[] = [];
   if (palette.length > 0) {
     const entries = palette
-      .map((c, i) => `   <base name="color_${i}" displaycolor="${c.toUpperCase()}FF"/>`)
+      .map(({ name, color }) => `   <base name="${escapeXml(name)}" displaycolor="${color.toUpperCase()}FF"/>`)
       .join('\n');
     resources.push(`  <basematerials id="1">\n${entries}\n  </basematerials>`);
   }
 
-  let nextId = 2;
+  const firstId = 2;
   const buildItems: string[] = [];
-  solid.forEach((body, index) => {
-    const id = nextId + index;
+  objects.forEach(({ body, pindex }, index) => {
+    const id = firstId + index;
     const { vertProperties, triVerts } = body.mesh;
     const vLines: string[] = [];
     for (let i = 0; i < vertProperties.length; i += 3) {
@@ -293,10 +342,10 @@ export function write3mf(bodies: ExportBody[], title = 'svg-to-3mf'): Uint8Array
       );
     }
     const tLines: string[] = [];
+    const property = triangles ? ` pid="1" p1="${pindex}"` : '';
     for (let i = 0; i < triVerts.length; i += 3) {
-      tLines.push(`     <triangle v1="${triVerts[i]}" v2="${triVerts[i + 1]}" v3="${triVerts[i + 2]}"/>`);
+      tLines.push(`     <triangle v1="${triVerts[i]}" v2="${triVerts[i + 1]}" v3="${triVerts[i + 2]}"${property}/>`);
     }
-    const pindex = colorIndex.get(normalizeColor(body.color)) ?? 0;
     resources.push(
       `  <object id="${id}" type="model" name="${escapeXml(body.name)}" pid="1" pindex="${pindex}">\n` +
         `   <mesh>\n    <vertices>\n${vLines.join('\n')}\n    </vertices>\n    <triangles>\n${tLines.join('\n')}\n    </triangles>\n   </mesh>\n` +
@@ -310,6 +359,7 @@ export function write3mf(bodies: ExportBody[], title = 'svg-to-3mf'): Uint8Array
     '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n' +
     ` <metadata name="Title">${escapeXml(title)}</metadata>\n` +
     ' <metadata name="Application">svg-to-3mf</metadata>\n' +
+    (legend ? ` <metadata name="Description">${escapeXml(legend)}</metadata>\n` : '') +
     ' <resources>\n' +
     resources.join('\n') +
     '\n </resources>\n' +
@@ -323,6 +373,7 @@ export function write3mf(bodies: ExportBody[], title = 'svg-to-3mf'): Uint8Array
     '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">\n' +
     ' <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>\n' +
     ' <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/>\n' +
+    (import.meta.env.SSR && extruders ? ' <Default Extension="config" ContentType="application/xml"/>\n' : '') +
     '</Types>\n';
 
   const rels =
@@ -331,14 +382,18 @@ export function write3mf(bodies: ExportBody[], title = 'svg-to-3mf'): Uint8Array
     ' <Relationship Target="/3D/3dmodel.model" Id="rel0" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>\n' +
     '</Relationships>\n';
 
-  return zipSync(
-    {
-      '[Content_Types].xml': strToU8(contentTypes),
-      '_rels/.rels': strToU8(rels),
-      '3D/3dmodel.model': strToU8(model),
-    },
-    { level: 6, mtime: new Date(2000, 0, 1) },
-  );
+  const files: Record<string, Uint8Array> = {
+    '[Content_Types].xml': strToU8(contentTypes),
+    '_rels/.rels': strToU8(rels),
+    '3D/3dmodel.model': strToU8(model),
+  };
+  if (import.meta.env.SSR && extruders) {
+    const settings = extruders.map((slot, i) =>
+      ` <object id="${firstId + i}"><metadata key="extruder" value="${slot}"/></object>`).join('\n');
+    files['Metadata/model_settings.config'] = strToU8(
+      `<?xml version="1.0" encoding="UTF-8"?>\n<config>\n${settings}\n</config>\n`);
+  }
+  return zipSync(files, { level: 6, mtime: new Date(2000, 0, 1) });
 }
 
 function fmt(n: number): string {

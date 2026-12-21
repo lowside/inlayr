@@ -11,15 +11,17 @@
 
 import { selectFace } from './faces.js';
 import type { FaceSelection } from './faces.js';
-import { clipArtwork, planOutlines } from './geometry.js';
+import { clipBand, kernelReady, manifoldKernel, planOutlines, solidFromMesh } from './geometry.js';
 import type { Frame } from './geometry.js';
 import {
   createGroup, defaultPlacement, directionOf, effectivePlacement, excludedObjects, exportsGroup, faceExtent, fitScale,
-  flattenGroups, centerArtwork, groupsFromSvg, relativePlacement,
+  flattenGroups, centerArtwork, copyFaceLayout, groupsFromSvg, mirrorPlacement, relativePlacement,
 } from './groups.js';
-import type { ExportGroup, Group, Placement } from './groups.js';
+import type { ExportGroup, FilamentSlot, Group, Placement } from './groups.js';
+import { sourceBodies } from './mesh.js';
+import { printSlot } from './filaments.js';
 import type { MeshData } from './mesh.js';
-import type { Project } from './project.js';
+import type { ClipScope, Project } from './project.js';
 import { parseArtwork } from './svg-artwork.js';
 import type { Artwork, ParseOptions, ParsedArtwork, StrokeMode } from './svg-artwork.js';
 import { renderText, TEXT_COLOR, textName } from './text.js';
@@ -33,11 +35,28 @@ export interface FaceText {
   objects: Artwork[];
 }
 
+/**
+ * One artwork entry in the face's ordered list (spec 0034 C2).
+ * Objects from each artwork occupy a contiguous slice of `face.objects` before
+ * the text glyphs; `objectCount` records how many objects this entry contributes.
+ */
+export interface FaceArtwork {
+  name: string;
+  /** SVG source text, for re-parsing on project open and stroke-mode reload. */
+  text: string;
+  strokeMode: StrokeMode;
+  /** Number of SVG objects contributed to `face.objects` by this artwork. */
+  objectCount: number;
+  /** Count of stroke-only paths; drives the stroke-mode selector visibility. */
+  strokeObjects: number;
+}
+
 export interface FaceWork {
   /** Stable for the session; persisted so the active face survives a save. */
   id: string;
   /** User-editable; prefixes every body name this face exports. */
   label: string;
+  scope: ClipScope;
   triangles: number[];
   frame: Frame;
   contours: Vec2[][];
@@ -45,13 +64,13 @@ export interface FaceWork {
   groups: Group[];
   /** Placement composed over every group on this face; fitting one face never moves another. */
   shared: Placement;
-  svgText: string | null;
-  svgName: string;
-  strokeMode: StrokeMode;
-  /** Stroke-only paths in the SVG, so the UI offers the stroke selector only when it matters. */
-  strokeObjects: number;
   /**
-   * Texts in the order they were added. Their objects follow the SVG's in
+   * Ordered artwork entries. SVG objects concatenate in artwork order, then text
+   * glyphs, into `face.objects`; `groups[].objectIndexes` index that concatenated list.
+   */
+  artworks: FaceArtwork[];
+  /**
+   * Texts in the order they were added. Their objects follow all artwork objects in
    * `objects`, so group object indexes survive a save and re-render.
    */
   texts: FaceText[];
@@ -61,17 +80,34 @@ export interface FaceWork {
 export interface Workspace {
   faces: FaceWork[];
   activeFaceId: string | null;
+  /** Filament slot table (spec 0009). slots[0] is filament 1. Empty = no slots defined. */
+  slots: FilamentSlot[];
+  /** 1-based slot for the source body (spec 0009). */
+  sourceSlot: number;
 }
 
 let nextFace = 1;
 
-export function createFace(selection: FaceSelection, label: string): FaceWork {
+export function createFace(selection: FaceSelection, label: string, savedId?: string): FaceWork {
+  const number = savedId && /^face-\d{1,10}$/.test(savedId) ? Number(savedId.slice(5)) : nextFace;
+  nextFace = Math.max(nextFace, number + 1);
   return {
-    id: `face-${nextFace++}`, label,
+    id: `face-${number}`, label, scope: 'owning-body',
     triangles: selection.triangles, frame: selection.frame, contours: selection.contours,
     objects: [], groups: [], shared: defaultPlacement(),
-    svgText: null, svgName: 'artwork.svg', strokeMode: 'fill', strokeObjects: 0, texts: [], selectedGroupIds: [],
+    artworks: [], texts: [], selectedGroupIds: [],
   };
+}
+
+/** The first triangle is the pick, not a representative chosen from the flood fill. */
+export function faceTarget(source: MeshData, face: FaceWork): { mesh: MeshData; contours: Vec2[][]; body?: number } {
+  if (face.scope === 'whole-source') return { mesh: source, contours: face.contours };
+  const { byTriangle, meshes } = sourceBodies(source);
+  const body = byTriangle[face.triangles[0]];
+  const contours = meshes.length === 1 || face.triangles.every((triangle) => byTriangle[triangle] === body)
+    ? face.contours
+    : face.contours.filter((_, index) => byTriangle[face.triangles[index]] === body);
+  return { mesh: meshes[body], contours, body };
 }
 
 /** "Face N" with the lowest N not already taken, so default labels stay short and distinct. */
@@ -111,43 +147,156 @@ export function removeFace(workspace: Workspace, id: string): void {
   workspace.activeFaceId = (workspace.faces[index] ?? workspace.faces[index - 1])?.id ?? null;
 }
 
-/**
- * Replaces a face's SVG artwork with a freshly parsed SVG, grouped, centred and
- * fitted to that face. Throws before touching the face when the SVG is unusable.
- *
- * Text groups survive and stay where they were on the face, since the shared
- * layer they sit under is re-fitted. A group mixing SVG and text objects is
- * rebuilt from the SVG like any other, and a text left in no group is dropped.
- */
-export function importArtwork(face: FaceWork, text: string, name: string, strokeMode: StrokeMode, options: ParseOptions = {}): ParsedArtwork {
+/** Fit only the first SVG. Later entries share that placement without moving it. */
+export function importArtwork(face: FaceWork, text: string, name: string, strokeMode: StrokeMode, options: ParseOptions = {}, artworkIndex = 0): ParsedArtwork {
   const parsed = parseArtwork(text, { ...options, strokeMode });
   if (!parsed.objects.length) throw new Error('SVG contains no supported shapes');
-  // Group first: that aligns layers parked outside the artboard, so the
-  // centring below measures the artwork that actually composes the image.
-  const groups = groupsFromSvg(parsed.objects, parsed.groups.map((group) => group.name), parsed.offCanvasGroups, parsed.viewport);
-  const visible = groups.filter(exportsGroup).flatMap((group) => group.objects);
-  const fitted = visible.length ? visible : parsed.objects;
-  centerArtwork(parsed.objects, fitted);
-  const textObjects = new Set(face.texts.flatMap((text) => text.objects));
-  const textGroups = face.groups.filter((group) => group.objects.length && group.objects.every((object) => textObjects.has(object)));
-  const grouped = new Set(textGroups.flatMap((group) => group.objects));
-  const texts = face.texts.filter((text) => text.objects.some((object) => grouped.has(object)));
-  // SVG user units are usually hundreds of millimetres; start at a size that fits.
-  const fittedScale = fitScale(fitted, faceExtent(face.contours));
-  const shared = { ...defaultPlacement(), scaleX: fittedScale, scaleY: fittedScale };
-  face.groups = [
-    ...groups,
-    ...textGroups.map((group) => ({ ...group, placement: relativePlacement(effectivePlacement(group.placement, face.shared), shared) })),
-  ];
-  face.objects = [...parsed.objects, ...texts.flatMap((text) => text.objects)];
-  face.texts = texts;
-  face.shared = shared;
-  face.svgText = text;
-  face.svgName = name;
-  face.strokeMode = strokeMode;
-  face.strokeObjects = parsed.strokeObjects;
-  face.selectedGroupIds = groups.length ? [groups[0].id] : [];
+  // Group first: that aligns layers parked outside the artboard, so centring
+  // measures the artwork that actually composes the image.
+  const svgGroups = groupsFromSvg(parsed.objects, parsed.groups.map((g) => g.name), parsed.offCanvasGroups, parsed.viewport);
+  const visible = svgGroups.filter(exportsGroup).flatMap((g) => g.objects);
+  const fittedRef = visible.length ? visible : parsed.objects;
+  centerArtwork(parsed.objects, fittedRef);
+
+  const start = face.artworks.slice(0, artworkIndex).reduce((sum, a) => sum + a.objectCount, 0);
+  const old = face.artworks[artworkIndex];
+  const end = start + (old?.objectCount ?? 0);
+  const entry = { name, text, strokeMode, objectCount: parsed.objects.length, strokeObjects: parsed.strokeObjects };
+  const objects = [...face.objects.slice(0, start), ...parsed.objects, ...face.objects.slice(end)];
+
+  if (old && old.text === text && old.name === name && old.strokeMode !== strokeMode) {
+    // A mode switch changes geometry, not membership. Refuse an ambiguous
+    // rebind rather than attaching edits to a different path or glyph.
+    if (old.objectCount !== parsed.objects.length) throw new Error('Stroke mode changed the number of usable objects.');
+    const replacements = new Map(parsed.objects.map((object, i) => [face.objects[start + i], object]));
+    face.groups = face.groups.map((group) => ({
+      ...group, objects: group.objects.map((object) => replacements.get(object) ?? object),
+    }));
+  } else {
+    const previous = new Set(face.objects.slice(start, end));
+    const before = new Set(face.objects.slice(0, start));
+    const retained = previous.size ? withoutObjects(face.groups, previous) : [...face.groups];
+    // Replacing an assigned SVG keeps the printer mapping of matching groups.
+    if (previous.size) {
+      const replaced = face.groups.filter((group) => group.objects.some((object) => previous.has(object)));
+      for (const group of svgGroups) {
+        const match = replaced.findIndex((candidate) => candidate.name === group.name);
+        if (match >= 0) group.slot = replaced.splice(match, 1)[0].slot;
+      }
+    }
+    if (artworkIndex === 0 && face.artworks.length <= 1) {
+      const scale = fitScale(fittedRef, faceExtent(face.contours));
+      const shared = { ...defaultPlacement(), scaleX: scale, scaleY: scale };
+      for (const group of retained) group.placement = relativePlacement(effectivePlacement(group.placement, face.shared), shared);
+      face.shared = shared;
+    }
+    const index = retained.findIndex((group) => group.objects.some((object) => !before.has(object)));
+    retained.splice(index < 0 ? retained.length : index, 0, ...svgGroups);
+    face.groups = retained;
+    face.selectedGroupIds = svgGroups.length ? [svgGroups[0].id] : [];
+  }
+  face.objects = objects;
+  face.artworks = [...face.artworks];
+  face.artworks[artworkIndex] = entry;
   return parsed;
+}
+
+function withoutObjects(groups: Group[], removed: Set<Artwork>): Group[] {
+  return groups.flatMap((group) => {
+    const objects = group.objects.filter((object) => !removed.has(object));
+    return objects.length ? [{ ...group, objects }] : [];
+  });
+}
+
+/**
+ * Prepare an independent replacement before the caller takes an undo step.
+ * SVG objects precede typed glyphs in project order. Rebind by that index, not
+ * by the imported group names: groups can be renamed, merged or split.
+ */
+export function prepareArtworkCopy(
+  workspace: Workspace, targetId: string, mirror?: 'x' | 'y', options: ParseOptions = {},
+): { target: FaceWork; replacement: FaceWork; count: number } {
+  const source = activeFace(workspace);
+  const target = workspace.faces.find((face) => face.id === targetId);
+  if (!target || target === source) throw new Error('Choose another face to apply artwork to.');
+  if (!target.groups.length) throw new Error(`${target.label} has no groups to apply artwork to.`);
+  if (!source?.artworks.length) throw new Error('Load SVG artwork on the active face first.');
+
+  // Import first, without the target glyphs: rebase those only once, against
+  // the final shared transform, not the intermediate import fit.
+  const replacement: FaceWork = { ...target, objects: [], artworks: [], groups: [], texts: [] };
+  for (const entry of source.artworks) addArtwork(replacement, entry.text, entry.name, entry.strokeMode, options);
+  const copies = new Map<Artwork, Artwork>();
+  replacement.objects.forEach((object, i) => copies.set(source.objects[i], object));
+  const glyphs = new Set(target.texts.flatMap((text) => text.objects));
+  const palette = new Set(target.groups.filter((group) => group.objects.some((object) => !glyphs.has(object))));
+  // Reserve exact matches first, including repeated names. A renamed group
+  // must not take a colour that belongs to a later, still-matching group.
+  const byName = new Map<string, Group[]>();
+  for (const group of palette) {
+    const matches = byName.get(group.name);
+    if (matches) matches.push(group);
+    else byName.set(group.name, [group]);
+  }
+  const layout = copyFaceLayout(source);
+  replacement.shared = mirror ? mirrorPlacement(layout.shared, mirror) : layout.shared;
+  const groups: Group[] = [];
+  for (const [i, group] of source.groups.entries()) {
+    const members = group.objects.flatMap((object) => copies.get(object) ?? []);
+    if (!members.length) continue;
+    const entry = layout.groups[i];
+    const match = byName.get(entry.name)?.shift();
+    if (match) palette.delete(match);
+    groups.push({ ...createGroup(entry.name, members, match?.color ?? ''), ...entry, slot: match?.slot, direction: directionOf(entry.depth) });
+  }
+  if (!groups.length) throw new Error('The active face has no SVG groups to apply.');
+  const remaining = palette.values();
+  for (const group of groups) {
+    if (group.color) continue;
+    const spare = remaining.next().value;
+    group.color = spare?.color ?? group.objects[0].color;
+    group.slot = spare?.slot;
+  }
+  const count = groups.length;
+  replacement.selectedGroupIds = [groups[0].id];
+  // A mixed target group keeps its glyphs but not the SVG objects being replaced.
+  for (const group of target.groups) {
+    const objects = group.objects.filter((object) => glyphs.has(object));
+    if (!objects.length) continue;
+    const absolute = effectivePlacement(group.placement, target.shared);
+    groups.push({ ...group, objects, placement: relativePlacement(absolute, replacement.shared) });
+  }
+  replacement.groups = groups;
+  replacement.texts = target.texts;
+  for (const text of target.texts) replacement.objects.push(...text.objects);
+  return { target, replacement, count };
+}
+
+/**
+ * Add after the last artwork and before any glyphs, preserving prior placement.
+ */
+export function addArtwork(face: FaceWork, text: string, name: string, strokeMode: StrokeMode, options: ParseOptions = {}): ParsedArtwork {
+  return importArtwork(face, text, name, strokeMode, options, face.artworks.length);
+}
+
+/**
+ * Removes the artwork at `artworkIndex`: deletes its groups and splices its
+ * objects out of `face.objects`. Groups from other artworks and texts keep their
+ * object references and remain valid. Does nothing when the index is out of range.
+ */
+export function removeArtwork(face: FaceWork, artworkIndex: number): void {
+  if (artworkIndex < 0 || artworkIndex >= face.artworks.length) return;
+  const start = face.artworks.slice(0, artworkIndex).reduce((sum, a) => sum + a.objectCount, 0);
+  const count = face.artworks[artworkIndex].objectCount;
+  const artObjects = new Set(face.objects.slice(start, start + count));
+
+  face.groups = withoutObjects(face.groups, artObjects);
+  face.objects = [...face.objects.slice(0, start), ...face.objects.slice(start + count)];
+  face.artworks = face.artworks.filter((_, i) => i !== artworkIndex);
+
+  const groupIds = new Set(face.groups.map((g) => g.id));
+  face.selectedGroupIds = face.selectedGroupIds.filter((id) => groupIds.has(id));
+  if (!face.selectedGroupIds.length && face.groups.length) face.selectedGroupIds = [face.groups[0].id];
 }
 
 /** Appends a rendered text after every existing object, so earlier indexes never move. */
@@ -194,14 +343,18 @@ export function addText(face: FaceWork, font: TextFont, params: TextParams): Add
 export function snapshot(workspace: Workspace): Workspace {
   return {
     activeFaceId: workspace.activeFaceId,
+    slots: workspace.slots.map((slot) => ({ ...slot })),
+    sourceSlot: workspace.sourceSlot,
     faces: workspace.faces.map((face) => ({
       ...face,
       shared: { ...face.shared },
+      artworks: face.artworks.map((a) => ({ ...a })),
       groups: face.groups.map((group) => ({
         ...group, placement: { ...group.placement }, objects: [...group.objects],
         // Layers are edited in place, so a snapshot has to copy each one or undo
         // would restore the array it just changed.
         underprint: (group.underprint ?? []).map((layer) => ({ ...layer })),
+        outline: group.outline ? { ...group.outline } : null,
       })),
       selectedGroupIds: [...face.selectedGroupIds],
     })),
@@ -216,28 +369,27 @@ export function snapshot(workspace: Workspace): Workspace {
  * `fonts` resolves a text's font id; a text whose font is unavailable refuses
  * the project rather than opening it without that text.
  *
- * Restored groups and faces get fresh ids, so new groups created this session
- * cannot collide with ids that came from the file.
+ * Reserve saved ids for a byte-stable second save without collisions on the next edit.
  */
 export function restoreWorkspace(project: Project, mesh: MeshData, options: RestoreOptions = {}): Workspace {
   const ids = new Map<string, string>();
   const faces = project.faces.map((saved) => {
-    const face = createFace(selectFace(mesh, saved.triangle), saved.label);
+    const face = createFace(selectFace(mesh, saved.triangle), saved.label, saved.id);
+    face.scope = saved.scope;
     ids.set(saved.id, face.id);
-    if (saved.artwork) importArtwork(face, saved.artwork.text, saved.artwork.name, saved.strokeMode, options);
+    for (const artwork of saved.artworks) addArtwork(face, artwork.text, artwork.name, artwork.strokeMode, options);
     for (const text of saved.texts) {
       const font = options.fonts?.(text.fontId);
       if (!font) throw new Error(`${saved.label}: the font needed for text "${textName(text.text)}" is unavailable. Load the font and reopen the project.`);
       appendText(face, text, renderText(font, text).objects);
     }
-    face.strokeMode = saved.strokeMode;
     face.groups = saved.groups.map((stored) => {
       const members = stored.objectIndexes.map((index) => face.objects[index]).filter((object): object is Artwork => object !== undefined);
       if (members.length !== stored.objectIndexes.length) {
         throw new Error(`${saved.label}: group "${stored.name}" references missing artwork; the SVG or a font may have changed`);
       }
       return {
-        ...createGroup(stored.name, members, stored.color),
+        ...createGroup(stored.name, members, stored.color, stored.id),
         // The sign of the stored depth is the authority; `direction` is derived, so
         // a file where the two disagree cannot make the row a liar.
         depth: stored.depth, direction: directionOf(stored.depth), visible: stored.visible,
@@ -249,6 +401,7 @@ export function restoreWorkspace(project: Project, mesh: MeshData, options: Rest
         // preference, only from the project (spec 0025).
         underprint: (stored.underprint ?? []).map((layer) => ({ ...layer })),
         outline: stored.outline ? { ...stored.outline } : null,
+        slot: stored.slot,
       };
     });
     face.shared = { ...saved.shared };
@@ -256,7 +409,8 @@ export function restoreWorkspace(project: Project, mesh: MeshData, options: Rest
     return face;
   });
   const active = project.activeFaceId === null ? undefined : ids.get(project.activeFaceId);
-  return { faces, activeFaceId: active ?? faces[0]?.id ?? null };
+  const slots = project.slots.map((slot) => ({ ...slot }));
+  return { faces, activeFaceId: active ?? faces[0]?.id ?? null, slots, sourceSlot: project.sourceSlot };
 }
 
 export interface RestoreOptions extends ParseOptions {
@@ -296,7 +450,9 @@ export interface Generated {
    * band of every group is here, insert and layers alike: the pocket is the union
    * of every body the group exports, so the base has a cavity to sit in.
    */
-  inserts: { art: ExportGroup; mesh: MeshData }[];
+  inserts: { art: ExportGroup; mesh: MeshData; body?: number }[];
+  /** Bands with surviving geometry but some volume outside their owning body. */
+  trimmed: string[];
   /** Bands that produced no geometry on their face, by body name. */
   missing: string[];
   /** Hidden or zero-depth groups, by body name, which export skips. */
@@ -306,14 +462,16 @@ export interface Generated {
 }
 
 /**
- * Clips every face's groups against the one source, face by face.
+ * Clips each face's groups against its chosen source material.
  *
  * A group is one or more bodies (spec 0025): its insert, then one per underprint
- * layer, nearest the insert first, each at its own band past the group's depth.
+ * layer, nearest the face first, each at its own band past the group's depth.
  * The layers join `inserts` so the pocket is cut to the whole stack.
  */
-export async function generateBodies(source: MeshData, faces: FaceWork[]): Promise<Generated> {
-  const result: Generated = { bodies: [], inserts: [], missing: [], excluded: [], notes: [] };
+export async function generateBodies(source: MeshData, faces: FaceWork[], slots?: readonly FilamentSlot[]): Promise<Generated> {
+  await kernelReady;
+  const m = manifoldKernel();
+  const result: Generated = { bodies: [], inserts: [], missing: [], trimmed: [], excluded: [], notes: [] };
   const used = new Set<string>();
   for (const face of faces) {
     for (const entry of excludedObjects(face.groups)) result.excluded.push({ name: bodyName(face, entry.group), ...entry });
@@ -321,14 +479,22 @@ export async function generateBodies(source: MeshData, faces: FaceWork[]): Promi
     // a band and the bodies it wraps share one edge (spec 0026).
     const { bodies: planned, notes } = planOutlines(flattenGroups(face.groups, face.shared));
     result.notes.push(...notes.map((note) => `${face.label}: ${note}`));
-    for (const art of planned) {
-      const mesh = await clipArtwork(source, face.frame, face.contours, art);
-      const name = bandName(face, art);
-      // A layer whose material is gone on a chamfer vanishes exactly where the
-      // insert does; name it like any other empty body rather than dropping it.
-      if (!mesh) { result.missing.push(name); continue; }
-      result.bodies.push({ name: unique(name, used), color: art.color, mesh });
-      result.inserts.push({ art, mesh });
+    if (!planned.length) continue;
+    const target = faceTarget(source, face);
+    const solid = solidFromMesh(m, target.mesh);
+    try {
+      for (const art of planned) {
+        const clipped = clipBand(m, solid, face.frame, target.contours, art, target.body !== undefined);
+        const label = bandName(face, art);
+        if (!clipped) { result.missing.push(label); continue; }
+        const name = unique(label, used);
+        if (clipped.trimmed) result.trimmed.push(name);
+        const color = slots ? slots[printSlot(art) - 1].color : art.color;
+        result.bodies.push({ name, color, mesh: clipped.mesh });
+        result.inserts.push({ art, mesh: clipped.mesh, body: target.body });
+      }
+    } finally {
+      solid.delete();
     }
   }
   return result;

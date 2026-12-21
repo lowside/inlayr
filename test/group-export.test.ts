@@ -5,7 +5,9 @@ import { edgeCounts, previewArtwork, solidFromMesh } from '../src/core/geometry'
 import type { Frame } from '../src/core/geometry';
 import { parseArtwork } from '../src/core/svg-artwork';
 import { centerArtwork, flattenGroups, groupsFromSvg } from '../src/core/groups';
-import { write3mf, parse3mf } from '../src/core/threemf';
+import { strFromU8, unzipSync } from 'fflate';
+import { write3mf, writeFilament3mf, parse3mf } from '../src/core/threemf';
+import { child, children, findByLocalName, parseXml } from '../src/core/xml';
 import { signedVolume } from '../src/core/mesh';
 import type { MeshData } from '../src/core/mesh';
 
@@ -99,6 +101,94 @@ describe('group export and preview', () => {
     expect(list.map((group) => [group.name, group.objects.map((object) => object.name)])).toEqual([
       ['outer', ['a']], ['inner', ['b']],
     ]);
+  });
+});
+
+describe('explicit filament materials (spec 0009)', () => {
+  const mesh = toMesh(box);
+  const slots = [
+    { name: 'Unused', color: '#ff0000' },
+    { name: 'Red & gold', color: '#ff0000' },
+    { name: 'Blue', color: '#0000ff' },
+    { name: 'Grey', color: '#aab5c4' },
+  ];
+  const bodies = [
+    { mesh, name: 'Source', slot: 4, color: '#aaaaaa' },
+    { mesh, name: 'Border', slot: 3, color: '#000000' },
+    { mesh, name: 'Left: <Skin>', slot: 2, color: '#ffffff' },
+    { mesh, name: 'Right: Skin', slot: 2, color: '#00ff00' },
+    { mesh: { ...mesh, triVerts: new Uint32Array() }, name: 'Empty', slot: 1, color: '#ff0000' },
+  ];
+
+  function inspect(bytes: Uint8Array) {
+    const files = unzipSync(bytes);
+    const xml = strFromU8(files['3D/3dmodel.model']);
+    const resources = findByLocalName(parseXml(xml), 'resources')!;
+    const bases = children(child(resources, 'basematerials')!, 'base').map((base) => base.attrs);
+    return { files, xml, bases, objects: children(resources, 'object') };
+  }
+
+  it('indexes used slots, not artwork colours, and keeps the source first and ties stable', () => {
+    const { bytes, legend, warnings } = writeFilament3mf(bodies, slots);
+    const { bases, objects, xml, files } = inspect(bytes);
+    expect(bases).toEqual([
+      { name: 'Filament 2 · Red & gold', displaycolor: '#FF0000FF' },
+      { name: 'Filament 3 · Blue', displaycolor: '#0000FFFF' },
+      { name: 'Filament 4 · Grey', displaycolor: '#AAB5C4FF' },
+    ]);
+    expect(objects.map(({ attrs }) => [attrs.name, attrs.pid, attrs.pindex])).toEqual([
+      ['Source', '1', '2'], ['Left: <Skin>', '1', '0'], ['Right: Skin', '1', '0'], ['Border', '1', '1'],
+    ]);
+    expect(legend).toBe('Filament 2 (Red & gold): Left: <Skin>, Right: Skin. Filament 3 (Blue): Border. Filament 4 (Grey): Source.');
+    expect(xml).toContain(`<metadata name="Description">${legend.replace('&', '&amp;').replace('<Skin>', '&lt;Skin&gt;')}</metadata>`);
+    expect(warnings).toEqual([]);
+    expect(files['Metadata/model_settings.config']).toBeUndefined();
+    expect(xml).not.toContain(' p1=');
+    expect(parse3mf(bytes.buffer as ArrayBuffer).map(({ name, color }) => [name, color])).toEqual([
+      ['Source', '#aab5c4'], ['Left: <Skin>', '#ff0000'], ['Right: Skin', '#ff0000'], ['Border', '#0000ff'],
+    ]);
+    expect(writeFilament3mf(bodies, slots).bytes).toEqual(bytes);
+  });
+
+  it('retains the legacy colour set with default assignments seeded from a custom source colour', () => {
+    const defaults = [
+      { mesh, name: 'Source', color: '#123456', slot: 1 },
+      { mesh, name: 'A', color: '#ff0000', slot: 2 },
+      { mesh, name: 'B', color: '#ff0000', slot: 2 },
+    ];
+    const legacy = inspect(write3mf(defaults));
+    const assigned = inspect(writeFilament3mf(defaults, defaults.slice(0, 2)).bytes);
+    expect(assigned.bases.map((b) => b.displaycolor)).toEqual(legacy.bases.map((b) => b.displaycolor));
+    expect(legacy.bases.map((b) => b.name)).toEqual(['color_0', 'color_1']);
+    expect(legacy.xml).not.toContain('Description');
+  });
+
+  it.each([['#ff0000', true], ['#ff001f', true], ['#ff0020', false], ['#ff1818', false]] as const)(
+    'keeps distinct slots and warns only below RGB distance 32: %s versus red', (color, warn) => {
+      const { bytes, warnings } = writeFilament3mf(bodies, slots.map((s, i) => i === 2 ? { ...s, color } : s));
+      const { bases, objects } = inspect(bytes);
+      expect(bases.map((b) => b.displaycolor)).toEqual(['#FF0000FF', `${color.toUpperCase()}FF`, '#AAB5C4FF']);
+      expect(objects.map((o) => o.attrs.pindex)).toEqual(['2', '0', '0', '1']);
+      expect(warnings).toEqual(warn ? [expect.stringMatching(/Filament 2 and Filament 3/)] : []);
+    },
+  );
+
+  it('isolates triangle properties and private one-based extruders in separate probes', () => {
+    const triangles = inspect(writeFilament3mf(bodies, slots, 'triangles').bytes);
+    expect(triangles.files['Metadata/model_settings.config']).toBeUndefined();
+    for (const object of triangles.objects) {
+      const faces = children(findByLocalName(object, 'triangles')!, 'triangle');
+      expect(faces).toHaveLength(mesh.triVerts.length / 3);
+      for (const face of faces) expect(face.attrs).toMatchObject({ pid: '1', p1: object.attrs.pindex });
+    }
+    const { files, xml } = inspect(writeFilament3mf(bodies, slots, 'extruders').bytes);
+    expect(xml).toBe(inspect(writeFilament3mf(bodies, slots).bytes).xml);
+    expect(xml).toContain('<metadata name="Application">svg-to-3mf</metadata>');
+    const config = child(parseXml(strFromU8(files['Metadata/model_settings.config'])), 'config')!;
+    expect(children(config, 'object').map((o) => {
+      const { key, value } = child(o, 'metadata')!.attrs;
+      return [o.attrs.id, key, value];
+    })).toEqual([['2', 'extruder', '4'], ['3', 'extruder', '2'], ['4', 'extruder', '2'], ['5', 'extruder', '3']]);
   });
 });
 

@@ -146,8 +146,14 @@ describe('the outline block', () => {
     await click('right', '.outlineOn');
     const built = await generate();
     expect(built).not.toMatch(/has none/);
-    // Three group bodies plus the shape's one band.
+    // The shared white band prints on the slot after the three group colours.
     expect(built).toMatch(/Generated 4 bod/);
+    expect(await exportNames()).toEqual(['Source', 'Face 1: left', 'Face 1: right', 'Face 1: mark', 'Face 1: left outline']);
+    await change('right', '.outlineSlot', '2');
+    expect(await generate()).toContain('outline print slots must match');
+    expect(await exportNames()).toEqual(['Source', 'Face 1: left', 'Face 1: right', 'Face 1: mark']);
+    await change('left', '.outlineSlot', '2');
+    expect(await generate()).toMatch(/Generated 4 bod/);
     expect(await exportNames()).toEqual(['Source', 'Face 1: left', 'Face 1: left outline', 'Face 1: right', 'Face 1: mark']);
   }, 240_000);
 

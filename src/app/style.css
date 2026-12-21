@@ -52,8 +52,20 @@ input[type=color]{padding:2px;height:32px}
 .transform h2 span{font-size:.78rem;text-transform:none;letter-spacing:0;color:var(--accent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .transform .grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
 .transform input{width:100%;padding:5px 6px}
-.strokeMode[hidden]{display:none}
-.strokeMode{color:#ffd479}
+#slotsEditor{min-width:0;border:1px solid var(--cube-top);border-radius:5px;display:grid;gap:8px}
+.slotRow{display:grid;grid-template-columns:1.4rem 2.6rem minmax(0,1fr) 3.5rem;align-items:center;gap:6px;margin:5px 0}
+.slotRow input,.group select,#sourceSlot{width:100%;min-width:0}
+.slotTag,.slotNum{font-size:.8rem;color:var(--accent)}
+.slotDelete{padding:4px}
+#slotsWarning{color:#ffd479}
+/* Per-face artwork list (spec 0034 C2) */
+.artwork-list{display:flex;flex-direction:column;gap:4px;margin-bottom:4px}
+.artwork-entry{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:.82rem;padding:3px 0}
+.artwork-entry .artwork-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
+.artwork-entry .artwork-count{color:#9fb0c6;white-space:nowrap}
+.artwork-entry .artwork-stroke{flex-basis:100%;font-size:.8rem;padding:4px}
+.artwork-entry .remove-artwork{font-size:.75rem;padding:2px 6px;background:var(--cube-left);border:1px solid var(--cube-right);border-radius:3px;color:#ffd479;cursor:pointer;white-space:nowrap}
+.artwork-entry .remove-artwork:hover{background:var(--cube-right)}
 /* The Text block is collapsed by default (spec 0012): text is one artwork source
    among several, so its form lives under a toolbar row, not in the main flow. */
 details.text summary{cursor:pointer;font-size:.85rem;list-style:none;display:flex;align-items:center;gap:8px;padding:7px 8px;border:1px solid var(--cube-top);border-radius:4px;background:var(--cube-left)}
@@ -136,6 +148,27 @@ fieldset.group .transform{font-size:.72rem;color:var(--accent);font-variant-nume
    they take the accent; the others step back to plain text. */
 fieldset.group:not(.active) .transform{color:#8fa0b6}
 fieldset.group .delete{border-color:#a05050}
+/* The name opens a single palette beneath the active swatch, not a picker per card. */
+#bulkColors:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:end;gap:6px;font-size:.82rem}
+#bulkColors input{width:100%}
+.colorField{min-width:0;display:grid;gap:3px}
+.colorName{color:var(--accent);padding:2px;font-size:.75rem;overflow-wrap:anywhere}
+.colorName::after{content:" ▾"}
+.colorName[aria-expanded=true]::after{content:" ▴"}
+.colorPalette,.artworkColors:not([hidden]){display:flex;align-items:center;flex-wrap:wrap;gap:5px;font-size:.76rem;grid-column:1/-1}
+fieldset.group.folded>.artworkColors{display:none}
+.colorPalette{padding:6px;border:1px solid var(--cube-top);border-radius:4px;cursor:default}
+.colorPalette :is(.usedColors,.unusedColors,form){display:flex;align-items:center;flex-wrap:wrap;gap:5px;width:100%}
+.colorPalette .usedColors span{display:inline-flex;gap:1px}
+.colorPalette .unusedColors,.colorPalette form{padding-top:5px;border-top:1px solid var(--cube-top)}
+.colorPalette button,.artworkColors button{padding:4px}
+.colorPalette form label{width:100%;font-size:inherit}
+button.colorChip{width:24px;height:24px;border:1px solid #a5b1bd}
+button.colorChip:hover{outline:2px solid var(--accent)}
+/* A sibling of the viewport catches the pick before handles, orbit or selection. */
+.artworkPick{grid-column:2;grid-row:1;z-index:4;cursor:crosshair;text-align:center;padding-top:12px;touch-action:none}
+.artworkPick button{border-color:var(--accent);background:var(--cube-right);color:var(--accent);font-size:.85rem}
+#view{grid-column:2;grid-row:1}
 /* Underprint stack (spec 0025): one line while empty, then one editor per layer.
    The block sits under the depth row, where the depth budget it spends is set. */
 fieldset.group .underprint{display:grid;gap:8px;padding:6px 8px;border:1px solid var(--cube-top);border-radius:4px}
@@ -205,11 +238,15 @@ button:disabled:hover{background:var(--cube-left)}
 .face .count{color:#8fa0b6;font-size:.72rem;white-space:nowrap}
 .face button{padding:4px 8px;font-size:.8rem}
 .face .delete{border-color:#a05050}
+.face .body-scope{grid-column:1/-1;font-size:.78rem;cursor:pointer}
+.face .body-scope .count{margin-left:auto}
 /* Layout clipboard row spans the full card width, keeping the main row compact. */
 .face .layout-row{grid-column:1/-1;font-size:.78rem}
 .face .layout-row summary{cursor:pointer;color:#9fb0c6}
 .face .layout-row div{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 .face .layout-row button{font-size:.78rem;padding:3px 7px}
+.face .layout-row label{margin-top:10px;font-size:inherit}
+.face .artwork-target{min-width:0;max-width:100%;padding:4px}
 .face .copy-layout{border-color:#3b6b4a;color:#9fe3b0}
 .face .paste-layout,.face .paste-mirror,.face .paste-mirror-y{border-color:var(--cube-top);color:var(--accent)}
 .text{display:grid;gap:8px;border:1px solid var(--cube-right);border-radius:5px;padding:10px;background:var(--cube-left)}
@@ -274,6 +311,9 @@ dialog::backdrop{background:#0009}
 .dialog-close:hover{color:#e9eef6;background:var(--cube-right)}
 .dialog-body{overflow-y:auto;padding:18px;display:flex;flex-direction:column;gap:14px}
 .dialog-body section{display:flex;flex-direction:column;gap:8px}
+.artwork-assignments{display:flex;flex-direction:column;gap:10px}
+.artwork-assignments label{display:flex;flex-direction:column;gap:4px;overflow-wrap:anywhere}
+.dialog-body .assignment-error{color:#ffd479}
 .dialog-body h3{font-size:.88rem;text-transform:uppercase;letter-spacing:.05em;color:#9fb0c6;margin:0}
 .dialog-body p,.dialog-body dd,.dialog-body li{font-size:.85rem;line-height:1.5;color:#c5cfdd;margin:0}
 .dialog-body dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;align-items:start}

@@ -1,6 +1,6 @@
 # 0009 — Print-ready material mapping (filament slots, not hex)
 
-**Status:** proposed, kept on the roadmap (owner decision 2026-12-12) · **Horizon:** P2 · **Owner need:** every export is
+**Status:** standard export implemented; AC10 partial, AC11 unverified · **Horizon:** P2 · **Owner need:** every export is
 re-assigned to filaments by hand in BambuStudio, body by body. Answers open
 question 4 as far as the file format allows.
 
@@ -14,16 +14,16 @@ opening the file in BambuStudio does not start with re-assigning every body.
 
 Three tiers, kept apart because only the first is a standard.
 
-**A. Standard 3MF core: `<basematerials>`. Verified: inlayr writes it today.**
-`write3mf` emits one `<basematerials id="1">` with one `<base name displaycolor>`
-per distinct hex colour, and every `<object>` points at it with `pid="1"
+**A. Standard 3MF core: `<basematerials>`.** `writeFilament3mf` emits one
+`<basematerials id="1">` with one `<base name displaycolor>` per used slot,
+and every `<object>` points at it with `pid="1"
 pindex="n"`. The core spec gives a base material a free-text `name` and a
 `displaycolor`, and nothing else. **No standard 3MF element means "filament
 slot", "extruder" or "plate".** A slicer that maps materials to filaments does it
 by its own rule. The Materials and Properties extension adds colour groups,
 textures and composites. None of them is a slot either.
 
-**B. What BambuStudio does with tier A. Reported by Bambu, not verified here.**
+**B. What BambuStudio does with tier A.** See the owner's limited observation below.
 - Bambu's wiki page "Standard 3MF File Color Parsing" (BambuStudio 2.5.0,
   January 2026) says standard 3MFs with **vertex or face colouring** open a
   colour-mapping dialog. The dialog clusters the file's colours (up to 32) and
@@ -32,8 +32,7 @@ textures and composites. None of them is a slot either.
   slot. Two slots with the same or similar colours cannot be told apart.
 - That page does not say whether an object-level `pid`/`pindex`, which is what
   inlayr writes, counts as "face colouring", or whether only per-triangle
-  `pid`/`p1` does. The roadmap's "BambuStudio reads 3MF colour" comes from the
-  owner's use and is the only evidence for the object-level form.
+  `pid`/`p1` does. The owner observed a dialog with object-level properties.
 - Older BambuStudio versions show "The 3mf is not from Bambu Lab, load geometry
   data only" for third-party files and drop colour. Third-party write-ups report
   a 2.5+ variant that reads "geometry data and color data only". Not verified.
@@ -81,20 +80,21 @@ interface Group {
 - **The slot's colour is the printed colour.** The preview and the export use
   `slots[group.slot - 1].color`. `group.color` stays as the artwork's own fill
   colour. It is kept for round-trips and for the default assignment below, and is
-  no longer exported. The group row's colour swatch becomes a slot selector that
-  shows the slot's colour. Editing a slot's colour changes every group on that
+  no longer exported. Group, underprint and outline swatches remain independently
+  editable alongside print slot selectors. Editing a slot changes every body on that
   slot, because a slot is one spool.
 - **Default assignment** (import, and migrating older projects): the source gets
-  slot 1, coloured with today's source grey `#aab5c4`. Each distinct group colour,
-  in face order then group order, gets the next slot coloured with it. The
-  default export therefore lists the same colours it does today. Spec
-  [0028](0028-source-colour.md) (proposed) replaces the literal grey with the
-  device's model-colour preference, which seeds slot 1 here. More than 4 slots
-  is allowed (up to 16) but flagged in the status line, since the owner's AMS
-  holds 4.
-- Project files store `slots`, `sourceSlot` and `group.slot`. This is a version
-  bump. Spec 0008 and spec 0010 also want a bump, so this takes whichever number
-  is next when it lands. Older versions migrate through the default assignment.
+  slot 1, seeded from the device's model colour (default `#aab5c4`, spec 0028).
+  Each new colour in face/group order, then base layers and outlines, gets the
+  next slot. Existing matches reuse a slot. More than four slots raises an AMS
+  notice. At the 16-slot limit new colours use the nearest RGB match with a
+  reminder to check assignments; the artwork colour is never discarded.
+- Version 10 stores `slots`, `sourceSlot` and one-based `slot` on groups, base
+  layers and outlines. A shared outline requires matching assignments. Imported
+  colours extend the palette without renumbering existing entries. Splits keep
+  the original slot; regroup uses the first member's assignment, merge the first
+  selected group's. Removing a slot moves its bodies to the source slot and
+  renumbers survivors. The source slot itself cannot be deleted.
 
 ## Export
 
@@ -105,16 +105,16 @@ interface Group {
 - **Legend, always.** A standard `<metadata name="Description">` lists the
   mapping: `Filament 1 (PLA Grey): Source. Filament 2 (PLA Red): Left: Skin,
   Right: Skin.` The export status line shows the same text.
-- **Body order.** Source first, then bodies by slot ascending, keeping today's
+- **Body order.** All source objects first, then inserts by slot ascending, keeping today's
   order within a slot. A slicer's object list then shows each filament's bodies
   together. Body names are unchanged (spec 0004 AC3).
 - **Ambiguity warning.** If two used slots have colours closer than a fixed
   threshold (RGB Euclidean distance < 32 of 441), export still completes and the
-  status line names both slots: a colour-matching slicer will put them on one
+  status line names both slots: a colour-matching slicer may put them on one
   filament. The threshold and the measure live in **one shared helper** that spec
   0028's source-versus-body warning also calls (ADR-0035), so the two features
   cannot drift; neither spec owns a private copy of the constant.
-- **Tier C, only behind a developer flag until the spike passes.** Write
+- **Tier C, private developer probe only.** The `03` sample alone includes
   `Metadata/model_settings.config` with `extruder = slot` per object.
   `Application` stays `svg-to-3mf`.
 
@@ -126,9 +126,8 @@ interface Group {
 - **AC2** — Every `<base>` is named `Filament N · …` with N its slot number, and
   its `displaycolor` equals that slot's colour (uppercase `#RRGGBBFF`).
 - **AC3** — With default assignment, the set of exported `displaycolor` values
-  equals the set today's writer produces for the same project (source grey plus
-  each distinct group colour). Adopting slots does not change a file the owner
-  never touched.
+  equals the previous writer's colour set for a project within the 16-slot
+  capacity (device model colour plus distinct group, base and outline colours).
 - **AC4** — The model's `Description` metadata lists every used slot with the
   names of the bodies on it, in slot order, and the status line shows the same
   text.
@@ -151,17 +150,42 @@ interface Group {
   the slot colours, it maps each body to the matching filament without manual
   changes. If it shows no colour with object-level `pindex`, fall back to also
   writing per-triangle `pid`/`p1` and repeat.
-- **AC11 (spike, manual)** — With the tier C flag on, the same check: does
+- **AC11 (spike, manual)** — For the tier C developer probe, does
   BambuStudio apply `extruder` from `model_settings.config` when `Application` is
-  `svg-to-3mf`? Only a yes makes tier C a feature.
+  `svg-to-3mf`? Exact slot behaviour is unverified; do not ship this metadata.
+
+## Owner compatibility probe (AC10 partial, AC11 pending)
+
+Owner, `01-objects.3mf`, Bambu Studio v2.9.2.65: “mapping dialog shows up, objects appear to be correct.”
+This does not confirm a three-colour count or automatic matching without edits.
+Review the mapping in the slicer. The owner also reported that
+`03-extruders.3mf` in Bambu Studio v2.9.2.65 showed three black objects, all
+the same colour. This failed colour result does not identify the cause or
+establish whether the slot numbers were honoured. `02-triangles.3mf` was not
+reported tested. App exports use the standard `01` form only.
+
+Run `node scripts/filament-probe.mjs` after `npm ci`. It prints three paths in
+a new temporary directory. These are opt-in samples, not a change to the app's
+export or project format. All identify the application as `svg-to-3mf`.
+
+| Body (height) | Object ID | Filament | Colour | `pindex` |
+|---|---|---|---|---|
+| Source (4 mm) | 2 | 3 Blue | `#0000ff` | 2 |
+| Tall red (12 mm) | 3 | 1 Red | `#ff0000` | 0 |
+| Medium green (8 mm) | 4 | 2 Green | `#00ff00` | 1 |
+
+`01` uses object-level materials. `02` adds triangle properties. `03` differs
+from `01` by the private per-object extruders only. These samples distinguish
+objects by height, but matching colours alone cannot prove a binding to slot
+numbers. The recorded verdict is in ADR-0018. No further owner test requested.
 
 ## Test mapping
 
 AC1, AC2, AC4, AC5, AC6 and AC9 extend `test/group-export.test.ts`: parse
-`3D/3dmodel.model` from `write3mf` output with the existing `xml.ts` helpers. AC3
+`3D/3dmodel.model` from `writeFilament3mf` with the existing `xml.ts` helpers. AC3
 is a before/after colour-set comparison in the same file. AC7 extends
-`test/project.test.ts` (round-trip and migration). AC8 is a workspace/history
-test in `test/workspace.test.ts`. AC10 and AC11 are manual: their result is
+`test/project.test.ts` (round-trip and migration). AC8 runs in Chromium in
+`test/e2e/units-colour.test.ts`. AC10 and AC11 are manual: their result is
 written into ADR-0018, not asserted in CI.
 
 ## Non-goals
@@ -179,22 +203,13 @@ written into ADR-0018, not asserted in CI.
 `sourceSlot`, default assignment), `src/core/threemf.ts` (`ExportBody` gains
 `slot`, `write3mf` writes per-slot materials and the description),
 `src/core/project.ts` (version bump, migration), `src/app/group-rows.ts` (slot
-selector), `src/app/export.ts` (`output()` sets the source body's colour from
-slot 1), and the shared RGB-distance helper of ADR-0035 (its only definition;
+selector), `src/app/export.ts` (`output()` assigns every source object to `sourceSlot`),
+`src/core/filaments.ts` and the shared RGB-distance helper of ADR-0035 (its only definition;
 spec 0028 AC6 and this spec's AC6 both call it).
 
 ## Risks
 
-- **The payoff depends on unverified slicer behaviour.** Tiers B and C are
-  reported, not tested. If AC10 shows that BambuStudio ignores object-level
-  materials, the feature's value drops to the legend plus correct colours. That
-  is still better than today, but it is not "no re-assignment". Run AC10 before
-  building the UI.
-- **Colour is the only channel.** Two spools of the same colour in different
-  materials cannot be told apart through a standard file. AC6 warns about it but
-  cannot fix it.
-- **Slot colour replacing group colour** changes what the group row's swatch
-  means. It is the right model for filaments, but it is a visible change to an
-  existing control.
-- Project version: 0008 landed and took **6**, so the next free project version
-  is **7**; 0010 rebases onto it.
+- Standard materials describe intended colours, not a binding to physical slots.
+  A slicer can combine similar colours. Review the legend before printing.
+- The two adjacent controls serve different jobs: artwork editing and spool
+  assignment. Changing the artwork fill does not change the chosen filament.

@@ -1,10 +1,9 @@
 # 0032 — Object-scoped inlay: clip and pocket to the body owning the picked face
 
-**Status:** proposed (documentation only, no implementation) · **Horizon:** P2.1 ·
+**Status:** implemented · **Horizon:** P2.1 ·
 **Source:** the 2026-12-17 read-only requirements report on object-scoped inlay,
 which verified six Manifold-4.0.0 experiments against this repo's own dependency ·
-**Decision:** ADR-0039 · **Depends on:** open questions 23, 25 and 27 in
-`docs/open-questions.md`.
+**Decision:** ADR-0039 · **Project version:** 8
 
 ## Story
 
@@ -12,7 +11,7 @@ As the maker, I want artwork placed on one body of a multi-body model to clip an
 pocket only against that body, so the other bodies keep their surfaces and the
 part over a neighbouring body does not silently become a second inlay shell.
 
-## Current state
+## Before this change
 
 Verified by code reading and the report's six Manifold experiments (no app run):
 
@@ -35,21 +34,19 @@ Verified by code reading and the report's six Manifold experiments (no app run):
   object"; on the STL path two touching bodies are one body.
 - **The scope must be `face region ∩ component(picked triangle)`, never the whole
   face region**, for the same reason: the region itself can span welded bodies.
-- **The pocket piece count is wrong today and any multi-body work makes it more
-  visible** (open question 27; fix independently of this spec).
+- **Count pieces per original body**, not across the model. A pair of bodies
+  should not look like a split caused by pocketing.
 
 ## Model
 
 ### Body identity is derived, not stored (ADR-0039)
 
-- **Derived connected components**, computed once at load by edge-adjacency
-  (or `Manifold.decompose`), exposed as either a per-triangle index or a
-  `bodies: {id, triangles}[]` side table built in `setSource`.
+- **Derived connected components**, computed once at load by edge-adjacency:
+  `sourceBodies` maps each triangle to its shell and supplies that shell's mesh.
 - Components are ordered deterministically by minimum triangle index, independent
   of Manifold's internal ordering.
-- A `bodyId` written to a project file, if ever, must be that deterministic index
-  and re-derives from the hash-checked model, exactly like today's
-  `triangle = face.triangles[0]`.
+- Only the picked `triangle = face.triangles[0]` identifies the body. Its index
+  in the component table re-derives from the hash-checked model on open.
 - Imported body names and identities are not preserved in this initial scope;
   the status line uses positional labels (`Body 2 of 3`). Preserving first-class
   imported identities is a separate future roadmap enhancement.
@@ -59,17 +56,15 @@ Verified by code reading and the report's six Manifold experiments (no app run):
 
 ### The clip scope
 
-- **Default (Q3, recommended on):** clip and pocket target
-  `face region ∩ component(picked triangle)`.
-- **Per-face opt-out** ("Clip to owning body"): one persisted per-face field,
-  recommended `scope: 'owning-body' | 'whole-source'`, default `'owning-body'`.
-  Unticking reproduces today's behaviour — spanning a gap is a legitimate (if
-  accidental) output, and the escape hatch keeps it available deliberately.
-- Project format: no field for body identity; the scope field is the only
-  persisted addition, and it is its own version hop — **version 8 if this spec
-  ships first, version 9 if spec 0034's artwork list does** (never renumber a
-  hop — `docs/roadmap.md`, "Consolidation"). The migration default for old files
-  (today's behaviour vs the new default) follows Q3.
+- **Clip to owning body** is on for new faces. The picked triangle determines
+  the material for exact preview, generation, wall warnings and pockets. Raised
+  artwork stays within the selected region on that body, even after clearance.
+  Inward artwork follows the actual solid, including curved material beyond
+  the flat support. Draft preview remains deliberately unclipped.
+- Unchecking it restores whole-source behaviour, including inward artwork
+  spanning a gap as two shells of one insert.
+- Version 8 adds only `scope: 'owning-body' | 'whole-source'` per face. Existing
+  faces from versions 1–7 open as `whole-source` to preserve the print.
 
 ### Behaviours that follow
 
@@ -79,32 +74,26 @@ Verified by code reading and the report's six Manifold experiments (no app run):
 - **A pocket that spans bodies** subtracts per body; for disjoint bodies that is
   equivalent to today's global subtract and avoids the merged solid's
   coincident-face leniency.
-- **Artwork partly off the owning body** drops the rest from preview and export
-  and must *report* it by name in the existing `missing`/warning channel, never
-  silently trim (today the off part becomes a second shell, ADR-0009's framing).
-- **Wall warnings are scoped too.** `groupRisk` raycasts the whole mesh and
-  `facePlaneRegion` filters by plane only, so stacked or coplanar neighbours can
-  make a sample hit another body and report a wrong wall. Scoping the raycast to
-  the owning body is part of this spec, not optional; `facePlaneRegion` does not
-  filter by body on either loader path.
-- **Pocket pieces are counted per body** (or "N bodies, M pieces"); otherwise
-  every multi-body project gets the false split warning (verified today, see
-  caveats, and open question 27).
-- **Export names keep `Label: group`.** The face label is already the user's
-  handle for the body; imported body names are unstable and the label is
-  editable. Whether the pocketed export's `Source` object splits into one object
-  per source body is open question 25, not decided here.
+- **Artwork partly off the owning body** is trimmed and named in the Generate
+  status and warning list. Wholly missing bands are named separately.
+- **Wall warnings** filter planar samples and raycast against the same target,
+  so stacked or coplanar neighbours cannot supply another body's wall.
+- **Pocketed export** writes `Source` for a single body, or `Source 1`,
+  `Source 2`, … in component order. Each source body remains one object even
+  if a cut splits it. Only actual splits are reported, by body. Raw export
+  writes the uncut model as one `Source`.
+- **Insert names keep `Label: group`**. The editable face label, not a discarded
+  import name, identifies the face in the slicer.
 - **Undo, results, stale preview.** The scope toggle is authoring state, so it
   belongs in the snapshot (ADR-0013); body derivation does not. Changing scope
   calls `invalidate()` like any other edit so the result view cannot show bodies
   from the previous scope.
 
-## Acceptance criteria (draft)
+## Acceptance criteria
 
 - **AC1** — Two disjoint boxes, one selected face on box 1, artwork overlapping
   both: the generated body's volume equals box 1's intersection only (unit test
-  over `clipArtwork`/`cutPockets` with a two-solid fixture in `test/geometry.test.ts`
-  or `test/workspace.test.ts`).
+  over exact preview, `generateBodies` and `cutPockets` in `test/owning-body.test.ts`).
 - **AC2** — The same project with "Clip to owning body" off reproduces today's
   2-shell, doubled-volume result.
 - **AC3** — Pocketed export cuts only the owning body; the other body's volume is
@@ -117,19 +106,13 @@ Verified by code reading and the report's six Manifold experiments (no app run):
 - **AC7** — Artwork partly off the owning body is reported by name in the
   existing `missing`/warning channel rather than silently trimmed.
 - **AC8** — The scope flag survives save/open with its own migration: an old
-  project opens with the migration default chosen by Q3, and a version-8 file
-  round-trips byte-identically.
+  project opens with existing faces set to whole-source, version 8 preserves
+  explicit scope, and a current file round-trips byte-identically.
 
-## Open questions
+## Policy
 
-1. **Q3 — is owning-body scoping the default for every face, with this opt-out?**
-   Recommended yes; it also sets the migration default for old projects.
-   Open-questions item 23.
-2. **Q5 — one exported object per source body?** Recommended once this lands;
-   it is a visible change to the current export contract (ADR-0003).
-   Open-questions item 25.
-3. **Q7 — per-body piece-count wording?** Recommended: fix independently of this
-   spec, since it already misreports. Open-questions item 27.
+Questions 23 and 25 are answered in `docs/open-questions.md`. Question 27
+remains open on the wording of the per-body warning; AC6 governs its count.
 
 ## Non-goals
 
@@ -139,10 +122,9 @@ Verified by code reading and the report's six Manifold experiments (no app run):
 - Making face picking body-aware; the click already answers the body.
 - Format hops beyond the one scope field.
 
-## Seams touched (when implemented)
+## Seams touched
 
-`src/core/mesh.ts` / `setSource` (derived body table), `src/core/geometry.ts`
-(`clipArtwork`, `cutPockets` per-body scope, `facePlaneRegion`/`groupRisk`
-raycast scoping), `src/core/workspace.ts` + `src/core/project.ts` (`scope` field,
-migration), `src/app/export.ts` (piece-count wording), `src/app/main.ts` (face-row
-toggle, status body labels, `invalidate()`).
+`src/core/mesh.ts` (component table), `src/core/geometry.ts` (clips, wall
+footprint and per-body cuts), `src/core/workspace.ts` and `src/core/project.ts`
+(face target and persistence), `src/app/export.ts` (source objects and split
+reporting), `src/app/main.ts` (per-face control, preview and warnings).
