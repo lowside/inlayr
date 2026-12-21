@@ -1,6 +1,6 @@
 # 0036 — Physical placement dimensions, fit-with-margin, and centering
 
-**Status:** partial (D1: core logic + control module; no main.ts wiring) · **Horizon:** P1.7 ·
+**Status:** implemented (D1: core logic + control module; D2: main.ts wiring, e2e tests) · **Horizon:** P1.7 ·
 **Decision:** ADR-0041 (pending) ·
 **Owner need:** "Scale 250 %" is opaque on a physical part; a maker with calipers
 wants "25 mm wide" and a one-click fit that fills the face.
@@ -223,7 +223,12 @@ AC12 → `test/dimensions.test.ts` immutability cases.
 AC13–AC14 → `test/dimensions.test.ts` control-element structure assertions (no browser required; elements are created with `jsdom`).
 AC15 → `test/dimensions.test.ts` project round-trip case.
 
-## Seams touched (D1)
+## Seams touched (D1 + D2)
 
 `src/core/dimensions.ts` (new), `src/app/placement-size.ts` (new),
 `test/dimensions.test.ts` (new), `docs/specs/0036-physical-placement.md` (this file).
+
+**D2 (wiring):** `src/app/main.ts` (sizeControl creation + mount + handler wiring,
+`readSizeState`, `scopeObjects`, compact footer nav, `window.inlayr.placementSizeState`),
+`src/app/style.css` (`.placementSize` layout, `.compact-footer-links` phone rules),
+`test/e2e/placement-size.test.ts` (new).
