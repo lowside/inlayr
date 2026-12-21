@@ -11,7 +11,7 @@ import { parse3mf, mergeMeshes } from '../core/threemf';
 import { selectFace } from '../core/faces';
 import { edgeCounts, groupRisk, kernelModuleReady, kernelReady, manifoldKernel, outlineClusters, outlineErases, planOutlines, previewArtwork, solidFromMesh, wallFootprint } from '../core/geometry';
 import type { Artwork, StrokeMode } from '../core/svg-artwork';
-import { parse as parseProject, serialize as serializeProject } from '../core/project';
+import { PROJECT_VERSION, parse as parseProject, serialize as serializeProject, sha256 } from '../core/project';
 import { fileStem, safeStem } from '../core/file-name';
 import { BUNDLED_FONT_ID, fontIdOf, loadFont } from '../core/text';
 import type { TextAlign, TextFont } from '../core/text';
@@ -42,6 +42,9 @@ import { Viewport } from './viewport';
 import { depthStatus, renderGroupRows, transformSummary, wallWarning } from './group-rows';
 import type { GroupRowContext } from './group-rows';
 import { download, wireExportButtons } from './export';
+import { hasUnsavedChanges } from './dirty-state';
+import { createAutosave, findOffer, jobKey, openRecovery, recoveryExists } from './recovery';
+import type { Autosave, Draft, DraftSource, DraftStore } from './recovery';
 import { getPreferences, onPreferencesChange, setPreference } from './preferences-store';
 import { createDepthEntry } from './depth-entry';
 import { clearDepthForms, depthDisplay, setDepthForm } from './depth-display';
@@ -243,6 +246,14 @@ root.innerHTML = `
       <button id="open" type="button">Open project…</button>
       <input id="projectFile" type="file" accept=".inlayr,.json" hidden>
       <p class="loaded" id="projectLoaded"></p>
+      <div id="recovery" class="recovery" hidden>
+        <p class="loaded" id="recoveryText" role="status"></p>
+        <div class="toolbar history">
+          <button type="button" id="recoveryRestore">Restore draft</button>
+          <button type="button" id="recoveryDiscard">Discard draft</button>
+        </div>
+      </div>
+      <p class="loaded reason" id="autosaveOff" hidden></p>
     </div>
   </section>
   <footer class="sidebar-footer">
@@ -280,6 +291,8 @@ root.innerHTML = `
     <section>
       <h3>Saving your work</h3>
       <p><strong>Save project…</strong> writes one <code>.inlayr</code> file: the model (embedded), each face's SVG or typed text, groups, placements, depths and clearances. <strong>Open project…</strong> restores all of it, so a job can be finished weeks later. Nothing leaves your browser.</p>
+      <p><strong>Unsaved changes</strong> means your edits are not in a project file yet. Exporting a 3MF is not a project save. Before replacing unsaved work, choose Cancel to keep it, then save. Your browser may also warn before a reload or close.</p>
+      <p>Recovery is a backup, not a save. After you pause editing for 800 ms, inlayr tries to store a local draft. If you reload or close before it finishes, recent edits may be missing or there may be no draft. Cancel the browser warning and use <strong>Save project…</strong> to keep your latest changes.</p>
     </section>
     <section>
       <h3>Key concepts</h3>
@@ -337,6 +350,8 @@ root.innerHTML = `
       <h3>Keyboard shortcuts</h3>
       <table class="shortcuts">
         <tbody>
+          <tr><td>⌘/Ctrl+S</td><td>Save project</td></tr>
+          <tr><td>⌘/Ctrl+O</td><td>Open project</td></tr>
           <tr><td>⌘/Ctrl+Z</td><td>Undo</td></tr>
           <tr><td>⌘/Ctrl+⇧+Z&nbsp;/ Ctrl+Y</td><td>Redo</td></tr>
           <tr><td>Arrow keys</td><td id="nudgeHelp">Nudge artwork 0.1 mm (hold ⇧ for 1 mm)</td></tr>
@@ -351,7 +366,7 @@ root.innerHTML = `
           <tr><td>Esc / ↑ / ↓ / Enter</td><td>Close the group picker / previous / next / choose</td></tr>
         </tbody>
       </table>
-      <p class="hint">Shortcuts are ignored while you are typing in a field.</p>
+      <p class="hint">Shortcuts are ignored while you are typing in a field, except Save (⌘/Ctrl+S) and Open (⌘/Ctrl+O). Text fields keep their own undo and redo.</p>
     </section>
     <section class="dialog-footer-links">
       <button type="button" id="helpToFeedback">Send feedback</button>
@@ -375,6 +390,8 @@ root.innerHTML = `
       <dd>inlayr does not set cookies.</dd>
       <dt>Local storage</dt>
       <dd>Your browser remembers if you dismiss the small-screen notice until you close this tab. It also remembers your units, model colour, depth settings, default outline and underprint layers when you change them, and if you choose not to show Welcome again. These settings persist across visits.</dd>
+      <dt>Recovery drafts</dt>
+      <dd>After 800 ms without edits, inlayr tries to store a draft in this browser's local database (IndexedDB). A reload, close or crash can interrupt it. The last completed draft may not include your latest edits. It holds the same project data a saved file would and never leaves your device. Only the three most recent jobs keep a draft. A draft is never opened on its own: inlayr offers Restore or Discard when you return. Normally, saving the project as a file, discarding the draft, confirming replacement of unsaved work or exceeding the three-job limit removes it. Clearing this site's data deletes drafts too.</dd>
       <dt>Analytics</dt>
       <dd>When enabled, Cloudflare Web Analytics collects aggregate page-view counts without cookies and does not track individuals.</dd>
       <dt>Feedback CAPTCHA</dt>
@@ -494,6 +511,7 @@ function newWorkspace(): Workspace {
   return { faces: [], activeFaceId: null, ...sourcePalette(getPreferences().sourceColor) };
 }
 let state = newWorkspace();
+let savedState: Workspace | null = snapshot(state);
 /** Bodies from the last generate, across every face. */
 let result: Generated | null = null;
 /** True while `result` still matches the authoring state; any edit clears it. */
@@ -550,6 +568,12 @@ let layoutClipboard: FaceLayout | null = null;
 /** Undo covers authoring state only; generated bodies are cheap to re-derive. */
 const history = new History<Workspace>(50);
 /**
+ * The recovery autosave, assigned once its collaborators exist further down.
+ * `invalidate()` runs during module setup, before that, and must not touch a
+ * store that has not been built yet.
+ */
+let autosave: Autosave | null = null;
+/**
  * Bumped by every authoring edit, so an async generate can tell whether the state
  * it started from still exists when it finishes.
  */
@@ -564,6 +588,8 @@ function invalidate(): void {
   const wasGenerated = generated;
   generated = false;
   editSerial++;
+  // Checkpoints run just before the mutation. Compare once it has taken effect.
+  queueMicrotask(syncDirtyState);
   exitResultView();
   syncExportButtons();
   if (wasGenerated) {
@@ -743,8 +769,26 @@ function syncOpenState(): void {
   // B4: show 'onto ${face.label}' whenever a face exists and no prior reason blocks it,
   // regardless of whether SVG text is loaded (pure nameplate flow must still show the face).
   get('textLoaded').textContent = reason ? '' : face ? `onto ${face.label}` : '';
-  get('projectLoaded').textContent = projectName ? `Project: ${projectName}` : 'No project open';
   document.title = projectName ? `${projectName} — inlayr` : 'inlayr';
+}
+
+function warnBeforeLeaving(event: BeforeUnloadEvent): void {
+  event.preventDefault();
+  event.returnValue = 'Unsaved changes';
+}
+
+/** Keep clean jobs eligible for browser back/forward caching. */
+function syncDirtyState(): void {
+  const dirty = !savedState || hasUnsavedChanges(state, savedState);
+  if (dirty) window.addEventListener('beforeunload', warnBeforeLeaving);
+  else window.removeEventListener('beforeunload', warnBeforeLeaving);
+  const label = get('projectLoaded');
+  const name = projectName ? `Project: ${projectName}` : 'No project open';
+  const text = dirty ? `Unsaved changes · ${name}` : name;
+  if (label.textContent !== text) label.textContent = text;
+  // Every transition this guard sees is also a transition worth a draft, or the
+  // end of one: a face switch persists, and a clean job must leave nothing behind.
+  autosave?.schedule(draftSource);
 }
 
 /** Download name stem: the open project, else the model. */
@@ -1492,6 +1536,7 @@ function activateFace(id: string): void {
     return;
   }
   state.activeFaceId = id;
+  syncDirtyState();
   showActiveFace();
 
   const face = current()!;
@@ -1644,41 +1689,108 @@ function renderGroups(): void {
 
 /* ---------- model & SVG loading ---------- */
 
-get<HTMLInputElement>('model').addEventListener('change', async (event) => {
+interface PreparedJob {
+  mesh: MeshData;
+  bytes: Uint8Array;
+  name: string;
+  workspace: Workspace;
+  projectName?: string;
+  embeddedFonts?: Map<string, TextFont>;
+  /** A restored draft is already persisted but has no saved-file baseline. */
+  restoredKey?: string;
+  message: string;
+}
+
+let pendingLoad: symbol | null = null;
+let saveSerial = 0;
+
+function cancelLoad(): void {
+  if (!pendingLoad) return;
+  pendingLoad = null;
+  status('Cancelled. Your current work is unchanged.', 'info');
+}
+
+for (const id of ['model', 'projectFile']) get(id).addEventListener('cancel', cancelLoad);
+
+/**
+ * Only the latest replacement can commit. Finish parsing, restoring artwork and
+ * constructing the solid off to the side; ask about the *current* work after
+ * the last await, so even an edit during a slow read is protected.
+ */
+async function replaceJob(action: string, prepare: () => Promise<PreparedJob>, errorPrefix = ''): Promise<void> {
+  const request = Symbol();
+  pendingLoad = request;
   try {
-    const file = (event.target as HTMLInputElement).files?.[0];
-    if (!file) return;
+    const next = await prepare();
+    await kernelReady;
+    if (request !== pendingLoad) return;
+    sourceBodies(next.mesh);
+    assignSlots(next.workspace);
+    const face = activeFace(next.workspace);
+    const target = face ? faceTarget(next.mesh, face).mesh : next.mesh;
+    const solid = solidFromMesh(manifoldKernel(), target);
+    // A label or material field may have received focus during the read.
+    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+    if ((!savedState || hasUnsavedChanges(state, savedState)) && !window.confirm(`Discard unsaved changes and ${action}? Cancel to keep working.`)) {
+      solid.delete();
+      cancelLoad();
+      return;
+    }
+
+    // A previous job's faces index a different mesh. Its history, generated
+    // output and pending saves must not cross the swap.
+    saveSerial++;
+    autosave?.replace(next.restoredKey);
+    invalidate();
+    sourceSolid?.delete();
+    sourceSolid = solid;
+    previewSource = target;
+    source = next.mesh;
+    modelBytes = next.bytes;
+    modelName = next.name;
+    projectName = next.projectName ?? null;
+    state = next.workspace;
+    // A restored draft has no saved baseline, even if it contains only a palette.
+    savedState = next.restoredKey ? null : snapshot(state);
+    result = null;
+    history.clear();
+    clearDepthForms();
+    if (next.embeddedFonts?.size) {
+      for (const [id, font] of next.embeddedFonts) fonts.set(id, font);
+      renderFontOptions();
+    }
+    syncHistoryButtons();
+    viewport.setModel(next.mesh);
+    showActiveFace();
+    refreshWallWarnings();
+    // A job the user chose replaces the old one; a leftover offer would describe a
+    // draft of something that is no longer on screen.
+    hideRecovery();
+    // `invalidate()` queued a comparison that ran before the baseline was set.
+    syncDirtyState();
+    status(next.message);
+  } catch (err) {
+    if (request === pendingLoad) statusError(errorPrefix + String(err));
+  } finally {
+    if (request === pendingLoad) pendingLoad = null;
+  }
+}
+
+get<HTMLInputElement>('model').addEventListener('change', (event) => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return cancelLoad();
+  input.value = '';
+  void replaceJob('load this model', async () => {
     const buffer = await file.arrayBuffer();
     const mesh = file.name.toLowerCase().endsWith('.stl') ? parseStl(buffer) : mergeMeshes(parse3mf(buffer).map((body) => body.mesh));
     if (!mesh.triVerts.length) throw new Error('No model triangles found');
-    modelBytes = new Uint8Array(buffer);
-    modelName = file.name;
-    projectName = null;
-    await setSource(mesh, newWorkspace());
-    status(`Loaded ${file.name}. Click a flat face to add it.`);
-  } catch (err) {
-    statusError(String(err));
-  }
+    return {
+      mesh, bytes: new Uint8Array(buffer), name: file.name, workspace: newWorkspace(),
+      message: `Loaded ${file.name}. Click a flat face to add it.`,
+    };
+  });
 });
-
-/**
- * Swaps in a model with the faces that belong to it. Faces are triangle indexes
- * into one mesh, so a new model starts a new history: undoing into faces of the
- * previous model would point at the wrong triangles.
- */
-async function setSource(mesh: MeshData, workspace: Workspace): Promise<void> {
-  sourceBodies(mesh);
-  source = mesh;
-  result = null;
-  invalidate();
-  state = workspace;
-  history.clear();
-  syncHistoryButtons();
-  viewport.setModel(mesh);
-  await kernelReady;
-  showActiveFace();
-  refreshWallWarnings();
-}
 
 /** A click on the model adds that face, or activates it when it is already listed. */
 function pickFace(triangle: number): void {
@@ -1920,9 +2032,6 @@ function fitExampleToFace(face: FaceWork): void {
   });
   face.shared.scaleX = scale;
   face.shared.scaleY = scale;
-  syncTransformInputs();
-  renderGroups();
-  queuePreview();
 }
 
 /**
@@ -1943,8 +2052,8 @@ function findTopFaceTri(mesh: MeshData): number {
 }
 
 async function loadExample(): Promise<void> {
-  try {
-    status('Loading example…', 'info');
+  status('Loading example…', 'info');
+  await replaceJob('load the example', async () => {
     const [stlResponse, svgResponse] = await Promise.all([
       fetch('/examples/slab.stl'),
       fetch('/examples/inlayr-lockup.svg'),
@@ -1954,22 +2063,15 @@ async function loadExample(): Promise<void> {
     const svgText = await svgResponse.text();
     const mesh = parseStl(stlBuffer);
     if (!mesh.triVerts.length) throw new Error('Example model has no triangles');
-    modelBytes = new Uint8Array(stlBuffer);
-    modelName = 'example-slab.stl';
-    projectName = null;
-    await setSource(mesh, newWorkspace());
-    // Auto-pick the topmost flat face, same as a user click.
-    if (source) pickFace(findTopFaceTri(source));
-    // Load artwork onto the face that was just added.
-    const face = current();
-    if (face) {
-      addArtworkToFace(face, svgText, 'inlayr-lockup.svg');
-      fitExampleToFace(face);
-    }
-    status('Example loaded. Place the artwork, set depths, then Generate bodies.');
-  } catch (err) {
-    statusError(`Example: ${String(err)}`);
-  }
+    const workspace = newWorkspace();
+    const face = addFace(workspace, selectFace(mesh, findTopFaceTri(mesh)));
+    importArtwork(face, svgText, 'inlayr-lockup.svg', 'fill');
+    fitExampleToFace(face);
+    return {
+      mesh, bytes: new Uint8Array(stlBuffer), name: 'example-slab.stl', workspace,
+      message: 'Example loaded. Place the artwork, set depths, then Generate bodies.',
+    };
+  }, 'Example: ');
 }
 
 /* ---------- dialogs (Commits 2, 3, 5, 6) ---------- */
@@ -2040,7 +2142,14 @@ get<HTMLButtonElement>('welcomeHelp').addEventListener('click', () => {
   openDialog('help', get('openHelp'));
 });
 
-if (!getPreferences().welcomeDismissed) get<HTMLDialogElement>('welcome').showModal();
+/**
+ * The first-run welcome is opened by `lookForDraft()` below, not here, and only
+ * when no draft is on offer. It is a modal, so opening it first would cover the
+ * recovery bar: a maker would have to dismiss a dialog they cannot connect to the
+ * draft in order to reach Restore, and nothing on screen would say work survives.
+ * Deciding late is the whole fix; the dialog itself (spec 0024) is unchanged.
+ */
+const welcomeDue = !getPreferences().welcomeDismissed;
 
 /* ---------- default outline preset (spec 0026, spec 0022's `outlinePreset`) ---------- */
 
@@ -2466,6 +2575,7 @@ get('addText').onclick = async () => {
   if (!face) return;
   try {
     await bundledFont;
+    if (face !== current()) return;
     const font = fonts.get(get<HTMLSelectElement>('textFont').value);
     if (!font) throw new Error('Choose a font first.');
     const size = get<HTMLInputElement>('textSize').value === '' ? NaN : textSizeMm;
@@ -2615,6 +2725,14 @@ window.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') { event.preventDefault(); picker.commit(); return; }
   }
   const key = event.key.toLowerCase();
+  if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && (key === 's' || key === 'o')) {
+    event.preventDefault();
+    if (event.repeat || document.querySelector('dialog[open]')) return;
+    // Commit a pending change (e.g. a face label) just as clicking the button does.
+    if (event.target instanceof HTMLInputElement) event.target.blur();
+    get(key === 's' ? 'save' : 'open').click();
+    return;
+  }
   const inField = (event.target as HTMLElement).closest('input,select,textarea') !== null;
   const editable = (event.target as HTMLElement).closest('input[type=text],input[type=number],textarea') !== null;
   // Unlike clipboard paste, this replaces another SVG. Require an explicit,
@@ -2807,54 +2925,216 @@ wireExportButtons(get('export3mf'), {
 /* ---------- project save / open ---------- */
 
 get('save').onclick = async () => {
+  const serial = ++saveSerial;
   try {
     if (!source || !modelBytes) throw new Error('Load a model before saving.');
-    const text = await serializeProject({
-      model: { name: modelName, bytes: modelBytes },
-      faces: state.faces,
-      activeFaceId: state.activeFaceId,
-      fonts: [...fonts.values()].flatMap((font) => (font.bytes ? [{ id: font.id, name: font.name, bytes: font.bytes }] : [])),
-      slots: state.slots,
-      sourceSlot: state.sourceSlot,
-    });
+    // serialize awaits the model hash before reading the faces. Freeze exactly
+    // the work this click requested and let the next edit undo back to it.
+    seal();
+    const saving = snapshot(state);
     const name = `${downloadStem()}.inlayr`;
+    const parts = draftParts()!;
+    const text = await serializeProject({
+      ...saving,
+      model: { name: modelName, bytes: modelBytes },
+      fonts: [...fonts.values()].flatMap((font) => (font.bytes ? [{ id: font.id, name: font.name, bytes: font.bytes }] : [])),
+    });
+    const key = jobKey(await parts.hash, parts.stem);
+    if (serial !== saveSerial) return;
     download(new TextEncoder().encode(text), name, 'application/json');
-    status(`Saved ${name}: ${state.faces.length} face${state.faces.length === 1 ? '' : 's'}.`);
-  } catch (err) { statusError(String(err)); }
+    savedState = saving;
+    // The file is the record now; a recovery draft would only be a stale duplicate.
+    void autosave?.discard(key).catch(() => {});
+    syncDirtyState();
+    const count = saving.faces.length;
+    status(`Saved ${name}: ${count} face${count === 1 ? '' : 's'}.`);
+  } catch (err) {
+    if (serial === saveSerial) statusError(String(err));
+  }
 };
 
 get('open').onclick = () => get<HTMLInputElement>('projectFile').click();
 
-get<HTMLInputElement>('projectFile').addEventListener('change', async (event) => {
+/**
+ * Everything a project open does after reading the bytes, shared by the file
+ * picker and a recovery draft (spec 0040), so a draft is opened by exactly the
+ * code that opens a file: the same parse, migration, hash check and validation.
+ */
+async function prepareProject(
+  origin: string, read: () => Promise<string>, projectName: string | null, restoredKey?: string,
+): Promise<PreparedJob> {
+  const { project, modelBytes: bytes, fonts: embedded } = await parseProject(await read(), getPreferences().sourceColor);
+  const model = project.model.name.toLowerCase().endsWith('.stl')
+    ? parseStl(bytes.buffer as ArrayBuffer)
+    : mergeMeshes(parse3mf(bytes.buffer as ArrayBuffer).map((body) => body.mesh));
+  if (!model.triVerts.length) throw new Error('Project model has no triangles');
+  await bundledFont;
+  const projectFonts = new Map(embedded.map((entry) => [entry.id, loadFont(entry.bytes, entry.id, true)]));
+  // Rebuild every face before touching app state, so a bad file changes nothing.
+  const workspace = restoreWorkspace(project, model, { fonts: (id) => fonts.get(id) ?? projectFonts.get(id) });
+  // Restore resolves the references, but malformed values can still fail
+  // while formatting a card. Reject those before disposing the old job.
+  const validPlacement = (p: Placement) => Number.isFinite(p.x) && Number.isFinite(p.y)
+    && Number.isFinite(p.rotation) && Number.isFinite(p.scaleX) && Number.isFinite(p.scaleY);
+  for (const face of workspace.faces) {
+    if (typeof face.label !== 'string' || !validPlacement(face.shared) || face.groups.some((group) =>
+      typeof group.name !== 'string' || typeof group.color !== 'string' || !validPlacement(group.placement)
+      || !Number.isFinite(group.depth) || !Number.isFinite(group.clearance)
+      || group.underprint.some((layer) => !Number.isFinite(layer.thickness) || typeof layer.color !== 'string')
+      || (group.outline && (!Number.isFinite(group.outline.width) || typeof group.outline.color !== 'string')))) {
+      throw new Error('Project contains invalid face or group settings');
+    }
+  }
+  const groups = workspace.faces.reduce((total, face) => total + face.groups.length, 0);
+  return {
+    mesh: model, bytes, name: project.model.name, workspace, projectName: projectName ?? undefined, embeddedFonts: projectFonts,
+    restoredKey,
+    message: `Opened ${origin}: ${workspace.faces.length} face${workspace.faces.length === 1 ? '' : 's'}, ${groups} group${groups === 1 ? '' : 's'}. Generate bodies to export.`,
+  };
+}
+
+get<HTMLInputElement>('projectFile').addEventListener('change', (event) => {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
-  if (!file) return;
+  if (!file) return cancelLoad();
   input.value = '';
+  status('Opening project…');
+  void replaceJob('open this project', () => prepareProject(file.name, () => file.text(), fileStem(file.name)));
+});
+
+/* ---------- recovery drafts (spec 0040) ---------- */
+
+/**
+ * A draft is the exact bytes a Save would write, plus what identifies the job it
+ * belongs to. The store is opened lazily: loading the app touches no IndexedDB
+ * (spec 0021), and only a write or a look for an existing draft opens it.
+ */
+const draftStore: DraftStore = openRecovery();
+
+/** The job key, computed once per model: hashing megabytes on every draft would not pay. */
+let keyed: { bytes: Uint8Array; stem: string; hash: Promise<string> } | null = null;
+
+function draftParts(): { hash: Promise<string>; stem: string } | null {
+  if (!modelBytes) return null;
+  const stem = downloadStem();
+  if (!keyed || keyed.bytes !== modelBytes || keyed.stem !== stem) {
+    keyed = { bytes: modelBytes, stem, hash: sha256(modelBytes) };
+  }
+  return keyed;
+}
+
+autosave = createAutosave({
+  store: draftStore,
+  onDisabled: (message) => {
+    get('autosaveOff').textContent = message;
+    get('autosaveOff').hidden = false;
+    status(message, 'info');
+  },
+});
+
+/** The live job as a draft, or null when there is nothing a reload could lose. */
+async function draftSource(): Promise<DraftSource | null> {
+  const parts = draftParts();
+  if (!parts || !source || !modelBytes) return null;
+  // Freeze the same state a Save would: an edit during the hash is not part of it.
+  const saving = snapshot(state);
+  if (savedState && !hasUnsavedChanges(saving, savedState)) return null;
+  const bytes = await serializeProject({
+    ...saving,
+    model: { name: modelName, bytes: modelBytes },
+    fonts: [...fonts.values()].flatMap((font) => (font.bytes ? [{ id: font.id, name: font.name, bytes: font.bytes }] : [])),
+  });
+  return { key: jobKey(await parts.hash, parts.stem), version: PROJECT_VERSION, modelHash: await parts.hash, projectName, bytes };
+}
+
+/** Best effort only: the browser can tear down the tab before the transaction commits. */
+window.addEventListener('pagehide', () => { void autosave?.flush(); });
+
+let offeredDraft: Draft | null = null;
+
+function hideRecovery(): void {
+  offeredDraft = null;
+  get('recovery').hidden = true;
+}
+
+/**
+ * The offer, shown once on arrival. Restore and Discard are both clicks; nothing
+ * replaces the empty job, and a draft that cannot be opened is either deleted as
+ * damaged or offered with the same refusal a file would get (spec 0003 AC3).
+ *
+ * It is announced through `#recoveryText`'s live region and takes focus, because
+ * a draft is the one thing on this page that is about to disappear. That also
+ * makes it reachable without dismissing anything first.
+ */
+function offerDraft(draft: Draft, usable: boolean): void {
+  offeredDraft = draft;
+  const when = new Date(draft.savedAt).toLocaleString();
+  get<HTMLButtonElement>('recoveryRestore').hidden = !usable;
+  // Unhide before writing the text, so the live region is on screen when it
+  // changes; a region revealed in the same task as its content is not announced.
+  get('recovery').hidden = false;
+  get('recoveryText').textContent = usable
+    ? `Unsaved draft of ${draft.projectName ?? 'this job'} from ${when}.`
+    : `A draft of ${draft.projectName ?? 'this job'} from ${when} was written by a newer inlayr and cannot be opened here.`;
+  (usable ? get('recoveryRestore') : get('recoveryDiscard')).focus();
+}
+
+async function lookForDraft(): Promise<void> {
+  if (typeof indexedDB === 'undefined') {
+    if (welcomeDue) openDialog('welcome');
+    return;
+  }
+  let offered = false;
   try {
-    status('Opening project…');
-    const { project, modelBytes: bytes, fonts: embedded } = await parseProject(await file.text(), getPreferences().sourceColor);
-    const model = project.model.name.toLowerCase().endsWith('.stl')
-      ? parseStl(bytes.buffer as ArrayBuffer)
-      : mergeMeshes(parse3mf(bytes.buffer as ArrayBuffer).map((body) => body.mesh));
-    if (!model.triVerts.length) throw new Error('Project model has no triangles');
-    await bundledFont;
-    const projectFonts = new Map(embedded.map((entry) => [entry.id, loadFont(entry.bytes, entry.id, true)]));
-    // Rebuild every face before touching app state, so a bad file changes nothing.
-    const workspace = restoreWorkspace(project, model, { fonts: (id) => fonts.get(id) ?? projectFonts.get(id) });
-    clearDepthForms();
-    for (const [id, font] of projectFonts) fonts.set(id, font);
-    renderFontOptions();
-    modelBytes = bytes;
-    modelName = project.model.name;
-    projectName = fileStem(file.name);
-    await setSource(model, workspace);
-    const groups = workspace.faces.reduce((total, face) => total + face.groups.length, 0);
-    status(`Opened ${file.name}: ${workspace.faces.length} face${workspace.faces.length === 1 ? '' : 's'}, ${groups} group${groups === 1 ? '' : 's'}. Generate bodies to export.`);
-  } catch (err) { statusError(String(err)); }
+    // Listing first, because opening would create an empty database for a visitor
+    // who has never made a draft (spec 0021's no-storage-on-load invariant).
+    // `findOffer` skips a damaged record and deletes it on a best-effort basis, so
+    // a browser that refuses deletes still offers the newest good draft behind it.
+    if (await recoveryExists(indexedDB)) {
+      const found = await findOffer(draftStore, PROJECT_VERSION);
+      if (found) {
+        offerDraft(found.draft, found.usable);
+        offered = true;
+      }
+    }
+  } catch {
+    // A browser that refuses to read its database has no draft to offer; the
+    // write path reports the same failure once, beside the project controls.
+  }
+  // A draft, when there is one, is the first thing on screen: the welcome would
+  // be a modal over it, so this visit skips the tour entirely. Someone with
+  // unsaved work is not being onboarded, and a welcome that appeared after
+  // Restore would cover the job they just asked for. Nothing is lost: the flag is
+  // not written, so the welcome is due again on the next clean visit (spec 0024).
+  if (!offered && welcomeDue) openDialog('welcome');
+}
+
+get('recoveryRestore').addEventListener('click', () => {
+  const draft = offeredDraft;
+  if (!draft) return;
+  hideRecovery();
+  void replaceJob(
+    'restore this draft',
+    () => prepareProject('your unsaved draft', () => Promise.resolve(draft.bytes), draft.projectName, draft.key),
+    'Draft: ',
+  );
+});
+
+get('recoveryDiscard').addEventListener('click', () => {
+  const draft = offeredDraft;
+  if (!draft) return;
+  hideRecovery();
+  if (!autosave) return;
+  void autosave.discard(draft.key).then(
+    () => status('Recovery draft discarded.'),
+    () => status('Could not delete the recovery draft. It may be offered again.', 'info'),
+  );
 });
 
 showActiveFace();
+syncDirtyState();
 syncExportButtons();
+void lookForDraft();
 
 /* ---- WebGL context loss + WASM init failure (Commit 4) ---- */
 function showRuntimeSupportPanel(reason: string): void {

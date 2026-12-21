@@ -101,7 +101,12 @@ describe('printer layer depth entry', () => {
     expect(saved.faces[0].scope).toBe('owning-body');
     expect(saved.faces[0].groups[0]).toMatchObject({ depth: -0.5, layerHeight: 0.1 });
     await change(`${card} .depthControl .height`, '0.2');
-    await harness.upload('#projectFile', 'job.inlayr', bytes);
+    const [prompt] = await Promise.all([
+      harness.page.waitForEvent('dialog').then(async (dialog) => { await dialog.accept(); return dialog; }),
+      harness.upload('#projectFile', 'job.inlayr', bytes),
+    ]);
+    expect(prompt.type()).toBe('confirm');
+    expect(prompt.message()).toMatch(/discard unsaved changes and open this project/i);
     await harness.page.waitForFunction(() => document.querySelector('#status')?.textContent?.includes('Opened'));
     await harness.page.click(`${card} .depthControl .formLayers`);
     expect(await harness.page.locator(`${card} .depthControl .height`).inputValue()).toBe('0.1');
