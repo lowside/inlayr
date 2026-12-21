@@ -38,9 +38,10 @@ that body, not the number of bodies present at import (spec 0032).
 
 ## Acceptance criteria
 
-- **AC1** — Given two groups on one flat face, pocketed export yields a source
-  whose volume is smaller than the raw source by the sum of the inserts' volumes,
-  within 1%.
+- **AC1** — Given two inward groups on one flat face, pocketed export yields a
+  source whose volume is smaller than the raw source by the volume of the
+  **union** of the inserts, within 1%. For non-overlapping groups this is the
+  sum of their volumes. A shared region is cut only once.
 - **AC2** — Given a group overlapping a chamfer, the pocket follows the curve
   (its volume is less than a straight prism through the same footprint) and the
   source remains watertight.
@@ -51,12 +52,37 @@ that body, not the number of bodies present at import (spec 0032).
   export still completes and reports the piece count rather than throwing.
 - **AC6** — Pockets are cut from the source only; the SVG source data is not
   modified, so toggling modes re-exports from the same state.
+- **AC7** — In either mode, when two artwork bodies share more than 1e-6 mm³,
+  the export status names a conflicting pair and asks the maker to check the
+  shared area in the slicer. The download still completes. A shared surface
+  alone, including a pocket wall or the boundary between layers, is not an
+  overlap. The uncut source in raw mode intentionally contains the inserts.
+
+## Overlap and mesh checks
+
+Watertight means each mesh is closed, not that separate bodies occupy different
+space. Only at export, check the clipped artwork bodies across all faces,
+including base layers and outlines. Check real 3D intersections, not just
+overlapping bounds or paths. Report the first pair found, not an exhaustive
+list. If the check fails, say so without failing the download. Never change
+paint order, trim one colour against another or infer which colour should win.
+The advisory compares artwork with artwork, not with `Source`.
+
+The regression checks read the written 3MF back. For the flush example slab,
+each mesh must have zero free or non-manifold edges and positive signed volume.
+Every pair **including the pocketed source** must have intersection volume at
+most 1e-6 mm³ (specs 0025 AC3 and 0026 AC3). The pocketed source plus inserts
+must recover the original slab volume within 1e-3 mm³ and within 1% of the
+removed volume. The 1e-3 mm³ absolute budget also applies to the analytical
+box fixtures after coordinate rounding. These are measurement tolerances, not
+gaps built into the print.
 
 ## Seams touched
 
 `src/core/geometry.ts` (`cutPockets`), `src/core/threemf.ts` (unchanged writer,
 new body input), `src/app/export.ts` — `output()` lives there, is `async`, and
 returns `{ bodies, name, summary }` rather than a bare body array.
+`src/core/overlap.ts` checks the artwork after the download is initiated.
 
 ## Change from specs 0025 and 0026
 
@@ -65,8 +91,8 @@ returns `{ bodies, name, summary }` rather than a bare body array.
 and spec [0026](0026-group-outline.md) adds a border body at the same depth —
 **one per cluster of touching groups**, not one per group (ADR-0027); both join the
 union `cutPockets` already takes, so the pocket is as deep as the deepest body the
-group exports. AC1's volume statement becomes "the sum of the group's exported
-bodies", and AC3's names gain `… base 1` and `… outline`. No seat allowance is
+group exports. AC1 includes all those bodies in the union, and AC3's names
+gain `… base 1` and `… outline`. No seat allowance is
 introduced anywhere (ADR-0011, ADR-0026, ADR-0027).
 
 ## Risks

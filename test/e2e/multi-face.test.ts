@@ -82,7 +82,7 @@ describe('multi-face authoring', () => {
     expect(scoped.map(({ name }) => name)).toEqual(['Source 1', 'Source 2', 'Face 1: stripe']);
     expect(scoped.slice(0, 2).map(({ color }) => color)).toEqual(['#888888', '#888888']);
     expect(scoped.map(({ mesh }) => Math.round(signedVolume(mesh)))).toEqual([4000, 3840, 160]);
-    expect(await harness.text('#status')).not.toMatch(/split|share colour/);
+    expect(await harness.text('#status')).not.toMatch(/split|share colour|overlap/);
 
     await scope.uncheck();
     expect(await page.evaluate(() => window.inlayr.viewMode())).toBe('placement');

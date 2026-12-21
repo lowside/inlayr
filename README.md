@@ -52,6 +52,7 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 - **View the result** — after generating, the viewport shows the real bodies. **← Edit placement** (the same button) toggles back; any edit returns to editing automatically, and a generate that produced nothing leaves you in placement view.
 - **Pocketed export** (default): each source body is a separate 3MF object, with its inward inserts cut out. Generate names artwork trimmed to its body; export reports any body split by a cut. **Raw export** keeps the original model in one untouched object for slicers that use negative parts.
 - One body per group; named `Face label: group` and unique. 3MF download named after the open project or model.
+- If artwork bodies overlap, export names a pair without blocking the download. Check the shared area in your slicer. Contact alone is not overlap.
 
 **Keyboard shortcuts**
 | Key | Action |
