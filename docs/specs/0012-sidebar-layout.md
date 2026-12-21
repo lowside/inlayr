@@ -106,5 +106,7 @@ two-column behaviour is pinned by the existing collapse/restore case in
 ## Seams touched
 
 `src/app/main.ts` (markup, `textLoaded`, fold after Add text,
-`GroupRowContext.summaryOnly`), `src/app/group-rows.ts` (folded cards, the
-`expanded` set), `style.css` (details summary, folded rules, section headings).
+`GroupRowContext.summaryOnly`, compact footer nav added for AC6 phone reach),
+`src/app/group-rows.ts` (folded cards, the `expanded` set),
+`style.css` (details summary, folded rules, section headings, `.compact-footer-links`
+phone-only nav for Help/Privacy/Feedback reachability at ≤599 px).

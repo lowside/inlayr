@@ -38,6 +38,7 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 - **Depth** (mm) is signed: negative carves a pocket, positive stands proud, zero excludes the group from export. Groups default to −0.5 mm.
 - Corner/edge squares scale, the centre dot moves, the rotation ring rotates. Scope: **All groups** (default) or **Active group**.
 - X/Y/Rotation/Scale/Depth fields update live during a drag.
+- Type the width or height before rotation and clipping, in millimetres or inches. Unlock the aspect ratio to stretch one axis, or fit and centre the artwork on demand.
 - **Draft preview** (default on) skips clipping for fast placement of large SVGs. Uncheck for exact clipped result.
 - Merge groups, regroup by fill colour or one per object; drag a row to move objects between groups.
 - **Colour**: ⇧-click groups and apply one colour to their fills, a specific base layer, or their outlines. Missing layers and outlines are skipped. You can extend an outline edit to the rest of its shape. One Apply is one undo step.

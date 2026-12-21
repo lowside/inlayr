@@ -22,7 +22,7 @@ import type { Band, ExportGroup, Group, Outline, OutlineEdges, Placement } from 
 import {
   bandShapeId, bandsOf, contoursBounds, copyFaceLayout, createGroup, defaultOutline, defaultPlacement, deleteGroup, effectivePlacement,
   toLayerUnits, directionOf, exportsGroup, fitScaleInBox, flattenGroups, groupsAt, groupsByColor, hasOutline, localBounds,
-  mergeGroups, pasteFaceLayout, placeContour, placedBounds, stackDepth,
+  mergeGroups, pasteFaceLayout, placeContour, placedBounds, relativePlacement, stackDepth,
 } from '../core/groups';
 import type { FaceLayout } from '../core/groups';
 import { createGroupPicker } from './group-picker';
@@ -50,6 +50,9 @@ import { createDepthEntry } from './depth-entry';
 import { clearDepthForms, depthDisplay, setDepthForm } from './depth-display';
 import { snapToLayers } from '../core/depth-form';
 import { convertStep, formatField, formatSummary, toMillimetres, unitSuffix } from '../core/units';
+import { artworkDimensions, centerPlacement, fitAndCenter, heightToScale, widthToScale } from '../core/dimensions';
+import { createPlacementSizeControl } from './placement-size';
+import type { PlacementSizeControl, PlacementSizeState } from './placement-size';
 import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
 import { colorsNear } from '../core/color';
 import type { TransformHandles } from './viewport';
@@ -231,6 +234,12 @@ root.innerHTML = `
         <p id="slotsWarning" class="hint" hidden></p>
       </fieldset>
     </details>
+    <nav class="compact-footer-links" aria-label="Quick links">
+      <button type="button" id="openHelpCompact">Help</button>
+      <button type="button" id="openFeedbackCompact">Feedback</button>
+      <button type="button" id="openPrivacyCompact">Privacy</button>
+      <a href="/licenses/" target="_blank" rel="noopener">Licenses</a>
+    </nav>
   </div>
   <section class="export">
     <h2>Export</h2>
@@ -567,6 +576,10 @@ function refreshWallWarnings(): void {
 let viewMode: 'placement' | 'result' = 'placement';
 /** "all" transforms every group together (the default), "group" only the active one. */
 let groupScope: 'all' | 'group' = 'all';
+/** Whether the width/height aspect-lock checkbox is on; starts on (spec 0036). */
+let aspectLocked = true;
+/** Handle for the physical-size control; assigned after the DOM is ready. */
+let sizeControl: PlacementSizeControl | undefined;
 /**
  * Session clipboard for copy / paste / paste+mirror (spec 0014).
  * Not persisted: cleared on page load, not affected by undo.
@@ -972,6 +985,30 @@ function activePlacement(): Placement | null {
   return groupScope === 'all' ? current()!.shared : group.placement;
 }
 
+/** Objects for the placement-size control, depending on scope (spec 0036). */
+function scopeObjects(): Artwork[] {
+  const face = current();
+  if (!face) return [];
+  if (groupScope === 'all') return face.groups.flatMap((g) => g.objects);
+  return activeGroup()?.objects ?? [];
+}
+
+/**
+ * State for the placement-size control (spec 0036).
+ *
+ * All-groups scope: shared placement + all objects.
+ * Active-group scope: effective placement (shared × group) + group objects.
+ */
+function readSizeState(): PlacementSizeState {
+  const face = current();
+  const group = activeGroup();
+  if (!face || !group) return { dimensions: { width: 0, height: 0 }, locked: aspectLocked };
+  const placement = groupScope === 'all'
+    ? face.shared
+    : effectivePlacement(group.placement, face.shared);
+  return { dimensions: artworkDimensions(placement, scopeObjects()), locked: aspectLocked };
+}
+
 let wheelSeal: ReturnType<typeof setTimeout> | undefined;
 
 /**
@@ -1193,6 +1230,7 @@ function syncTransformInputs(): void {
     label.textContent = '';
     for (const id of ['x', 'y', 'rotation', 'scaleX', 'scaleY', 'depth']) get<HTMLInputElement>(id).value = '';
     for (const id of ['xScope', 'yScope', 'rotationScope', 'scaleXScope', 'scaleYScope']) get(id).textContent = '';
+    sizeControl?.sync(readSizeState());
     return;
   }
   label.textContent = groupScope === 'all' ? '· all groups' : `· ${group.name}`;
@@ -1212,6 +1250,7 @@ function syncTransformInputs(): void {
   get<HTMLInputElement>('scaleX').value = (placement.scaleX * 100).toFixed(1);
   get<HTMLInputElement>('scaleY').value = (placement.scaleY * 100).toFixed(1);
   placementDepthEntry.sync();
+  sizeControl?.sync(readSizeState());
 }
 
 /**
@@ -1282,6 +1321,105 @@ get('groups').addEventListener('change', (event) => {
   if ((event.target as HTMLElement).closest('.depthEntry')) seal();
 }, true);
 placementDepthEntry.sync();
+
+/* ---------- physical size control (spec 0036) ---------- */
+
+sizeControl = createPlacementSizeControl(readSizeState, {
+  onWidth(mm: number): void {
+    const face = current();
+    const group = activeGroup();
+    if (!face || !group) return;
+    const placement = groupScope === 'all' ? face.shared : effectivePlacement(group.placement, face.shared);
+    const objects = scopeObjects();
+    const r = widthToScale(objects, mm, placement.scaleX, placement.scaleY, aspectLocked);
+    if (!r || (r.scaleX === placement.scaleX && r.scaleY === placement.scaleY)) return;
+    checkpoint('field:width');
+    if (groupScope === 'all') {
+      face.shared.scaleX = r.scaleX;
+      face.shared.scaleY = r.scaleY;
+    } else {
+      const eff = relativePlacement({ ...placement, scaleX: r.scaleX, scaleY: r.scaleY }, face.shared);
+      group.placement.scaleX = eff.scaleX;
+      group.placement.scaleY = eff.scaleY;
+    }
+    syncTransformInputs();
+    updateHandleSummary();
+    renderGroups();
+    queuePreview();
+  },
+  onHeight(mm: number): void {
+    const face = current();
+    const group = activeGroup();
+    if (!face || !group) return;
+    const placement = groupScope === 'all' ? face.shared : effectivePlacement(group.placement, face.shared);
+    const objects = scopeObjects();
+    const r = heightToScale(objects, mm, placement.scaleX, placement.scaleY, aspectLocked);
+    if (!r || (r.scaleX === placement.scaleX && r.scaleY === placement.scaleY)) return;
+    checkpoint('field:height');
+    if (groupScope === 'all') {
+      face.shared.scaleX = r.scaleX;
+      face.shared.scaleY = r.scaleY;
+    } else {
+      const eff = relativePlacement({ ...placement, scaleX: r.scaleX, scaleY: r.scaleY }, face.shared);
+      group.placement.scaleX = eff.scaleX;
+      group.placement.scaleY = eff.scaleY;
+    }
+    syncTransformInputs();
+    updateHandleSummary();
+    renderGroups();
+    queuePreview();
+  },
+  onLockChange(locked: boolean): void {
+    aspectLocked = locked;
+  },
+  onFit(): void {
+    const face = current();
+    const group = activeGroup();
+    if (!face || !group) return;
+    const faceContours = contoursBounds(face.contours);
+    const fb = { width: faceContours.max[0] - faceContours.min[0], height: faceContours.max[1] - faceContours.min[1] };
+    if (groupScope === 'all') {
+      const next = fitAndCenter(face.shared, scopeObjects(), fb);
+      if (next === face.shared) return;
+      checkpoint('fit');
+      face.shared.scaleX = next.scaleX; face.shared.scaleY = next.scaleY;
+      face.shared.x = next.x; face.shared.y = next.y;
+    } else {
+      const effective = effectivePlacement(group.placement, face.shared);
+      const next = fitAndCenter(effective, scopeObjects(), fb);
+      if (next === effective) return;
+      checkpoint('fit');
+      const rel = relativePlacement(next, face.shared);
+      group.placement.x = rel.x; group.placement.y = rel.y;
+      group.placement.scaleX = rel.scaleX; group.placement.scaleY = rel.scaleY;
+    }
+    syncTransformInputs();
+    updateHandleSummary();
+    renderGroups();
+    queuePreview();
+  },
+  onCenter(): void {
+    const face = current();
+    const group = activeGroup();
+    if (!face || !group) return;
+    if (groupScope === 'all') {
+      if (face.shared.x === 0 && face.shared.y === 0) return;
+      checkpoint('centre');
+      face.shared.x = 0; face.shared.y = 0;
+    } else {
+      const effective = effectivePlacement(group.placement, face.shared);
+      if (effective.x === 0 && effective.y === 0) return;
+      checkpoint('centre');
+      const rel = relativePlacement(centerPlacement(effective), face.shared);
+      group.placement.x = rel.x; group.placement.y = rel.y;
+    }
+    syncTransformInputs();
+    updateHandleSummary();
+    renderGroups();
+    queuePreview();
+  },
+});
+get('transform').append(sizeControl.element);
 
 function setPanelDepth(depth: number, discrete = false): void {
   const group = activeGroup();
@@ -2124,6 +2262,10 @@ const dialogTriggers: [string, string][] = [
   ['openHelp', 'help'],
   ['openPrivacy', 'privacy'],
   ['openFeedback', 'feedback'],
+  // Compact phone-width duplicates (inside sidebarContent, only visible at ≤599 px).
+  ['openHelpCompact', 'help'],
+  ['openPrivacyCompact', 'privacy'],
+  ['openFeedbackCompact', 'feedback'],
 ];
 
 function wireDialogOpener(buttonId: string, dialogId: string, before?: () => void): void {
@@ -3272,6 +3414,8 @@ declare global {
       groupPlacement(faceId: string, groupName: string): Placement | null;
       /** Named group's depth on the named face (spec 0014). */
       groupDepth(faceId: string, groupName: string): number | null;
+      /** Physical placement dimensions and lock state for the size control (spec 0036). */
+      placementSizeState(): { dimensions: { width: number; height: number }; locked: boolean };
     };
   }
 }
@@ -3413,5 +3557,9 @@ window.inlayr = {
     const face = state.faces.find((f) => f.id === faceId);
     const group = face?.groups.find((g) => g.name === groupName);
     return group !== undefined ? group.depth : null;
+  },
+  placementSizeState: () => {
+    const s = readSizeState();
+    return { dimensions: s.dimensions, locked: s.locked };
   },
 };
