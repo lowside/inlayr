@@ -5,9 +5,11 @@ import type { ParsedArtwork } from '../src/core/svg-artwork';
 import {
   centerArtwork, colorName, defaultPlacement, deleteGroup, effectivePlacement, excludedObjects,
   exportsGroup, faceExtent, fitScale, flattenGroups, groupsByColor, groupsFromSvg, mergeGroups, moveObjects,
-  placeContour, placedBounds,
+  dominantColor, nearestColorName, placeContour, placedBounds,
 } from '../src/core/groups';
 import type { Group } from '../src/core/groups';
+import { applyColor } from '../src/core/group-colors';
+import { colorsNear } from '../src/core/color';
 
 const svg = (body: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${body}</svg>`;
@@ -105,6 +107,33 @@ describe('group authoring', () => {
     const moved = moveObjects(groups, groups[2], groups[0].objects);
     expect(moved.map((group) => group.name)).toEqual(['details', 'layer2', 'Ungrouped']);
     expect(moved[1].objects.map((object) => object.name)).toEqual(['b', 'a']);
+  });
+
+  it('keeps the destination and first selection, not document order or dominant fill', () => {
+    const groups = base();
+    groups[2].color = '#123456';
+    const moved = moveObjects(groups, groups[2], groups[0].objects);
+    expect(moved[1].color).toBe('#123456');
+    const [merged] = mergeGroups(groups, [groups[2].id, groups[0].id, groups[1].id], 'Badge');
+    expect(merged).toMatchObject({ id: groups[2].id, name: 'Badge', color: '#123456' });
+    applyColor([merged], 'fill', dominantColor(merged.objects), () => {});
+    expect(merged.color).toBe('#ff0000');
+    expect(merged.name).toBe('Badge');
+  });
+
+  it('uses a nearest display hint, but only the exact old auto name follows a fill', () => {
+    expect(nearestColorName('#000080')).toBe('Navy');
+    expect(nearestColorName('#000081')).toBe('≈ Navy');
+    expect(nearestColorName('#FFD700')).toBe('Gold');
+    const [navy, custom, unknown] = base();
+    Object.assign(navy, { name: 'Navy', color: '#000080' });
+    Object.assign(custom, { name: 'Panel', color: '#000080' });
+    Object.assign(unknown, { name: 'Color #abcdef', color: '#ABCDEF' });
+    applyColor([navy, custom, unknown], 'fill', '#008000', () => {});
+    expect([navy.name, custom.name, unknown.name]).toEqual(['Green', 'Panel', 'Green']);
+    expect(colorsNear('#000', '#00001FFF')).toBe(true);
+    expect(colorsNear('#000000', '#000020')).toBe(false);
+    expect(colorsNear('#000000', '#101818')).toBe(false);
   });
 
   it('groups objects by fill colour regardless of existing groups', () => {

@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect } from 'vitest';
-import { groupsAt, createGroup, defaultPlacement } from '../src/core/groups';
+import { artworkAt, groupsAt, createGroup, defaultPlacement } from '../src/core/groups';
 import type { Group } from '../src/core/groups';
 import type { Artwork } from '../src/core/svg-artwork';
 import type { Vec2 } from 'manifold-3d';
@@ -28,6 +28,21 @@ const group = (name: string, contours: Vec2[][], extra: Partial<Group> = {}): Gr
 const at = (groups: Group[], u: number, v: number) => groupsAt(groups, defaultPlacement(), u, v);
 
 describe('groupsAt', () => {
+  it('samples the top painted object through holes, not the group override or hidden shapes', () => {
+    const bottom = art([square(-6, -6, 6, 6)]);
+    const ring = art([square(-4, -4, 4, 4), square(-1, -1, 1, 1)], { color: '#123456' });
+    const mixed = createGroup('mixed', [bottom, ring], '#ffffff');
+    mixed.placement = { ...defaultPlacement(), rotation: 90, scaleX: 2, x: 3 };
+    const hidden = group('hidden', [square(-20, -20, 20, 20)], { visible: false });
+    const shared = { ...defaultPlacement(), y: 5 };
+    const pick = (x: number, y: number) => artworkAt([mixed, hidden], shared, x, y);
+    expect(pick(3, 9)).toBe(ring);
+    expect(pick(3, 5)).toBe(bottom);
+    expect(pick(14, 5)).toBeNull();
+    mixed.depth = 0;
+    expect(pick(3, 9)).toBeNull();
+  });
+
   it('returns only the group that contains the point', () => {
     const a = group('a', [square(-10, -10, -2, -2)]);
     const b = group('b', [square(2, 2, 10, 10)]);

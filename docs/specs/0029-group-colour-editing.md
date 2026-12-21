@@ -1,6 +1,6 @@
 # 0029 — Colour editing for groups: bulk apply, palette, eyedropper, names
 
-**Status:** proposed · **Horizon:** P1.8 · **Owner need:** 2026-12-15 — the owner
+**Status:** implemented · **Horizon:** P1.8 · **Owner need:** 2026-12-15 — the owner
 asked for a colour picker to change the colours of groups and SVG objects, and
 whether the one that exists should be improved or extended. A group already has
 a swatch. What it lacks is everything around it: setting several groups at once,
@@ -9,9 +9,15 @@ screen, and saying in words what a hex is. Underprint layers (spec 0025) and
 outlines (spec 0026) added two more swatches per group, each with its own colour
 rule, so the number of colour edits per job has roughly tripled.
 
-## Current state
+**With spec 0009:** swatches, names, palette, picks and replacements edit
+artwork colours. Each band also has an independent print selector. The source
+chip uses the project's selected source slot. Colour edits never rewrite slot
+assignments, the original SVG, or another group's print colour. Preview and
+export use print colours; review the slot legend for actual assignments.
 
-Verified on `staging`:
+## Before this change
+
+Baseline on `staging`:
 
 | Fact | Where |
 |---|---|
@@ -79,7 +85,7 @@ extend; the user can decline, and the refusal then stands with its usual name.
 colour each) is not proposed: it is a mapping, and spec 0009's slot table is the
 place a mapping lives. Open question 6.
 
-## Proposed features
+## Features
 
 Each feature stands alone. The build order is decided (ADR-0030, question 1
 below): bulk apply (1), the palette (2) and keeping a chosen colour through move
@@ -91,6 +97,8 @@ eyedroppers (3), replace everywhere (5) and the artwork-colour notice (7) follow
 - When more than one group is selected on the face, the selection toolbar (beside
   **From selection**) shows a **Colour** control: a swatch, a target `<select>`
   (`Fill`, `Base layer 1`, `Base layer 2`, `Outline`) and **Apply**.
+  The control also appears for a single selected group with an outline, so the
+  maker can reach its whole shape without selecting its neighbours first.
 - A target a selected group does not have (no second layer, outline off) skips
   that group and the status line names it: `Applied to A, B; C has no base
   layer 2.` Bulk apply never *creates* a layer or an outline; that stays an
@@ -108,8 +116,9 @@ eyedroppers (3), replace everywhere (5) and the artwork-colour notice (7) follow
 - The palette is **derived, not stored**: no project field, no version hop. It
   is always the truth of the job, and spec 0009's slot table replaces it when
   that lands (a slot list is a stored palette).
-- Clicking a palette chip sets the colour, as one undo entry; the native picker
-  stays available for a new colour.
+- The name beside a swatch opens the palette. Clicking a chip sets the colour in
+  one undo entry; on the selection toolbar it stages the colour until **Apply**.
+  The native picker stays available for a new colour.
 - Each chip's tooltip is its name (feature 4) and the bodies that use it.
 
 ### 3. Eyedropper
@@ -150,6 +159,9 @@ Two different pickers, kept apart because they behave differently:
   and every fill, layer and outline in the project using the old hex changes to
   it, on every face, as one undo entry. The status line counts the bodies
   changed.
+  A cluster outline counts as one body, not one per card. Matching hidden groups
+  are updated too. The source is available for picking but its colour stays in
+  Settings, outside the project and its undo history.
 - This is the "per-face defaults" ask in its useful form: changing what a colour
   *is* across the job. A stored default colour per face is declined (ADR-0033).
 
@@ -214,7 +226,8 @@ Per-object colour inside a group is a non-goal, recorded in ADR-0030.
 - **AC7** — Names: `#000080` shows `Navy`, `#000081` shows `≈ Navy`; a group
   named `Navy` while `#000080` becomes `Green` on a change to `#008000`, and a
   group renamed by hand keeps that name through any colour change.
-- **AC8** — Shared colour notices, all warnings, never refusals: a base layer in
+- **AC8** — Shared colour notices (RGB distance below 32, ADR-0035), all
+  warnings, never refusals: a base layer in
   its group's fill; an outline in its group's fill (existing, now re-run for
   every group a bulk edit touched); two touching groups in one fill.
 - **AC9** — Replace everywhere: every body of the old hex on every face takes the
@@ -223,9 +236,8 @@ Per-object colour inside a group is a non-goal, recorded in ADR-0030.
   that group's colour whatever the object was filled with, merging keeps the
   first selected group's colour, and **Use artwork colour** then restores the
   dominant colour of the merged objects.
-- **AC11** — No change to files: a project saved after any of these edits has
-  the same shape as today's version 7, and an untouched project exports
-  byte-identically.
+- **AC11** — Colour editing adds no fields. Saving retains the original SVG,
+  and editing an artwork colour preserves the assigned print slots (0009).
 
 ## Test mapping
 
@@ -268,9 +280,9 @@ everywhere), `src/app/group-picker.ts` / hit test (armed pick),
   mislead; the name is a hint and spec 0009's slot name is the real one.
 - **A typed name that reads like an auto name follows the colour.** "Is this name
   auto?" is derived by comparing it with `colorName` of the colour it is leaving
-  (ADR-0032), so a group the user deliberately called `Red` while it was blue is
-  renamed with the colour. Storing a flag would remove that, at the cost of a
-  project version hop.
+  (ADR-0032), so a group the user deliberately called `Red` while it was red
+  follows the colour. Storing a flag would remove that, at the cost of a project
+  version hop.
 - **The screen eyedropper samples shading.** A pick from the lit 3D preview is
   not the colour of the group; that is why the artwork picker is the primary one.
 

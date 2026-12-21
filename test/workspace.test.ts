@@ -2,14 +2,17 @@ import { describe, expect, it } from 'vitest';
 import createManifold from 'manifold-3d';
 import { JSDOM } from 'jsdom';
 import { selectFace } from '../src/core/faces';
-import { cutPockets } from '../src/core/geometry';
-import { deleteGroup } from '../src/core/groups';
+import { cutPockets, solidFromMesh } from '../src/core/geometry';
+import { createGroup, defaultOutline, defaultUnderLayer, deleteGroup, mergeGroups } from '../src/core/groups';
+import { applyColor, paletteOf, replaceColor } from '../src/core/group-colors';
+import { assignSlots, sourcePalette } from '../src/core/filaments';
+import { write3mf } from '../src/core/threemf';
 import { History } from '../src/core/history';
 import { signedVolume } from '../src/core/mesh';
 import type { MeshData } from '../src/core/mesh';
 import { parse, serialize } from '../src/core/project';
 import {
-  activeFace, addFace, faceAt, generateBodies, importArtwork, removeFace, restoreWorkspace, snapshot,
+  activeFace, addFace, faceAt, generateBodies, importArtwork, prepareArtworkCopy, removeFace, restoreWorkspace, snapshot,
 } from '../src/core/workspace';
 import type { Workspace } from '../src/core/workspace';
 
@@ -45,7 +48,7 @@ const wolf = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">
 
 /** Two faces: blocks on the top, a wolf on the bottom; bottom is active. */
 function twoFaces(): Workspace {
-  const workspace: Workspace = { faces: [], activeFaceId: null };
+  const workspace: Workspace = { faces: [], activeFaceId: null, slots: [], sourceSlot: 1 };
   importArtwork(addFace(workspace, selectFace(box, top[0])), blocks, 'blocks.svg', 'fill', options);
   importArtwork(addFace(workspace, selectFace(box, bottom[0])), wolf, 'wolf.svg', 'fill', options);
   return workspace;
@@ -53,12 +56,107 @@ function twoFaces(): Workspace {
 
 const names = (workspace: Workspace) => workspace.faces.map((face) => [face.label, face.groups.map((group) => group.name)]);
 
+it('prints the saved slots on both faces, including base and outline, independently of artwork fills', async () => {
+  const workspace = twoFaces();
+  workspace.slots = sourcePalette().slots;
+  const mark = workspace.faces[1].groups[0];
+  mark.underprint = [defaultUnderLayer()];
+  mark.outline = defaultOutline();
+  assignSlots(workspace);
+  workspace.sourceSlot = 4;
+  workspace.slots[1] = { color: '#113355', name: 'Ocean' };
+  mark.slot = 2;
+  mark.underprint[0].slot = 3;
+  mark.outline.slot = 1;
+  mark.color = '#abc123';
+  const model = { name: 'pair.stl', bytes: new Uint8Array([1]) };
+  const saved = await serialize({ ...workspace, model });
+  const restored = restoreWorkspace((await parse(saved, '#998877')).project, box, options);
+  expect(await serialize({ ...restored, model })).toBe(saved);
+  expect(restored.sourceSlot).toBe(4);
+  expect(restored.faces[1].groups[0].color).toBe('#abc123');
+  const { bodies } = await generateBodies(box, restored.faces, restored.slots);
+  expect(Object.fromEntries(bodies.map(({ name, color }) => [name, color]))).toEqual({
+    'Face 1: red': '#113355', 'Face 1: green': '#00ff00', 'Face 2: wolf': '#113355',
+    'Face 2: wolf base 1': '#00ff00', 'Face 2: wolf outline': '#aab5c4',
+  });
+});
+
+describe('0029 — colours on real faces', () => {
+  it('changes only three fills, skips missing bands by name and undoes each command once', () => {
+    const workspace = twoFaces();
+    const face = workspace.faces[0];
+    face.groups.push(createGroup('Third', [], '#000080'));
+    const [a, b] = face.groups;
+    a.underprint = [defaultUnderLayer(), defaultUnderLayer()];
+    b.outline = defaultOutline();
+    const history = new History<Workspace>();
+    const save = () => history.record(() => snapshot(workspace));
+    const original = snapshot(workspace);
+    applyColor(face.groups, 'fill', '#ff0000', save);
+    const expected = snapshot(original);
+    for (const group of expected.faces[0].groups) group.color = '#ff0000';
+    expect(workspace).toEqual(expected);
+    expect(history.depth).toBe(1);
+    const result = applyColor([a, b], 'base2', '#abcdef', save);
+    expect(result.skipped.map((group) => group.name)).toEqual(['green']);
+    expect(a.underprint.map((layer) => layer.color)).toEqual(['#ffffff', '#abcdef']);
+    expect(b.underprint).toEqual([]);
+    applyColor([b], 'base1', '#123456', save);
+    expect(history.depth).toBe(2);
+    const fills = history.undo(workspace)!;
+    expect(fills).toEqual(expected);
+    expect(history.undo(fills)).toEqual(original);
+  });
+
+  it('derives body colours across faces, then unused artwork only on the active face, without changing exports', async () => {
+    const workspace = twoFaces();
+    const [topFace, bottomFace] = workspace.faces;
+    const [red, green] = topFace.groups;
+    red.underprint = [defaultUnderLayer()];
+    green.visible = false;
+    const wolf = bottomFace.groups[0];
+    wolf.color = '#FFFFFF';
+    wolf.outline = { ...defaultOutline(), color: '#000080' };
+    const before = write3mf((await generateBodies(box, workspace.faces)).bodies);
+    const palette = paletteOf(workspace, '#ff0000');
+    expect([...palette.used]).toEqual([
+      ['#ff0000', ['Face 1: red', 'Source']],
+      ['#ffffff', ['Face 1: red base 1', 'Face 2: wolf']],
+      ['#000080', ['Face 2: wolf outline']],
+    ]);
+    expect([...palette.artwork]).toEqual(['#808080']);
+    expect(write3mf((await generateBodies(box, workspace.faces)).bodies)).toEqual(before);
+    applyColor([wolf], 'outline', '#ffffff', () => {});
+    expect(paletteOf(workspace, '#ff0000').used.has('#000080')).toBe(false);
+  });
+
+  it('replaces exact hex on every face and restores independent snapshots, including the outline', () => {
+    const workspace = twoFaces();
+    const [red, green] = workspace.faces[0].groups;
+    red.underprint = [{ ...defaultUnderLayer(), color: '#FF0000' }];
+    green.color = '#ff0001';
+    const wolf = workspace.faces[1].groups[0];
+    wolf.outline = { ...defaultOutline(), color: '#ff0000' };
+    const initial = snapshot(workspace);
+    const history = new History<Workspace>();
+    const save = () => history.record(() => snapshot(workspace));
+    replaceColor(workspace, '#ff0000', '#123456', save);
+    expect([red.color, red.underprint[0].color, wolf.outline.color]).toEqual(Array(3).fill('#123456'));
+    expect(green.color).toBe('#ff0001');
+    expect(red.objects[0].color).toBe('#ff0000');
+    replaceColor(workspace, '#123456', '#123456', save);
+    expect(history.depth).toBe(1);
+    expect(history.undo(workspace)).toEqual(initial);
+  });
+});
+
 describe('multi-face workspace', () => {
   it('keeps each face its own SVG, groups and fitted placement', () => {
     const workspace = twoFaces();
     expect(names(workspace)).toEqual([['Face 1', ['red', 'green']], ['Face 2', ['wolf']]]);
     const [first, second] = workspace.faces;
-    expect([first.svgName, second.svgName]).toEqual(['blocks.svg', 'wolf.svg']);
+    expect([first.artworks[0].name, second.artworks[0].name]).toEqual(['blocks.svg', 'wolf.svg']);
     // Each import fitted its own face; the wolf's 8-unit circle fits at a larger scale.
     expect(first.shared.scaleX).not.toBeCloseTo(second.shared.scaleX, 3);
     expect(first.shared.scaleY).not.toBeCloseTo(second.shared.scaleY, 3);
@@ -86,7 +184,7 @@ describe('multi-face workspace', () => {
     const after = await generateBodies(box, workspace.faces);
     expect(after.bodies.map((body) => body.name)).toEqual(['Face 1: red', 'Face 1: green']);
     removeFace(workspace, workspace.faces[0].id);
-    expect(workspace).toEqual({ faces: [], activeFaceId: null });
+    expect(workspace).toEqual({ faces: [], activeFaceId: null, slots: [], sourceSlot: 1 });
   });
 
   it('names bodies uniquely across faces, even with the same artwork and label', async () => {
@@ -108,7 +206,7 @@ describe('multi-face workspace', () => {
     workspace.faces[0].groups[1].visible = false;
     const generated = await generateBodies(box, workspace.faces);
     expect(generated.excluded.map((entry) => entry.name)).toEqual(['Face 1: green']);
-    const pocketed = await cutPockets(box, generated.inserts);
+    const [pocketed] = await cutPockets(box, generated.inserts);
     const inserted = generated.inserts.reduce((total, entry) => total + Math.abs(signedVolume(entry.mesh)), 0);
     expect(generated.inserts).toHaveLength(2);
     expect(signedVolume(box) - signedVolume(pocketed.mesh)).toBeCloseTo(inserted, 1);
@@ -129,6 +227,99 @@ describe('multi-face workspace', () => {
     expect(restored.faces[1].shared.rotation).toBe(45);
     expect(restored.faces[1].triangles.sort()).toEqual([...bottom].sort());
     expect(restored.faces[0].groups[0].objects[0]).toBe(restored.faces[0].objects[0]);
+  });
+});
+
+describe('apply artwork to another face (0033)', () => {
+  it('rebinds a renamed merge, keeps target colour and allows independent edits in either direction', () => {
+    const workspace = twoFaces();
+    const [source, target] = workspace.faces;
+    workspace.activeFaceId = source.id;
+    importArtwork(source, blocks, 'pair.svg', 'stroke', options);
+    source.groups = mergeGroups(source.groups, source.groups.map((group) => group.id), 'Badge');
+    Object.assign(source.groups[0], { depth: 1, direction: 'outward', clearance: 0.2, visible: false, fillRule: 'nonzero', color: '#abcdef' });
+    source.groups[0].placement.x = 4;
+    source.shared.scaleX = 0.25;
+    target.groups[0].color = '#123456';
+    const before = snapshot(workspace);
+    const { replacement, count } = prepareArtworkCopy(workspace, target.id, undefined, options);
+    Object.assign(target, replacement);
+    expect(count).toBe(1);
+    expect(source).toEqual(before.faces[0]);
+    expect(target).toMatchObject({ artworks: [{ text: blocks, name: 'pair.svg', strokeMode: 'stroke' }], shared: source.shared });
+    expect(target.groups).toMatchObject([{
+      name: 'Badge', color: '#123456', placement: { x: 4 }, depth: 1, direction: 'outward',
+      clearance: 0.2, visible: false, fillRule: 'nonzero',
+    }]);
+    expect(target.groups[0].objects).toEqual(target.objects);
+    expect(target.objects[0]).not.toBe(source.objects[0]);
+    expect(target.selectedGroupIds).toEqual([target.groups[0].id]);
+    expect(target.groups[0].id).not.toBe(source.groups[0].id);
+
+    target.groups[0].placement.x = 10;
+    target.groups[0].objects.pop();
+    target.shared.scaleX = 3;
+    expect(source).toEqual(before.faces[0]);
+    source.groups[0].placement.x = 7;
+    importArtwork(source, wolf, 'new.svg', 'fill', options);
+    expect(target.groups[0].placement.x).toBe(10);
+    expect(target.groups[0].objects).toHaveLength(1);
+    expect(target.artworks[0].text).toBe(blocks);
+    expect(target.shared.scaleX).toBe(3);
+    importArtwork(target, blocks, 'another.svg', 'fill', options);
+    expect(source.artworks[0].text).toBe(wolf);
+  });
+
+  it('reserves target colours by name before assigning spare colours to renamed groups', () => {
+    const workspace = twoFaces();
+    const [target, source] = workspace.faces;
+    importArtwork(source, blocks, 'blocks.svg', 'fill', options);
+    source.groups.reverse();
+    source.groups[0].name = 'Leaf';
+    target.groups[0].color = '#123456';
+    target.groups[1].color = '#654321';
+    const { replacement } = prepareArtworkCopy(workspace, target.id, undefined, options);
+    expect(replacement.groups.map(({ name, color }) => [name, color])).toEqual([
+      ['Leaf', '#654321'], ['red', '#123456'],
+    ]);
+    expect(replacement.groups[0].objects[0]).toBe(replacement.objects[1]);
+  });
+
+  it('refuses missing, same and empty targets without changing the workspace', () => {
+    const workspace = twoFaces();
+    const [target, source] = workspace.faces;
+    target.groups = [];
+    const before = snapshot(workspace);
+    for (const id of ['missing', source.id, target.id]) {
+      expect(() => prepareArtworkCopy(workspace, id, 'x', options)).toThrow(/another face|no groups/);
+      expect(workspace).toEqual(before);
+    }
+  });
+
+  it.each(['evenodd', 'nonzero'] as const)('round-trips signed scales and exports a through-hole under %s', async (rule) => {
+    const workspace = twoFaces();
+    const [target, source] = workspace.faces;
+    const ring = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">
+      <path d="M0 0H10V10H0Z M3 3V7H7V3Z"/></svg>`;
+    importArtwork(source, ring, 'ring.svg', 'fill', options);
+    Object.assign(source.shared, { x: 1, y: 2, scaleX: 1, scaleY: 0.5 });
+    source.groups[0].fillRule = rule;
+    source.groups[0].name = 'Frame';
+    for (const axis of ['x', 'y'] as const) {
+      Object.assign(target, prepareArtworkCopy(workspace, target.id, axis, options).replacement);
+      const { project } = await parse(await serialize({ model: { name: 'box.stl', bytes: new Uint8Array([1]) }, ...workspace }));
+      const restored = restoreWorkspace(project, box, options);
+      expect(restored.faces[0].shared).toMatchObject({
+        scaleX: axis === 'x' ? -1 : 1, scaleY: axis === 'y' ? -0.5 : 0.5,
+      });
+      const { bodies } = await generateBodies(box, restored.faces);
+      expect(bodies).toHaveLength(2);
+      for (const { mesh } of bodies) {
+        expect(Math.abs(signedVolume(mesh))).toBeCloseTo((100 - 16) * 0.5 * 0.5, 3);
+        const body = solidFromMesh(wasm, mesh);
+        try { expect(body.genus()).toBe(1); } finally { body.delete(); }
+      }
+    }
   });
 });
 

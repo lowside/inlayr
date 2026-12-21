@@ -25,9 +25,13 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 - **Load example** button in the Welcome dialog loads a bundled slab model and the inlayr logo lockup, grouped into one colour group per fill, for an instant demo.
 
 **Faces and artwork**
-- Click any connected coplanar region to add it as a face. Add several faces — each holds its own artwork, groups, shared placement and stroke mode.
+- Click any connected coplanar region to add it as a face. Each face holds its own SVG list, text, groups and shared placement.
 - **Faces list**: editable label, triangle/group counts, Edit/Delete; click a face already listed to activate it.
-- Load an SVG file or type text onto the active face. Artwork is scaled to fit on import.
+- **Clip to owning body** is on for new faces. A face marked `Body 2 of 3` clips and pockets only the second connected shell. Uncheck it to let inward artwork span bodies. Older projects keep whole-source clipping until you opt in. Touching STL parts can weld into a single body.
+- Add one SVG at a time to build a list on the active face. The first fits the face; later SVGs share that placement. Change stroke mode or remove one SVG without losing the others or typed text.
+- Select several SVGs together to **assign each to a different face**. Review or change the filename-ordered assignments before importing. This replaces the first SVG on each chosen face as one undoable edit.
+- **Apply artwork to**: open **Layout actions** on the active face, choose another face with at least one group, then apply as-is, with **Mirror X** (left/right) or **Mirror Y** (top/bottom). This replaces the other SVG list and copies your grouping and placement without refitting. The target keeps its colours, print assignments and typed text. Edit either face independently, or undo the whole apply in one step.
+- To transfer only placement and group settings, use **Copy layout** and **Paste layout** instead. Groups match by name.
 
 **Groups and placement**
 - SVG groups come from `<g>` elements (nested included); leftover shapes go in "Ungrouped".
@@ -36,12 +40,17 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 - X/Y/Rotation/Scale/Depth fields update live during a drag.
 - **Draft preview** (default on) skips clipping for fast placement of large SVGs. Uncheck for exact clipped result.
 - Merge groups, regroup by fill colour or one per object; drag a row to move objects between groups.
+- **Colour**: ⇧-click groups and apply one colour to their fills, a specific base layer, or their outlines. Missing layers and outlines are skipped. You can extend an outline edit to the rest of its shape. One Apply is one undo step.
+- Click the **colour name** beside a swatch for colours already in the job, then unused artwork colours on this face. `≈` marks a nearest name. **Pick from artwork** takes the original colour of the next object you click; Escape cancels. **Pick from screen**, where available, samples a pixel including any lighting.
+- **Replace everywhere…** in a palette chip’s menu changes that exact colour on every face in one undo step. It leaves the model colour in Settings alone. Matching or near-matching colours can print on the same filament; the app warns without blocking the change.
 - **Export:** one body per visible, non-zero-depth group on every face; objects inside a group union into one body.
 
-**Export**
+**Filaments and export**
+- Artwork fills seed the **print slots** on groups, underprint layers and outlines. Edit artwork independently or select a different slot to change how it prints. **Settings → Filament slots** names and recolours spools across all faces. The source slot controls every source body; the device model colour seeds new or migrated projects only.
+- The project holds up to 16 slots. At the limit, check the closest-colour assignments. Each used slot exports as one standard material, with a body legend in the file and export status. Review assignments in the slicer: similar colours may map to one filament, and standard 3MF cannot enforce AMS slot numbers.
 - **Generate bodies** clips every visible non-zero-depth group at its depth across every face, then switches the viewport to the generated bodies.
 - **View the result** — after generating, the viewport shows the real bodies. **← Edit placement** (the same button) toggles back; any edit returns to editing automatically, and a generate that produced nothing leaves you in placement view.
-- **Pocketed export** (default): inward inserts are cut from the source; prints without CAD booleans. Toggle **Raw export** for slicers that use negative parts.
+- **Pocketed export** (default): each source body is a separate 3MF object, with its inward inserts cut out. Generate names artwork trimmed to its body; export reports any body split by a cut. **Raw export** keeps the original model in one untouched object for slicers that use negative parts.
 - One body per group; named `Face label: group` and unique. 3MF download named after the open project or model.
 
 **Keyboard shortcuts**
@@ -55,6 +64,7 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 | ⌘/Ctrl+⇧+C | Copy face layout |
 | ⌘/Ctrl+⇧+V | Paste face layout |
 | ⌘/Ctrl+⇧+M | Paste + Mirror X |
+| ⌘/Ctrl+⇧+Y | Apply artwork + Mirror Y to the chosen face with Layout actions open and focus outside fields |
 
 The **Help dialog** in the app is the authoritative list of shortcuts: it also
 covers hold-⇧ (constrain movement, 15° rotation snap), hold-Alt (per-axis stretch
@@ -84,7 +94,7 @@ shortcuts are ignored while you are typing in a field.
 ## Saving your work
 
 **Save project…** writes one `.inlayr` file holding the model (embedded), each
-face's SVG or typed text, groups, placements, depths and clearances — everything
+face's SVG list and typed text, groups, placements, depths, clearances and print slots — everything
 needed to reopen the job weeks later with **Open project…**. See
 [docs/specs/0003-project-file.md](docs/specs/0003-project-file.md).
 
@@ -197,7 +207,7 @@ The bundled font Atkinson Hyperlegible Bold is © Braille Institute under SIL OF
 
 - **SVG features not supported:** `<text>` elements (convert to paths or use the Text section), filters, masks, gradients, clipping paths (`clipPath`), `slice` root viewBox, percentage viewport dimensions. Strokes supported as outline extrusion or filled silhouette; dash and markers ignored.
 - **Text:** one font per text block, horizontal left-to-right only (no RTL, vertical text, or text on a path). Size is cap height.
-- **One colour per group:** mixed fills use the group's dominant fill unless changed.
+- **One colour per group:** mixed fills start with the most common artwork colour. Moving objects preserves the destination colour; merging preserves the first selected colour. **Use artwork colour** restores the most common original fill. The SVG stays unchanged.
 - **Nested groups:** a drawable object belongs to its innermost `<g>`; a parent group exports only its directly owned objects.
 - **Pockets deeper than the wall** punch through; the export reports if the part ends up in more than one piece.
 - **vectorizer.ai "Fill gaps":** disable this option before tracing artwork. Fill gaps produces overlapping stroke and fill regions between adjacent colour groups, causing incorrect colour blending in the preview and wrong bodies on export.

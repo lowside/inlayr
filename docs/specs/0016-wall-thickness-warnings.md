@@ -8,7 +8,9 @@ As the maker, I want the app to tell me before I print that an inward group is d
 
 ## Model
 
-**Measurement (`src/core/geometry.ts`, synchronous, no Manifold kernel).** For a
+**Measurement (`src/core/geometry.ts`, synchronous).** The face's scope selects
+the material for both the planar sample filter and the raycast. A non-zero
+clearance offsets the footprint before sampling (spec 0032). For a
 group's placed contours in the face-local 2-D frame, `minWallUnderArt` samples
 points on and inside the artwork (up to 8 points per ring plus each ring's
 centroid, plus the overall

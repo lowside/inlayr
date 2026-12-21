@@ -5,6 +5,11 @@
  * failure means broken behaviour rather than a mis-aimed pixel.
  */
 
+import { readFile } from 'node:fs/promises';
+import { signedVolume } from '../../src/core/mesh';
+import { parseStl } from '../../src/core/stl';
+import { parse3mf, write3mf } from '../../src/core/threemf';
+import { strFromU8, unzipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startHarness, type Harness } from './harness';
 import { boxStl, oneGroupSvg, twoGroupsSvg } from './fixtures';
@@ -29,6 +34,329 @@ async function loadModel(): Promise<void> {
 }
 
 describe('multi-face authoring', () => {
+  it('scopes preview and pocketed export to the picked body, invalidates on toggle and preserves raw export', async () => {
+    const { page } = harness;
+    const pair = write3mf([0, 30].map((x) => ({
+      name: `Imported ${x}`, color: '#ff0000', mesh: parseStl(boxStl(20, 20, 10, [x, 0, 0]).buffer as ArrayBuffer),
+    })));
+    await harness.upload('#model', 'pair.3mf', pair);
+    await waitStatus('Click a flat face');
+    await page.evaluate(() => window.inlayr.setView('top'));
+    // setView with animate:false (default) moves the camera instantly with no
+    // flight, so cameraState().moving never becomes true. Use a plain timeout
+    // (same pattern as copy-paste.test.ts) to let the render loop update the
+    // camera matrices before we read modelScreenBox.
+    await page.waitForTimeout(500);
+    const model = await page.evaluate(() => window.inlayr.modelScreenBox()!);
+    // Body 2 center is at world x=30, which is at fraction 0.8 of the model's
+    // x-range [-10,40]. Use 0.88 to stay well inside body 2 (x=[20,40]).
+    await page.mouse.click(model.x + model.width * 0.88, model.y + model.height / 2);
+    await waitStatus('Body 2 of 2');
+    const scope = page.getByRole('checkbox', { name: /Clip to owning body/ });
+    expect(await scope.isChecked()).toBe(true);
+    await harness.upload('#svg', 'mark.svg', '<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><g id=\"stripe\"><rect width=\"10\" height=\"10\" fill=\"red\"/></g></svg>');
+    await waitStatus('onto Face 1');
+    await page.click('#settingsSection summary');
+    await page.click('#addSlot');
+    await page.selectOption('#sourceSlot', '3');
+    await page.fill('#x', '-15');
+    await page.fill('#scaleX', '500');
+    await page.fill('#scaleY', '40');
+    await page.fill('#depth', '-2');
+    await page.uncheck('#draft');
+
+    const generate = async () => {
+      await page.click('#generate');
+      await page.waitForFunction(() => window.inlayr.viewMode() === 'result');
+      return page.evaluate(() => window.inlayr.previewBounds()[0]);
+    };
+    const download = async () => {
+      const [file] = await Promise.all([page.waitForEvent('download'), page.click('#export3mf')]);
+      const bytes = new Uint8Array(await readFile((await file.path())!));
+      return parse3mf(bytes.buffer);
+    };
+
+    expect((await generate()).min[0]).toBeCloseTo(20);
+    expect(await harness.text('#warnings')).toContain('Trimmed to owning body: Face 1: stripe');
+    const scoped = await download();
+    expect(scoped.map(({ name }) => name)).toEqual(['Source 1', 'Source 2', 'Face 1: stripe']);
+    expect(scoped.slice(0, 2).map(({ color }) => color)).toEqual(['#888888', '#888888']);
+    expect(scoped.map(({ mesh }) => Math.round(signedVolume(mesh)))).toEqual([4000, 3840, 160]);
+    expect(await harness.text('#status')).not.toMatch(/split|share colour/);
+
+    await scope.uncheck();
+    expect(await page.evaluate(() => window.inlayr.viewMode())).toBe('placement');
+    expect(await page.isDisabled('#export3mf')).toBe(true);
+    expect(await page.locator('#warnings li').filter({ hasText: 'Trimmed' }).count()).toBe(0);
+    await page.click('#undo');
+    expect(await scope.isChecked()).toBe(true);
+    await page.click('#redo');
+    expect(await scope.isChecked()).toBe(false);
+    expect((await generate()).min[0]).toBeCloseTo(-10);
+    const whole = await download();
+    expect(whole.map(({ mesh }) => Math.round(signedVolume(mesh)))).toEqual([3840, 3840, 320]);
+    expect(await page.locator('#warnings li').filter({ hasText: 'Trimmed' }).count()).toBe(0);
+
+    await page.check('#rawExport');
+    const raw = await download();
+    expect(raw.map(({ name }) => name)).toEqual(['Source', 'Face 1: stripe']);
+    expect(raw[0].color).toBe('#888888');
+    expect(raw.map(({ mesh }) => Math.round(signedVolume(mesh)))).toEqual([8000, 320]);
+    await page.uncheck('#rawExport');
+    await scope.check();
+    await page.fill('#depth', '-11');
+    await generate();
+    await download();
+    expect(await harness.text('#status')).toContain('split Body 2 into 2 pieces');
+    expect(harness.failures).toEqual([]);
+  }, 240_000);
+
+  it('keeps the latest file selection when earlier reads finish late', async () => {
+    await loadModel();
+    await harness.page.mouse.click(900, 450);
+    await waitStatus('Added Face 1');
+    await harness.page.evaluate(() => {
+      const original = File.prototype.text;
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      (window as unknown as { releaseArtwork: () => void }).releaseArtwork = release;
+      File.prototype.text = async function () {
+        if (this.name !== 'slow.svg') return original.call(this);
+        await gate;
+        const text = await original.call(this);
+        document.body.dataset.artworkReadFinished = 'yes';
+        return text;
+      };
+    });
+    await harness.page.locator('#svg').setInputFiles({ name: 'slow.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(oneGroupSvg) });
+    await harness.page.locator('#svg').setInputFiles({ name: 'fast.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(twoGroupsSvg) });
+    await waitStatus('onto Face 1');
+    await harness.page.evaluate(() => (window as unknown as { releaseArtwork: () => void }).releaseArtwork());
+    await harness.page.waitForFunction(() => document.body.dataset.artworkReadFinished === 'yes');
+    expect((await faces())[0].groups).toEqual(['red', 'green']);
+    expect(await harness.page.locator('#svgLoaded').textContent()).toBe('fast.svg');
+
+    // A newer multi-file intent supersedes a pending single-file read even if cancelled.
+    await harness.page.evaluate(() => {
+      const original = File.prototype.text;
+      delete document.body.dataset.artworkReadFinished;
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      (window as unknown as { releaseArtwork: () => void }).releaseArtwork = release;
+      File.prototype.text = async function () {
+        if (this.name !== 'pending.svg') return original.call(this);
+        await gate;
+        const text = await original.call(this);
+        document.body.dataset.artworkReadFinished = 'yes';
+        return text;
+      };
+    });
+    await harness.page.locator('#svg').setInputFiles({ name: 'pending.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(oneGroupSvg) });
+    await harness.page.locator('#svg').setInputFiles([
+      { name: 'a.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(oneGroupSvg) },
+      { name: 'b.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(twoGroupsSvg) },
+    ]);
+    const dialog = harness.page.getByRole('dialog', { name: 'Assign SVG files to faces' });
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await harness.page.evaluate(() => (window as unknown as { releaseArtwork: () => void }).releaseArtwork());
+    await harness.page.waitForFunction(() => document.body.dataset.artworkReadFinished === 'yes');
+    expect((await faces())[0].groups).toEqual(['red', 'green']);
+  }, 240_000);
+
+  it('isolates dialog shortcuts and freezes assignments until a read fails or is cancelled', async () => {
+    await loadModel();
+    await harness.page.mouse.click(900, 450);
+    await waitStatus('Added Face 1');
+    await harness.page.evaluate(() => window.inlayr.setView('bottom'));
+    await harness.page.waitForTimeout(500);
+    const box = (await harness.page.evaluate(() => window.inlayr.modelScreenBox()))!;
+    await harness.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await waitStatus('Added Face 2');
+    await harness.upload('#svg', 'old.svg', oneGroupSvg);
+    await waitStatus('onto Face 2');
+    const before = await faces();
+    const x = await harness.page.locator('#x').inputValue();
+    const depth = await harness.page.evaluate(() => window.inlayr.undoDepth());
+    await harness.page.evaluate(() => {
+      const original = File.prototype.text;
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      (window as unknown as { releaseArtwork: () => void }).releaseArtwork = release;
+      File.prototype.text = async function () {
+        if (this.name === 'bad.svg') await gate;
+        return original.call(this);
+      };
+    });
+    const files = [
+      { name: 'a.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(twoGroupsSvg) },
+      { name: 'bad.svg', mimeType: 'image/svg+xml', buffer: Buffer.from('<svg></svg>') },
+    ];
+    await harness.page.locator('#svg').setInputFiles(files);
+    const dialog = harness.page.getByRole('dialog', { name: 'Assign SVG files to faces' });
+    await dialog.getByRole('button', { name: 'Cancel' }).focus();
+    await harness.page.keyboard.press('ArrowRight');
+    await harness.page.keyboard.press('ControlOrMeta+z');
+    await harness.page.keyboard.press('1');
+    expect(await harness.page.locator('#x').inputValue()).toBe(x);
+    expect(await harness.page.evaluate(() => window.inlayr.undoDepth())).toBe(depth);
+    expect(await faces()).toEqual(before);
+    await dialog.getByRole('button', { name: 'Import artwork' }).click();
+    expect(await dialog.locator('select').first().isDisabled()).toBe(true);
+    expect(await dialog.locator('select').last().isDisabled()).toBe(true);
+    await harness.page.evaluate(() => (window as unknown as { releaseArtwork: () => void }).releaseArtwork());
+    await harness.page.waitForFunction(() => document.querySelector('.assignment-error')?.textContent?.includes('bad.svg'));
+    expect(await dialog.locator('select').first().isEnabled()).toBe(true);
+    expect(await dialog.locator('select').last().isEnabled()).toBe(true);
+    expect(await faces()).toEqual(before);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+    // Cancel while a fresh read is pending; resolving it cannot commit.
+    await harness.page.evaluate(() => {
+      const original = File.prototype.text;
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => { release = resolve; });
+      (window as unknown as { releaseArtwork: () => void }).releaseArtwork = release;
+      File.prototype.text = async function () {
+        if (this.name !== 'a.svg') return original.call(this);
+        await gate;
+        const text = await original.call(this);
+        document.body.dataset.artworkReadFinished = 'yes';
+        return text;
+      };
+    });
+    await harness.page.locator('#svg').setInputFiles(files);
+    await dialog.getByRole('button', { name: 'Import artwork' }).click();
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await harness.page.evaluate(() => (window as unknown as { releaseArtwork: () => void }).releaseArtwork());
+    await harness.page.waitForFunction(() => document.body.dataset.artworkReadFinished === 'yes');
+    expect(await faces()).toEqual(before);
+    expect(await harness.page.evaluate(() => window.inlayr.undoDepth())).toBe(depth);
+  }, 240_000);
+  it('assigns multiple files atomically, supports remapping, cancellation and undo', async () => {
+    await loadModel();
+    await harness.page.mouse.click(900, 450);
+    await waitStatus('Added Face 1');
+    await harness.page.evaluate(() => window.inlayr.setView('bottom'));
+    await harness.page.waitForTimeout(500);
+    const box = (await harness.page.evaluate(() => window.inlayr.modelScreenBox()))!;
+    await harness.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await waitStatus('Added Face 2');
+    await harness.upload('#svg', 'old.svg', oneGroupSvg);
+    await waitStatus('onto Face 2');
+    const upload = (entries: { name: string; content: string }[]) => harness.page.locator('#svg').setInputFiles(
+      entries.map(({ name, content }) => ({ name, mimeType: 'image/svg+xml', buffer: Buffer.from(content) })),
+    );
+    const files = [{ name: 'z.svg', content: oneGroupSvg }, { name: 'a.svg', content: twoGroupsSvg }];
+    await upload(files);
+    const dialog = harness.page.getByRole('dialog', { name: 'Assign SVG files to faces' });
+    expect(await dialog.locator('select').allTextContents()).toHaveLength(2);
+    const first = dialog.getByLabel('Face for a.svg');
+    const second = dialog.getByLabel('Face for z.svg');
+    const ids = await faces();
+    expect(await first.inputValue()).toBe(ids[1].id);
+    expect(await second.inputValue()).toBe(ids[0].id);
+    expect(await first.locator('option:checked').textContent()).toContain('old.svg');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    expect((await faces()).map((face) => face.groups)).toEqual([[], ['wolf']]);
+
+    await upload(files);
+    await first.selectOption(ids[0].id);
+    await second.selectOption(ids[0].id);
+    await dialog.getByRole('button', { name: 'Import artwork' }).click();
+    expect(await dialog.getByRole('alert').textContent()).toContain('different face');
+    expect((await faces()).map((face) => face.groups)).toEqual([[], ['wolf']]);
+    await second.selectOption(ids[1].id);
+    await dialog.getByRole('button', { name: 'Import artwork' }).click();
+    await waitStatus('Loaded 2 SVG files');
+    expect((await faces()).map((face) => face.groups)).toEqual([['red', 'green'], ['wolf']]);
+    expect(await harness.page.locator('#svgLoaded').textContent()).toBe('z.svg');
+    await harness.page.locator('#undo').click();
+    expect((await faces()).map((face) => face.groups)).toEqual([[], ['wolf']]);
+    await harness.page.locator('#redo').click();
+    expect((await faces()).map((face) => face.groups)).toEqual([['red', 'green'], ['wolf']]);
+
+    await harness.page.locator('#generate').click();
+    await waitStatus('Ready to export');
+    expect(await harness.page.locator('#export3mf').isEnabled()).toBe(true);
+    const [exported] = await Promise.all([
+      harness.page.waitForEvent('download'), harness.page.locator('#export3mf').click(),
+    ]);
+    expect(exported.suggestedFilename()).toBe('0-box-pocketed.3mf');
+    const archive = unzipSync(new Uint8Array(await readFile((await exported.path())!)));
+    const model = strFromU8(archive['3D/3dmodel.model']);
+    const names = [...model.matchAll(/<object[^>]*name="([^"]*)"/g)].map((match) => match[1]);
+    expect(names).toEqual(expect.arrayContaining(['Face 1: red', 'Face 1: green', 'Face 2: wolf']));
+
+    const [saved] = await Promise.all([
+      harness.page.waitForEvent('download'), harness.page.locator('#save').click(),
+    ]);
+    expect(saved.suggestedFilename()).toBe('0-box.inlayr');
+    const project = await readFile((await saved.path())!);
+
+    // Replacing artwork through the assignment flow invalidates the generated result.
+    await upload(files);
+    await first.selectOption(ids[1].id);
+    await second.selectOption(ids[0].id);
+    await dialog.getByRole('button', { name: 'Import artwork' }).click();
+    await waitStatus('Loaded 2 SVG files');
+    expect((await faces()).map((face) => face.groups)).toEqual([['wolf'], ['red', 'green']]);
+    expect(await harness.page.locator('#export3mf').isDisabled()).toBe(true);
+
+    await harness.page.reload();
+    await harness.page.waitForSelector('#view canvas');
+    await harness.page.locator('#projectFile').setInputFiles({
+      name: 'assigned.inlayr', mimeType: 'application/octet-stream', buffer: project,
+    });
+    await waitStatus('Opened assigned.inlayr');
+    expect((await faces()).map((face) => ({ label: face.label, groups: face.groups }))).toEqual([
+      { label: 'Face 1', groups: ['red', 'green'] },
+      { label: 'Face 2', groups: ['wolf'] },
+    ]);
+    expect(await harness.page.locator('#svgLoaded').textContent()).toBe('z.svg');
+    await harness.page.evaluate(() => {
+      const row = [...document.querySelectorAll<HTMLElement>('#faces .face')]
+        .find((entry) => entry.querySelector<HTMLInputElement>('.label')!.value === 'Face 1')!;
+      row.querySelector<HTMLButtonElement>('.activate')!.click();
+    });
+    expect(await harness.page.locator('#svgLoaded').textContent()).toBe('a.svg');
+    expect(await harness.page.locator('#export3mf').isDisabled()).toBe(true);
+    await harness.page.locator('#generate').click();
+    await waitStatus('Ready to export');
+    const [reopenedExport] = await Promise.all([
+      harness.page.waitForEvent('download'), harness.page.locator('#export3mf').click(),
+    ]);
+    expect(reopenedExport.suggestedFilename()).toBe('assigned-pocketed.3mf');
+    const reopened = unzipSync(new Uint8Array(await readFile((await reopenedExport.path())!)));
+    const reopenedModel = strFromU8(reopened['3D/3dmodel.model']);
+    const reopenedNames = [...reopenedModel.matchAll(/<object[^>]*name="([^"]*)"/g)].map((match) => match[1]);
+    expect(reopenedNames).toEqual(expect.arrayContaining(['Face 1: red', 'Face 1: green', 'Face 2: wolf']));
+  }, 240_000);
+
+  it('rejects excess files and invalid SVG without changing any face', async () => {
+    await loadModel();
+    await harness.page.mouse.click(900, 450);
+    await waitStatus('Added Face 1');
+    const upload = (files: { name: string; content: string }[]) => harness.page.locator('#svg').setInputFiles(
+      files.map(({ name, content }) => ({ name, mimeType: 'image/svg+xml', buffer: Buffer.from(content) })),
+    );
+    const dialog = harness.page.getByRole('dialog', { name: 'Assign SVG files to faces' });
+    await upload([{ name: 'a.svg', content: oneGroupSvg }, { name: 'b.svg', content: twoGroupsSvg }]);
+    await dialog.getByRole('button', { name: 'Import artwork' }).click();
+    expect(await dialog.getByRole('alert').textContent()).toContain('different face');
+    expect((await faces())[0].groups).toEqual([]);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+    await harness.page.evaluate(() => window.inlayr.setView('bottom'));
+    await harness.page.waitForTimeout(500);
+    const box = (await harness.page.evaluate(() => window.inlayr.modelScreenBox()))!;
+    await harness.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await waitStatus('Added Face 2');
+    await upload([{ name: 'a.svg', content: oneGroupSvg }, { name: 'b.svg', content: '<svg></svg>' }]);
+    await dialog.getByRole('button', { name: 'Import artwork' }).click();
+    await dialog.getByRole('alert').waitFor();
+    await harness.page.waitForFunction(() => document.querySelector('.assignment-error')?.textContent?.includes('b.svg'));
+    expect((await faces()).map((face) => face.groups)).toEqual([[], []]);
+  }, 240_000);
   it('adds a second face with its own artwork and switches between them', async () => {
     await loadModel();
     // The SVG picker stays disabled until a face exists.
@@ -291,4 +619,187 @@ describe('multi-face authoring', () => {
     await loadModel();
     expect(harness.failures).toEqual([]);
   }, 120_000);
+});
+
+describe('C2: per-face artwork list', () => {
+  async function addFaceAndSvg(name: string, svg: string): Promise<void> {
+    await harness.page.mouse.click(900, 450);
+    await waitStatus('Added Face');
+    await harness.page.locator('#svg').setInputFiles([{ name, mimeType: 'image/svg+xml', buffer: Buffer.from(svg) }]);
+    await waitStatus('onto Face');
+  }
+
+  async function loadModelC2(): Promise<void> {
+    await harness.upload('#model', 'box.stl', boxStl());
+    await harness.page.waitForFunction(() => window.inlayr !== undefined);
+    await waitStatus('Click a flat face to add it');
+  }
+
+  // AC2: two artworks on one face — objects concatenate, group objectIndexes valid,
+  // export produces one body per group with no index drift.
+  it('AC2: two artworks on one face concatenate objects and export correctly', async () => {
+    await loadModelC2();
+    await addFaceAndSvg('a.svg', oneGroupSvg);       // wolf (1 group)
+    await harness.page.locator('#svg').setInputFiles([{ name: 'b.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(twoGroupsSvg) }]); // adds red+green (2 groups) additively
+    await waitStatus('onto Face');
+
+    const [face] = await faces();
+    // Both artworks' groups appear
+    expect(face.groups).toEqual(expect.arrayContaining(['wolf', 'red', 'green']));
+    expect(face.groups).toHaveLength(3);
+
+    // Artwork list in sidebar shows 2 entries
+    const artworkNames = await harness.page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('#artworkList .artwork-name')].map((el) => el.textContent),
+    );
+    expect(artworkNames).toEqual(['a.svg', 'b.svg']);
+
+    // Generate and export should produce 3 bodies with no index errors
+    await harness.page.locator('#generate').click();
+    await waitStatus('Ready to export');
+    expect(await harness.page.locator('#export3mf').isEnabled()).toBe(true);
+    const [file] = await Promise.all([harness.page.waitForEvent('download'), harness.page.click('#export3mf')]);
+    expect(file.suggestedFilename()).toBe('0-box-pocketed.3mf');
+    const model = parse3mf(new Uint8Array(await readFile((await file.path())!)).buffer);
+    expect(model.map(({ name }) => name)).toEqual(['Source', 'Face 1: wolf', 'Face 1: red', 'Face 1: green']);
+  }, 240_000);
+
+  // AC3: removing an artwork deletes only its groups and re-indexes survivors.
+  it('AC3: removing an artwork deletes only its groups, survivors intact', async () => {
+    await loadModelC2();
+    await addFaceAndSvg('wolf.svg', oneGroupSvg);
+    await harness.upload('#svg', 'blocks.svg', twoGroupsSvg);
+    await waitStatus('onto Face');
+
+    // 3 groups: wolf, red, green
+    expect((await faces())[0].groups).toHaveLength(3);
+
+    // Click the Remove button for the first artwork (wolf)
+    await harness.page.evaluate(() => {
+      const btns = document.querySelectorAll<HTMLButtonElement>('#artworkList .remove-artwork');
+      (btns[0] as HTMLButtonElement).click();
+    });
+
+    await harness.page.waitForTimeout(300);
+    const [faceAfter] = await faces();
+    // Only red and green survive
+    expect(faceAfter.groups).toEqual(expect.arrayContaining(['red', 'green']));
+    expect(faceAfter.groups).not.toContain('wolf');
+    expect(faceAfter.groups).toHaveLength(2);
+
+    // Can still generate after removal
+    await harness.page.locator('#generate').click();
+    await waitStatus('Ready to export');
+    expect(await harness.page.locator('#export3mf').isEnabled()).toBe(true);
+  }, 240_000);
+
+  // AC4: a version-8 project opens as a one-artwork face with byte-identical groups.
+  it('AC4: saved project reopens with the same artworks and groups', async () => {
+    await loadModelC2();
+    await addFaceAndSvg('wolf.svg', oneGroupSvg);
+    await harness.page.locator('#svg').setInputFiles([{ name: 'blocks.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(twoGroupsSvg) }]);
+    await waitStatus('onto Face');
+
+    const [saved] = await Promise.all([
+      harness.page.waitForEvent('download'), harness.page.locator('#save').click(),
+    ]);
+    const projectBytes = await readFile((await saved.path())!);
+
+    await harness.page.reload();
+    await harness.page.waitForSelector('#view canvas');
+    await harness.page.locator('#projectFile').setInputFiles({
+      name: 'c2.inlayr', mimeType: 'application/octet-stream', buffer: projectBytes,
+    });
+    await waitStatus('Opened c2.inlayr');
+
+    const [reopened] = await faces();
+    expect(reopened.groups).toHaveLength(3);
+    expect(reopened.groups).toEqual(expect.arrayContaining(['wolf', 'red', 'green']));
+
+    const artworkNames = await harness.page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('#artworkList .artwork-name')].map((el) => el.textContent),
+    );
+    expect(artworkNames).toEqual(['wolf.svg', 'blocks.svg']);
+  }, 240_000);
+
+  // AC5: saving twice is byte-identical (spec 0003 AC5 holds).
+  it('AC5: saving twice produces byte-identical files', async () => {
+    await loadModelC2();
+    await addFaceAndSvg('wolf.svg', oneGroupSvg);
+    await harness.upload('#svg', 'blocks.svg', twoGroupsSvg);
+    await waitStatus('onto Face');
+
+    const [first] = await Promise.all([harness.page.waitForEvent('download'), harness.page.locator('#save').click()]);
+    const [second] = await Promise.all([harness.page.waitForEvent('download'), harness.page.locator('#save').click()]);
+    const a = await readFile((await first.path())!);
+    const b = await readFile((await second.path())!);
+    expect(a.toString()).toBe(b.toString());
+  }, 240_000);
+
+  // AC6: per-artwork stroke mode round-trips independently.
+  it('AC6: per-artwork stroke mode round-trips', async () => {
+    await loadModelC2();
+    const stroked = '<svg xmlns="http://www.w3.org/2000/svg"><path fill="none" stroke="red" stroke-width="1" d="M0 0H8V8H0Z"/></svg>';
+    const { page } = harness;
+    // Pick both faces before the centre placement handle can intercept a click.
+    await page.mouse.click(900, 450);
+    await waitStatus('Added Face 1');
+    await page.evaluate(() => window.inlayr.setView('bottom'));
+    await page.waitForTimeout(500);
+    const box = await page.evaluate(() => window.inlayr.modelScreenBox()!);
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await waitStatus('Added Face 2');
+    await harness.upload('#svg', 'target.svg', oneGroupSvg);
+    await waitStatus('onto Face 2');
+    await page.locator('#faces .face').first().locator('.activate').click();
+    await page.locator('#svg').setInputFiles({ name: 'a.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(stroked) });
+    await waitStatus('onto Face 1');
+    await page.locator('#svg').setInputFiles({ name: 'b.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(stroked) });
+    await page.getByLabel('Stroke mode for b.svg').selectOption('stroke');
+    await waitStatus('Stroke mode updated for b.svg');
+    expect(await page.getByLabel('Stroke mode for a.svg').inputValue()).toBe('fill');
+    await page.locator('.face.active .layout-row summary').click();
+    await page.locator('.artwork-target').selectOption((await faces())[1].id);
+    await page.locator('.apply-mirror-y').click();
+    await waitStatus('layout mirrored on Y');
+    await page.locator('.face').last().locator('.activate').click();
+    expect(await page.getByLabel('Stroke mode for b.svg').inputValue()).toBe('stroke');
+    expect(Number(await page.inputValue('#scaleY'))).toBeLessThan(0);
+    const [saved] = await Promise.all([harness.page.waitForEvent('download'), harness.page.locator('#save').click()]);
+    const projectBytes = await readFile((await saved.path())!);
+    await harness.page.reload();
+    await harness.page.waitForSelector('#view canvas');
+    await harness.page.locator('#projectFile').setInputFiles({
+      name: 'ac6.inlayr', mimeType: 'application/octet-stream', buffer: projectBytes,
+    });
+    await waitStatus('Opened ac6.inlayr');
+    const namesAfter = await harness.page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('#artworkList .artwork-name')].map((el) => el.textContent),
+    );
+    expect(namesAfter).toEqual(['a.svg', 'b.svg']);
+    expect(await page.getByLabel('Stroke mode for a.svg').inputValue()).toBe('fill');
+    expect(await page.getByLabel('Stroke mode for b.svg').inputValue()).toBe('stroke');
+    expect(Number(await page.inputValue('#scaleY'))).toBeLessThan(0);
+    await page.locator('.remove-artwork').first().click();
+    await page.locator('.face').first().locator('.activate').click();
+    expect(await page.locator('.artwork-name').allTextContents()).toEqual(['a.svg', 'b.svg']);
+  }, 240_000);
+
+  // Undo removes an additively-added artwork.
+  it('undo removes an additively-added artwork', async () => {
+    await loadModelC2();
+    await addFaceAndSvg('wolf.svg', oneGroupSvg);
+    await harness.upload('#svg', 'blocks.svg', twoGroupsSvg);
+    await waitStatus('onto Face');
+    expect((await faces())[0].groups).toHaveLength(3);
+
+    await harness.page.locator('#undo').click();
+    await harness.page.waitForTimeout(300);
+    expect((await faces())[0].groups).toHaveLength(1);
+    expect((await faces())[0].groups).toEqual(['wolf']);
+
+    await harness.page.locator('#redo').click();
+    await harness.page.waitForTimeout(300);
+    expect((await faces())[0].groups).toHaveLength(3);
+  }, 240_000);
 });

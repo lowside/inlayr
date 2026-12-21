@@ -28,9 +28,10 @@ across slicers, and every consumer has to re-do the boolean.
 
 ## ADR-0003 — Export includes the source body
 
-`output()` (in `src/app/export.ts`) returns `{ bodies: [{name:'Source'}, ...bodies],
-name, summary }`. The source is what carries the part's identity; inserts alone
-are not a file you can slice.
+The 3MF includes the source before the artwork. A single body or raw export
+uses `Source`; pocketed multi-body export writes `Source 1`, `Source 2`, … in
+component order (ADR-0039). The source carries the part's identity; inserts
+alone are not a file you can slice.
 
 *Reason:* the 3MF must be openable and printable as-is. Pocket export (spec 0002)
 changes the source's geometry, not this decision.
@@ -100,13 +101,13 @@ an unsupported overhang. The goal is one solid part.
 *Cost of reversing:* a per-project `seatAllowance` field, already sketched in
 open questions; additive only.
 
-## ADR-0012 — Several faces, each owning its artwork; one source, one pocket cut
+## ADR-0012 — Several faces, each owning its artwork; one pocket cut per source body
 
 `state.faces: FaceWork[]` replaces the single selection (spec 0004). Each face
 owns its SVG, objects, groups, shared placement and stroke mode; the geometry
 functions are unchanged and run once per face. Export names bodies
 `Face label: group` and suffixes repeats, and every face's inward inserts union
-into one cut from the same source. Artwork can only be loaded onto a face, so a
+into one cut per affected source body (ADR-0039). Artwork can only be loaded onto a face, so a
 version 1 project saved before a face was picked is refused, not half-opened.
 
 *Reason:* a knife pair is one job with art on both sides; per-face ownership
@@ -182,9 +183,9 @@ face's SVG keeps text-only groups where they were on the face.
 font. *Cost of reversing:* moderate; project files are version 3, and version 2
 files open with no texts.
 
-## ADR-0018 — Filament slots travel as standard 3MF materials; inlayr never poses as a slicer · proposed (spec 0009)
+## ADR-0018 — Filament slots travel as standard 3MF materials; inlayr never poses as a slicer · standard export implemented (spec 0009)
 
-Each filament slot exports as one `<base>` in `<basematerials>`, named
+Each used filament slot exports as one `<base>` in `<basematerials>`, named
 `Filament N · …` with the slot's colour, plus a legend in the standard
 `Description` metadata. inlayr does not write BambuStudio's private
 `Metadata/model_settings.config` by default, and never sets `Application` to a
@@ -196,8 +197,16 @@ Its per-object `extruder` lives in a private format that it reportedly skips for
 files it did not write. Faking the application name would tie every export to
 one slicer's undocumented loader.
 *Cost of reversing:* low. The private metadata is an extra archive part behind a
-flag (spec 0009 AC11). Record the owner's BambuStudio result here when AC10/AC11
-are run.
+developer probe (spec 0009 AC11), not an app export option.
+
+**Owner observation:** `01-objects.3mf` in Bambu Studio v2.9.2.65:
+“mapping dialog shows up, objects appear to be correct.” Keep standard
+object-level materials and a reviewable legend. AC10 remains partial: neither
+the number of colours nor automatic three-colour matching without edits was
+confirmed. On the same version `03-extruders.3mf` showed three black objects,
+all the same colour. That colour result failed; it establishes neither why
+colour was lost nor whether slot numbers were honoured (AC11). No test of
+`02-triangles.3mf` was reported. Keep private metadata out of app exports.
 
 ## ADR-0019 — A V profile is defined by distance to the edge and built from erosion slabs · proposed (spec 0010)
 
@@ -465,43 +474,28 @@ geometry never depended on them. The accepted cost is that the formulation is
 device-level, so the same project reads in counts on one machine and millimetres on
 another while generating identical meshes — the same trade ADR-0025 took for units.
 
-## ADR-0029 — The source body's colour is a device preference, written through the existing material entry · proposed (spec 0028)
+## ADR-0029 — The device model colour seeds the source slot · accepted (spec 0028)
 
-The colour the `Source` body exports in is one additive field of the preferences
-document (ADR-0024), `sourceColor`, a lowercase `#rrggbb` defaulting to today's
-`#aab5c4`. It applies to the `Source` body in **both** export paths, raw and
-pocketed, and nowhere else: group, layer and outline bodies keep their own
-colours. It travels exactly as every other body's colour does, as a `<base>` in
-the one `<basematerials>` group with the object's `pindex`. No archive part is
-added, no slot or extruder is written, and `Application` stays `svg-to-3mf`
-(ADR-0018). A source colour equal to another body's is written as one shared
-material and reported in the status line, never refused. When spec 0009's slot
-table lands, the preference only *seeds* slot 1's colour at default assignment;
-the project's slots are the truth after that.
+The `sourceColor` device preference (ADR-0024) is a lowercase `#rrggbb`,
+defaulting to `#aab5c4`. It seeds slot 1 only for new models and pre-slot
+projects. All raw and pocketed source objects use the project's `sourceSlot`,
+not necessarily slot 1. Distinct slots keep distinct standard materials, even
+when their colours match. Warn rather than block (ADR-0018).
 
-*Reason:* the colour describes the spool the part prints in, which belongs to
-the device and the user, not to the part — the same reading ADR-0025 gave units.
-A preference field costs no project version and no new file mechanism, and the
-default keeps every untouched export byte-identical. Writing it through the
-existing material entry means the colour reaches a slicer exactly as far as
-group colours already do: no further (the object-level `pindex` path is still
-unverified in BambuStudio, spec 0009 tier B) and no less.
+*Reason:* model colour is a useful starting preference, but changing the device
+or reopening a shared file must not silently change assigned materials.
 
-*Cost of reversing:* low. One preference field and one value in `output()`;
-removing it restores the literal grey, and the preference parser drops the
-unknown key silently.
+*Cost of reversing:* low for the seed, which is independent of stored projects.
 
 **Device only, and settled as such.** The owner declined a `project.sourceColor`
-field and its version hop (2026-12-16, `docs/open-questions.md` item 12): the
-same file opened on two machines exports in each machine's spool colour, which is
-the reading this ADR already took, and spec 0009's slot table remains the one
-project-level answer when it lands. Reversing that is the same version hop as
-before, seeded from the device value, so nothing here forecloses it.
+field (2026-12-16, `docs/open-questions.md` item 12). Version 10 stores the
+project's palette and assignments, never the device preference.
 
-## ADR-0030 — A group stays one colour; its colour is the artwork override, and colour editing widens reach rather than adding colour sources · proposed (spec 0029)
+## ADR-0030 — A group stays one colour; its colour is the artwork override, and colour editing widens reach rather than adding colour sources · accepted (spec 0029)
 
-`Group.color` remains the single colour of a group's own bodies, with underprint
-layers and outlines keeping their own single colours (ADR-0026, ADR-0027). The
+`Group.color` remains the group's single artwork fill, with underprint layers
+and outlines keeping their own single colours (ADR-0026, ADR-0027). Print
+colours come from separate project slot assignments (ADR-0018). The
 artwork's own SVG fills only **seed** a group's colour — regroup, split, a new
 group — and are never exported, never rewritten in the stored SVG, and never a
 second colour inside a group. There is therefore no separate "SVG colour
@@ -517,7 +511,7 @@ depth, so a second colour inside a group is a second body and therefore a second
 group — the existing split commands already produce it. Keeping the SVG text
 untouched keeps the original fills recoverable and avoids two places a colour
 lives. A derived palette cannot go stale, and spec 0009's slot table is the
-stored palette when it lands, so storing one now would be a third truth.
+stored print palette, so storing another would be a third truth.
 
 *Cost of reversing:* moderate for per-object colour (a body per object colour
 inside a group, a new body-naming rule and a pocket-union change); low for every
@@ -534,7 +528,7 @@ palette applied across a selection (one colour per group, in order) stays
 deferred to spec 0009, because that is a colour-to-slot mapping and belongs with
 the slot table.
 
-## ADR-0031 — A move keeps the destination's colour and a merge keeps the first selected group's · proposed (spec 0029)
+## ADR-0031 — A move keeps the destination's colour and a merge keeps the first selected group's · accepted (spec 0029)
 
 `moveObjects` no longer assigns `dominantColor` to the destination: the objects
 move and the destination's `Group.color` is untouched. `mergeGroups` keeps
@@ -560,7 +554,7 @@ accepted cost is the behaviour change ADR-0030 already named as a risk: dragging
 red object into a group no longer makes the group red, so the card must offer the
 one-click way back.
 
-## ADR-0032 — Renaming follows the colour for auto-named groups only · proposed (spec 0029)
+## ADR-0032 — Renaming follows the colour for auto-named groups only · accepted (spec 0029)
 
 When a group's fill changes, its name is rewritten to `colorName(newColor)`
 **only if** the current name equals `colorName(oldColor)` — that is, the name is
@@ -583,12 +577,12 @@ have to be maintained by every rename path (owner, 2026-12-16,
 
 *Cost of reversing:* low. One pure predicate beside `colorName` in
 `src/core/groups.ts`, used by the fill-edit path. The one accepted loss is a group
-the user deliberately renamed to `Red` while it was blue: it is then
+the user deliberately renamed to `Red` while it was red: it is then
 indistinguishable from an auto name and follows the colour. That is the price of
 deriving the fact instead of storing it, and it is the smaller error than a dead
 `Red`.
 
-## ADR-0033 — No default group colour and no recent-colours list · proposed (spec 0029)
+## ADR-0033 — No default group colour and no recent-colours list · accepted (spec 0029)
 
 Neither is built. There is no stored default fill per face, no device-level default
 in place of `TEXT_COLOR = '#000000'` for new text groups, and no recent-colours
@@ -635,7 +629,7 @@ over `sourceColor` feeding `setSourceColor`, with the export colour untouched; t
 accepted interim cost is that a near-white or near-black part makes the highlight
 and handles hard to see (spec 0028 risk, unconfirmed on a real part).
 
-## ADR-0035 — Near colours warn through one shared RGB-distance helper · proposed (specs 0028, 0009)
+## ADR-0035 — Near colours warn through one shared RGB-distance helper · accepted (specs 0028, 0029, 0009)
 
 One function — an RGB Euclidean distance over normalised hex, compared against
 spec 0009's threshold of **32 of 441** — decides whether two body colours are "the
@@ -758,12 +752,17 @@ For initial object-scoped inlay, derive connected components from the imported
 merged mesh and order them deterministically by minimum triangle index. The
 picked triangle identifies its component; the scope is the face region
 intersected with that component. Body identity itself adds no project field:
-the same hash-checked model re-derives the same component order. The proposed
-per-face scope field and its migration remain subject to open question 23.
+the same hash-checked model re-derives the same component order.
+
+New faces default to **Clip to owning body**. Version 8 stores only the face's
+`scope` choice (`owning-body` or `whole-source`); earlier faces open as
+`whole-source` to preserve their print. Pocketed 3MF exports use one object
+per source component, while raw export keeps the original merged source.
 
 *Reason:* the owner chose derived components for the initial work
-(`docs/open-questions.md` item 21). This uses the current merged mesh rather
-than requiring import to preserve a separate body model.
+(`docs/open-questions.md` item 21), the per-face opt-out with backwards-compatible
+migration (23), and separate pocketed source objects (25). This uses the merged
+mesh without requiring import to preserve a separate body model.
 
 *Cost of reversing:* preserving first-class imported identities is a separate
 future roadmap enhancement, not part of spec 0032's initial scope. STL import
@@ -774,8 +773,9 @@ component and cannot then be distinguished by this derived identity.
 
 Applying artwork and layout to another face creates a copy, not a linked
 instance. Source and destination remain independently editable: subsequent
-edits to either face do not change the other. The available mirror axes and
-how they are selected remain open question 26.
+edits to either face do not change the other. For each application, the maker
+explicitly chooses plain copy, Mirror X or Mirror Y (question 26). The app
+does not infer symmetry from the faces.
 
 *Reason:* the owner chose independent copies (`docs/open-questions.md` item
 22), consistent with spec 0014's copy model and without introducing shared

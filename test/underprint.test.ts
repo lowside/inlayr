@@ -135,7 +135,7 @@ describe('AC2 — the stack exports and pockets', () => {
   it('the pocketed source falls by the insert’s plus the layer’s volume', async () => {
     const flat = bands(layered(-0.5, [defaultUnderLayer()]));
     const meshes = await Promise.all(flat.map((entry) => clipArtwork(source, frame, face, entry)));
-    const pocketed = await cutPockets(source, flat.map((entry, index) => ({ art: entry, mesh: meshes[index]! })));
+    const [pocketed] = await cutPockets(source, flat.map((entry, index) => ({ art: entry, mesh: meshes[index]! })));
     const removed = signedVolume(source) - signedVolume(pocketed.mesh);
     expect(removed).toBeCloseTo(meshes.reduce((total, mesh) => total + volume(mesh), 0), 1);
     // 100 mm² × (0.5 mm insert + 0.4 mm layer), with no seat allowance.
@@ -197,9 +197,9 @@ describe('AC5 — a stack deeper than the material', () => {
     const mesh = toMesh(box);
     const selection = selectFace(mesh, topTriangle(mesh));
     const only: FaceWork = {
-      id: 'face-1', label: 'Face 1', triangles: selection.triangles, frame: selection.frame, contours: selection.contours,
-      objects: [], groups: [], shared: defaultPlacement(), svgText: null, svgName: 'a.svg', strokeMode: 'fill',
-      strokeObjects: 0, texts: [], selectedGroupIds: [],
+      id: 'face-1', label: 'Face 1', scope: 'owning-body' as const, triangles: selection.triangles, frame: selection.frame, contours: selection.contours,
+      objects: [], groups: [], shared: defaultPlacement(), artworks: [],
+      texts: [], selectedGroupIds: [],
     };
     importArtwork(only, svg, 'a.svg', 'fill', { DOMParser: dom.window.DOMParser as unknown as typeof globalThis.DOMParser });
     const [group] = only.groups;
@@ -315,9 +315,9 @@ describe('AC9 — body names and order', () => {
   function workspace(svgText = svg): Workspace {
     const mesh = toMesh(box);
     const face = selectFace(mesh, 0);
-    const only: FaceWork = { id: 'face-1', label: 'Face 1', triangles: face.triangles, frame: face.frame, contours: face.contours, objects: [], groups: [], shared: defaultPlacement(), svgText: null, svgName: 'a.svg', strokeMode: 'fill', strokeObjects: 0, texts: [], selectedGroupIds: [] };
+    const only: FaceWork = { id: 'face-1', label: 'Face 1', scope: 'owning-body' as const, triangles: face.triangles, frame: face.frame, contours: face.contours, objects: [], groups: [], shared: defaultPlacement(), artworks: [], texts: [], selectedGroupIds: [] };
     importArtwork(only, svgText, 'a.svg', 'fill', { DOMParser: dom.window.DOMParser as unknown as typeof globalThis.DOMParser });
-    return { faces: [only], activeFaceId: only.id };
+    return { faces: [only], activeFaceId: only.id, slots: [], sourceSlot: 1 };
   }
 
   it('lists a group’s insert, then its layers, before the next group', async () => {
@@ -372,6 +372,7 @@ function rendered(group: Group, preferences: PreferencesStore = createPreference
     refreshWallWarnings: () => {},
     underprintPreset: () => preferences.getPreferences().underprintPreset,
     saveUnderprintPreset: (layers) => preferences.setPreference('underprintPreset', layers),
+    slots: () => [],
   };
   // main.ts re-renders on the store's change event; the test wires the same.
   preferences.onPreferencesChange(() => renderGroupRows(list, context));
@@ -507,8 +508,9 @@ describe('AC12 — the underprint preset on the card', () => {
     const text = await serialize({
       model: { name: 'box.stl', bytes: new Uint8Array([1, 2, 3, 4]) },
       faces: [{
-        id: 'face-1', label: 'Left', triangles: [0], svgName: 'a.svg', svgText: '<svg/>',
-        strokeMode: 'fill' as const, shared: defaultPlacement(), objects: [], groups: [layered(-0.5)], texts: [],
+        id: 'face-1', label: 'Left', scope: 'owning-body' as const, triangles: [0],
+        artworks: [{ name: 'a.svg', text: '<svg/>', strokeMode: 'fill' as const }],
+        shared: defaultPlacement(), objects: [], groups: [layered(-0.5)], texts: [],
       }],
       activeFaceId: 'face-1',
     });
@@ -529,8 +531,9 @@ describe('AC11 — project files', () => {
   const input = (groups: Group[]) => ({
     model,
     faces: [{
-      id: 'face-1', label: 'Left', triangles: [0], svgName: 'a.svg', svgText: '<svg/>',
-      strokeMode: 'fill' as const, shared: defaultPlacement(), objects: [], groups, texts: [],
+      id: 'face-1', label: 'Left', scope: 'owning-body' as const, triangles: [0],
+      artworks: [{ name: 'a.svg', text: '<svg/>', strokeMode: 'fill' as const }],
+      shared: defaultPlacement(), objects: [], groups, texts: [],
     }],
     activeFaceId: 'face-1',
   });
@@ -539,32 +542,32 @@ describe('AC11 — project files', () => {
     const group = layered(-0.5, layerStack);
     const { project } = await parse(await serialize(input([group])));
     expect(project.version).toBe(PROJECT_VERSION);
-    expect(project.faces[0].groups[0].underprint).toEqual(layerStack);
+    expect(project.faces[0].groups[0].underprint).toEqual(layerStack.map((layer, i) => ({ ...layer, slot: i + 3 })));
     // A second save of that state is byte-identical (spec 0003 AC5).
     const first = await serialize(input([group]));
     const second = await serialize(input([group]));
     expect(second.replace(/"id": "group-[^"]*"/, '')).toBe(first.replace(/"id": "group-[^"]*"/, ''));
   });
 
-  it('opens a version 6 file with no layers and re-saves it as version 7', async () => {
+  it('opens a version 6 file with no layers and re-saves it with an explicit empty stack', async () => {
     const text = await serialize(input([layered(-0.5)]));
     const stored = JSON.parse(text);
     stored.version = 6;
     // A version 6 file has no such field at all.
     delete stored.faces[0].groups[0].underprint;
     const { project } = await parse(JSON.stringify(stored));
-    expect(project.version).toBe(7);
+    expect(project.version).toBe(PROJECT_VERSION);
     expect(project.faces[0].groups[0].underprint).toEqual([]);
-    // Re-saving the migrated state writes version 7 and the empty stack explicitly.
+    // Re-saving the migrated state writes the current version and the empty stack explicitly.
     const resaved = JSON.parse(await serialize(input([layered(-0.5)])));
-    expect(resaved.version).toBe(7);
+    expect(resaved.version).toBe(PROJECT_VERSION);
     expect(resaved.faces[0].groups[0].underprint).toEqual([]);
   });
 
   it('omits `material` when it is not set, and keeps it when it is', async () => {
     const group = layered(-0.5, [{ thickness: 0.4, color: '#ffffff' }]);
     const { underprint } = JSON.parse(await serialize(input([group]))).faces[0].groups[0];
-    expect(underprint).toEqual([{ thickness: 0.4, color: '#ffffff' }]);
+    expect(underprint).toEqual([{ thickness: 0.4, color: '#ffffff', slot: 3 }]);
   });
 });
 
@@ -648,6 +651,7 @@ describe('AC15 — the card carries the right rank and keeps the exact control',
       refreshWallWarnings: () => {},
       underprintPreset: () => [],
       saveUnderprintPreset: () => {},
+      slots: () => [],
     } as unknown as GroupRowContext;
     renderGroupRows(list, context);
     const card = (id: string) => list.querySelector<HTMLElement>(`fieldset[data-id="${id}"]`)!;
@@ -712,6 +716,7 @@ describe('AC15 — the card carries the right rank and keeps the exact control',
       refreshWallWarnings: () => {},
       underprintPreset: () => [],
       saveUnderprintPreset: () => {},
+      slots: () => [],
     } as unknown as GroupRowContext;
     renderGroupRows(list, context);
 

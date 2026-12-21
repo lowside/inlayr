@@ -8,7 +8,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startHarness, type Harness } from './harness';
-import { boxStl, twoGroupsSvg } from './fixtures';
+import { boxStl, oneGroupSvg, twoGroupsSvg } from './fixtures';
 
 let harness: Harness;
 beforeEach(async () => { harness = await startHarness(); }, 180_000);
@@ -57,6 +57,129 @@ async function clickFaceButton(faceId: string, buttonClass: string): Promise<voi
     [faceId, buttonClass],
   );
 }
+
+async function chooseTarget(id: string): Promise<void> {
+  const row = harness.page.locator('.face.active .layout-row');
+  await row.locator('summary').click();
+  await row.locator('.artwork-target').selectOption(id);
+}
+
+describe('apply artwork (0033)', () => {
+  it('does not apply or record history from a collapsed sidebar with a destination still selected', async () => {
+    const { topId } = await loadTwoFaces();
+    const { page } = harness;
+    await chooseTarget(topId);
+    const before = await page.evaluate((id) => ({ shared: window.inlayr.faceShared(id), depth: window.inlayr.undoDepth() }), topId);
+    await page.locator('#sidebarToggle').click();
+    await page.keyboard.press('Control+Shift+Y');
+    await page.keyboard.press('Meta+Shift+Y');
+    expect(await page.evaluate((id) => ({ shared: window.inlayr.faceShared(id), depth: window.inlayr.undoDepth() }), topId)).toEqual(before);
+    await page.locator('#sidebarToggle').click();
+    await page.keyboard.press('Control+Shift+Y');
+    expect(await harness.text('#status')).toBe('Applied artwork to Face 1: 2 groups, layout mirrored on Y.');
+  }, 240_000);
+
+  it.each(['x', 'y'] as const)('resizes the %s mirror and its retained text without flipping either layer', async (axis) => {
+    const { topId, bottomId } = await loadTwoFaces();
+    const { page } = harness;
+    await page.locator('details.text summary').click();
+    await page.locator('#textValue').fill('B');
+    await page.locator('#textSize').fill('5');
+    await page.locator('#addText').click();
+    await waitStatus('Added "B"');
+    await clickFaceButton(topId, 'activate');
+    await chooseTarget(bottomId);
+    await page.locator(`.apply-mirror-${axis}`).click();
+    await clickFaceButton(bottomId, 'activate');
+    await page.waitForFunction(() => !window.inlayr.cameraState().moving && window.inlayr.previewBounds().length === 3);
+    const mirrored = axis === 'x' ? 'scaleX' : 'scaleY';
+    const other = axis === 'x' ? 'scaleY' : 'scaleX';
+    for (const scope of ['all', 'group']) {
+      if (scope === 'group') {
+        await page.locator('input[name=scope][value=group]').check();
+        await page.locator('#groups fieldset.group').last().press('Enter');
+        expect(await harness.text('#scaleXScope')).toBe('B');
+      }
+      const placement = () => page.evaluate(({ id, scope }) => scope === 'all'
+        ? window.inlayr.faceShared(id)! : window.inlayr.groupPlacement(id, 'B')!, { id: bottomId, scope });
+      const before = await placement();
+      expect(before[mirrored]).toBeLessThan(0);
+      const handles = (await page.evaluate(() => window.inlayr.handles()))!;
+      const center = await harness.pointOnFace(...handles.center);
+      const corner = await harness.pointOnFace(...handles.corners[2]);
+      await page.mouse.move(corner.x, corner.y);
+      await page.mouse.down();
+      await page.mouse.move(center.x + 0.8 * (corner.x - center.x), center.y + 0.8 * (corner.y - center.y), { steps: 8 });
+      await page.mouse.up();
+      const after = await placement();
+      expect(after[mirrored] / before[mirrored]).toBeCloseTo(0.8, 1);
+      expect(after[other] / before[other]).toBeCloseTo(0.8, 1);
+      await page.keyboard.down('Control');
+      await page.mouse.wheel(0, -100);
+      await page.keyboard.up('Control');
+      await expect.poll(async () => (await placement())[mirrored]).toBeLessThan(after[mirrored]);
+      await page.locator(`#${mirrored}`).fill('75');
+      await page.locator(`#${mirrored}`).blur();
+      expect((await placement())[mirrored]).toBe(-0.75);
+    }
+  }, 240_000);
+
+  it('replaces the other SVG in one step, rebuilds draft and keeps the clipboard', async () => {
+    const { topId, bottomId } = await loadTwoFaces();
+    const { page } = harness;
+    await page.locator('.remove-artwork').click();
+    await harness.upload('#svg', 'wolf.svg', oneGroupSvg);
+    await waitStatus('onto Face 2');
+    await page.waitForFunction(() => window.inlayr.faces()[1].groups[0] === 'wolf');
+    await clickFaceButton(bottomId, 'copy-layout');
+    const clipboard = await page.evaluate(() => window.inlayr.layoutClipboard());
+    await clickFaceButton(topId, 'activate');
+    await page.waitForFunction(() => window.inlayr.previewBounds().length === 2);
+    const sourceName = await harness.text('#svgLoaded');
+    await chooseTarget(bottomId);
+    const before = await page.evaluate(() => ({
+      depth: window.inlayr.undoDepth(), builds: window.inlayr.previewBuilds(), shared: window.inlayr.faceShared(window.inlayr.activeFaceId()!),
+    }));
+    await page.locator('.apply-mirror-x').click();
+    expect(await harness.text('#status')).toBe('Applied artwork to Face 2: 2 groups, layout mirrored on X.');
+    expect(await page.evaluate(() => window.inlayr.activeFaceId())).toBe(topId);
+    expect(await page.evaluate(() => window.inlayr.undoDepth())).toBe(before.depth + 1);
+    expect(await page.evaluate(() => window.inlayr.layoutClipboard())).toEqual(clipboard);
+    expect(await page.evaluate((id) => window.inlayr.faceShared(id), bottomId)).toMatchObject({ scaleX: -before.shared!.scaleX });
+    await page.waitForFunction((builds) => window.inlayr.previewBuilds() > builds, before.builds);
+    await clickFaceButton(bottomId, 'activate');
+    await page.waitForFunction(() => window.inlayr.previewBounds().some((mesh) => mesh.id === window.inlayr.activeGroupId()));
+    expect(await page.evaluate(() => window.inlayr.previewBounds())).toHaveLength(2);
+    expect(await harness.text('#svgLoaded')).toBe(sourceName);
+    await page.keyboard.press('Control+Z');
+    expect(await page.evaluate(() => window.inlayr.faces()[1].groups)).toEqual(['wolf']);
+    expect(await page.evaluate(() => window.inlayr.layoutClipboard())).toEqual(clipboard);
+  }, 240_000);
+
+  it('applies as-is or mirrored on Y, with a shortcut only for an open, chosen destination outside fields', async () => {
+    const { topId, bottomId } = await loadTwoFaces();
+    const { page } = harness;
+    const before = await page.evaluate(() => window.inlayr.undoDepth());
+    const shortcut = () => page.keyboard.press('Control+Shift+Y');
+    await chooseTarget(topId);
+    await page.locator('.artwork-target').focus();
+    await shortcut();
+    await page.locator('.face.active summary').click();
+    await shortcut();
+    expect(await page.evaluate(() => window.inlayr.undoDepth())).toBe(before);
+    await page.locator('.face.active summary').click();
+    await shortcut();
+    expect(await harness.text('#status')).toBe('Applied artwork to Face 1: 2 groups, layout mirrored on Y.');
+    expect((await page.evaluate((id) => window.inlayr.faceShared(id), topId))!.scaleY).toBeLessThan(0);
+    await chooseTarget(topId);
+    await page.locator('.apply-artwork').click();
+    expect(await harness.text('#status')).toBe('Applied artwork to Face 1: 2 groups.');
+    expect(await page.evaluate((id) => window.inlayr.faceShared(id), topId)).toEqual(await page.evaluate((id) => window.inlayr.faceShared(id), bottomId));
+    await chooseTarget(topId);
+    await page.locator('.apply-mirror-y').click();
+    expect((await page.evaluate((id) => window.inlayr.faceShared(id), topId))!.scaleY).toBeLessThan(0);
+  }, 240_000);
+});
 
 describe('copy / paste layout', () => {
   it('AC1 — paste copies shared placement and group depth to target face', async () => {
@@ -353,6 +476,14 @@ describe('copy / paste layout', () => {
     // Face 2 still has 0 groups.
     const afterFaces = await harness.page.evaluate(() => window.inlayr.faces());
     expect(afterFaces.find((f) => f.id === emptyId)!.groups).toHaveLength(0);
+
+    await clickFaceButton(topId, 'activate');
+    const depth = await harness.page.evaluate(() => window.inlayr.undoDepth());
+    await chooseTarget(emptyId);
+    await harness.page.locator('.apply-artwork').click();
+    expect(await harness.text('#status')).toBe('Face 2 has no groups to apply artwork to.');
+    expect(await harness.page.evaluate(() => window.inlayr.undoDepth())).toBe(depth);
+    expect(await harness.page.evaluate(() => window.inlayr.faces())).toEqual(afterFaces);
   }, 240_000);
 
   it('AC9 — Copy layout button is disabled when a face has no groups', async () => {

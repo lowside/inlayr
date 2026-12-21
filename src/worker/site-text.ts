@@ -29,7 +29,10 @@ const QUICK_START = [
 ];
 const CONCEPTS = [
   '**Faces** — a flat region of your model that you click to add. Each face holds its own artwork, groups, and placement.',
+  '**Clip to owning body** — new faces clip artwork and cut pockets only on the connected body you clicked. Uncheck this on a face to let inward artwork span bodies. Older projects open with it off. Touching STL parts can weld into one body. Pocketed 3MF files list each source body separately; raw export keeps one untouched source.',
+  '**Artwork** — add SVGs one at a time on one face, or select several to assign to different faces. Use Layout actions to copy the artwork list to another face as-is, mirrored left to right or top to bottom.',
   '**Colour groups** — regions from your SVG grouped by <g> elements (or by fill colour). Each group exports as one body with one colour.',
+  '**Print slots** — edit artwork fills independently, or choose the slot for each group, base and outline. Preview and 3MF use the assigned slots. Review the legend and colours in the slicer; automatic spool assignments are not guaranteed.',
   '**Depth — inward / outward** — negative depth (e.g. −0.5 mm) carves a pocket into the part. Positive depth stands the artwork proud of the surface. Zero excludes the group from export.',
   '**Clearance** — an optional per-group offset. Positive grows the insert for a looser fit; negative shrinks it for a tighter one.',
   '**Outline** — a solid border of a chosen width around the whole shape a group belongs to; groups that touch or overlap share one border.',

@@ -98,7 +98,7 @@ describe('printer layer depth entry', () => {
     const [download] = await Promise.all([harness.page.waitForEvent('download'), harness.page.click('#save')]);
     const bytes = await readFile((await download.path())!);
     const saved = JSON.parse(bytes.toString());
-    expect(saved.version).toBe(7);
+    expect(saved.faces[0].scope).toBe('owning-body');
     expect(saved.faces[0].groups[0]).toMatchObject({ depth: -0.5, layerHeight: 0.1 });
     await change(`${card} .depthControl .height`, '0.2');
     await harness.upload('#projectFile', 'job.inlayr', bytes);

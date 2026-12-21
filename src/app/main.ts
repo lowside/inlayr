@@ -9,7 +9,7 @@ import { checkFeatures, readBrowserEnv } from './feature-detect';
 import { parseStl } from '../core/stl';
 import { parse3mf, mergeMeshes } from '../core/threemf';
 import { selectFace } from '../core/faces';
-import { edgeCounts, groupRisk, kernelModuleReady, kernelReady, manifoldKernel, outlineClusters, outlineErases, planOutlines, previewArtwork, solidFromMesh } from '../core/geometry';
+import { edgeCounts, groupRisk, kernelModuleReady, kernelReady, manifoldKernel, outlineClusters, outlineErases, planOutlines, previewArtwork, solidFromMesh, wallFootprint } from '../core/geometry';
 import type { Artwork, StrokeMode } from '../core/svg-artwork';
 import { parse as parseProject, serialize as serializeProject } from '../core/project';
 import { fileStem, safeStem } from '../core/file-name';
@@ -26,11 +26,15 @@ import {
 } from '../core/groups';
 import type { FaceLayout } from '../core/groups';
 import { createGroupPicker } from './group-picker';
+import { createColorControls } from './color-controls';
 import { History } from '../core/history';
 import {
-  activeFace, addFace, addText, faceAt, generateBodies, importArtwork, removeFace, restoreWorkspace, snapshot,
+  activeFace, addArtwork, addFace, addText, faceAt, faceTarget, generateBodies, importArtwork,
+  prepareArtworkCopy, removeArtwork, removeFace, restoreWorkspace, snapshot,
 } from '../core/workspace';
 import type { FaceWork, Generated, Workspace } from '../core/workspace';
+import { sourceBodies } from '../core/mesh';
+import { assignSlots, MAX_SLOTS, sourcePalette, printSlot, visitPaints } from '../core/filaments';
 import type { MeshData } from '../core/mesh';
 import type { Manifold as Solid, Vec2 } from 'manifold-3d';
 import * as THREE from 'three';
@@ -44,6 +48,7 @@ import { clearDepthForms, depthDisplay, setDepthForm } from './depth-display';
 import { snapToLayers } from '../core/depth-form';
 import { convertStep, formatField, formatSummary, toMillimetres, unitSuffix } from '../core/units';
 import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
+import { colorsNear } from '../core/color';
 import type { TransformHandles } from './viewport';
 import './style.css';
 
@@ -148,13 +153,8 @@ root.innerHTML = `
       <summary>Faces <span id="facesCount" class="section-count"></span></summary>
       <div id="faces"></div>
     </details>
-    <label>Artwork for the active face <span class="picker"><input id="svg" type="file" accept=".svg" disabled><span class="loaded" id="svgLoaded"></span></span></label>
-    <label class="strokeMode" hidden>Stroked artwork
-      <select id="strokeMode">
-        <option value="fill">Fill the silhouette (inlay)</option>
-        <option value="stroke">Extrude the outline</option>
-      </select>
-    </label>
+    <label>Add artwork to the active face <span class="picker"><input id="svg" type="file" accept=".svg" multiple disabled><span class="loaded" id="svgLoaded"></span></span></label>
+    <div id="artworkList" class="artwork-list"></div>
     <details class="text" aria-label="Text">
       <summary>Add text <span class="loaded" id="textLoaded"></span></summary>
       <label>Text for the active face <textarea id="textValue" rows="2" placeholder="Name or number" disabled></textarea></label>
@@ -195,13 +195,14 @@ root.innerHTML = `
         <button id="byColor" type="button">By fill colour</button>
         <button id="byObject" type="button">One per object</button>
         <button id="merge" type="button">From selection</button>
+        <div id="bulkColors" hidden></div>
       </div>
       <p class="hint">Click a row to select; ⇧-click (or ⇧+Enter on a focused row) adds a group to the selection. The active group has a solid outline and a filled disc; also-selected groups are dashed. Drag a row onto another to move its objects there.</p>
       <div id="groups"></div>
     </details>
     <details id="settingsSection" class="sidebar-section">
       <summary>Settings</summary>
-      <label>Model colour <input id="sourceColor" type="color"></label>
+      <label>Model colour for new projects <input id="sourceColor" type="color"></label>
       <button id="resetSourceColor" type="button">Reset model colour</button>
       <label>Default depth form <select id="depthForm"><option value="distance">Distance</option><option value="printer-layers">Printer layers</option></select></label>
       <label><span id="layerHeightLabel">Default layer height (mm)</span><input id="layerHeight" type="number" min="0.001" step="0.01"></label>
@@ -215,6 +216,16 @@ root.innerHTML = `
           <label>Outline colour <input id="presetColor" type="color"></label>
           <label>Outline material <input id="presetMaterial" type="text" placeholder="optional"></label>
         </div>
+      </fieldset>
+      <fieldset id="slotsEditor">
+        <legend>Filament slots <span id="slotsCount" class="section-count"></span></legend>
+        <p class="hint">Print colours belong to this project. Change a slot to recolour every body on it, without changing artwork fills.</p>
+        <label>Source slot <select id="sourceSlot"></select></label>
+        <div id="slotsList"></div>
+        <div class="toolbar">
+          <button id="addSlot" type="button">+ Add slot</button>
+        </div>
+        <p id="slotsWarning" class="hint" hidden></p>
       </fieldset>
     </details>
   </div>
@@ -261,7 +272,7 @@ root.innerHTML = `
       <ol>
         <li><strong>Load a model</strong> — click "Choose file" next to Model and pick an STL or 3MF, or click <em>Load example</em> to try a sample. <button type="button" class="example-btn-inline" id="helpExample">▶ Load example</button></li>
         <li><strong>Click a flat face</strong> on the 3D model to add it. Spin the view by dragging the background.</li>
-        <li><strong>Load artwork</strong> — pick an SVG file for the active face, or type text in the Add text section.</li>
+        <li><strong>Add artwork</strong> — pick an SVG to add it to the active face (additive; use the Remove button in the artwork list to remove one). Select several SVGs to assign each to a different existing face; those assignments replace the first artwork on each face. You can also type text in the Add text section.</li>
         <li><strong>Place and size</strong> the artwork using the handles on screen, the arrow keys, or the X/Y/Rotation/Scale/Depth fields. Depth (<span class="helpUnit">mm</span>) controls how deep the inlay cuts or how proud it stands: negative = inward pocket, positive = proud of surface.</li>
         <li><strong>Generate bodies</strong>, then <strong>Export 3MF</strong>. Each colour group becomes a separate body in the file. After generating, the viewport shows the generated bodies; <strong>← Edit placement</strong> switches back to editing, and any edit returns to it automatically.</li>
       </ol>
@@ -274,11 +285,16 @@ root.innerHTML = `
       <h3>Key concepts</h3>
       <dl>
         <dt>Faces</dt><dd>A flat region of your model that you click to add. Each face holds its own artwork, groups, and placement.</dd>
+        <dt>Clip to owning body</dt><dd>New faces clip artwork and cut pockets only on the connected body you clicked. Uncheck this on a face to let inward artwork span bodies. Older projects open with it off. Touching STL parts can weld into one body. Pocketed 3MF files list each source body separately; raw export keeps one untouched source.</dd>
         <dt>Colour groups</dt><dd>Regions from your SVG grouped by &lt;g&gt; elements (or by fill colour). Each group exports as one body with one colour.</dd>
+        <dt>Change colour</dt><dd>Use a swatch for a new colour or its name for the job palette. ≈ means the nearest name. Moving objects keeps the destination colour; merging keeps the first selection’s colour. <strong>Use artwork colour</strong> restores the most common original fill without changing the SVG.</dd>
+        <dt>Print slots</dt><dd>Artwork colours seed filament slots. Edit fills independently, or choose a print slot on each group, base and outline. Change slot names, colours and the source slot in Settings. Model colour seeds new projects only. Preview and 3MF use the assigned slots. Standard 3MF carries names, colours and a legend, not guaranteed slicer or AMS assignments. Check similar colours in your slicer.</dd>
+        <dt>Apply to selection</dt><dd>⇧-click groups, choose a fill, base layer or outline, then Apply. Missing layers and outlines are skipped. For outlines you can include the other groups in the shape; conflicting settings leave the border out.</dd>
+        <dt>Pick and replace</dt><dd><strong>Pick from artwork</strong> takes the exact original colour of the next object you click. Escape cancels. Where available, <strong>Pick from screen</strong> samples a pixel, so lighting can change the colour. Use … beside a palette chip to replace that exact colour on every face in one undo step. The model colour stays in Settings.</dd>
         <dt>Depth — inward / outward</dt><dd>Negative depth (e.g. −<span class="helpHalf">0.5</span> <span class="helpUnit">mm</span>) carves a pocket into the part. Positive depth (e.g. +<span class="helpHalf">0.5</span> <span class="helpUnit">mm</span>) stands the artwork proud of the surface. Zero excludes the group from export. The app knows the depth you type, not your slicer's layer height: set it in Settings and per group for variable layers. Printer layers are distinct from underprint base bands.</dd>
         <dt>Clearance</dt><dd>An optional per-group offset in <span class="helpUnit">mm</span>. Positive grows the insert for a looser fit; negative shrinks it for a tighter one.</dd>
         <dt>Outline</dt><dd>A solid border of a width you choose, in the chosen units, around the <strong>whole shape</strong> a group belongs to: groups whose regions touch or overlap are one shape and get one border, so the seam between two adjacent colours stays a seam and never grows a second band. Groups in one shape must agree on width, colour, edges and depth, or the border is left out and the message says so. The width does not scale with the artwork.</dd>
-        <dt>One body per group</dt><dd>All objects inside a group are unioned into one body. Use separate groups for separate colours in the slicer. The model uses the Settings colour, blue-grey by default; slicers can match colours to filament.</dd>
+        <dt>One body per group</dt><dd>All objects inside a group are unioned into one body. Use separate groups for separate colours in the slicer. All model bodies use the project’s source slot.</dd>
         <dt>Underprint</dt><dd>One or two base-colour layers stacked past a group's depth, so a translucent insert prints over white instead of the part's own material. Each layer is its own body with its own colour, and the pocket is cut to the whole stack — the group card states the total depth.</dd>
       </dl>
     </section>
@@ -291,6 +307,11 @@ root.innerHTML = `
         <dt>Faint card, "No body" or "Hidden"</dt><dd>The group exports nothing: its depth is 0 mm, or it is not visible. It stays editable, and reviving its depth brings it back.</dd>
       </dl>
       <p class="hint">The same three ranks appear in the group list, so the model and the list never disagree. Cards are reachable with Tab; Enter selects a card and ⇧+Enter adds it to the selection.</p>
+    </section>
+    <section>
+      <h3>Apply artwork to another face</h3>
+      <p>Open <strong>Layout actions</strong> on the active face. Choose another face with at least one group, then apply as-is, mirrored left to right (X) or top to bottom (Y). This replaces its SVG list and grouping, keeping its own colours, print assignments and typed text. The two faces stay independent. Undo restores the previous artwork.</p>
+      <p>Use <strong>Copy layout</strong> and <strong>Paste layout</strong> instead to keep the other SVG and match groups by name.</p>
     </section>
     <section>
       <h3>Supported inputs</h3>
@@ -323,6 +344,7 @@ root.innerHTML = `
           <tr><td>⌘/Ctrl+⇧+C</td><td>Copy face layout</td></tr>
           <tr><td>⌘/Ctrl+⇧+V</td><td>Paste face layout</td></tr>
           <tr><td>⌘/Ctrl+⇧+M</td><td>Paste + Mirror X</td></tr>
+          <tr><td>⌘/Ctrl+⇧+Y</td><td>Apply artwork + Mirror Y to the chosen face in open Layout actions</td></tr>
           <tr><td>⇧ (while dragging)</td><td>Constrain the move, or snap rotation to 15°</td></tr>
           <tr><td>Alt (edge square)</td><td>Stretch that axis alone</td></tr>
           <tr><td>Esc / ↑ / ↓ / Enter</td><td>Close the group picker / previous / next / choose</td></tr>
@@ -464,8 +486,13 @@ const DEG = 180 / Math.PI;
 
 let source: MeshData | null = null;
 let sourceSolid: Solid | null = null;
+/** Only the active target needs a live WASM solid during placement. */
+let previewSource: MeshData | null = null;
 /** Every selected face with its artwork; the UI edits the active one. */
-let state: Workspace = { faces: [], activeFaceId: null };
+function newWorkspace(): Workspace {
+  return { faces: [], activeFaceId: null, ...sourcePalette(getPreferences().sourceColor) };
+}
+let state = newWorkspace();
 /** Bodies from the last generate, across every face. */
 let result: Generated | null = null;
 /** True while `result` still matches the authoring state; any edit clears it. */
@@ -482,7 +509,7 @@ const persistentWarnings = new Map<string, string>();
 /** Redraws the warning list from `persistentWarnings`. */
 function syncWarnings(): void {
   const list = get<HTMLUListElement>('warnings');
-  if (persistentWarnings.size === 0) { list.hidden = true; return; }
+  if (persistentWarnings.size === 0) { list.hidden = true; list.replaceChildren(); return; }
   list.hidden = false;
   list.replaceChildren();
   for (const text of persistentWarnings.values()) {
@@ -497,23 +524,10 @@ function syncWarnings(): void {
  * and updates the warning area. Called after any depth/direction change.
  */
 function refreshWallWarnings(): void {
-  if (!source) return;
   for (const face of state.faces) {
-    for (const group of face.groups) {
-      if (!exportsGroup(group)) { persistentWarnings.delete(group.id); continue; }
-      const placed = flattenGroups([group], face.shared)[0];
-      if (!placed) { persistentWarnings.delete(group.id); continue; }
-      // The test runs on the stack's total, not the insert's own depth: the pocket
-      // is cut to every body the group exports (spec 0025, spec 0016).
-      const total = stackDepth(group);
-      const risk = groupRisk(source, face.frame, placed.contours, total, placed.direction);
-      if (risk) {
-        persistentWarnings.set(group.id, `⚠ ${wallWarning(face.label, group, total, risk.wall)}`);
-      } else {
-        persistentWarnings.delete(group.id);
-      }
-    }
+    for (const group of face.groups) persistentWarnings.delete(group.id);
   }
+  for (const [id, warning] of wallWarnings()) persistentWarnings.set(id, `⚠ ${warning}`);
   syncWarnings();
 }
 /**
@@ -639,18 +653,19 @@ function exitResultView(): void {
  * The part is ruined if a pocket punches through, and the export only reports a
  * piece count afterwards; say it before you print.
  */
-function wallWarnings(): string[] {
-  if (!source) return [];
-  const warnings: string[] = [];
+function wallWarnings(): Map<string, string> {
+  const warnings = new Map<string, string>();
+  if (!source) return warnings;
   for (const face of state.faces) {
+    const target = faceTarget(source, face);
     for (const group of face.groups) {
-      if (!exportsGroup(group)) continue;
+      if (!exportsGroup(group) || group.depth >= 0) continue;
       const placed = flattenGroups([group], face.shared)[0];
       if (!placed) continue;
       // The total, not the insert's depth: a stack spends the depth budget too.
       const total = stackDepth(group);
-      const risk = groupRisk(source, face.frame, placed.contours, total, placed.direction);
-      if (risk) warnings.push(wallWarning(face.label, group, total, risk.wall));
+      const risk = groupRisk(target.mesh, face.frame, wallFootprint(placed), total, placed.direction);
+      if (risk) warnings.set(group.id, wallWarning(face.label, group, total, risk.wall));
     }
   }
   return warnings;
@@ -659,7 +674,7 @@ function wallWarnings(): string[] {
 /** Status text for a finished action, with any wall warnings appended. */
 function withWarnings(message: string): string {
   const warnings = wallWarnings();
-  return warnings.length ? `${message} ⚠ ${warnings.join('; ')}` : message;
+  return warnings.size ? `${message} ⚠ ${[...warnings.values()].join('; ')}` : message;
 }
 
 /** Closes a continuous edit, so the next one is a separate undo step. */
@@ -683,6 +698,12 @@ const previewPlacement = new Map<string, Placement>();
 /** Last time the drag re-clipped, to bound how often exact geometry refreshes. */
 let lastClip = 0;
 const CLIP_INTERVAL = 120;
+/** Resizing changes magnitude, not a mirror or a text group's compensating sign. */
+function resizedScale(previous: number, requested: number): number {
+  const size = Math.max(0.001, Math.abs(requested));
+  return previous < 0 ? -size : size;
+}
+
 /** Scale drags accumulate relative to the previous frame, reset on release. */
 let lastScaleFactor = 1;
 /**
@@ -712,7 +733,8 @@ function syncOpenState(): void {
   // faces list further up.
   const reason = !source ? 'Load a model first' : !face ? 'Click a flat face on the model first' : '';
   const svg = get('svgLoaded');
-  svg.textContent = reason || (face?.svgText != null ? face.svgName : 'None loaded');
+  const artCount = face?.artworks.length ?? 0;
+  svg.textContent = reason || (artCount === 0 ? 'None loaded' : artCount === 1 ? face!.artworks[0].name : `${artCount} artworks`);
   svg.classList.toggle('reason', Boolean(reason));
   get('svg').title = reason;
   // The Text block's summary says what it adds to; it is collapsed by default
@@ -778,6 +800,7 @@ function draftPreview(): boolean {
   // extrusion moved by one matrix: an outlined face takes the clipped path, where
   // the band is rebuilt from the current cluster (spec 0026).
   if (face.groups.some((group) => exportsGroup(group) && hasOutline(group.outline))) return false;
+  let visible = 0;
   // Walk the groups' own bands rather than a flattened list: this runs on every
   // drag frame, and placing every contour just to read a cache key is the cost
   // draft mode exists to avoid.
@@ -785,6 +808,7 @@ function draftPreview(): boolean {
     if (!exportsGroup(group)) continue;
     const placement = effectivePlacement(group.placement, face.shared);
     for (const band of bandsOf(group)) {
+      visible++;
       const id = bandShapeId(group.id, band.layer);
       // Any band whose geometry inputs changed needs a real re-extrusion.
       if (draftShape.get(id) !== bandKey(group, band)) return false;
@@ -793,11 +817,8 @@ function draftPreview(): boolean {
       viewport.setPreviewTransform(id, previewMatrix(base, placement));
     }
   }
-  // A group that stopped exporting has no bands to move, so put every one of its
-  // cached meshes back — the layers it had, not just the insert.
-  for (const group of face.groups) {
-    if (!exportsGroup(group)) for (const band of bandsOf(group)) viewport.setPreviewTransform(bandShapeId(group.id, band.layer), null);
-  }
+  // Removed bands (including the last outline) must not survive a cache hit.
+  if (visible !== draftMeshes.size) return false;
   // Handles must follow the artwork they belong to; without this they freeze at
   // the position they had when the extrusions were built.
   viewport.setHandles(handlesFor(activeGroup()));
@@ -972,12 +993,8 @@ const viewport = new Viewport(get('view'), {
         const shared = face?.shared ?? defaultPlacement();
         const layer = groupScope === 'all' ? 'shared' : 'group';
         const centre = handlesFor(activeGroup())?.center;
-        if (delta.axis === 'x') placement.scaleX = Math.max(0.001, placement.scaleX * factor);
-        else if (delta.axis === 'y') placement.scaleY = Math.max(0.001, placement.scaleY * factor);
-        else {
-          placement.scaleX = Math.max(0.001, placement.scaleX * factor);
-          placement.scaleY = Math.max(0.001, placement.scaleY * factor);
-        }
+        if (delta.axis !== 'y') placement.scaleX = resizedScale(placement.scaleX, placement.scaleX * factor);
+        if (delta.axis !== 'x') placement.scaleY = resizedScale(placement.scaleY, placement.scaleY * factor);
         const moved = handlesFor(activeGroup())?.center;
         if (centre && moved) {
           // Keep the artwork's centre still while it grows, in the layer's units.
@@ -1007,8 +1024,8 @@ const viewport = new Viewport(get('view'), {
     checkpoint('wheel');
     clearTimeout(wheelSeal);
     wheelSeal = setTimeout(seal, 400);
-    placement.scaleX = Math.max(0.001, placement.scaleX * factor);
-    placement.scaleY = Math.max(0.001, placement.scaleY * factor);
+    placement.scaleX = resizedScale(placement.scaleX, placement.scaleX * factor);
+    placement.scaleY = resizedScale(placement.scaleY, placement.scaleY * factor);
     syncTransformInputs();
     updateHandleSummary();
     queuePreview({ exact: false });
@@ -1035,10 +1052,10 @@ const draftMeshes = new Map<string, Placement>();
  */
 const draftShape = new Map<string, string>();
 const shapeKey = (art: ExportGroup): string =>
-  `${art.depth}:${art.clearance}:${art.offset}:${art.direction}:${art.color}`;
+  `${art.depth}:${art.clearance}:${art.offset}:${art.direction}:${state.slots[printSlot(art) - 1].color}`;
 /** The same key from a group's own band, so a draft frame needs no flattening pass. */
 const bandKey = (group: Group, band: Band): string =>
-  `${band.length}:${group.clearance}:${band.offset}:${directionOf(group.depth)}:${band.color}`;
+  `${band.length}:${group.clearance}:${band.offset}:${directionOf(group.depth)}:${state.slots[(band.layer ? group.underprint[band.layer - 1] : group).slot! - 1].color}`;
 
 /** How many preview rebuilds have run. Hover and selection must not move it. */
 let previewBuilds = 0;
@@ -1059,21 +1076,25 @@ function renderPreview(exact: boolean): void {
     statusError(`Outline: ${String(err)}`);
     planned = flat;
   }
+  draftMeshes.clear();
+  draftShape.clear();
+  const target = faceTarget(source, face);
   const shapes = planned.map((art) => {
     try {
-      const shape = previewArtwork(manifoldKernel(), sourceSolid!, face.frame, face.contours, art, { exact, draft });
+      const shape = previewArtwork(manifoldKernel(), sourceSolid!, face.frame, target.contours, art, {
+        exact, draft, owningBody: target.body !== undefined,
+      });
       if (!shape) return null;
       if (draft) {
         draftMeshes.set(art.id, effectivePlacement(art.group.placement, face.shared));
         draftShape.set(art.id, shapeKey(art));
       }
-      return { id: art.id, owner: art.group.id, color: art.color, mesh: shape.mesh, outside: shape.outside };
+      return { id: art.id, owner: art.group.id, color: state.slots[printSlot(art) - 1].color, mesh: shape.mesh, outside: shape.outside };
     } catch (err) {
       statusError(`${art.name}: ${String(err)}`);
       return null;
     }
   }).filter((shape): shape is NonNullable<typeof shape> => shape !== null);
-  if (!draft) { draftMeshes.clear(); draftShape.clear(); }
   viewport.setPreview(shapes, activeGroup()?.id ?? null);
   previewPlacement.clear();
   for (const art of flat) previewPlacement.set(art.id, effectivePlacement(art.group.placement, face.shared));
@@ -1161,7 +1182,7 @@ function applyTransformInputs(field: string): void {
   const value = numberField(field, { positive: field === 'scaleX' || field === 'scaleY' });
   if (value === null) return;
   const next = field === 'x' || field === 'y' ? toMillimetres(value, getPreferences().units)
-    : field === 'scaleX' || field === 'scaleY' ? value / 100 : value;
+    : field === 'scaleX' || field === 'scaleY' ? resizedScale(placement[field], value / 100) : value;
   const key = field as keyof Placement;
   if (placement[key] === next) return;
   checkpoint(`field:${field}`);
@@ -1343,6 +1364,27 @@ function applyLayout(faceId: string, mirror?: 'x' | 'y'): void {
   queuePreview();
 }
 
+function bodyLabel(face: FaceWork): string {
+  const { byTriangle, meshes } = sourceBodies(source!);
+  return `Body ${byTriangle[face.triangles[0]] + 1} of ${meshes.length}`;
+}
+
+function applyArtwork(targetId: string, mirror?: 'x' | 'y'): void {
+  let copy;
+  try {
+    copy = prepareArtworkCopy(state, targetId, mirror);
+  } catch (error) {
+    status(error instanceof Error ? error.message : String(error), 'error');
+    return;
+  }
+  const { target, replacement, count } = copy;
+  checkpoint();
+  Object.assign(target, replacement);
+  showActiveFace({ frame: false });
+  const note = mirror ? `, layout mirrored on ${mirror.toUpperCase()}` : '';
+  status(`Applied artwork to ${target.label}: ${count} group${count === 1 ? '' : 's'}${note}.`);
+}
+
 function renderFaces(): void {
   const list = get('faces');
   // Update the faces section count and auto-open/close the section (item 4).
@@ -1370,6 +1412,7 @@ function renderFaces(): void {
       <span class="count">${face.triangles.length} tri · ${face.groups.length} group${face.groups.length === 1 ? '' : 's'}</span>
       <button class="activate" type="button"${active ? ' disabled' : ''}>${active ? 'Active' : 'Edit'}</button>
       <button class="delete" type="button" title="Delete face and its artwork">Delete</button>
+      <label class="toggle body-scope"><input type="checkbox"> Clip to owning body <span class="count">${bodyLabel(face)}</span></label>
       <details class="layout-row">
         <summary>Layout actions</summary>
         <div>
@@ -1379,6 +1422,40 @@ function renderFaces(): void {
           <button class="paste-mirror-y" type="button" title="${canPaste ? 'Paste layout mirrored on Y' : 'Copy a layout first'}"${canPaste ? '' : ' disabled'}>Paste + Mirror Y</button>
         </div>
       </details>`;
+    const scope = row.querySelector<HTMLInputElement>('.body-scope input')!;
+    scope.checked = face.scope === 'owning-body';
+    scope.onchange = () => {
+      checkpoint();
+      face.scope = scope.checked ? 'owning-body' : 'whole-source';
+      showActiveFace({ frame: false });
+      refreshWallWarnings();
+      status(`${face.label}: clipping to ${scope.checked ? bodyLabel(face) : 'the whole source'}. Generate bodies to export.`);
+    };
+    // Apply artwork to another face (spec 0033): visible when active face has artwork and there are other faces.
+    if (active && face.artworks.length > 0 && state.faces.length > 1) {
+      const actions = row.querySelector('.layout-row')!;
+      actions.insertAdjacentHTML('beforeend', `
+        <label>Apply artwork to
+          <select class="artwork-target"><option value="">Choose another face</option></select>
+        </label>
+        <div>
+          <button type="button" class="apply-artwork" disabled>Apply as-is</button>
+          <button type="button" class="apply-mirror-x" disabled>Apply + Mirror X</button>
+          <button type="button" class="apply-mirror-y" title="Apply artwork mirrored on Y (Ctrl/⌘+Shift+Y)" disabled>Apply + Mirror Y</button>
+        </div>
+        <p class="hint">Replaces the other face’s SVGs and groups. Keeps its colours and typed text.</p>`);
+      const artTarget = actions.querySelector<HTMLSelectElement>('.artwork-target')!;
+      for (const other of state.faces) {
+        if (other !== face) artTarget.add(new Option(`${other.label} (${other.groups.length} group${other.groups.length === 1 ? '' : 's'})`, other.id));
+      }
+      const applyPlain = actions.querySelector<HTMLButtonElement>('.apply-artwork')!;
+      const applyX = actions.querySelector<HTMLButtonElement>('.apply-mirror-x')!;
+      const applyY = actions.querySelector<HTMLButtonElement>('.apply-mirror-y')!;
+      artTarget.onchange = () => { applyPlain.disabled = applyX.disabled = applyY.disabled = !artTarget.value; };
+      applyPlain.onclick = () => applyArtwork(artTarget.value);
+      applyX.onclick = () => applyArtwork(artTarget.value, 'x');
+      applyY.onclick = () => applyArtwork(artTarget.value, 'y');
+    }
     const label = row.querySelector<HTMLInputElement>('.label')!;
     label.value = face.label;
     label.onchange = () => {
@@ -1410,14 +1487,14 @@ function activateFace(id: string): void {
     // Picking the face you are already editing is a no-op, but silence reads as
     // a broken click; say where you already are.
     const face = current();
-    if (face) status(`${face.label} is already active: ${face.groups.length ? `${face.groups.length} groups from ${face.svgName}` : 'load artwork for it'}.`);
+    if (face) status(`${face.label} is already active (${bodyLabel(face)}): ${face.groups.length ? `${face.groups.length} groups from ${face.artworks.map((a) => a.name).join(', ') || 'artwork'}` : 'load artwork for it'}.`);
     return;
   }
   state.activeFaceId = id;
   showActiveFace();
 
   const face = current()!;
-  status(`${face.label} active: ${face.groups.length ? `${face.groups.length} groups from ${face.svgName}` : 'load artwork for it'}.`);
+  status(`${face.label} active (${bodyLabel(face)}): ${face.groups.length ? `${face.groups.length} groups from ${face.artworks.map((a) => a.name).join(', ') || 'artwork'}` : 'load artwork for it'}.`);
 }
 
 /**
@@ -1431,6 +1508,12 @@ function showActiveFace({ frame = true }: { frame?: boolean } = {}): void {
   // changes. exitResultView() is a no-op when already in placement mode.
   exitResultView();
   const face = current();
+  const mesh = face && source ? faceTarget(source, face).mesh : null;
+  if (mesh !== previewSource) {
+    sourceSolid?.delete();
+    sourceSolid = mesh && kernelModuleReady() ? solidFromMesh(manifoldKernel(), mesh) : null;
+    previewSource = mesh;
+  }
   draftMeshes.clear(); draftShape.clear();
   previewPlacement.clear();
   viewport.setFace(face, source ?? undefined);
@@ -1441,8 +1524,7 @@ function showActiveFace({ frame = true }: { frame?: boolean } = {}): void {
   get<HTMLInputElement>('svg').disabled = !face;
   // Artwork belongs to a face, typed or imported.
   for (const id of ['textValue', 'textFont', 'textSize', 'textSpacing', 'textAlign', 'addText']) get<HTMLInputElement>(id).disabled = !face;
-  get('strokeMode').parentElement!.hidden = !face?.strokeObjects;
-  if (face) get<HTMLSelectElement>('strokeMode').value = face.strokeMode;
+  renderArtworkList();
   syncTransformInputs();
   syncOpenState();
   renderFaces();
@@ -1459,28 +1541,43 @@ function showActiveFace({ frame = true }: { frame?: boolean } = {}): void {
  * Returns an empty array until the boolean kernel is ready, which happens once
  * per session; the rows re-render after it is, and the preview already waits.
  */
-let clusterShapes: { id: string; name: string }[][] = [];
-function syncClusterShapes(): void {
-  const face = current();
-  if (!face || !kernelModuleReady()) { clusterShapes = []; return; }
+function clustersOf(face: FaceWork): Group[][] {
+  if (!kernelModuleReady()) return [];
   // Inserts only: an underprint layer has its group's footprint, so it adds
   // nothing to a shape (spec 0025's ADR-0026).
   const inserts = flattenGroups(face.groups, face.shared).filter((art) => art.layer === 0);
   try {
-    clusterShapes = outlineClusters(inserts).map((cluster) => cluster.map((art) => ({ id: art.group.id, name: art.group.name })));
+    return outlineClusters(inserts).map((cluster) => cluster.map((art) => art.group));
   } catch {
     // A degenerate clearance is reported by the preview; the cards then name no neighbours.
-    clusterShapes = [];
+    return [];
   }
+}
+
+const colors = createColorControls(get('bulkColors'), get('view'), {
+  workspace: () => state, clusters: clustersOf, checkpoint, seal, status,
+  pointAt: (x, y) => viewport.facePointAt(x, y),
+  showPlacement: () => {
+    picker.close();
+    if (viewMode === 'result') { exitResultView(); queuePreview(); }
+  },
+  refresh: () => { renderGroups(); syncTransformInputs(); queuePreview(); },
+});
+
+function syncBulk(): void {
+  const face = current();
+  const selected = face?.selectedGroupIds.length ?? 0;
+  // A single outlined group can still apply to the rest of its shape.
+  get('bulkColors').hidden = selected < 2 && !(selected === 1 && hasOutline(activeGroup()?.outline));
 }
 
 /** Everything the group-row builder needs from this module, injected explicitly. */
 function groupRowContext(): GroupRowContext {
   const face = current();
   if (!face) throw new Error('No active face');
-  syncClusterShapes();
+  const clusterShapes = clustersOf(face);
   return {
-    face,
+    face, colors, syncBulk, clusters: () => clustersOf(face),
     checkpoint: (key = null) => checkpoint(key),
     renderFaces,
     renderGroups,
@@ -1518,10 +1615,14 @@ function groupRowContext(): GroupRowContext {
     },
     underprintPreset: () => getPreferences().underprintPreset,
     saveUnderprintPreset: (layers) => setPreference('underprintPreset', layers),
+    slots: () => state.slots,
   };
 }
 
 function renderGroups(): void {
+  assignSlots(state);
+  colors.close();
+  syncBulk();
   // Update the groups section count and auto-open/close the section (item 4).
   const face = current();
   const count = face?.groups.length ?? 0;
@@ -1533,9 +1634,11 @@ function renderGroups(): void {
   section.dataset.count = String(count);
   if (!face) {
     get('groups').innerHTML = '<p class="hint">Select a face to see its groups.</p>';
+    renderSlots();
     return;
   }
   renderGroupRows(get('groups'), groupRowContext());
+  renderSlots();
 }
 
 /* ---------- model & SVG loading ---------- */
@@ -1550,7 +1653,7 @@ get<HTMLInputElement>('model').addEventListener('change', async (event) => {
     modelBytes = new Uint8Array(buffer);
     modelName = file.name;
     projectName = null;
-    await setSource(mesh, { faces: [], activeFaceId: null });
+    await setSource(mesh, newWorkspace());
     status(`Loaded ${file.name}. Click a flat face to add it.`);
   } catch (err) {
     statusError(String(err));
@@ -1563,9 +1666,8 @@ get<HTMLInputElement>('model').addEventListener('change', async (event) => {
  * previous model would point at the wrong triangles.
  */
 async function setSource(mesh: MeshData, workspace: Workspace): Promise<void> {
+  sourceBodies(mesh);
   source = mesh;
-  sourceSolid?.delete();
-  sourceSolid = null;
   result = null;
   invalidate();
   state = workspace;
@@ -1573,9 +1675,8 @@ async function setSource(mesh: MeshData, workspace: Workspace): Promise<void> {
   syncHistoryButtons();
   viewport.setModel(mesh);
   await kernelReady;
-  sourceSolid = solidFromMesh(manifoldKernel(), mesh);
   showActiveFace();
-
+  refreshWallWarnings();
 }
 
 /** A click on the model adds that face, or activates it when it is already listed. */
@@ -1592,56 +1693,207 @@ function pickFace(triangle: number): void {
     const face = addFace(state, selection);
     showActiveFace();
 
-    status(`Added ${face.label}. Load an SVG or type text for it.`);
+    status(`Added ${face.label} (${bodyLabel(face)}). Load an SVG or type text for it.`);
   } catch (err) {
     statusError(String(err));
   }
 }
 
+let artworkIntent = 0;
+let assignmentDialog: HTMLDialogElement | null = null;
+
 get<HTMLInputElement>('svg').addEventListener('change', async (event) => {
   const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
+  const files = Array.from(input.files ?? []);
   const face = current();
-  if (!file || !face) return;
-  const text = await file.text();
-  // Clear the picker so the same file can be loaded onto the next face too.
   input.value = '';
-  await loadArtwork(face, text, file.name, face.strokeMode);
+  if (!files.length || !face) return;
+  const intent = ++artworkIntent;
+  assignmentDialog?.close();
+  if (files.length === 1) {
+    const serial = editSerial;
+    const isCurrent = () => intent === artworkIntent && serial === editSerial && current() === face;
+    try {
+      const text = await files[0].text();
+      if (isCurrent()) addArtworkToFace(face, text, files[0].name);
+    } catch (err) {
+      if (isCurrent()) statusError(String(err));
+    }
+    return;
+  }
+  assignArtwork(files, face.id, intent);
 });
 
-get<HTMLSelectElement>('strokeMode').onchange = () => {
-  const face = current();
-  if (!face?.svgText) return;
-  void loadArtwork(face, face.svgText, face.svgName, get<HTMLSelectElement>('strokeMode').value === 'stroke' ? 'stroke' : 'fill');
-};
+/** Stage every import on a snapshot so a failed file cannot partially replace artwork. */
+function assignArtwork(files: File[], activeId: string, intent: number): void {
+  files.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0);
+  const serial = editSerial;
+  const original = state;
+  const faces = state.faces;
+  const start = faces.findIndex((face) => face.id === activeId);
+  const ordered = [...faces.slice(start), ...faces.slice(0, start)];
+  const dialog = document.createElement('dialog');
+  dialog.setAttribute('aria-labelledby', 'assignArtworkTitle');
+  dialog.innerHTML = `<div class="dialog-header"><h2 id="assignArtworkTitle">Assign SVG files to faces</h2></div>
+    <form class="dialog-body">
+      <p>Choose a different face for each file. Only the first SVG on each assigned face will be replaced.</p>
+      <div class="artwork-assignments"></div>
+      <p class="assignment-error" role="alert"></p>
+      <div class="dialog-footer-links"><button type="submit">Import artwork</button><button type="button">Cancel</button></div>
+    </form>`;
+  const list = dialog.querySelector<HTMLDivElement>('.artwork-assignments')!;
+  const error = dialog.querySelector<HTMLElement>('.assignment-error')!;
+  const selects = files.map((file, index) => {
+    const label = document.createElement('label');
+    label.textContent = file.name;
+    const select = document.createElement('select');
+    select.setAttribute('aria-label', `Face for ${file.name}`);
+    const blank = document.createElement('option');
+    blank.value = '';
+    blank.textContent = 'Choose a face';
+    select.append(blank);
+    for (const face of ordered) {
+      const option = document.createElement('option');
+      option.value = face.id;
+      option.textContent = `${face.label}${face.artworks.length > 0 ? ` (replaces ${face.artworks[0].name})` : ''}`;
+      select.append(option);
+    }
+    select.value = ordered[index]?.id ?? '';
+    label.append(select);
+    list.append(label);
+    return select;
+  });
+  document.body.append(dialog);
+  assignmentDialog = dialog;
+  dialog.addEventListener('keydown', (event) => event.stopPropagation());
+  dialog.addEventListener('keyup', (event) => event.stopPropagation());
+  dialog.addEventListener('close', () => {
+    if (assignmentDialog === dialog) assignmentDialog = null;
+    dialog.remove();
+  });
+  dialog.querySelector<HTMLButtonElement>('button[type=button]')!.onclick = () => dialog.close();
+  dialog.querySelector<HTMLFormElement>('form')!.onsubmit = async (event) => {
+    event.preventDefault();
+    const ids = selects.map((select) => select.value);
+    if (ids.some((id) => !id) || new Set(ids).size !== ids.length) {
+      error.textContent = 'Choose a different face for every file. Add more faces first if needed.';
+      return;
+    }
+    const submit = dialog.querySelector<HTMLButtonElement>('button[type=submit]')!;
+    submit.disabled = true;
+    for (const select of selects) select.disabled = true;
+    try {
+      const texts = await Promise.all(files.map((file) => file.text()));
+      if (!dialog.open || intent !== artworkIntent) return;
+      if (state !== original || editSerial !== serial) throw new Error('The project changed. Cancel and select the files again.');
+      const staged = snapshot(state);
+      const warnings: string[] = [];
+      files.forEach((file, index) => {
+        const target = staged.faces.find((face) => face.id === ids[index])!;
+        try {
+          const strokeMode = target.artworks[0]?.strokeMode ?? 'fill';
+          const parsed = importArtwork(target, texts[index], file.name, strokeMode);
+          if (parsed.hasText) warnings.push(`${file.name}: SVG text was skipped.`);
+          if (parsed.strokeObjects && strokeMode === 'fill') warnings.push(`${file.name}: strokes were filled to their silhouette.`);
+          if (parsed.offCanvasGroups.length) warnings.push(`${file.name}: off-artboard groups were aligned.`);
+        } catch (err) {
+          throw new Error(`${file.name}: ${String(err)}`);
+        }
+      });
+      history.record(() => original);
+      state = staged;
+      invalidate();
+      syncHistoryButtons();
+      dialog.close();
+      showActiveFace({ frame: false });
+      status(`Loaded ${files.length} SVG files onto ${files.length} faces.${warnings.length ? ` ${warnings.join(' ')}` : ''}`);
+    } catch (err) {
+      if (dialog.open) error.textContent = String(err);
+    } finally {
+      submit.disabled = false;
+      for (const select of selects) select.disabled = false;
+    }
+  };
+  dialog.showModal();
+}
 
-/** Parses SVG text onto one face, replacing its objects and groups, then previews it. */
-async function loadArtwork(face: FaceWork, text: string, name: string, strokeMode: StrokeMode): Promise<void> {
+/**
+ * Adds an SVG to the active face additively. Recorded as one undo step.
+ * Used by the single-file picker (C2: additive import).
+ */
+function addArtworkToFace(face: FaceWork, text: string, name: string): void {
   try {
     const before = snapshot(state);
-    const parsed = importArtwork(face, text, name, strokeMode);
-    // Recorded only once the SVG parsed, so a rejected file leaves no undo step.
+    const parsed = addArtwork(face, text, name, 'fill');
     history.record(() => before);
     invalidate();
     syncHistoryButtons();
-    draftMeshes.clear(); draftShape.clear();
-    previewPlacement.clear();
-    get('strokeMode').parentElement!.hidden = !face.strokeObjects;
-    get<HTMLSelectElement>('strokeMode').value = strokeMode;
-    syncTransformInputs();
-    syncOpenState();
-    renderFaces();
-    renderGroups();
-    await kernelReady;
-    queuePreview();
+    showActiveFace({ frame: false });
     const textWarning = parsed.hasText ? ' SVG <text> is skipped; convert it to paths, or type it in the Text section.' : '';
-    const strokeWarning = parsed.strokeObjects && strokeMode === 'fill' ? ' Stroked artwork filled to its silhouette.' : '';
+    const strokeWarning = parsed.strokeObjects ? ' Stroked artwork filled to its silhouette.' : '';
     const offCanvasWarning = parsed.offCanvasGroups.length
       ? ` ${parsed.offCanvasGroups.length} group(s) were parked outside the artboard (${parsed.offCanvasGroups.join(', ')}); aligned them onto it.`
       : '';
     status(`Loaded ${parsed.objects.length} SVG objects in ${face.groups.length} groups onto ${face.label}. Place the artwork, then Generate bodies.${strokeWarning}${offCanvasWarning}${textWarning}`);
   } catch (err) {
     statusError(String(err));
+  }
+}
+
+/**
+ * Reloads artwork at a slot with a new stroke mode. Recorded as one undo step.
+ * Called from the per-artwork stroke-mode selector in the artwork list.
+ */
+function reloadArtworkStrokeMode(face: FaceWork, artworkIndex: number, strokeMode: StrokeMode): void {
+  const artwork = face.artworks[artworkIndex];
+  try {
+    const before = snapshot(state);
+    importArtwork(face, artwork.text, artwork.name, strokeMode, {}, artworkIndex);
+    history.record(() => before);
+    invalidate();
+    syncHistoryButtons();
+    showActiveFace({ frame: false });
+    status(`Stroke mode updated for ${artwork.name} on ${face.label}.`);
+  } catch (err) {
+    renderArtworkList();
+    statusError(String(err));
+  }
+}
+
+/**
+ * Renders the artwork list for the active face into `#artworkList`.
+ * Each entry shows the artwork name, object count, stroke-mode selector (when
+ * the artwork has stroke paths), and a Remove button.
+ */
+function renderArtworkList(): void {
+  const list = get('artworkList');
+  const face = current();
+  if (!face || face.artworks.length === 0) { list.innerHTML = ''; return; }
+  list.replaceChildren();
+  for (const [index, artwork] of face.artworks.entries()) {
+    const row = document.createElement('div');
+    row.className = 'artwork-entry';
+    row.innerHTML = `<span class="artwork-name"></span><span class="artwork-count">${artwork.objectCount} obj</span>
+      <button class="remove-artwork" type="button" title="Remove artwork">Remove</button>`;
+    const name = row.querySelector<HTMLElement>('.artwork-name')!;
+    name.title = name.textContent = artwork.name;
+    if (artwork.strokeObjects) {
+      const select = document.createElement('select');
+      select.className = 'artwork-stroke';
+      select.setAttribute('aria-label', `Stroke mode for ${artwork.name}`);
+      select.add(new Option('Fill silhouette', 'fill'));
+      select.add(new Option('Extrude outline', 'stroke'));
+      select.value = artwork.strokeMode;
+      select.onchange = () => reloadArtworkStrokeMode(face, index, select.value as StrokeMode);
+      row.append(select);
+    }
+    row.querySelector('button')!.onclick = () => {
+      checkpoint();
+      removeArtwork(face, index);
+      showActiveFace({ frame: false });
+      status(`Removed ${artwork.name} from ${face.label}.`);
+    };
+    list.append(row);
   }
 }
 
@@ -1704,13 +1956,13 @@ async function loadExample(): Promise<void> {
     modelBytes = new Uint8Array(stlBuffer);
     modelName = 'example-slab.stl';
     projectName = null;
-    await setSource(mesh, { faces: [], activeFaceId: null });
+    await setSource(mesh, newWorkspace());
     // Auto-pick the topmost flat face, same as a user click.
     if (source) pickFace(findTopFaceTri(source));
     // Load artwork onto the face that was just added.
     const face = current();
     if (face) {
-      await loadArtwork(face, svgText, 'inlayr-lockup.svg', 'fill');
+      addArtworkToFace(face, svgText, 'inlayr-lockup.svg');
       fitExampleToFace(face);
     }
     status('Example loaded. Place the artwork, set depths, then Generate bodies.');
@@ -1898,15 +2150,14 @@ get<HTMLSelectElement>('units').onchange = (event) => {
   setPreference('units', units);
   status(`Units: ${units === 'metric' ? 'millimetres' : 'inches'}. Dimensions now show ${units === 'metric' ? 'millimetres' : 'inches'}; projects and exports stay in millimetres.`);
 };
-get<HTMLInputElement>('sourceColor').oninput = (event) => viewport.setSourceColor((event.currentTarget as HTMLInputElement).value);
 get<HTMLInputElement>('sourceColor').onchange = (event) => {
   const color = (event.currentTarget as HTMLInputElement).value;
   setPreference('sourceColor', color);
-  status(`Model colour ${color} — exports and previews in this colour.`);
+  status(`New projects will start with model colour ${color}.`);
 };
 get<HTMLButtonElement>('resetSourceColor').onclick = () => {
   setPreference('sourceColor', DEFAULT_SOURCE_COLOR);
-  status(`Model colour ${DEFAULT_SOURCE_COLOR} — exports and previews in this colour.`);
+  status(`New projects will start with model colour ${DEFAULT_SOURCE_COLOR}.`);
 };
 syncDepthPreferences();
 syncUnitControls();
@@ -1915,7 +2166,6 @@ onPreferencesChange(() => {
   const color = getPreferences().sourceColor;
   get<HTMLInputElement>('sourceColor').value = color;
   get<HTMLButtonElement>('resetSourceColor').disabled = color === DEFAULT_SOURCE_COLOR;
-  viewport.setSourceColor(color);
   refreshWallWarnings();
   syncDepthPreferences();
   syncPresetEditor();
@@ -1927,6 +2177,107 @@ onPreferencesChange(() => {
 syncPresetEditor();
 get<HTMLInputElement>('sourceColor').value = getPreferences().sourceColor;
 get<HTMLButtonElement>('resetSourceColor').disabled = getPreferences().sourceColor === DEFAULT_SOURCE_COLOR;
+
+/* ---------- slot editor (spec 0009) ---------- */
+
+/** Renders the slot table rows and near-identical colour warnings. */
+function renderSlots(): void {
+  const slots = state.slots;
+  const list = get('slotsList');
+  const warning = get('slotsWarning');
+  get('slotsCount').textContent = slots.length ? `(${slots.length})` : '';
+  get<HTMLFieldSetElement>('slotsEditor').disabled = !source;
+  get<HTMLButtonElement>('addSlot').disabled = slots.length >= MAX_SLOTS;
+  const sourceSelect = get<HTMLSelectElement>('sourceSlot');
+  sourceSelect.replaceChildren(...slots.map(({ name }, i) => new Option(`${i + 1} · ${name}`, String(i + 1))));
+  sourceSelect.value = String(state.sourceSlot);
+  sourceSelect.onchange = () => {
+    checkpoint();
+    state.sourceSlot = Number(sourceSelect.value);
+    renderGroups();
+    queuePreview();
+  };
+  if (source) viewport.setSourceColor(slots[state.sourceSlot - 1].color);
+
+  // Collect which slot indices are actually used by any group or by the source body.
+  const used = new Set<number>([state.sourceSlot]);
+  visitPaints(state.faces, (paint) => used.add(paint.slot!));
+
+  list.replaceChildren();
+  for (const [i, slot] of slots.entries()) {
+    const n = i + 1;
+    const row = document.createElement('div');
+    row.className = 'slotRow';
+    row.dataset.slot = String(n);
+    const isSource = n === state.sourceSlot;
+    row.innerHTML = `<span class="slotNum">${n}</span>
+      <input class="slotColor" type="color" title="Slot ${n} colour">
+      <input class="slotName" type="text" placeholder="Filament ${n}" aria-label="Slot ${n} name">
+      ${isSource ? '<span class="slotTag">Source</span>' : `<button class="slotDelete" type="button" title="Remove slot ${n}">✕</button>`}`;
+    const colorInput = row.querySelector<HTMLInputElement>('.slotColor')!;
+    colorInput.value = slot.color;
+    const nameInput = row.querySelector<HTMLInputElement>('.slotName')!;
+    nameInput.value = slot.name;
+
+    // AC8: changing a slot colour recolours every group on that slot as one undo step.
+    colorInput.oninput = () => {
+      checkpoint(`slotColor:${n}`);
+      slot.color = colorInput.value;
+      if (isSource) viewport.setSourceColor(slot.color);
+      queuePreview();
+    };
+    colorInput.onchange = () => { seal(); renderGroups(); };
+    nameInput.onchange = () => {
+      checkpoint();
+      slot.name = nameInput.value.trim() || `Filament ${n}`;
+      renderGroups();
+      queuePreview();
+    };
+
+    row.querySelector<HTMLButtonElement>('.slotDelete')?.addEventListener('click', () => {
+      if (slots.length <= 1) return;
+      checkpoint();
+      state.slots.splice(i, 1);
+      if (state.sourceSlot > n) state.sourceSlot--;
+      visitPaints(state.faces, (paint) => {
+        if (paint.slot === n) paint.slot = state.sourceSlot;
+        else if (paint.slot! > n) paint.slot = paint.slot! - 1;
+      });
+      renderGroups();
+      queuePreview();
+      status(`Removed slot ${n}. Its bodies now use source slot ${state.sourceSlot}.`);
+    });
+
+    list.appendChild(row);
+  }
+
+  // Warn when two used slots look the same to a colour-matching slicer (spec 0009 AC6).
+  const usedSlots = slots.map((s, i) => ({ slot: i + 1, color: s.color })).filter(({ slot }) => used.has(slot));
+  const nearPairs: string[] = [];
+  for (let a = 0; a < usedSlots.length; a++) {
+    for (let b = a + 1; b < usedSlots.length; b++) {
+      if (colorsNear(usedSlots[a].color, usedSlots[b].color)) {
+        nearPairs.push(`Slot ${usedSlots[a].slot} and Slot ${usedSlots[b].slot}`);
+      }
+    }
+  }
+  const messages = [];
+  if (nearPairs.length) messages.push(`Near-identical colours: ${nearPairs.join('; ')}. A colour-matching slicer may map both to one filament.`);
+  if (slots.length > 4) messages.push(`${slots.length} slots exceed a four-spool AMS.`);
+  if (slots.length === MAX_SLOTS) messages.push('Slot limit reached. New colours use the closest existing slot.');
+  warning.textContent = messages.join(' ');
+  warning.hidden = !messages.length;
+}
+
+get<HTMLButtonElement>('addSlot').onclick = () => {
+  if (state.slots.length >= MAX_SLOTS) return;
+  checkpoint();
+  const n = state.slots.length + 1;
+  state.slots.push({ color: '#888888', name: `Filament ${n}` });
+  renderGroups();
+  queuePreview();
+  status(`Added filament slot ${n}.${n > 4 ? ' More than four slots exceed a four-spool AMS.' : ''}`);
+};
 
 // The Help dialog's inline example link. The left panel has no example trigger:
 // the welcome dialog and Help are the two entry points.
@@ -1951,7 +2302,7 @@ function collectDiagnostics(): string {
     ? `Model: ${modelName} (${(source.triVerts.length / 3).toLocaleString()} tri)`
     : 'No model loaded';
   const artworkSummary = face
-    ? `Face: ${face.label}, ${face.groups.length} groups from ${face.svgName || '(none)'}`
+    ? `Face: ${face.label}, ${face.groups.length} groups from ${face.artworks.map((a) => a.name).join(', ') || '(none)'}`
     : 'No face active';
   const env = readBrowserEnv();
   return [
@@ -2155,6 +2506,7 @@ function restore(next: Workspace | null): void {
   invalidate();
   syncHistoryButtons();
   showActiveFace({ frame: false });
+  refreshWallWarnings();
 }
 
 get('undo').onclick = () => restore(history.undo(state));
@@ -2210,6 +2562,11 @@ get('reset').onclick = resetPlacement;
 function regroup(groups: Group[], selected: string[] = []): void {
   const face = current()!;
   checkpoint();
+  // A split inherits its previous spool; a regroup takes its first object's
+  // spool. Explicit merges already carry the first selected group's slot.
+  const previous = new Map<Artwork, number>();
+  for (const group of face.groups) for (const object of group.objects) previous.set(object, group.slot!);
+  for (const group of groups) group.slot ??= previous.get(group.objects[0]);
   face.groups = groups;
   face.selectedGroupIds = selected;
   syncTransformInputs();
@@ -2237,7 +2594,7 @@ get('merge').onclick = () => {
     status('Select two or more group rows (⇧ or ⌘/Ctrl-click), then create a group.');
     return;
   }
-  const name = window.prompt('Group name', `Group ${face.groups.length + 1}`);
+  const name = window.prompt('Group name', activeGroup()!.name);
   if (name === null) return;
   const merged = mergeGroups(face.groups, face.selectedGroupIds, name.trim() || 'Group');
   regroup(merged, [merged[0].id]);
@@ -2246,6 +2603,7 @@ get('merge').onclick = () => {
 // The picker owns the keyboard only while it is open, so the global shortcuts
 // (0-9, arrows nudge, R) are untouched the rest of the time.
 window.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && colors.cancel()) { event.preventDefault(); return; }
   if (picker.isOpen()) {
     if (event.key === 'Escape') { event.preventDefault(); picker.close(); viewport.setHoverOutline(null); return; }
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -2258,6 +2616,15 @@ window.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
   const inField = (event.target as HTMLElement).closest('input,select,textarea') !== null;
   const editable = (event.target as HTMLElement).closest('input[type=text],input[type=number],textarea') !== null;
+  // Unlike clipboard paste, this replaces another SVG. Require an explicit,
+  // visible destination and never take the shortcut from an editor or dialog.
+  if ((event.metaKey || event.ctrlKey) && event.shiftKey && key === 'y') {
+    if (get('sidebar').inert || inField || event.altKey || event.repeat || event.isComposing || picker.isOpen()
+      || (event.target as HTMLElement).isContentEditable || document.querySelector('dialog[open]')) return;
+    const button = document.querySelector<HTMLButtonElement>('#facesSection[open] .face.active .layout-row[open] .apply-mirror-y:enabled');
+    if (button) { event.preventDefault(); button.click(); }
+    return;
+  }
   // Undo is app-wide: a file picker or a colour swatch is not a text editor, so
   // Ctrl+Z there must still undo the last edit rather than doing nothing.
   if ((event.metaKey || event.ctrlKey) && (key === 'z' || key === 'y') && !editable) {
@@ -2362,16 +2729,19 @@ get('generate').onclick = async () => {
     const serial = ++editSerial;
     await kernelReady;
     await nextPaint();
-    const produced = await generateBodies(source, state.faces);
+    const produced = await generateBodies(source, state.faces, state.slots);
     // An edit, a project open or a model load during the await makes this result
     // stale; never claim bodies that no longer match what is on screen.
     if (serial !== editSerial) { status('The artwork changed while generating; press Generate bodies again.', 'error'); return; }
     const notes: string[] = [];
     if (produced.excluded.length) notes.push(`Left out: ${produced.excluded.map((entry) => `${entry.name} (${entry.group.visible ? 'zero depth' : 'hidden'})`).join(', ')}.`);
     if (produced.missing.length) notes.push(`Not on the face, so left out: ${produced.missing.join(', ')}.`);
+    if (produced.trimmed.length) notes.push(`Partly outside the owning body, so trimmed: ${produced.trimmed.join(', ')}.`);
     // Outline bands that could not be built are reported, never silently dropped:
     // the file would otherwise carry an unbordered mark the user asked to border.
     if (produced.notes.length) notes.push(`Outline: ${produced.notes.join('; ')}.`);
+    if (state.slots.length > 4) notes.push(`${state.slots.length} slots exceed a four-spool AMS.`);
+    if (state.slots.length === MAX_SLOTS) notes.push('Slot limit reached. Check the nearest-colour assignments.');
     const note = notes.length ? ` ${notes.join(' ')}` : '';
     if (!produced.bodies.length) {
       // Nothing to export: keeping `generated` true enabled the export buttons for
@@ -2392,6 +2762,9 @@ get('generate').onclick = async () => {
     // R2: add non-watertight bodies to the persistent warning area.
     for (const name of open) {
       persistentWarnings.set(`nonwatertight:${name}`, `⚠ Not watertight: ${name}`);
+    }
+    for (const name of produced.trimmed) {
+      persistentWarnings.set(`trimmed:${name}`, `⚠ Trimmed to owning body: ${name}`);
     }
     // Live wall warnings also live here now.
     refreshWallWarnings();
@@ -2425,7 +2798,7 @@ get<HTMLInputElement>('rawExport').onchange = () => {
 };
 
 wireExportButtons(get('export3mf'), {
-  state: () => ({ source, result, generated, mode: exportMode, stem: downloadStem(), sourceColor: getPreferences().sourceColor }),
+  state: () => ({ source, result, generated, mode: exportMode, stem: downloadStem(), slots: state.slots, sourceSlot: state.sourceSlot }),
   status,
   statusError,
 });
@@ -2440,6 +2813,8 @@ get('save').onclick = async () => {
       faces: state.faces,
       activeFaceId: state.activeFaceId,
       fonts: [...fonts.values()].flatMap((font) => (font.bytes ? [{ id: font.id, name: font.name, bytes: font.bytes }] : [])),
+      slots: state.slots,
+      sourceSlot: state.sourceSlot,
     });
     const name = `${downloadStem()}.inlayr`;
     download(new TextEncoder().encode(text), name, 'application/json');
@@ -2456,7 +2831,7 @@ get<HTMLInputElement>('projectFile').addEventListener('change', async (event) =>
   input.value = '';
   try {
     status('Opening project…');
-    const { project, modelBytes: bytes, fonts: embedded } = await parseProject(await file.text());
+    const { project, modelBytes: bytes, fonts: embedded } = await parseProject(await file.text(), getPreferences().sourceColor);
     const model = project.model.name.toLowerCase().endsWith('.stl')
       ? parseStl(bytes.buffer as ArrayBuffer)
       : mergeMeshes(parse3mf(bytes.buffer as ArrayBuffer).map((body) => body.mesh));
@@ -2535,7 +2910,7 @@ declare global {
       /** The active group's handles in face-plane millimetres, for aiming tests. */
       handles(): { center: [number, number]; corners: [number, number][]; edges: [number, number][]; rotationRadius: number; ring: boolean } | null;
       /** World-space bounds of each drawn preview mesh, for verifying the transform. */
-      previewBounds(): { id: string; min: number[]; max: number[] }[];
+      previewBounds(): { id: string; min: number[]; max: number[]; color: string }[];
       /** Ids the click-and-hold picker is offering, topmost first; empty when closed. */
       pickerRows(): string[];
       /** The first group selected on the active face, or null. */
