@@ -39,7 +39,7 @@ import { depthStatus, renderGroupRows, transformSummary, wallWarning } from './g
 import type { GroupRowContext } from './group-rows';
 import { download, wireExportButtons } from './export';
 import { hasUnsavedChanges } from './dirty-state';
-import { createAutosave, inspectDraft, isDraft, jobKey, openRecovery, pickDraft, recoveryExists } from './recovery';
+import { createAutosave, findOffer, jobKey, openRecovery, recoveryExists } from './recovery';
 import type { Autosave, Draft, DraftSource, DraftStore } from './recovery';
 import { getPreferences, onPreferencesChange, setPreference } from './preferences-store';
 import { createDepthEntry } from './depth-entry';
@@ -2704,23 +2704,17 @@ async function lookForDraft(): Promise<void> {
     if (welcomeDue) openDialog('welcome');
     return;
   }
-  // Only the newest record is ever offered, so stop at the first offer and let
-  // the welcome below settle the other way. `lookForDraft` resolves at most once.
   let offered = false;
   try {
     // Listing first, because opening would create an empty database for a visitor
     // who has never made a draft (spec 0021's no-storage-on-load invariant).
+    // `findOffer` skips a damaged record and deletes it on a best-effort basis, so
+    // a browser that refuses deletes still offers the newest good draft behind it.
     if (await recoveryExists(indexedDB)) {
-      const drafts = (await draftStore.list()).filter(isDraft);
-      const newest = pickDraft(drafts);
-      if (newest) {
-        const verdict = inspectDraft(newest, PROJECT_VERSION);
-        if (verdict.usable === false && verdict.reason === 'corrupt') {
-          await draftStore.delete(newest.key);
-        } else {
-          offerDraft(newest, verdict.usable);
-          offered = true;
-        }
+      const found = await findOffer(draftStore, PROJECT_VERSION);
+      if (found) {
+        offerDraft(found.draft, found.usable);
+        offered = true;
       }
     }
   } catch {

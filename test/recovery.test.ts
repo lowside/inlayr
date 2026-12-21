@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AUTOSAVE_OFF, DRAFT_DEBOUNCE_MS, MAX_DRAFTS, createAutosave, inspectDraft, isDraft, jobKey, pickDraft,
+  AUTOSAVE_OFF, DRAFT_DEBOUNCE_MS, MAX_DRAFTS, RECOVERY_STORE, createAutosave, createDraftStore, findOffer,
+  inspectDraft, isDraft, jobKey,
 } from '../src/app/recovery';
 import type { AutosaveTimers, Draft, DraftStore, DraftSource } from '../src/app/recovery';
 
@@ -15,6 +16,61 @@ function fakeStore(failOnPut = false): DraftStore & { records: Map<string, Draft
       records.set(draft.key, draft);
     },
     delete: async (key) => { records.delete(key); },
+  };
+}
+
+/**
+ * A store that accepts writes and refuses deletes — the one shape a real browser
+ * can take (a blocked or failing cleanup) that a plain `fakeStore` cannot model.
+ *
+ * It is a real `IDBFactory` from `createDraftStore`'s point of view: the same
+ * open → transaction → objectStore → request choreography, resolved in a microtask
+ * so the store's listeners are attached before the outcome fires.
+ */
+function refusingDeletes(): { factory: IDBFactory; records: Map<string, Draft> } {
+  const records = new Map<string, Draft>();
+  const database = {
+    objectStoreNames: { contains: (name: string) => name === RECOVERY_STORE },
+    transaction: () => {
+      const transaction: Record<string, unknown> = {
+        error: null,
+        oncomplete: null,
+        onerror: null,
+        onabort: null,
+        objectStore: () => objectStore,
+      };
+      const abort = (): void => {
+        transaction.error = new Error('The delete was refused');
+        queueMicrotask(() => (transaction.onerror as (() => void) | null)?.());
+      };
+      const objectStore = {
+        getAll: () => {
+          queueMicrotask(() => (transaction.oncomplete as (() => void) | null)?.());
+          return { result: [...records.values()] };
+        },
+        put: (draft: Draft) => {
+          records.set(draft.key, draft);
+          queueMicrotask(() => (transaction.oncomplete as (() => void) | null)?.());
+          return { result: draft.key };
+        },
+        // The defect: a write is accepted, its cleanup is not.
+        delete: () => { abort(); return { result: undefined }; },
+      };
+      return transaction;
+    },
+  };
+  return {
+    records,
+    factory: {
+      open: () => {
+        const request = { result: database, onupgradeneeded: null, onsuccess: null, onerror: null };
+        queueMicrotask(() => {
+          (request.onupgradeneeded as (() => void) | null)?.();
+          (request.onsuccess as (() => void) | null)?.();
+        });
+        return request;
+      },
+    } as unknown as IDBFactory,
   };
 }
 
@@ -107,6 +163,49 @@ describe('recovery drafts', () => {
     expect(store.records.has(`job-${MAX_DRAFTS}`)).toBe(true);
   });
 
+  it('keeps the draft and autosave when only the cleanup delete fails', async () => {
+    const { factory, records } = refusingDeletes();
+    const store = createDraftStore(factory);
+    // Three older jobs are already stored, so the next write must prune one.
+    for (let i = 0; i < MAX_DRAFTS; i++) {
+      records.set(`old-${i}`, { key: `old-${i}`, version: 7, modelHash: 'h', savedAt: i, projectName: null, bytes: '{}' });
+    }
+    const clock = fakeClock();
+    const notices: string[] = [];
+    const autosave = createAutosave({ store, onDisabled: (message) => notices.push(message), timers: clock.timers });
+    autosave.schedule(() => Promise.resolve(source()));
+    await fire(clock, autosave);
+
+    // The put succeeded, so the write succeeded: a refused prune is housekeeping.
+    expect(records.has('abc\u0000scales')).toBe(true);
+    expect(autosave.disabled).toBe(false);
+    expect(notices).toEqual([]);
+    // Autosave keeps working: the next edit writes again.
+    autosave.schedule(() => Promise.resolve(source({ bytes: '{"version":7,"later":true}\n' })));
+    expect(clock.pending()).toBe(1);
+    await fire(clock, autosave);
+    expect(records.get('abc\u0000scales')!.bytes).toContain('"later":true');
+    expect(notices).toEqual([]);
+  });
+
+  it('offers the next-newest draft when a corrupt record cannot be deleted', async () => {
+    const { factory, records } = refusingDeletes();
+    const store = createDraftStore(factory);
+    const valid: Draft = {
+      key: 'good', version: 7, modelHash: 'h', savedAt: 10, projectName: 'scales',
+      bytes: JSON.stringify({ version: 7, model: { sha256: 'h' }, faces: [] }),
+    };
+    records.set('good', valid);
+    // Newer, but damaged — and the browser will not let the app remove it.
+    records.set('broken', { key: 'broken', version: 7, modelHash: 'h', savedAt: 20, projectName: null, bytes: '{"version":7,' });
+
+    const offer = await findOffer(store, 7);
+    // The good draft is still offered; the corrupt one stays, since deleting failed.
+    expect(offer).toEqual({ draft: valid, usable: true });
+    expect(records.has('broken')).toBe(true);
+    expect(records.has('good')).toBe(true);
+  });
+
   it('disables autosave on a quota failure, says so once, and leaves later edits alone', async () => {
     const store = fakeStore(true);
     const clock = fakeClock();
@@ -181,13 +280,32 @@ describe('draft records', () => {
     }
   });
 
-  it('offers the newest draft, whichever tab wrote it', () => {
+  it('offers the newest draft, whichever tab wrote it', async () => {
+    const store = fakeStore();
     const draft = (key: string, savedAt: number): Draft => ({
-      key, version: 7, modelHash: 'h', savedAt, projectName: null, bytes: '{}',
+      key, version: 7, modelHash: 'h', savedAt, projectName: null,
+      bytes: JSON.stringify({ version: 7, model: { sha256: 'h' } }),
     });
-    expect(pickDraft([draft('a', 10), draft('b', 30), draft('c', 20)])!.key).toBe('b');
-    expect(pickDraft([draft('a', 10)])!.key).toBe('a');
-    expect(pickDraft([])).toBeNull();
+    for (const one of [draft('a', 10), draft('b', 30), draft('c', 20)]) store.records.set(one.key, one);
+    expect((await findOffer(store, 7))!.draft.key).toBe('b');
+    store.records.clear();
+    store.records.set('a', draft('a', 10));
+    expect((await findOffer(store, 7))!.draft.key).toBe('a');
+    store.records.clear();
+    expect(await findOffer(store, 7)).toBeNull();
+  });
+
+  it('skips a damaged record to reach a good one behind it', async () => {
+    const store = fakeStore();
+    const good: Draft = {
+      key: 'good', version: 7, modelHash: 'h', savedAt: 5, projectName: 'scales',
+      bytes: JSON.stringify({ version: 7, model: { sha256: 'h' } }),
+    };
+    store.records.set('good', good);
+    store.records.set('broken', { key: 'broken', version: 7, modelHash: 'h', savedAt: 9, projectName: null, bytes: '{"version":7,' });
+    // A deleting store still removes the damaged record, as spec 0040 requires.
+    expect(await findOffer(store, 7)).toEqual({ draft: good, usable: true });
+    expect(store.records.has('broken')).toBe(false);
   });
 
   it('separates a damaged record from one a later build wrote', () => {

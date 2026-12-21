@@ -176,13 +176,34 @@ export function openRecovery(): DraftStore {
   }
 }
 
-/** The draft to offer: the most recent one. Retention keeps only a few, so one wins. */
-export function pickDraft(drafts: Draft[]): Draft | null {
-  let newest: Draft | null = null;
+/**
+ * The record to offer on arrival, or null when there is nothing to offer.
+ *
+ * The newest wins, but a damaged record does not veto the ones behind it: it is
+ * deleted when the browser permits, and either way the next-newest is considered.
+ * That needs to be independent of the delete, because a store can accept writes
+ * and refuse deletes — a failed cleanup must never leave a reload with no offer at
+ * all while a valid draft is still stored. Delete failures are silent by design:
+ * they change nothing the user can act on, and the record is corrupt regardless.
+ */
+export async function findOffer(
+  store: DraftStore,
+  currentVersion: number,
+): Promise<{ draft: Draft; usable: boolean } | null> {
+  const drafts = (await store.list())
+    .filter(isDraft)
+    .sort((a, b) => b.savedAt - a.savedAt);
   for (const draft of drafts) {
-    if (newest === null || draft.savedAt > newest.savedAt) newest = draft;
+    const verdict = inspectDraft(draft, currentVersion);
+    if (verdict.usable === false && verdict.reason === 'corrupt') {
+      try {
+        await store.delete(draft.key);
+      } catch { /* best effort: keeping a corrupt record must not hide a good one */ }
+      continue;
+    }
+    return { draft, usable: verdict.usable };
   }
-  return newest;
+  return null;
 }
 
 /**
@@ -261,12 +282,24 @@ export function createAutosave(options: {
     timer = timers.set(() => { timer = null; void flush(); }, delay);
   }
 
-  /** Keeps the store bounded: the newest few jobs, oldest evicted. */
+  /**
+   * Keeps the store bounded: the newest few jobs, oldest evicted.
+   *
+   * Every caller treats a failure here as "cleanup did not happen", never as "the
+   * draft was not written": retention is housekeeping, and a browser that accepts a
+   * `put` but refuses a `delete` must not cost the session its autosave, or the
+   * draft it just accepted.
+   */
   async function prune(): Promise<void> {
-    const all = await store.list();
-    if (all.length <= MAX_DRAFTS) return;
-    const keep = new Set([...all].sort((a, b) => b.savedAt - a.savedAt).slice(0, MAX_DRAFTS).map((draft) => draft.key));
-    for (const draft of all) if (!keep.has(draft.key)) await store.delete(draft.key);
+    try {
+      const all = await store.list();
+      if (all.length <= MAX_DRAFTS) return;
+      const keep = new Set([...all].sort((a, b) => b.savedAt - a.savedAt).slice(0, MAX_DRAFTS).map((draft) => draft.key));
+      for (const draft of all) if (!keep.has(draft.key)) await store.delete(draft.key);
+    } catch {
+      // The newest records are already stored; the store is merely over its bound
+      // until a later write prunes successfully.
+    }
   }
 
   async function write(): Promise<void> {
@@ -287,16 +320,23 @@ export function createAutosave(options: {
       if (next !== null && blocked.has(next.key)) return;
       if (next === null) {
         if (key !== null) {
-          const stale = key;
-          key = null;
-          await store.delete(stale);
+          // Also cleanup, not a write: a refused delete keeps the key so a later
+          // write retries, and leaves the session's autosave alone.
+          try {
+            await store.delete(key);
+            key = null;
+          } catch { /* the stale record survives; nothing worth recovering is left */ }
         }
       } else {
         await store.put({ ...next, savedAt: timers.now() });
         key = next.key;
+        // Separate from the put on purpose: a failure here is cleanup only, so
+        // autosave stays enabled and the draft this write stored stays intact.
         await prune();
       }
     } catch {
+      // Only a failed `put` reaches this: that is the browser refusing to store,
+      // which is what the one notice is for.
       autosave.disabled = true;
       stop();
       onDisabled(AUTOSAVE_OFF);

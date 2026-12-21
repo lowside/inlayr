@@ -103,8 +103,14 @@ The newest record wins. Before offering, the app classifies it:
 | Record | Result |
 |---|---|
 | Shape valid, `bytes` parse, `version` and model hash agree with the record, `version <= PROJECT_VERSION` | Offered with **Restore** and **Discard**. |
-| Shape invalid (missing field, wrong type, truncated JSON), or the model hash disagrees with the document inside | **Deleted**, nothing offered: nothing can be recovered from it, and a corrupt record must not block a good one. |
+| Shape invalid (missing field, wrong type, truncated JSON), or the model hash disagrees with the document inside | Deleted, skipped, and the next-newest record is considered: nothing can be recovered from it, and a corrupt record must not block a good one. If the browser refuses the delete, the record is left in place and the next-newest is still offered. |
 | Intact, but `version > PROJECT_VERSION` | Offered with **Discard** only, and the same "saved by a newer version" wording a file gets (spec 0003 AC3). Kept, because a later build could still open it. |
+
+The scan is `findOffer()`, which sorts by `savedAt` and returns the first record it
+can offer. Deleting a damaged record is **best effort and separate from the
+offer**: a store can accept writes and refuse deletes, and that must not leave a
+reload with no offer at all while a valid draft is still stored. A failed delete is
+silent — the user can act on nothing about it, and the record is corrupt either way.
 
 A record whose `bytes` parse but whose face or group values are malformed is
 refused by the same validation a project open runs, and reported as a status
@@ -124,15 +130,22 @@ app is used. A draft is deleted when:
 
 ### When storage refuses
 
-Every store call is wrapped. A `put` that fails — quota exceeded, a blocked
-database, IndexedDB denied entirely — disables autosave for the session and shows
-one line, `Autosave is off: this browser refused to store a recovery draft. Save
-project… still works.` It is the same shape as spec 0022's blocked-`localStorage`
-rule: the session degrades, nothing throws, and no user action becomes unavailable.
-**Manual save never depends on recovery**: it writes a download, not a record.
+A `put` that fails — quota exceeded, a blocked database, IndexedDB denied entirely
+— disables autosave for the session and shows one line, `Autosave is off: this
+browser refused to store a recovery draft. Save project… still works.` It is the
+same shape as spec 0022's blocked-`localStorage` rule: the session degrades,
+nothing throws, and no user action becomes unavailable. **Manual save never depends
+on recovery**: it writes a download, not a record.
+
+**Cleanup is not a write.** Retention and the "nothing worth recovering" deletion
+are housekeeping, so a failed `delete` after a successful `put` changes nothing the
+user sees: the draft just written stays, autosave stays enabled, and no notice
+appears. The store is briefly over its bound, and a later write prunes it. Only a
+refused `put` — the browser declining to store work — is worth the one notice.
 
 A read failure is quieter: a browser that cannot read its database has no draft to
-offer, and the offer is simply absent.
+offer, and the offer is simply absent. A failed delete during the arrival scan is
+quieter still: the corrupt record is skipped, and the scan moves on.
 
 ## Privacy
 
@@ -160,7 +173,9 @@ never edits anything leaves no `inlayr-recovery` behind — the same invariant s
   edit during the wait is in the draft.
 - **AC3** — A job equal to its saved baseline deletes its draft instead of writing
   one, and a successful Save deletes the draft for its job key.
-- **AC4** — At most `MAX_DRAFTS` records exist; the oldest `savedAt` is evicted.
+- **AC4** — At most `MAX_DRAFTS` records exist; the oldest `savedAt` is evicted. A
+  failed eviction is housekeeping: it leaves the records it could not remove and
+  does not count as a failed write.
 - **AC5** — Two tabs on different jobs each keep their own record, and neither
   write removes the other's. Two tabs on the same job converge on one record.
 - **AC6** — On arrival the newest draft is offered; the job on screen is untouched
@@ -173,13 +188,16 @@ never edits anything leaves no `inlayr-recovery` behind — the same invariant s
 - **AC7** — A restored draft is unsaved work: spec 0003's dirty guard warns on
   reload, and autosave continues. Nothing about the draft is loaded from the
   network.
-- **AC8** — A corrupt or truncated record is deleted and never offered. A record
-  from a newer `version` is kept, refused with spec 0003 AC3's wording, and offers
-  Discard only. An older draft opens through the normal migration path, or is
+- **AC8** — A corrupt or truncated record is never offered, and is deleted when the
+  browser permits. When the delete fails the record stays, and the next-newest
+  record is still considered, so a valid draft behind a damaged one is offered. A
+  record from a newer `version` is kept, refused with spec 0003 AC3's wording, and
+  offers Discard only. An older draft opens through the normal migration path, or is
   refused exactly as the same file would be.
-- **AC9** — A failing store disables autosave, shows one notice beside the project
+- **AC9** — A failing `put` disables autosave, shows one notice beside the project
   controls (and states it once in the status line), stops writing, and leaves
-  manual Save working.
+  manual Save working. A failing cleanup `delete` does none of that: the draft it
+  followed stays stored and autosave keeps working.
 - **AC10** — Loading the app and interacting with nothing creates no
   `inlayr-recovery` database and writes no record.
 - **AC11** — Drafting, restoring and saving make no cross-origin request.
@@ -191,6 +209,10 @@ fake timer set for the debounce, so nothing waits on wall time. AC3's `null`-rea
 deletion, AC6's discard-versus-armed-write, AC8's record classification and AC4's
 retention are unit cases; AC5's keying is the `jobKey` case plus the two-tab e2e.
 AC7, AC8's visible halves, AC9, AC10 and AC11: `test/e2e/recovery.test.ts`.
+AC4's and AC9's store-refuses-deletes halves are unit cases driving the real
+`createDraftStore()` through a fake `IDBFactory` that accepts `put` and rejects
+`delete`; so is AC8's "a damaged record cannot be deleted, a good one behind it is
+offered".
 AC6's welcome interaction has its own case there: a fresh context with the flag
 absent keeps its draft, and the reload offers it with no dialog over it, focus on
 Restore and the welcome not open; a clean first visit still opens the welcome and
