@@ -10,6 +10,7 @@ import { write3mf } from '../core/threemf';
 import type { ExportBody } from '../core/threemf';
 import { cutPockets } from '../core/geometry';
 import type { MeshData } from '../core/mesh';
+import { firstArtworkOverlap } from '../core/overlap';
 import type { Generated } from '../core/workspace';
 
 /** App state an export reads, taken fresh for every click. */
@@ -55,7 +56,7 @@ export function download(data: Uint8Array, name: string, type: string): void {
  * pockets were cut into the model, `-inlay` when the model is left whole.
  * `summary` is the same answer in words for the status line.
  */
-async function output(
+export async function output(
   { source, result, generated, mode, stem, sourceColor }: ExportState,
 ): Promise<{ bodies: ExportBody[]; name: string; summary: string }> {
   if (!source) throw new Error('Load a model first');
@@ -86,6 +87,16 @@ async function output(
   };
 }
 
+/** An advisory only: failure to check must not turn a completed download into an error. */
+function overlapNotice(artwork: ExportBody[]): string {
+  try {
+    const pair = firstArtworkOverlap(artwork);
+    return pair ? ` ${pair[0]} and ${pair[1]} overlap. Check which colour prints in the shared area.` : '';
+  } catch {
+    return ' Could not check for overlapping artwork. Check the layers in your slicer.';
+  }
+}
+
 /** Wires the 3MF export button. */
 export function wireExportButtons(threeMf: HTMLElement, ctx: ExportContext): void {
   const { state, status } = ctx;
@@ -95,9 +106,12 @@ export function wireExportButtons(threeMf: HTMLElement, ctx: ExportContext): voi
       status('Building the 3MF…');
       const { bodies, name, summary } = await output(state());
       download(write3mf(bodies), name, 'model/3mf');
-      const same = bodies.slice(1).filter((body) => body.color.toLowerCase() === bodies[0].color.toLowerCase());
+      // Only artwork competes for the same material. In raw mode the uncut
+      // source intentionally contains every inward insert.
+      const artwork = bodies.slice(1);
+      const same = artwork.filter((body) => body.color.toLowerCase() === bodies[0].color.toLowerCase());
       const warning = same.length ? ` The model and ${same.map((body) => body.name).join(', ')} share colour ${bodies[0].color}, so a slicer puts them on one filament.` : '';
-      status(`Exported ${name}: ${summary} Open it in your slicer.${warning}`);
+      status(`Exported ${name}: ${summary} Open it in your slicer.${overlapNotice(artwork)}${warning}`);
     } catch (err) { err_status(String(err)); }
   };
 }
