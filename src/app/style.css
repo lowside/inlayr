@@ -173,9 +173,9 @@ fieldset.group.folded>.artworkColors{display:none}
 button.colorChip{width:24px;height:24px;border:1px solid #a5b1bd}
 button.colorChip:hover{outline:2px solid var(--accent)}
 /* A sibling of the viewport catches the pick before handles, orbit or selection. */
-.artworkPick{grid-column:2;grid-row:1;z-index:4;cursor:crosshair;text-align:center;padding-top:12px;touch-action:none}
+#view,.artworkPick{grid-column:2;grid-row:1}
+.artworkPick{z-index:4;cursor:crosshair;text-align:center;padding-top:12px;touch-action:none}
 .artworkPick button{border-color:var(--accent);background:var(--cube-right);color:var(--accent);font-size:.85rem}
-#view{grid-column:2;grid-row:1}
 /* Underprint stack (spec 0025): one line while empty, then one editor per layer.
    The block sits under the depth row, where the depth budget it spends is set. */
 fieldset.group .underprint{display:grid;gap:8px;padding:6px 8px;border:1px solid var(--cube-top);border-radius:4px}
@@ -391,6 +391,24 @@ ol.welcome-steps li::before{
 #support-panel .sp-primary{border:0;background:var(--accent);color:#111215;font-weight:600}
 #support-panel .sp-primary:hover{background:#d4ff33}
 #support-panel .sp-secondary{font-size:.82rem;padding:6px 12px;border:1px solid var(--cube-top);background:var(--cube-left);color:#e9eef6}
+
+/* ---- Mobile layout (≤599 px wide): vertical stack, sidebar above, 3D view below ---- */
+/* At phone widths the two-column desktop grid gives only ~117 px to the 3D view.
+   Stacking makes the view the dominant element while keeping the sidebar reachable
+   by scrolling. The sidebar toggle is hidden because the stacked layout already
+   exposes the view without it.
+   The threshold is 599 px, not 600: 600 px is still the two-column layout, so the
+   narrow-viewport sidebar spec (test/e2e/group-cards.test.ts, which sets exactly
+   600x800) keeps a visible #sidebarToggle and can still collapse and restore the
+   sidebar. Only sub-600 px widths are treated as phones. */
+@media(max-width:599px){
+  #app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  #view,.artworkPick{grid-column:1;grid-row:2}
+  aside{display:block;overflow-y:auto;max-height:42vh;height:auto}
+  #sidebarContent{overflow:visible;min-height:auto}
+  .sidebar-footer{display:none}
+  #sidebarToggle{display:none}
+}
 
 /* Honeypot input: hidden from view and assistive tech, still submitted. */
 .honeypot{display:none}
