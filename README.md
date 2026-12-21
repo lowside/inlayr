@@ -10,7 +10,7 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 
 ## What's new
 
-- **Load example** — try the app instantly with a bundled slab model and the inlayr logo lockup
+- **Simple intro** and **Logo inlay** — try a two-colour ring and disc or the full logo on a bundled slab
 - **Help dialog** — quick start, keyboard shortcuts, and concept explanations
 - **Footer** — Beta badge, version string, and links to Help · Feedback · Privacy · Licenses
 - **Browser support check** — clear guidance when WebGL 2, WebAssembly, or the Fetch API is unavailable
@@ -22,7 +22,7 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 
 **Loading models**
 - Load STL (binary and ASCII) and 3MF models with a full 3D viewport (orbit, zoom, pan).
-- **Load example** button in the Welcome dialog loads a bundled slab model and the inlayr logo lockup, grouped into one colour group per fill, for an instant demo.
+- Try either example from Welcome or Help. Both load a slab with the artwork already placed.
 
 **Faces and artwork**
 - Click any connected coplanar region to add it as a face. Each face holds its own SVG list, text, groups and shared placement.
@@ -84,7 +84,7 @@ shortcuts are ignored while you are typing in a field.
 
 ## Usage
 
-1. Click **Load example** in the Welcome dialog (also linked from Help) to try the app instantly, or choose an STL / 3MF file.
+1. Choose **Simple intro** or **Logo inlay** in Welcome or Help, or choose an STL / 3MF file.
 2. Click a flat face on the 3D model to add it. Spin the view by dragging the background.
 3. Load an SVG for the active face, or type text in the **Add text** section.
 4. Set the **Depth** (mm) for each group: negative = pocket, positive = proud of surface.

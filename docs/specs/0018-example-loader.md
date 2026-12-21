@@ -65,6 +65,18 @@ the Help dialog closes the same way (`#helpExample`). Both call the one
 - **AC9** — The lime accents do not overlap the gray cube faces after import;
   the visible footprint and colours match the original lockup.
 
+- **AC10** — The Welcome and Help dialogs each contain a second labelled example trigger:
+  `#welcomeIntro` and `#helpIntro`. Clicking either closes the dialog and loads
+  `public/examples/intro.svg` onto the bundled slab via the same `loadIntro()` path.
+- **AC11** — After loading the intro, the active face has exactly two groups:
+  `['ring', 'disc']`. Each has the default −0.5 mm depth. The artwork is
+  auto-fitted via `fitExampleToFace`; `window.inlayr.handles()` is non-null.
+- **AC12** — `Generate bodies` on the intro produces exactly 2 bodies; `#export3mf`
+  is then enabled. `harness.failures` is empty.
+- **AC13** — Loading the intro while unsaved changes exist triggers the standard
+  `replaceJob` discard prompt. Cancelling leaves the previous job intact;
+  accepting replaces it with the intro.
+
 ## Non-goals
 
 Loading onto an already-loaded model; re-loading clears state like any new model.
