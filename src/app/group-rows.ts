@@ -374,7 +374,10 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   const name = row.querySelector<HTMLInputElement>('.name')!;
   name.value = group.name;
   name.onchange = () => {
-    group.name = name.value.trim() || group.name;
+    const next = name.value.trim();
+    if (!next || next === group.name) { name.value = group.name; return; }
+    checkpoint();
+    group.name = next;
     name.value = group.name;
     context.renderGroups();
     queuePreview();

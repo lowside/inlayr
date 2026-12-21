@@ -38,6 +38,7 @@ import { Viewport } from './viewport';
 import { depthStatus, renderGroupRows, transformSummary, wallWarning } from './group-rows';
 import type { GroupRowContext } from './group-rows';
 import { download, wireExportButtons } from './export';
+import { hasUnsavedChanges } from './dirty-state';
 import { getPreferences, onPreferencesChange, setPreference } from './preferences-store';
 import { createDepthEntry } from './depth-entry';
 import { clearDepthForms, depthDisplay, setDepthForm } from './depth-display';
@@ -269,6 +270,7 @@ root.innerHTML = `
     <section>
       <h3>Saving your work</h3>
       <p><strong>Save project…</strong> writes one <code>.inlayr</code> file: the model (embedded), each face's SVG or typed text, groups, placements, depths and clearances. <strong>Open project…</strong> restores all of it, so a job can be finished weeks later. Nothing leaves your browser.</p>
+      <p><strong>Unsaved changes</strong> means your edits are not in a project file yet. Exporting a 3MF is not a project save. Before replacing unsaved work, choose Cancel to keep it, then save. Your browser may also warn before a reload or close.</p>
     </section>
     <section>
       <h3>Key concepts</h3>
@@ -315,6 +317,8 @@ root.innerHTML = `
       <h3>Keyboard shortcuts</h3>
       <table class="shortcuts">
         <tbody>
+          <tr><td>⌘/Ctrl+S</td><td>Save project</td></tr>
+          <tr><td>⌘/Ctrl+O</td><td>Open project</td></tr>
           <tr><td>⌘/Ctrl+Z</td><td>Undo</td></tr>
           <tr><td>⌘/Ctrl+⇧+Z&nbsp;/ Ctrl+Y</td><td>Redo</td></tr>
           <tr><td>Arrow keys</td><td id="nudgeHelp">Nudge artwork 0.1 mm (hold ⇧ for 1 mm)</td></tr>
@@ -328,7 +332,7 @@ root.innerHTML = `
           <tr><td>Esc / ↑ / ↓ / Enter</td><td>Close the group picker / previous / next / choose</td></tr>
         </tbody>
       </table>
-      <p class="hint">Shortcuts are ignored while you are typing in a field.</p>
+      <p class="hint">Shortcuts are ignored while you are typing in a field, except Save (⌘/Ctrl+S) and Open (⌘/Ctrl+O). Text fields keep their own undo and redo.</p>
     </section>
     <section class="dialog-footer-links">
       <button type="button" id="helpToFeedback">Send feedback</button>
@@ -466,6 +470,7 @@ let source: MeshData | null = null;
 let sourceSolid: Solid | null = null;
 /** Every selected face with its artwork; the UI edits the active one. */
 let state: Workspace = { faces: [], activeFaceId: null };
+let savedState = snapshot(state);
 /** Bodies from the last generate, across every face. */
 let result: Generated | null = null;
 /** True while `result` still matches the authoring state; any edit clears it. */
@@ -549,6 +554,8 @@ function invalidate(): void {
   const wasGenerated = generated;
   generated = false;
   editSerial++;
+  // Checkpoints run just before the mutation. Compare once it has taken effect.
+  queueMicrotask(syncDirtyState);
   exitResultView();
   syncExportButtons();
   if (wasGenerated) {
@@ -720,8 +727,23 @@ function syncOpenState(): void {
   // B4: show 'onto ${face.label}' whenever a face exists and no prior reason blocks it,
   // regardless of whether SVG text is loaded (pure nameplate flow must still show the face).
   get('textLoaded').textContent = reason ? '' : face ? `onto ${face.label}` : '';
-  get('projectLoaded').textContent = projectName ? `Project: ${projectName}` : 'No project open';
   document.title = projectName ? `${projectName} — inlayr` : 'inlayr';
+}
+
+function warnBeforeLeaving(event: BeforeUnloadEvent): void {
+  event.preventDefault();
+  event.returnValue = 'Unsaved changes';
+}
+
+/** Keep clean jobs eligible for browser back/forward caching. */
+function syncDirtyState(): void {
+  const dirty = hasUnsavedChanges(state, savedState);
+  if (dirty) window.addEventListener('beforeunload', warnBeforeLeaving);
+  else window.removeEventListener('beforeunload', warnBeforeLeaving);
+  const label = get('projectLoaded');
+  const name = projectName ? `Project: ${projectName}` : 'No project open';
+  const text = dirty ? `Unsaved changes · ${name}` : name;
+  if (label.textContent !== text) label.textContent = text;
 }
 
 /** Download name stem: the open project, else the model. */
@@ -1414,6 +1436,7 @@ function activateFace(id: string): void {
     return;
   }
   state.activeFaceId = id;
+  syncDirtyState();
   showActiveFace();
 
   const face = current()!;
@@ -1540,43 +1563,93 @@ function renderGroups(): void {
 
 /* ---------- model & SVG loading ---------- */
 
-get<HTMLInputElement>('model').addEventListener('change', async (event) => {
+interface PreparedJob {
+  mesh: MeshData;
+  bytes: Uint8Array;
+  name: string;
+  workspace: Workspace;
+  projectName?: string;
+  embeddedFonts?: Map<string, TextFont>;
+  message: string;
+}
+
+let pendingLoad: symbol | null = null;
+let saveSerial = 0;
+
+function cancelLoad(): void {
+  if (!pendingLoad) return;
+  pendingLoad = null;
+  status('Cancelled. Your current work is unchanged.', 'info');
+}
+
+for (const id of ['model', 'projectFile']) get(id).addEventListener('cancel', cancelLoad);
+
+/**
+ * Only the latest replacement can commit. Finish parsing, restoring artwork and
+ * constructing the solid off to the side; ask about the *current* work after
+ * the last await, so even an edit during a slow read is protected.
+ */
+async function replaceJob(action: string, prepare: () => Promise<PreparedJob>, errorPrefix = ''): Promise<void> {
+  const request = Symbol();
+  pendingLoad = request;
   try {
-    const file = (event.target as HTMLInputElement).files?.[0];
-    if (!file) return;
+    const next = await prepare();
+    await kernelReady;
+    if (request !== pendingLoad) return;
+    const solid = solidFromMesh(manifoldKernel(), next.mesh);
+    // A label or material field may have received focus during the read.
+    if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
+    if (hasUnsavedChanges(state, savedState) && !window.confirm(`Discard unsaved changes and ${action}? Cancel to keep working.`)) {
+      solid.delete();
+      cancelLoad();
+      return;
+    }
+
+    // A previous job's faces index a different mesh. Its history, generated
+    // output and pending saves must not cross the swap.
+    saveSerial++;
+    invalidate();
+    sourceSolid?.delete();
+    sourceSolid = solid;
+    source = next.mesh;
+    modelBytes = next.bytes;
+    modelName = next.name;
+    projectName = next.projectName ?? null;
+    state = next.workspace;
+    savedState = snapshot(state);
+    result = null;
+    history.clear();
+    clearDepthForms();
+    if (next.embeddedFonts?.size) {
+      for (const [id, font] of next.embeddedFonts) fonts.set(id, font);
+      renderFontOptions();
+    }
+    syncHistoryButtons();
+    viewport.setModel(next.mesh);
+    showActiveFace();
+    status(next.message);
+  } catch (err) {
+    if (request === pendingLoad) statusError(errorPrefix + String(err));
+  } finally {
+    if (request === pendingLoad) pendingLoad = null;
+  }
+}
+
+get<HTMLInputElement>('model').addEventListener('change', (event) => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return cancelLoad();
+  input.value = '';
+  void replaceJob('load this model', async () => {
     const buffer = await file.arrayBuffer();
     const mesh = file.name.toLowerCase().endsWith('.stl') ? parseStl(buffer) : mergeMeshes(parse3mf(buffer).map((body) => body.mesh));
     if (!mesh.triVerts.length) throw new Error('No model triangles found');
-    modelBytes = new Uint8Array(buffer);
-    modelName = file.name;
-    projectName = null;
-    await setSource(mesh, { faces: [], activeFaceId: null });
-    status(`Loaded ${file.name}. Click a flat face to add it.`);
-  } catch (err) {
-    statusError(String(err));
-  }
+    return {
+      mesh, bytes: new Uint8Array(buffer), name: file.name, workspace: { faces: [], activeFaceId: null },
+      message: `Loaded ${file.name}. Click a flat face to add it.`,
+    };
+  });
 });
-
-/**
- * Swaps in a model with the faces that belong to it. Faces are triangle indexes
- * into one mesh, so a new model starts a new history: undoing into faces of the
- * previous model would point at the wrong triangles.
- */
-async function setSource(mesh: MeshData, workspace: Workspace): Promise<void> {
-  source = mesh;
-  sourceSolid?.delete();
-  sourceSolid = null;
-  result = null;
-  invalidate();
-  state = workspace;
-  history.clear();
-  syncHistoryButtons();
-  viewport.setModel(mesh);
-  await kernelReady;
-  sourceSolid = solidFromMesh(manifoldKernel(), mesh);
-  showActiveFace();
-
-}
 
 /** A click on the model adds that face, or activates it when it is already listed. */
 function pickFace(triangle: number): void {
@@ -1603,10 +1676,14 @@ get<HTMLInputElement>('svg').addEventListener('change', async (event) => {
   const file = input.files?.[0];
   const face = current();
   if (!file || !face) return;
-  const text = await file.text();
   // Clear the picker so the same file can be loaded onto the next face too.
   input.value = '';
-  await loadArtwork(face, text, file.name, face.strokeMode);
+  try {
+    const text = await file.text();
+    if (face === current()) await loadArtwork(face, text, file.name, face.strokeMode);
+  } catch (err) {
+    if (face === current()) statusError(String(err));
+  }
 });
 
 get<HTMLSelectElement>('strokeMode').onchange = () => {
@@ -1667,9 +1744,6 @@ function fitExampleToFace(face: FaceWork): void {
   });
   face.shared.scaleX = scale;
   face.shared.scaleY = scale;
-  syncTransformInputs();
-  renderGroups();
-  queuePreview();
 }
 
 /**
@@ -1690,8 +1764,8 @@ function findTopFaceTri(mesh: MeshData): number {
 }
 
 async function loadExample(): Promise<void> {
-  try {
-    status('Loading example…', 'info');
+  status('Loading example…', 'info');
+  await replaceJob('load the example', async () => {
     const [stlResponse, svgResponse] = await Promise.all([
       fetch('/examples/slab.stl'),
       fetch('/examples/inlayr-lockup.svg'),
@@ -1701,22 +1775,15 @@ async function loadExample(): Promise<void> {
     const svgText = await svgResponse.text();
     const mesh = parseStl(stlBuffer);
     if (!mesh.triVerts.length) throw new Error('Example model has no triangles');
-    modelBytes = new Uint8Array(stlBuffer);
-    modelName = 'example-slab.stl';
-    projectName = null;
-    await setSource(mesh, { faces: [], activeFaceId: null });
-    // Auto-pick the topmost flat face, same as a user click.
-    if (source) pickFace(findTopFaceTri(source));
-    // Load artwork onto the face that was just added.
-    const face = current();
-    if (face) {
-      await loadArtwork(face, svgText, 'inlayr-lockup.svg', 'fill');
-      fitExampleToFace(face);
-    }
-    status('Example loaded. Place the artwork, set depths, then Generate bodies.');
-  } catch (err) {
-    statusError(`Example: ${String(err)}`);
-  }
+    const workspace: Workspace = { faces: [], activeFaceId: null };
+    const face = addFace(workspace, selectFace(mesh, findTopFaceTri(mesh)));
+    importArtwork(face, svgText, 'inlayr-lockup.svg', 'fill');
+    fitExampleToFace(face);
+    return {
+      mesh, bytes: new Uint8Array(stlBuffer), name: 'example-slab.stl', workspace,
+      message: 'Example loaded. Place the artwork, set depths, then Generate bodies.',
+    };
+  }, 'Example: ');
 }
 
 /* ---------- dialogs (Commits 2, 3, 5, 6) ---------- */
@@ -2114,6 +2181,7 @@ get('addText').onclick = async () => {
   if (!face) return;
   try {
     await bundledFont;
+    if (face !== current()) return;
     const font = fonts.get(get<HTMLSelectElement>('textFont').value);
     if (!font) throw new Error('Choose a font first.');
     const size = get<HTMLInputElement>('textSize').value === '' ? NaN : textSizeMm;
@@ -2256,6 +2324,14 @@ window.addEventListener('keydown', (event) => {
     if (event.key === 'Enter') { event.preventDefault(); picker.commit(); return; }
   }
   const key = event.key.toLowerCase();
+  if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && (key === 's' || key === 'o')) {
+    event.preventDefault();
+    if (event.repeat || document.querySelector('dialog[open]')) return;
+    // Commit a pending change (e.g. a face label) just as clicking the button does.
+    if (event.target instanceof HTMLInputElement) event.target.blur();
+    get(key === 's' ? 'save' : 'open').click();
+    return;
+  }
   const inField = (event.target as HTMLElement).closest('input,select,textarea') !== null;
   const editable = (event.target as HTMLElement).closest('input[type=text],input[type=number],textarea') !== null;
   // Undo is app-wide: a file picker or a colour swatch is not a text editor, so
@@ -2433,29 +2509,39 @@ wireExportButtons(get('export3mf'), {
 /* ---------- project save / open ---------- */
 
 get('save').onclick = async () => {
+  const serial = ++saveSerial;
   try {
     if (!source || !modelBytes) throw new Error('Load a model before saving.');
+    // serialize awaits the model hash before reading the faces. Freeze exactly
+    // the work this click requested and let the next edit undo back to it.
+    seal();
+    const saving = snapshot(state);
+    const name = `${downloadStem()}.inlayr`;
     const text = await serializeProject({
+      ...saving,
       model: { name: modelName, bytes: modelBytes },
-      faces: state.faces,
-      activeFaceId: state.activeFaceId,
       fonts: [...fonts.values()].flatMap((font) => (font.bytes ? [{ id: font.id, name: font.name, bytes: font.bytes }] : [])),
     });
-    const name = `${downloadStem()}.inlayr`;
+    if (serial !== saveSerial) return;
     download(new TextEncoder().encode(text), name, 'application/json');
-    status(`Saved ${name}: ${state.faces.length} face${state.faces.length === 1 ? '' : 's'}.`);
-  } catch (err) { statusError(String(err)); }
+    savedState = saving;
+    syncDirtyState();
+    const count = saving.faces.length;
+    status(`Saved ${name}: ${count} face${count === 1 ? '' : 's'}.`);
+  } catch (err) {
+    if (serial === saveSerial) statusError(String(err));
+  }
 };
 
 get('open').onclick = () => get<HTMLInputElement>('projectFile').click();
 
-get<HTMLInputElement>('projectFile').addEventListener('change', async (event) => {
+get<HTMLInputElement>('projectFile').addEventListener('change', (event) => {
   const input = event.target as HTMLInputElement;
   const file = input.files?.[0];
-  if (!file) return;
+  if (!file) return cancelLoad();
   input.value = '';
-  try {
-    status('Opening project…');
+  status('Opening project…');
+  void replaceJob('open this project', async () => {
     const { project, modelBytes: bytes, fonts: embedded } = await parseProject(await file.text());
     const model = project.model.name.toLowerCase().endsWith('.stl')
       ? parseStl(bytes.buffer as ArrayBuffer)
@@ -2465,19 +2551,29 @@ get<HTMLInputElement>('projectFile').addEventListener('change', async (event) =>
     const projectFonts = new Map(embedded.map((entry) => [entry.id, loadFont(entry.bytes, entry.id, true)]));
     // Rebuild every face before touching app state, so a bad file changes nothing.
     const workspace = restoreWorkspace(project, model, { fonts: (id) => fonts.get(id) ?? projectFonts.get(id) });
-    clearDepthForms();
-    for (const [id, font] of projectFonts) fonts.set(id, font);
-    renderFontOptions();
-    modelBytes = bytes;
-    modelName = project.model.name;
-    projectName = fileStem(file.name);
-    await setSource(model, workspace);
+    // Restore resolves the references, but malformed values can still fail
+    // while formatting a card. Reject those before disposing the old job.
+    const validPlacement = (p: Placement) => Number.isFinite(p.x) && Number.isFinite(p.y)
+      && Number.isFinite(p.rotation) && Number.isFinite(p.scaleX) && Number.isFinite(p.scaleY);
+    for (const face of workspace.faces) {
+      if (typeof face.label !== 'string' || !validPlacement(face.shared) || face.groups.some((group) =>
+        typeof group.name !== 'string' || typeof group.color !== 'string' || !validPlacement(group.placement)
+        || !Number.isFinite(group.depth) || !Number.isFinite(group.clearance)
+        || group.underprint.some((layer) => !Number.isFinite(layer.thickness) || typeof layer.color !== 'string')
+        || (group.outline && (!Number.isFinite(group.outline.width) || typeof group.outline.color !== 'string')))) {
+        throw new Error('Project contains invalid face or group settings');
+      }
+    }
     const groups = workspace.faces.reduce((total, face) => total + face.groups.length, 0);
-    status(`Opened ${file.name}: ${workspace.faces.length} face${workspace.faces.length === 1 ? '' : 's'}, ${groups} group${groups === 1 ? '' : 's'}. Generate bodies to export.`);
-  } catch (err) { statusError(String(err)); }
+    return {
+      mesh: model, bytes, name: project.model.name, workspace, projectName: fileStem(file.name), embeddedFonts: projectFonts,
+      message: `Opened ${file.name}: ${workspace.faces.length} face${workspace.faces.length === 1 ? '' : 's'}, ${groups} group${groups === 1 ? '' : 's'}. Generate bodies to export.`,
+    };
+  });
 });
 
 showActiveFace();
+syncDirtyState();
 syncExportButtons();
 
 /* ---- WebGL context loss + WASM init failure (Commit 4) ---- */

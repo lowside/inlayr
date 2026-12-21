@@ -258,7 +258,12 @@ describe('the default outline preset', () => {
 
     // Reopening the earlier project: the preset is on this device, but the file
     // asks for no outline, and nothing applies it.
-    await harness.upload('#projectFile', 'job.inlayr', await readFile(savedPath));
+    const [prompt] = await Promise.all([
+      harness.page.waitForEvent('dialog').then(async (dialog) => { await dialog.accept(); return dialog; }),
+      harness.upload('#projectFile', 'job.inlayr', await readFile(savedPath)),
+    ]);
+    expect(prompt.type()).toBe('confirm');
+    expect(prompt.message()).toMatch(/discard unsaved changes and open this project/i);
     await waitStatus(/Opened .*job\.inlayr/);
     for (const name of ['left', 'right', 'mark']) expect((await outlineOf(name)).on).toBe(false);
     expect(await storedPreset()).toEqual({ width: 0.4, color: '#ffffff', edges: 'inner' });

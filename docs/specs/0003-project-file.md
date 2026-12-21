@@ -16,12 +16,12 @@ never zipped**, which is what makes AC5's byte-identical second save possible
 compression dependency at all: `serialize()` returns
 `JSON.stringify(project, null, 2) + '\n'` and `parse()` is `JSON.parse`.
 
-The current writer emits **version 6** (`PROJECT_VERSION`, `src/core/project.ts`).
-This is a real `serialize()` output, elided only in the two base64 blobs:
+The current writer emits **version 7** (`PROJECT_VERSION`, `src/core/project.ts`).
+This is a `serialize()` output with the base64 blobs elided:
 
 ```jsonc
 {
-  "version": 6,
+  "version": 7,
   "model": {
     "name": "scales.stl",
     "data": "…base64 of the model file…",
@@ -44,7 +44,9 @@ This is a real `serialize()` output, elided only in the two base64 blobs:
           "fillRule": "evenodd",
           "placement": { "x": 0, "y": 0, "rotation": 0, "scaleX": 1, "scaleY": 1 },
           "objectIndexes": [0],
-          "clearance": 0
+          "clearance": 0,
+          "underprint": [],
+          "outline": null
         }
       ],
       "texts": []                     // typed texts: text, fontId, size, spacing, align
@@ -61,7 +63,7 @@ a save because typed-text glyphs are appended after the SVG's objects.
 
 ### Version 1 — the oldest file the app still opens
 
-Kept as documentation of the migration chain (`migrateV1`..`migrateV5`); the app
+Kept as documentation of the migration chain (`migrateV1`..`migrateV6`); the app
 never writes it:
 
 ```jsonc
@@ -138,12 +140,30 @@ own.
   is refused (corrupt or hand-edited).
 - **AC5** — Saving twice produces byte-identical output for the same state, so
   files diff meaningfully in version control.
-- **AC6** — Save and open are keyboard-reachable and do not require the network.
+- **AC6** — Save and open are keyboard-reachable (Ctrl/⌘+S and Ctrl/⌘+O)
+  and do not require the network.
+- **AC7** — A newly loaded model, example or opened project starts clean.
+  **Unsaved changes** appears beside the project controls when the job differs
+  from that starting point or the last successful project save. This includes
+  edits on any face and the active face, not group selection, preview, device
+  preferences or generated meshes. Undo, redo or editing back to the saved
+  content clears the warning, regardless of history depth.
+- **AC8** — While unsaved, reload and close request the browser's native
+  warning. The browser decides whether to show it and supplies its wording.
+  Loading another model, loading the example or opening a project asks before
+  discarding unsaved changes, including changes made while reading the file.
+  Cancel keeps the job, its history and any generated result. A failed or
+  superseded load cannot replace any part of the current job.
+- **AC9** — Save takes the job as it was when requested. Only handing a
+  `.inlayr` download to the browser advances the saved state. Edits made
+  during the save stay unsaved. A failed save or a 3MF export does not
+  advance it. The app cannot tell whether the browser later cancels the
+  download or the user deletes the file.
 
 ## Non-goals
 
-Cloud sync, accounts, sharing links. Autosave to `localStorage` is explicitly not
-the mechanism; it may be added later as a crash guard only.
+Cloud sync, accounts, sharing links. A warning is not crash recovery: no project
+data is stored in the browser between sessions.
 
 ## Seams touched
 
