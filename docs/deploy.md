@@ -32,8 +32,8 @@ the release workflow bumps the version on `staging`, tags it, and opens the
 `staging -> main` PR; merging that PR with a merge commit deploys to
 production. The merge commit is not cosmetic — it is what keeps `staging` an
 ancestor of `main`, so the next release PR carries only its own bump commit
-instead of replaying every earlier release. CI runs on both branches and on PRs
-targeting either.
+instead of replaying every earlier release. CI runs on pushes to both branches
+and on pull requests against **any** branch.
 
 ## Main branch protection
 
@@ -49,6 +49,66 @@ argument for `auto_merge` below: auto-merge is not a review step, so whatever
 production. Enabling **Require a pull request before merging** on `main` closes
 the direct-push path and makes the policy above the only route; until then the
 merge-only rule is a convention every writer has to keep.
+
+## Stack merge protection
+
+For [ordinary stacked PRs](../CONTRIBUTING.md#stacked-prs), the CI workflow
+alone is **not** enforcement. The following is an opt-in setup for a repository
+admin, not a change made by CI. GitHub reports checks on a head commit, so a
+green `test` and `e2e` from a feature base can survive a retarget. Each destination
+has a separate required context that waits for both jobs in the same PR run.
+The order check reads live PR state and all previous feature bases, including
+parents' own histories. Each must identify exactly one same-repo PR merged
+into `staging`, whose **merge result** is present in the staging snapshot tested.
+Missing, reused or ambiguous refs, incomplete history and API errors fail closed.
+
+GitHub [native stacks](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests)
+allow atomic group merges and evaluate trunk rules, but
+[Unstack](https://docs.github.com/en/pull-requests/how-tos/create-pull-requests/managing-stacked-pull-requests#unstacking-from-the-github-website)
+removes their merge requirements. Don't link these PRs into a native stack.
+
+### Activation and rollback
+
+1. Keep the children draft with auto-merge off. Land the workflow on `staging`
+   first. Existing PRs don't get checks retroactively. Trigger a fresh run on
+   **each** open staging PR (edit the PR or update its branch); confirm
+   `stack-order` succeeds on unrelated PRs and the bottom layer before requiring
+   it. Never substitute a rerun of an old workflow. For existing feature bases
+   that predate this workflow, bring `staging` into the bottom branch, then
+   sync each child from its parent, bottom up, without rewriting history.
+2. In Settings → Rules → Rulesets, **add** an active branch ruleset only for
+   the exact parent refs (for #45 → #46 → #47: `lowside/pub/05-lifecycle` and
+   `lowside/pub/06-usability`). No bypass. Require a PR (zero approvals) and
+   status checks `test`, `e2e`, `stack-fixup` from GitHub Actions (app 15368).
+   Do not target the whole `lowside/pub/` prefix. This blocks direct updates
+   too: use a maintenance PR as above, e.g. from
+   `stack-fix/lowside/pub/05-lifecycle` to `lowside/pub/05-lifecycle`. Such a
+   sync PR can seed a successful `stack-fixup` before enabling the rule.
+3. On **staging only**, append `stack-order` (GitHub Actions) to required
+   checks on ruleset **29453792**. Preserve `test`, `e2e`, both existing flags
+   (strict and do-not-enforce-on-create off), and the sole always-allow release
+   app (Integration 6206074). Do not extend that bypass to parent branches.
+   To guard against redirecting a child to production too, add a separate
+   `main`-only ruleset requiring `release-order` (GitHub Actions, no bypass)
+   after a staging-to-main release PR has seeded that check. Leave classic
+   `main` protection intact.
+4. Check the effective rules and the PR merge boxes before leaving draft:
+   #45 and unrelated staging PRs retain their usual path; #46 and #47 must
+   show required `stack-fixup` blocked, even with green builds. After #45
+   lands, #46 needs a new staging run; #47 still waits for #46. Keep each
+   parent ref covered until its children have moved off it. Include future
+   exact parent refs before opening their children; never reuse stack names.
+5. Roll back in reverse with children back in draft and auto-merge off:
+   remove only the new `release-order` rule if added, only `stack-order`
+   from 29453792, then the new parent ruleset. Leave existing protections
+   and the release app intact. Remove requirements **before** reverting CI.
+
+Like the existing build checks, these are read-only `pull_request` jobs, not
+privileged code or an independent GitHub App. Review workflow changes: pinning
+the source app does not distinguish jobs with identical names. Do not reuse a
+head SHA across different PRs or start a new stack with an already approved
+staging head: a required check is not a per-PR lock. Run the offline policy
+cases with `npm test -- test/stack-order.test.ts`.
 
 ## Release history
 
@@ -84,15 +144,32 @@ Run **Actions → Release → Run workflow** on `staging`:
 
 | Input | Default | Meaning |
 |---|---|---|
-| `version` | `patch` | `patch`, `minor`, `major`, or an explicit semver such as `1.2.0`. |
-| `prerelease` | `false` | Mark the GitHub Release as a pre-release. Passed to `gh release create` through `env`, so a boolean input never meets a string comparison. |
+| `version` | `patch` | `patch`, `minor`, `major`, or an explicit semver such as `1.2.0`. Stable promotion requires a version without a prerelease or build suffix. |
+| `prerelease` | `false` | Keep the GitHub Release as a pre-release after merge. When false, promote it to stable after the release PR merges. |
 | `auto_merge` | `false` | Enable auto-merge on the `staging -> main` PR it opens. |
 
-The workflow commits the bump to `staging`, tags it, opens the
-`staging -> main` PR, and creates the GitHub Release. With `auto_merge` set it
-then runs `gh pr merge --auto --merge` on that PR, authenticated as the Release
-GitHub App (see below), so the PR merges by itself once `main`'s requirements
-are satisfied.
+The workflow commits the bump to `staging`, tags it, records the selected
+release intent as a 90-day Actions artifact, creates the GitHub Release as a
+pre-release, and opens the `staging -> main` PR. With `auto_merge` set it
+enables merge as the Release GitHub App (see below), so the PR merges once
+`main`'s requirements are satisfied.
+
+A push to `main` runs **Promote release**. It requires the matching merged
+staging-to-main PR, the original tag at the PR head, an identical merged tree,
+and an unexpired intent artifact from the Release workflow run that created
+that commit. A stable-intent release becomes stable; an intentional pre-release
+stays a pre-release. Stable versions and the existing Latest tag must be
+`vMAJOR.MINOR.PATCH`; promotion only sets Latest when the version exceeds the
+existing Latest, and serialized promotion runs prevent older releases or retries
+from moving Latest backwards. Other actors that edit releases concurrently are
+not serialized by this workflow. It does not run code from an unmerged PR.
+
+If promotion fails, inspect its Actions run and correct the underlying issue,
+then rerun that run. Intent artifacts expire after 90 days; after expiry a
+maintainer must verify the release and promote it manually rather than
+reconstructing intent from editable PR text. A full promotion queue (100
+pending runs) also needs a cancelled run retried. Promotion does not prove
+that Cloudflare deployed successfully.
 
 `auto_merge` is only safe while `main` requires the `test` and `e2e` checks and
 requires branches to be up to date: auto-merge is not a review step, so whatever
