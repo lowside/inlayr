@@ -82,6 +82,13 @@ per-triangle colours are not preserved); writing multi-object structure on impor
 tables), `src/app/main.ts` (`#model` change handler, project open),
 `test/geometry.test.ts`, `test/e2e/persistence.test.ts`.
 
+## Slicer-authored input evidence
+
+Synthetic writer round-trips do not establish compatibility with a slicer's
+native project. The separate slicer-authored input procedure and observed
+workflow are in [slicer compatibility](../slicer-compatibility.md).
+Import merges meshes and does not preserve slicer settings or colours.
+
 ## Risks
 
 - Multi-body 3MF files (slicer plates with several parts) import as one fused

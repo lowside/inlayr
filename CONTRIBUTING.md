@@ -28,6 +28,29 @@ welcome. This page covers what CI runs and how change reaches production.
 Do not squash- or rebase-merge a release PR: the merge commit is what keeps
 `staging` an ancestor of `main`.
 
+### Stacked PRs
+
+Start the bottom PR against `staging`. For each dependent change, use a
+**new, unique** branch and open a draft PR against the preceding PR's branch.
+Have a maintainer [protect each parent](docs/deploy.md#stack-merge-protection)
+before making children ready. These are ordinary, individually merged PRs,
+not a GitHub native stack. Reserve `stack-fix/` for parent maintenance.
+
+- `test` and `e2e` run on all PR bases, including drafts and base edits. Only
+  `main` and `staging` pushes also run CI. A red `stack-fixup` on a dependent
+  PR is intentional: review the diff, **do not merge it into its parent**.
+- Land the bottom PR in `staging`, then retarget its immediate child to
+  `staging` if GitHub hasn't already. Wait for fresh `test`, `e2e` and
+  `stack-order`. Repeat one layer at a time. A squash is fine: resolve any
+  conflicts against `staging` and review the resulting diff.
+- `stack-order` checks previous feature bases in GitHub's PR history. Closing
+  a parent, editing the description or changing the base twice doesn't free
+  its child. Reopen and land the parent; if the stack was abandoned, extract
+  independent work onto a new branch and PR. For stale CI, start a **new**
+  run by editing the PR or pushing the updated head, not by retrying an old
+  run. If a parent needs changes while protected, use a same-repo PR from
+  `stack-fix/<full-parent-branch>` into that parent.
+
 ## The four checks CI runs
 
 `.github/workflows/ci.yml` runs `typecheck`, `npm test`, `npm run build` and
