@@ -76,12 +76,19 @@ jobs:
 
       - name: Bump version
         id: bump
+        env:
+          VERSION: ${{ inputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
         run: |
           # npm version accepts patch|minor|major or an explicit semver, and
           # keeps package-lock.json in sync. --no-git-tag-version leaves the
           # commit and tag to us so the release is a single commit.
-          npm version "${{ inputs.version }}" --no-git-tag-version
+          npm version "$VERSION" --no-git-tag-version
           NEW="$(node -p "require('./package.json').version")"
+          if [ "$PRERELEASE" != true ] && [[ ! "$NEW" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo 'Stable releases require a version without prerelease or build suffixes.' >&2
+            exit 1
+          fi
           echo "new=$NEW" >> "$GITHUB_OUTPUT"
           echo "tag=v$NEW" >> "$GITHUB_OUTPUT"
 
@@ -97,6 +104,30 @@ jobs:
           # pushed either, so a failed run leaves no stray tag behind.
           git push --atomic origin HEAD:staging "refs/tags/$TAG"
 
+      # The artifact name records the release-time decision in this workflow
+      # run, not in PR text or editable release notes. Promotion checks the
+      # originating workflow and commit before using it.
+      - name: Record release intent
+        env:
+          PRERELEASE: ${{ inputs.prerelease }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/release-intent"
+          printf '%s\n' "$GITHUB_RUN_ID" > "$RUNNER_TEMP/release-intent/run"
+          echo "RELEASE_INTENT=$([ "$PRERELEASE" = true ] && echo prerelease || echo stable)" >> "$GITHUB_ENV"
+          echo "RELEASE_COMMIT=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-intent-${{ env.RELEASE_INTENT }}-${{ env.RELEASE_COMMIT }}
+          path: ${{ runner.temp }}/release-intent/run
+          retention-days: 90
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          TAG: ${{ steps.bump.outputs.tag }}
+        run: gh release create "$TAG" --generate-notes --target staging --prerelease --title "$TAG"
+
       - name: Open staging -> main PR
         id: pr
         env:
@@ -107,7 +138,7 @@ jobs:
             --base main \
             --head staging \
             --title "Release $TAG" \
-            --body "\`main\` to \`staging\` at $TAG. Merge with a **merge commit**, not a squash: the merge commit keeps \`staging\` an ancestor of \`main\` so the next release PR carries only its bump. Merging deploys to production (inlayr3d.com).")"
+            --body "\`staging\` to \`main\` at $TAG. Merge with a **merge commit**, not a squash: the merge commit keeps \`staging\` an ancestor of \`main\` so the next release PR carries only its bump. Merging deploys to production (inlayr3d.com).")"
           echo "url=$PR_URL" >> "$GITHUB_OUTPUT"
 
       # Only safe while `main`'s protection requires the `test` and `e2e` checks
@@ -123,21 +154,3 @@ jobs:
           PR_URL: ${{ steps.pr.outputs.url }}
         run: gh pr merge "$PR_URL" --auto --merge
 
-      # `prerelease` is a boolean workflow_dispatch input, and the `inputs`
-      # context preserves it as a boolean. Comparing it to the string 'true'
-      # coerces both sides to numbers (1 == NaN) and is therefore always false;
-      # the flag is passed through `env` instead, where `inputs` interpolates to
-      # "true"/"false" and bash branches on the value.
-      - name: Create GitHub Release
-        env:
-          GH_TOKEN: ${{ steps.app-token.outputs.token }}
-          TAG: ${{ steps.bump.outputs.tag }}
-          PRERELEASE: ${{ inputs.prerelease }}
-        run: |
-          PRERELEASE_FLAG=''
-          if [ "$PRERELEASE" = 'true' ]; then PRERELEASE_FLAG='--prerelease'; fi
-          gh release create "$TAG" \
-            --generate-notes \
-            --target staging \
-            $PRERELEASE_FLAG \
-            --title "$TAG"
