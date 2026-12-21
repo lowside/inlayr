@@ -392,6 +392,18 @@ ol.welcome-steps li::before{
 #support-panel .sp-primary:hover{background:#d4ff33}
 #support-panel .sp-secondary{font-size:.82rem;padding:6px 12px;border:1px solid var(--cube-top);background:var(--cube-left);color:#e9eef6}
 
+/* ---- Physical placement size control (spec 0036) ---- */
+/* Two-column grid: width | height in row 1, lock spanning full in row 2, fit | centre in row 3. */
+.placementSize{display:grid;grid-template-columns:1fr 1fr;gap:6px;border-top:1px solid var(--cube-right);padding-top:8px;margin-top:4px}
+.placementSize .widthLabel,.placementSize .heightLabel{display:flex;flex-direction:column;gap:4px;font-size:.85rem}
+.placementSize input[type=number]{width:100%;padding:5px 6px}
+.placementSize .lockLabel{grid-column:1/-1;flex-direction:row;align-items:center;gap:6px}
+.placementSize .fitBtn,.placementSize .centreBtn{font-size:.85rem;padding:5px 8px}
+
+/* ---- Compact footer links (phone only, inside sidebarContent) ---- */
+/* Hidden on desktop; visible at ≤599 px where .sidebar-footer is hidden. */
+.compact-footer-links{display:none}
+
 /* ---- Mobile layout (≤599 px wide): vertical stack, sidebar above, 3D view below ---- */
 /* At phone widths the two-column desktop grid gives only ~117 px to the 3D view.
    Stacking makes the view the dominant element while keeping the sidebar reachable
@@ -408,6 +420,11 @@ ol.welcome-steps li::before{
   #sidebarContent{overflow:visible;min-height:auto}
   .sidebar-footer{display:none}
   #sidebarToggle{display:none}
+  /* Phone-width compact footer links: appear at the bottom of the scrollable sidebar. */
+  .compact-footer-links{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 0 2px}
+  .compact-footer-links button,.compact-footer-links a{all:unset;cursor:pointer;font-size:.75rem;color:#9fb0c6;padding:2px 4px;border-radius:3px}
+  .compact-footer-links button:hover,.compact-footer-links a:hover{color:var(--accent)}
+  .compact-footer-links a{text-decoration:none}
 }
 
 /* Honeypot input: hidden from view and assistive tech, still submitted. */

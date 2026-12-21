@@ -196,6 +196,8 @@ describe('mobile layout at 390×844 (req 2 / spec 0012 AC6)', () => {
     await page.click('#settingsSection summary');
     expect(await page.locator('#settingsSection[open]').isVisible()).toBe(true);
     expect((await page.locator('aside').boundingBox())!.width).toBe(390);
+    await page.click('#openPrivacyCompact');
+    expect(await page.locator('#privacy[open]').isVisible()).toBe(true);
   });
 
   it('welcome dialog is still accessible on mobile', async () => {
