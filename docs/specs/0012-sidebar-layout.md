@@ -69,6 +69,19 @@ moves the objects into a named group; Cancel or Escape moves nothing.
   input (tests drive it programmatically) still updates the group, the summary
   line and the Placement panel; row click, drag-to-move and delete work through
   the same handlers.
+- **AC6** — At viewports **narrower than 600 px** (`max-width: 599px`) the app
+  switches to a single-column vertical layout: `aside` stacks above `main#view`,
+  with `max-height: 42vh` on `aside` so the 3D view receives at least 300 px of
+  width and roughly 58 vh of height. The sidebar toggle (`#sidebarToggle`) is
+  hidden in this layout and the footer (`.sidebar-footer`) is hidden to conserve
+  space. No precision-editing is required because scrolling the sidebar and
+  tapping large controls remains viable.
+- **AC7** — Exactly 600 px wide is still the two-column layout: the media
+  query's threshold is 599 px, so `#sidebarToggle` stays visible and operable at
+  600 px and the narrow-viewport collapse/restore path keeps working. The
+  keyboard order the sidebar exposes is its document order — a single flex
+  column, so DOM order is visual order — and Tab moves strictly forward through
+  it.
 
 ## Test mapping
 
@@ -76,7 +89,11 @@ AC1 is in `test/e2e/text.test.ts`, AC2–AC3 in the card-layout spec in
 `test/e2e/open-state.test.ts` (which already measures the card against the
 sidebar edge — it now expands a card before measuring). AC5 is covered by the
 depth/generate/persistence specs, which type into `.depth` inputs
-programmatically and pass unchanged.
+programmatically and pass unchanged. AC6–AC7 are in `test/e2e/usability.test.ts`
+(the mobile stack at 390×844, and the Tab walk asserting strictly increasing
+document-order indexes with every stop inside the sidebar); AC7's 600 px
+two-column behaviour is pinned by the existing collapse/restore case in
+`test/e2e/group-cards.test.ts`.
 
 ## Non-goals
 

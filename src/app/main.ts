@@ -270,7 +270,7 @@ root.innerHTML = `
     <section>
       <h3>Quick start</h3>
       <ol>
-        <li><strong>Load a model</strong> — click "Choose file" next to Model and pick an STL or 3MF, or click <em>Load example</em> to try a sample. <button type="button" class="example-btn-inline" id="helpExample">▶ Load example</button></li>
+        <li><strong>Load a model</strong> — click "Choose file" next to Model and pick an STL or 3MF, or try a bundled example: <button type="button" class="example-btn-inline" id="helpExample">▶ Logo inlay</button> or <button type="button" class="example-btn-inline" id="helpIntro">▶ Simple intro</button></li>
         <li><strong>Click a flat face</strong> on the 3D model to add it. Spin the view by dragging the background.</li>
         <li><strong>Load artwork</strong> — pick an SVG file for the active face, or type text in the Add text section.</li>
         <li><strong>Place and size</strong> the artwork using the handles on screen, the arrow keys, or the X/Y/Rotation/Scale/Depth fields. Depth (<span class="helpUnit">mm</span>) controls how deep the inlay cuts or how proud it stands: negative = inward pocket, positive = proud of surface.</li>
@@ -423,13 +423,15 @@ root.innerHTML = `
   <div class="dialog-body welcome-body">
     <p class="welcome-intro">inlayr cuts SVG artwork into the flat face of a 3D model and exports separate, coloured inlay bodies ready to slice.</p>
     <ol class="welcome-steps">
-      <li>Load an STL or 3MF model, or the example below.</li>
+      <li>Load an STL or 3MF model, or try an example below.</li>
       <li>Click a face, then place and size your SVG artwork on it.</li>
       <li>Set the depth and Generate bodies, then export a 3MF.</li>
     </ol>
     <div class="welcome-example">
-      <button type="button" class="example-btn" id="welcomeExample">▶ Load example</button>
+      <button type="button" class="example-btn" id="welcomeExample">▶ Logo inlay</button>
       <p class="hint">A slab with the inlayr logo inlay — six colour groups, pocketed, so you can try every step straight away.</p>
+      <button type="button" class="example-btn" id="welcomeIntro">▶ Simple intro</button>
+      <p class="hint">A ring and disc on a slab — two colour groups, a good first inlay project.</p>
     </div>
     <div class="welcome-footer">
       <label class="toggle"><input type="checkbox" id="welcomeDismiss"> Do not show this again</label>
@@ -1816,6 +1818,35 @@ async function loadExample(): Promise<void> {
   }, 'Example: ');
 }
 
+/**
+ * Loads the simple intro example: a ring and disc on the bundled slab.
+ * Two colour groups (ring, disc) — good for a first inlay project.
+ * Routes through replaceJob so unsaved-work guard fires identically to any
+ * other replacement (spec 0018, req 4).
+ */
+async function loadIntro(): Promise<void> {
+  status('Loading intro example…', 'info');
+  await replaceJob('load the intro example', async () => {
+    const [stlResponse, svgResponse] = await Promise.all([
+      fetch('/examples/slab.stl'),
+      fetch('/examples/intro.svg'),
+    ]);
+    if (!stlResponse.ok || !svgResponse.ok) throw new Error('Example files not found');
+    const stlBuffer = await stlResponse.arrayBuffer();
+    const svgText = await svgResponse.text();
+    const mesh = parseStl(stlBuffer);
+    if (!mesh.triVerts.length) throw new Error('Example model has no triangles');
+    const workspace: Workspace = { faces: [], activeFaceId: null };
+    const face = addFace(workspace, selectFace(mesh, findTopFaceTri(mesh)));
+    importArtwork(face, svgText, 'intro.svg', 'fill');
+    fitExampleToFace(face);
+    return {
+      mesh, bytes: new Uint8Array(stlBuffer), name: 'example-slab.stl', workspace,
+      message: 'Intro example loaded. Set depths, then Generate bodies.',
+    };
+  }, 'Intro: ');
+}
+
 /* ---------- dialogs (Commits 2, 3, 5, 6) ---------- */
 
 /** Opens a <dialog> as a modal; Esc closes it natively. Returns focus to trigger on close. */
@@ -1876,6 +1907,11 @@ get<HTMLDialogElement>('welcome').addEventListener('close', () => {
 get<HTMLButtonElement>('welcomeExample').addEventListener('click', () => {
   get<HTMLDialogElement>('welcome').close();
   void loadExample();
+});
+
+get<HTMLButtonElement>('welcomeIntro').addEventListener('click', () => {
+  get<HTMLDialogElement>('welcome').close();
+  void loadIntro();
 });
 
 get<HTMLButtonElement>('welcomeHelp').addEventListener('click', () => {
@@ -2032,11 +2068,16 @@ syncPresetEditor();
 get<HTMLInputElement>('sourceColor').value = getPreferences().sourceColor;
 get<HTMLButtonElement>('resetSourceColor').disabled = getPreferences().sourceColor === DEFAULT_SOURCE_COLOR;
 
-// The Help dialog's inline example link. The left panel has no example trigger:
+// The Help dialog's inline example links. The left panel has no example trigger:
 // the welcome dialog and Help are the two entry points.
 get<HTMLButtonElement>('helpExample').addEventListener('click', () => {
   get<HTMLDialogElement>('help').close();
   void loadExample();
+});
+
+get<HTMLButtonElement>('helpIntro').addEventListener('click', () => {
+  get<HTMLDialogElement>('help').close();
+  void loadIntro();
 });
 
 // Close dialogs on backdrop click.
