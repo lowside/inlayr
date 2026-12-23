@@ -168,9 +168,10 @@ describe('open state and export names', () => {
     expect(await tags()).toEqual(['Active group · Placement edits all groups']);
     await page.locator('input[name=scope][value=group]').check();
     expect(await tags()).toEqual(['Active group · Placement edits this group']);
-    // Active group scope shows the full form on every card: Placement now edits the
-    // one group, so its depth and clearance are on the card again.
-    expect(await page.locator('#groups fieldset.group.folded').count()).toBe(0);
+    // Fold state is preserved on scope switch (spec 0042 §1, AC1): both cards still folded.
+    expect(await page.locator('#groups fieldset.group.folded').count()).toBe(2);
+    // Open all cards to verify their content is accessible.
+    for (const foldBtn of await page.locator('#groups fieldset.group .fold').all()) await foldBtn.click();
     expect(await page.locator('#groups fieldset.group label', { hasText: 'Clearance (mm)' }).count()).toBe(2);
   }, 240_000);
 

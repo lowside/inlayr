@@ -113,10 +113,12 @@ Depth  [ mm │ layers ]   0.2 mm × [ 5 ]   = 1.00 mm
   from 0.2 to 0.1 turns 5 layers into 10 layers and does not move the geometry
   (AC5). That is deliberate: the height is the ruler, the count follows.
 - Typing a count is the only edit that moves geometry in this mode.
-- **The sign is the Direction select's**, not the count's: the count field is a
-  whole number `≥ 1`, and choosing Inward/Outward flips the stored sign exactly as
-  it does today (ADR-0023). Typing `-1` into the count field is refused (AC7), so
-  the count and the direction can never disagree.
+- **Amended by spec 0042 §2:** The count field now carries the sign for insert
+  depth. The count is a signed integer in `[−maxCount, −1] ∪ [1, maxCount]`; negative
+  = inward, positive = outward. The Direction dropdown is removed. `signedCountText`
+  displays the signed fractional ratio for off-grid values. Underprint/base counts
+  remain `≥ 1` (positive-only). Typing `0`, a non-integer, an empty value or an
+  out-of-cap value is refused without an undo step (AC3/AC7).
 - The Placement panel's `#depth` shows the same formulation for the active
   group and accepts the same input; the two cannot disagree because both read
   the one stored value.

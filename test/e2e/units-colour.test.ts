@@ -98,9 +98,13 @@ describe('device units and model colour', () => {
     await page.locator('#svg').setInputFiles({ name: 'second.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(twoGroupsSvg) });
     await page.waitForFunction(() => window.inlayr.faces()[0].groups.length === 3);
     await page.check('input[name=scope][value=group]');
+    // Cards are folded in both scopes; open them before accessing .slotSelect (spec 0042 §1).
+    for (const foldBtn of await page.locator('#groups fieldset.group .fold').all()) await foldBtn.click();
     await page.locator('.slotSelect').nth(1).selectOption('2');
     await page.click('#byObject');
     await page.click('#byColor');
+    // After regroup, cards are folded; open them before interacting (spec 0042 §1).
+    for (const foldBtn of await page.locator('#groups fieldset.group .fold').all()) await foldBtn.click();
     expect(await page.locator('.slotSelect').evaluateAll((items) => items.map((el) => (el as HTMLSelectElement).value))).toEqual(['2', '2', '5']);
     await page.locator('.color').first().fill('#abcdef');
     await page.locator('.addLayer').first().click();

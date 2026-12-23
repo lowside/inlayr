@@ -412,15 +412,17 @@ describe('active, also-selected and hover read as three ranks', () => {
     // after the next selection rebuild, and the fading alone must not be the only
     // signal.
     await card(ids[2]!).locator('.depth').fill('0');
+    // Badge text: "Excluded · no saved depth" when depth typed as 0 without Include toggle (spec 0042 §3).
     await harness.page.waitForFunction((id) =>
-      document.querySelector(`#groups fieldset[data-id="${id}"] .stateBadge`)?.textContent === 'No body (depth 0 mm)',
+      document.querySelector(`#groups fieldset[data-id="${id}"] .stateBadge`)?.textContent?.startsWith('Excluded'),
     ids[2], { timeout: 10_000 });
     expect(await card(ids[2]!).evaluate((row) => row.classList.contains('excluded'))).toBe(true);
 
-    // Hiding it changes the reason rather than clearing the line.
+    // Hiding it changes the reason. With depth=0 (excluded) and visible=false (hidden):
+    // badge says "Hidden · excluded" (spec 0042 §3 combined state).
     await card(ids[2]!).locator('.visible').uncheck();
     await harness.page.waitForFunction((id) =>
-      document.querySelector(`#groups fieldset[data-id="${id}"] .stateBadge`)?.textContent === 'Hidden',
+      document.querySelector(`#groups fieldset[data-id="${id}"] .stateBadge`)?.textContent === 'Hidden · excluded',
     ids[2], { timeout: 10_000 });
 
     // Reviving the depth and visibility clears it again.

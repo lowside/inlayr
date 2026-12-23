@@ -103,15 +103,24 @@ describe('the depth field', () => {
     expect(negative.rowDepths).toEqual(['-1.5', '-1.5']);
     expect(negative.excluded).toEqual([false, false]);
 
-    // Zeroing every group excludes them, and the panel can bring them back: it
-    // used to target only exporting groups, so 0 was a one-way door.
+    // Zeroing every group excludes them (spec 0042 §3). The panel skips excluded
+    // groups (AC9), so the Include checkbox is the restore path (AC8).
     await type('#depth', '0');
     expect((await view()).excluded).toEqual([true, true]);
-    await type('#depth', '3');
-    const revived = await view();
-    expect(revived.rowDepths).toEqual(['3', '3']);
-    expect(revived.excluded).toEqual([false, false]);
-    expect(revived.panelDepth).toBe('3');
+    // Panel bulk edit cannot revive excluded groups; use Include per group instead.
+    await harness.page.click('label:has(input[name=scope][value=group])');
+    // Open first card and restore via Include inline entry (no saved depth → entry appears).
+    const card0 = harness.page.locator('#groups fieldset.group').first();
+    await card0.locator('.fold').click();
+    // Click the Include checkbox: handler sees no restoredDepth, unsets it, shows inline entry.
+    await card0.locator('.include').click();
+    await card0.locator('.includeEntry').waitFor({ state: 'visible' });
+    await card0.locator('.includeDepth').fill('3');
+    await card0.locator('.confirmInclude').click();
+    await card0.locator('.includeEntry').waitFor({ state: 'hidden' });
+    expect((await view()).rowDepths[0]).toBe('3');
+    // Reset state for next assertions.
+    await harness.page.click('label:has(input[name=scope][value=all])');
   }, 240_000);
 
   it('applies a group row depth to the Placement panel and accepts a negative', async () => {
@@ -260,8 +269,19 @@ describe('the Generate button', () => {
     expect(empty.tone).toBe('error');
     expect(empty.exportDisabled).toBe(true);
 
-    // A real generate enables both, and the file holds one body per group.
-    await type('#depth', '3');
+    // Revive groups via Individual scope and Include checkbox inline entry (spec 0042 §3 AC8).
+    await harness.page.click('label:has(input[name=scope][value=group])');
+    for (const card of await harness.page.locator('#groups fieldset.group').all()) {
+      const foldBtn = card.locator('.fold');
+      if (await foldBtn.count() > 0) await foldBtn.click();
+      await card.locator('.include').click();
+      await card.locator('.includeEntry').waitFor({ state: 'visible' });
+      // Positive = outward → exported as inlay (box-inlay.3mf, not box-pocketed.3mf).
+      await card.locator('.includeDepth').fill('1');
+      await card.locator('.confirmInclude').click();
+      await card.locator('.includeEntry').waitFor({ state: 'hidden' });
+    }
+    await harness.page.click('label:has(input[name=scope][value=all])');
     await generate();
     const generated = await view();
     expect(generated.status).toContain('Generated 2 bodies');
