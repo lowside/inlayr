@@ -47,7 +47,7 @@ describe('device units and model colour', () => {
       }, invalid);
     }
     expect(await harness.page.evaluate(() => window.inlayr.undoDepth())).toBe(undo);
-    const [saved] = await Promise.all([harness.page.waitForEvent('download'), harness.page.click('#save')]);
+    const [saved] = await Promise.all([harness.page.waitForEvent('download'), harness.page.evaluate(() => window.inlayr.save())]);
     const project = JSON.parse((await readFile((await saved.path())!)).toString());
     expect(project.faces[0].groups[0].depth).toBe(12.7);
     expect(project).not.toHaveProperty('units');
@@ -64,7 +64,7 @@ describe('device units and model colour', () => {
     await harness.page.click('#generate');
     await harness.page.waitForFunction(() => document.querySelector('#status')?.textContent?.includes('Ready to export'));
     for (const raw of [false, true]) {
-      if (raw) await harness.page.locator('#rawExport').check();
+      if (raw) await harness.page.evaluate(() => window.inlayr.setRawExport(true));
       const [download] = await Promise.all([harness.page.waitForEvent('download'), harness.page.click('#export3mf')]);
       const model = strFromU8(unzipSync(new Uint8Array(await readFile((await download.path())!)))['3D/3dmodel.model']);
       expect(model).toContain('displaycolor="#1A1A1AFF"');

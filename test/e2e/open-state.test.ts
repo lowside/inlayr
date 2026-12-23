@@ -25,7 +25,10 @@ const put = (selector: string, name: string, data: string | Uint8Array) =>
   harness.page.setInputFiles(selector, { name, mimeType: 'application/octet-stream', buffer: Buffer.from(data) });
 
 async function download(button: string): Promise<{ name: string; path: string }> {
-  const [file] = await Promise.all([harness.page.waitForEvent('download'), harness.page.locator(button).click()]);
+  const action = button === '#save'
+    ? harness.page.evaluate(() => window.inlayr.save())
+    : harness.page.locator(button).click();
+  const [file] = await Promise.all([harness.page.waitForEvent('download'), action]);
   return { name: file.suggestedFilename(), path: (await file.path())! };
 }
 

@@ -95,7 +95,7 @@ describe('printer layer depth entry', () => {
       expect(await harness.page.locator(`${card} .depthControl .depth`).inputValue()).toBe('-0.5');
       await harness.page.click(`${card} .depthControl .formLayers`);
     }
-    const [download] = await Promise.all([harness.page.waitForEvent('download'), harness.page.click('#save')]);
+    const [download] = await Promise.all([harness.page.waitForEvent('download'), harness.page.evaluate(() => window.inlayr.save())]);
     const bytes = await readFile((await download.path())!);
     const saved = JSON.parse(bytes.toString());
     expect(saved.faces[0].scope).toBe('owning-body');

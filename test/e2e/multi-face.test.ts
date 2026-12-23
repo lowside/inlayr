@@ -97,12 +97,12 @@ describe('multi-face authoring', () => {
     expect(whole.map(({ mesh }) => Math.round(signedVolume(mesh)))).toEqual([3840, 3840, 320]);
     expect(await page.locator('#warnings li').filter({ hasText: 'Trimmed' }).count()).toBe(0);
 
-    await page.check('#rawExport');
+    await page.evaluate(() => window.inlayr.setRawExport(true));
     const raw = await download();
     expect(raw.map(({ name }) => name)).toEqual(['Source', 'Face 1: stripe']);
     expect(raw[0].color).toBe('#888888');
     expect(raw.map(({ mesh }) => Math.round(signedVolume(mesh)))).toEqual([8000, 320]);
-    await page.uncheck('#rawExport');
+    await page.evaluate(() => window.inlayr.setRawExport(false));
     await scope.check();
     await page.fill('#depth', '-11');
     await generate();
@@ -288,7 +288,7 @@ describe('multi-face authoring', () => {
     expect(names).toEqual(expect.arrayContaining(['Face 1: red', 'Face 1: green', 'Face 2: wolf']));
 
     const [saved] = await Promise.all([
-      harness.page.waitForEvent('download'), harness.page.locator('#save').click(),
+      harness.page.waitForEvent('download'), harness.page.evaluate(() => window.inlayr.save()),
     ]);
     expect(saved.suggestedFilename()).toBe('0-box.inlayr');
     const project = await readFile((await saved.path())!);
@@ -704,7 +704,7 @@ describe('C2: per-face artwork list', () => {
     await harness.page.waitForFunction(() => window.inlayr.faces()[0].groups.length === 3, undefined, { timeout: 60_000 });
 
     const [saved] = await Promise.all([
-      harness.page.waitForEvent('download'), harness.page.locator('#save').click(),
+      harness.page.waitForEvent('download'), harness.page.evaluate(() => window.inlayr.save()),
     ]);
     const projectBytes = await readFile((await saved.path())!);
 
@@ -733,8 +733,8 @@ describe('C2: per-face artwork list', () => {
     // waitStatus('onto Face') would match the stale message from addFaceAndSvg; wait for real state.
     await harness.page.waitForFunction(() => window.inlayr.faces()[0].groups.length === 3, undefined, { timeout: 60_000 });
 
-    const [first] = await Promise.all([harness.page.waitForEvent('download'), harness.page.locator('#save').click()]);
-    const [second] = await Promise.all([harness.page.waitForEvent('download'), harness.page.locator('#save').click()]);
+    const [first] = await Promise.all([harness.page.waitForEvent('download'), harness.page.evaluate(() => window.inlayr.save())]);
+    const [second] = await Promise.all([harness.page.waitForEvent('download'), harness.page.evaluate(() => window.inlayr.save())]);
     const a = await readFile((await first.path())!);
     const b = await readFile((await second.path())!);
     expect(a.toString()).toBe(b.toString());
@@ -769,7 +769,7 @@ describe('C2: per-face artwork list', () => {
     await page.locator('.face').last().locator('.activate').click();
     expect(await page.getByLabel('Stroke mode for b.svg').inputValue()).toBe('stroke');
     expect(Number(await page.inputValue('#scaleY'))).toBeLessThan(0);
-    const [saved] = await Promise.all([harness.page.waitForEvent('download'), harness.page.locator('#save').click()]);
+    const [saved] = await Promise.all([harness.page.waitForEvent('download'), harness.page.evaluate(() => window.inlayr.save())]);
     const projectBytes = await readFile((await saved.path())!);
     await harness.page.reload();
     await harness.page.waitForSelector('#view canvas');

@@ -42,7 +42,7 @@ it('names overlapping colours only at export and still downloads both bodies', a
   expect(pocketed.name).toMatch(/-pocketed\.3mf$/);
   expect(pocketed.bodies.map((body) => body.name)).toEqual(['Source', 'Face 1: Ruby', 'Face 1: Jade']);
   expect(pocketed.status).toContain('Face 1: Ruby and Face 1: Jade overlap');
-  await harness.page.check('#rawExport');
+  await harness.page.evaluate(() => window.inlayr.setRawExport(true));
   const raw = await exportFile();
   expect(raw.name).toMatch(/-inlay\.3mf$/);
   expect(raw.bodies.slice(1)).toEqual(pocketed.bodies.slice(1));
@@ -51,7 +51,7 @@ it('names overlapping colours only at export and still downloads both bodies', a
 
 it('does not warn about the intentional intersection with the uncut raw model', async () => {
   await generate(twoGroupsSvg);
-  await harness.page.check('#rawExport');
+  await harness.page.evaluate(() => window.inlayr.setRawExport(true));
   const raw = await exportFile();
   expect(raw.status).toContain('no pockets cut');
   expect(raw.status).not.toMatch(/overlap/i);

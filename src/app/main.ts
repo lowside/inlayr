@@ -139,12 +139,19 @@ const sourceLink = SHOW_SOURCE_LINK
 
 const root = document.querySelector<HTMLDivElement>('#app')!;
 root.innerHTML = `
+<a href="#generate" class="skip-link" id="skipToActions">Skip to actions</a>
+<div id="pane">
 <aside id="sidebar">
   <div id="sidebarContent">
     <h1 class="app-logo" aria-label="inlayr">${lockupRaw}</h1>
     <p id="status" role="status">Load an STL or 3MF to start.</p>
     <ul id="warnings" role="list" aria-label="Warnings" hidden></ul>
-    <label>Model <span class="picker"><input id="model" type="file" accept=".stl,.3mf"><span class="loaded" id="modelLoaded"></span></span></label>
+    <div class="compact-source model-source">
+      <span class="source-label">Model</span>
+      <span class="loaded" id="modelLoaded">None loaded</span>
+      <button type="button" class="source-action" id="replaceModelBtn">Replace</button>
+      <input id="model" type="file" accept=".stl,.3mf" class="hidden-picker" aria-label="Replace model">
+    </div>
     <details id="howToUse">
       <summary>How to use</summary>
       <p>Click a flat face to add it, then load artwork. Drag inside the artwork's bounding box to move it; drag the background outside the box to orbit. Squares scale, the centre dot moves and the ring rotates. Hold Shift to constrain movement or snap rotation to 15°; hold Alt on an edge square to stretch that axis alone. Arrow keys nudge (<span id="howNudge">⇧ = 1 mm</span>), R resets, the number keys 1–9 and 0 toggle groups by their card number, ⌘/Ctrl+Z undoes. Press and hold on overlapping artwork to choose which group you move. Every shortcut is listed in Help.</p>
@@ -159,7 +166,12 @@ root.innerHTML = `
       <summary>Faces <span id="facesCount" class="section-count"></span></summary>
       <div id="faces"></div>
     </details>
-    <label>Add artwork to the active face <span class="picker"><input id="svg" type="file" accept=".svg" multiple disabled><span class="loaded" id="svgLoaded"></span></span></label>
+    <div class="compact-source svg-source" id="svgSource" hidden>
+      <span class="source-label" id="svgFaceCount"></span>
+      <button type="button" class="source-action" id="addSvgBtn" disabled>Add SVG</button>
+    </div>
+    <span class="loaded reason" id="svgLoaded" aria-hidden="true"></span>
+    <input id="svg" type="file" accept=".svg" multiple disabled class="hidden-picker" aria-label="Add SVG artwork">
     <div id="artworkList" class="artwork-list"></div>
     <details class="text" aria-label="Text">
       <summary>Add text <span class="loaded" id="textLoaded"></span></summary>
@@ -234,6 +246,7 @@ root.innerHTML = `
         <p id="slotsWarning" class="hint" hidden></p>
       </fieldset>
     </details>
+    <button id="viewResult" hidden type="button">View result</button>
     <nav class="compact-footer-links" aria-label="Quick links">
       <button type="button" id="openHelpCompact">Help</button>
       <button type="button" id="openFeedbackCompact">Feedback</button>
@@ -241,30 +254,6 @@ root.innerHTML = `
       <a href="/licenses/" target="_blank" rel="noopener">Licenses</a>
     </nav>
   </div>
-  <section class="export">
-    <h2>Export</h2>
-    <label class="toggle"><input id="rawExport" type="checkbox"> Export without cutting pockets</label>
-    <p class="hint">Inward inserts overlap the uncut model; subtract them in your slicer.</p>
-    <div class="toolbar export">
-      <button id="generate">Generate bodies</button>
-      <button id="viewResult" hidden>View result</button>
-      <button id="export3mf">Export 3MF</button>
-    </div>
-    <div class="toolbar project">
-      <button id="save" type="button">Save project…</button>
-      <button id="open" type="button">Open project…</button>
-      <input id="projectFile" type="file" accept=".inlayr,.json" hidden>
-      <p class="loaded" id="projectLoaded"></p>
-      <div id="recovery" class="recovery" hidden>
-        <p class="loaded" id="recoveryText" role="status"></p>
-        <div class="toolbar history">
-          <button type="button" id="recoveryRestore">Restore draft</button>
-          <button type="button" id="recoveryDiscard">Discard draft</button>
-        </div>
-      </div>
-      <p class="loaded reason" id="autosaveOff" hidden></p>
-    </div>
-  </section>
   <footer class="sidebar-footer">
     <span class="beta-badge">Beta</span>
     <span class="footer-version" title="${appVersion}">${appVersion}</span>
@@ -277,6 +266,56 @@ root.innerHTML = `
     </nav>
   </footer>
 </aside>
+<div id="actionBar">
+  <div id="moreDrawer" hidden aria-label="More actions">
+    <div class="drawer-header">
+      <button type="button" id="moreClose" aria-label="Close more actions">✕</button>
+    </div>
+    <div class="drawer-body">
+      <section class="drawer-section">
+        <h3 class="drawer-heading">Project</h3>
+        <div class="drawer-row">
+          <button id="save" type="button">Save project…</button>
+          <button id="open" type="button">Open project…</button>
+        </div>
+        <input id="projectFile" type="file" accept=".inlayr,.json" hidden>
+        <p class="loaded" id="projectLoaded"></p>
+        <div id="recovery" class="recovery" hidden>
+          <p class="loaded" id="recoveryText" role="status"></p>
+          <div class="toolbar history">
+            <button type="button" id="recoveryRestore">Restore draft</button>
+            <button type="button" id="recoveryDiscard">Discard draft</button>
+          </div>
+        </div>
+      </section>
+      <section class="drawer-section">
+        <h3 class="drawer-heading">Export</h3>
+        <label class="toggle"><input id="rawExport" type="checkbox"> Export without cutting pockets</label>
+        <p class="hint">Inward inserts overlap the uncut model; subtract them in your slicer.</p>
+      </section>
+      <section class="drawer-section">
+        <h3 class="drawer-heading">Support</h3>
+        <div class="drawer-row">
+          <button type="button" id="moreHelp">Help</button>
+          <button type="button" id="moreFeedback">Feedback</button>
+          <button type="button" id="morePrivacy">Privacy</button>
+          <a href="/licenses/" target="_blank" rel="noopener">Licenses</a>
+        </div>
+        <span class="beta-badge">Beta</span>
+        <span class="footer-version" title="${appVersion}">${appVersion}</span>
+      </section>
+    </div>
+  </div>
+  <div id="actionRow">
+    <button id="generate" type="button" class="action-primary">Generate bodies</button>
+    <button id="export3mf" type="button" disabled>Export 3MF</button>
+    <span id="uncutBadge" class="uncut-badge" hidden>Uncut on</span>
+    <button id="moreBtn" type="button" aria-expanded="false" aria-controls="moreDrawer">More</button>
+  </div>
+  <div id="stateLine" class="state-line" aria-live="polite">Project ready</div>
+  <p class="loaded reason" id="autosaveOff" hidden></p>
+</div>
+</div>
 <main id="view">
   <button id="sidebarToggle" type="button" aria-controls="sidebar" aria-expanded="true">Hide sidebar</button>
   <span id="resultMode" class="result-mode" hidden>Generated result</span>
@@ -475,11 +514,41 @@ root.innerHTML = `
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const sidebarToggle = get<HTMLButtonElement>('sidebarToggle');
+
+/** Opens the More slide-out drawer and focuses the appropriate control. */
+function openMoreDrawer(): void {
+  const drawer = get('moreDrawer');
+  drawer.hidden = false;
+  get<HTMLButtonElement>('moreBtn').setAttribute('aria-expanded', 'true');
+  // Recovery offer: focus Restore (or Discard if newer draft), else focus Close.
+  const hasRecovery = !get('recovery').hidden;
+  const firstFocus = hasRecovery
+    ? (get<HTMLButtonElement>('recoveryRestore').hidden ? get<HTMLButtonElement>('recoveryDiscard') : get<HTMLButtonElement>('recoveryRestore'))
+    : get<HTMLButtonElement>('moreClose');
+  firstFocus.focus();
+}
+
+/** Closes the More drawer without changing focus (caller decides where focus goes). */
+function closeMoreDrawer(): void {
+  get('moreDrawer').hidden = true;
+  get<HTMLButtonElement>('moreBtn').setAttribute('aria-expanded', 'false');
+}
+
+let savedSidebarScroll = 0;
+
 function setSidebarCollapsed(collapsed: boolean): void {
+  if (collapsed) {
+    savedSidebarScroll = get('sidebarContent').scrollTop;
+  }
   root.classList.toggle('sidebar-collapsed', collapsed);
   get('sidebar').inert = collapsed;
   sidebarToggle.setAttribute('aria-expanded', String(!collapsed));
   sidebarToggle.textContent = collapsed ? 'Show sidebar' : 'Hide sidebar';
+  if (!collapsed) {
+    // Restore sidebar scroll after the layout has applied the new grid column.
+    requestAnimationFrame(() => { get('sidebarContent').scrollTop = savedSidebarScroll; });
+  }
+  closeMoreDrawer();
 }
 sidebarToggle.onclick = () => setSidebarCollapsed(!root.classList.contains('sidebar-collapsed'));
 // The stacked phone layout hides the toggle, so it cannot inherit an inert sidebar.
@@ -641,9 +710,13 @@ function checkpoint(key: string | null = null): void {
  */
 function syncExportButtons(): void {
   const stale = !generated;
-  const btn = get<HTMLButtonElement>('export3mf');
-  btn.disabled = stale;
-  btn.title = stale ? 'Generate bodies first' : '';
+  const exportBtn = get<HTMLButtonElement>('export3mf');
+  exportBtn.disabled = stale;
+  exportBtn.title = stale ? 'Generate bodies first' : '';
+  // State-driven accent: Generate is primary (lime) while stale/not generated;
+  // Export is primary once bodies are ready.
+  get<HTMLButtonElement>('generate').classList.toggle('action-primary', stale);
+  exportBtn.classList.toggle('action-primary', !stale);
 }
 
 /**
@@ -774,20 +847,32 @@ let projectName: string | null = null;
  * status line that named the file is overwritten by the next action.
  */
 function syncOpenState(): void {
+  // Model source: compact label shows just the filename; "None loaded" before a file.
   get('modelLoaded').textContent = source ? modelName : 'None loaded';
   const face = current();
-  // The picker is disabled until a face exists; say so beside it, not only in the
-  // faces list further up.
   const reason = !source ? 'Load a model first' : !face ? 'Click a flat face on the model first' : '';
-  const svg = get('svgLoaded');
+  // SVG source: compact header shows "Artwork on Face N · M SVGs + Add SVG" when a face
+  // exists; falls back to a reason message otherwise.
+  const svgSource = get('svgSource');
   const artCount = face?.artworks.length ?? 0;
-  svg.textContent = reason || (artCount === 0 ? 'None loaded' : artCount === 1 ? face!.artworks[0].name : `${artCount} artworks`);
-  svg.classList.toggle('reason', Boolean(reason));
-  get('svg').title = reason;
-  // The Text block's summary says what it adds to; it is collapsed by default
-  // (spec 0012): text is one artwork source among several, not a panel to walk past.
-  // B4: show 'onto ${face.label}' whenever a face exists and no prior reason blocks it,
-  // regardless of whether SVG text is loaded (pure nameplate flow must still show the face).
+  if (face && !reason) {
+    svgSource.hidden = false;
+    // Face number is 1-based for readability.
+    get('svgFaceCount').textContent = `Artwork on ${face.label}: ${artCount === 0 ? 'none' : `${artCount} SVG${artCount === 1 ? '' : 's'}`}`;
+    const addBtn = get<HTMLButtonElement>('addSvgBtn');
+    addBtn.disabled = false;
+    addBtn.title = '';
+    get<HTMLInputElement>('svg').disabled = false;
+  } else {
+    svgSource.hidden = true;
+    get<HTMLInputElement>('svg').disabled = true;
+  }
+  // Keep #svgLoaded text and #svg title for backward compatibility with tests.
+  const svgLoaded = get('svgLoaded');
+  svgLoaded.textContent = reason || (artCount === 0 ? 'None loaded' : artCount === 1 ? face!.artworks[0].name : `${artCount} artworks`);
+  svgLoaded.classList.toggle('reason', Boolean(reason));
+  get<HTMLInputElement>('svg').title = reason;
+  // The Text block's summary says what it adds to.
   get('textLoaded').textContent = reason ? '' : face ? `onto ${face.label}` : '';
   document.title = projectName ? `${projectName} — inlayr` : 'inlayr';
 }
@@ -795,6 +880,25 @@ function syncOpenState(): void {
 function warnBeforeLeaving(event: BeforeUnloadEvent): void {
   event.preventDefault();
   event.returnValue = 'Unsaved changes';
+}
+
+/** Whether autosave has been permanently disabled this session. */
+let autosaveIsOff = false;
+/** Whether a recovery draft is currently being offered (drawer open, not yet acted on). */
+let draftIsOffered = false;
+
+/**
+ * Updates the thin state line below the action row with brief project cues:
+ * Unsaved, Autosave off, Draft — or the neutral "Project ready" when all clear.
+ * Always called after any dirty/autosave/recovery state change.
+ */
+function syncStateLine(): void {
+  const parts: string[] = [];
+  const dirty = !savedState || hasUnsavedChanges(state, savedState);
+  if (dirty) parts.push('Unsaved');
+  if (autosaveIsOff) parts.push('Autosave off');
+  if (draftIsOffered) parts.push('Draft');
+  get('stateLine').textContent = parts.length ? parts.join(' · ') : 'Project ready';
 }
 
 /** Keep clean jobs eligible for browser back/forward caching. */
@@ -806,6 +910,7 @@ function syncDirtyState(): void {
   const name = projectName ? `Project: ${projectName}` : 'No project open';
   const text = dirty ? `Unsaved changes · ${name}` : name;
   if (label.textContent !== text) label.textContent = text;
+  syncStateLine();
   // Every transition this guard sees is also a transition worth a draft, or the
   // end of one: a face switch persists, and a clean job must leave nothing behind.
   autosave?.schedule(draftSource);
@@ -1855,7 +1960,9 @@ function cancelLoad(): void {
   status('Cancelled. Your current work is unchanged.', 'info');
 }
 
-for (const id of ['model', 'projectFile']) get(id).addEventListener('cancel', cancelLoad);
+get<HTMLInputElement>('model').addEventListener('cancel', () => { cancelLoad(); get<HTMLButtonElement>('replaceModelBtn').focus(); });
+get<HTMLInputElement>('projectFile').addEventListener('cancel', () => { cancelLoad(); get<HTMLButtonElement>('open').focus(); });
+get<HTMLInputElement>('svg').addEventListener('cancel', () => { get<HTMLButtonElement>('addSvgBtn').focus(); });
 
 /**
  * Only the latest replacement can commit. Finish parsing, restoring artwork and
@@ -2278,6 +2385,33 @@ function wireDialogOpener(buttonId: string, dialogId: string, before?: () => voi
 for (const [buttonId, dialogId] of dialogTriggers) {
   wireDialogOpener(buttonId, dialogId, dialogId === 'feedback' ? resetFeedbackForm : undefined);
 }
+
+// More drawer: open/close, Escape handling, and drawer-contained dialog triggers.
+get<HTMLButtonElement>('moreBtn').addEventListener('click', () => {
+  if (!get<HTMLElement>('moreDrawer').hidden) {
+    closeMoreDrawer();
+    get<HTMLButtonElement>('moreBtn').focus();
+  } else {
+    openMoreDrawer();
+  }
+});
+get<HTMLButtonElement>('moreClose').addEventListener('click', () => {
+  closeMoreDrawer();
+  get<HTMLButtonElement>('moreBtn').focus();
+});
+// More drawer Support section wires to the same dialogs as the footer triggers.
+wireDialogOpener('moreHelp', 'help', undefined);
+wireDialogOpener('moreFeedback', 'feedback', resetFeedbackForm);
+wireDialogOpener('morePrivacy', 'privacy', undefined);
+
+// Compact model source: Replace button triggers the hidden file input.
+get<HTMLButtonElement>('replaceModelBtn').addEventListener('click', () => {
+  get<HTMLInputElement>('model').click();
+});
+// Add SVG button triggers the hidden file input (only when a face exists).
+get<HTMLButtonElement>('addSvgBtn').addEventListener('click', () => {
+  if (!get<HTMLInputElement>('svg').disabled) get<HTMLInputElement>('svg').click();
+});
 
 // Cross-links: close the open dialog, then open the linked one.
 function closeThenOpen(sourceDialog: string, buttonId: string, targetDialog: string): void {
@@ -2902,6 +3036,14 @@ get('merge').onclick = () => {
 // The picker owns the keyboard only while it is open, so the global shortcuts
 // (0-9, arrows nudge, R) are untouched the rest of the time.
 window.addEventListener('keydown', (event) => {
+  // Escape closes the More drawer only when no modal dialog is open — a dialog
+  // captures Escape natively, so the drawer must not interfere.
+  if (event.key === 'Escape' && !get<HTMLElement>('moreDrawer').hidden && !document.querySelector('dialog[open]')) {
+    event.preventDefault();
+    closeMoreDrawer();
+    get<HTMLButtonElement>('moreBtn').focus();
+    return;
+  }
   if (event.key === 'Escape' && colors.cancel()) { event.preventDefault(); return; }
   if (picker.isOpen()) {
     if (event.key === 'Escape') { event.preventDefault(); picker.close(); viewport.setHoverOutline(null); return; }
@@ -3099,6 +3241,7 @@ get('viewResult').onclick = () => {
 
 get<HTMLInputElement>('rawExport').onchange = () => {
   exportMode = get<HTMLInputElement>('rawExport').checked ? 'raw' : 'pocketed';
+  get('uncutBadge').hidden = exportMode !== 'raw';
   status(exportMode === 'raw'
     ? 'Raw export: the model is left whole; a slicer that supports negative parts can cut the pockets.'
     : 'Pocketed export: each inward artwork body is cut out of the model.');
@@ -3214,8 +3357,10 @@ function draftParts(): { hash: Promise<string>; stem: string } | null {
 autosave = createAutosave({
   store: draftStore,
   onDisabled: (message) => {
+    autosaveIsOff = true;
     get('autosaveOff').textContent = message;
     get('autosaveOff').hidden = false;
+    syncStateLine();
     status(message, 'info');
   },
 });
@@ -3242,7 +3387,9 @@ let offeredDraft: Draft | null = null;
 
 function hideRecovery(): void {
   offeredDraft = null;
+  draftIsOffered = false;
   get('recovery').hidden = true;
+  syncStateLine();
 }
 
 /**
@@ -3250,12 +3397,12 @@ function hideRecovery(): void {
  * replaces the empty job, and a draft that cannot be opened is either deleted as
  * damaged or offered with the same refusal a file would get (spec 0003 AC3).
  *
- * It is announced through `#recoveryText`'s live region and takes focus, because
- * a draft is the one thing on this page that is about to disappear. That also
- * makes it reachable without dismissing anything first.
+ * The More drawer opens with the callout at the top and focus on Restore (or
+ * Discard for a newer draft). The state line shows "Draft" while the offer stands.
  */
 function offerDraft(draft: Draft, usable: boolean): void {
   offeredDraft = draft;
+  draftIsOffered = true;
   const when = new Date(draft.savedAt).toLocaleString();
   get<HTMLButtonElement>('recoveryRestore').hidden = !usable;
   // Unhide before writing the text, so the live region is on screen when it
@@ -3264,7 +3411,9 @@ function offerDraft(draft: Draft, usable: boolean): void {
   get('recoveryText').textContent = usable
     ? `Unsaved draft of ${draft.projectName ?? 'this job'} from ${when}.`
     : `A draft of ${draft.projectName ?? 'this job'} from ${when} was written by a newer inlayr and cannot be opened here.`;
-  (usable ? get('recoveryRestore') : get('recoveryDiscard')).focus();
+  // Open the More drawer so the callout is visible; focus on Restore (or Discard).
+  openMoreDrawer();
+  syncStateLine();
 }
 
 async function lookForDraft(): Promise<void> {
@@ -3416,6 +3565,10 @@ declare global {
       groupDepth(faceId: string, groupName: string): number | null;
       /** Physical placement dimensions and lock state for the size control (spec 0036). */
       placementSizeState(): { dimensions: { width: number; height: number }; locked: boolean };
+      /** Test hook: toggle raw/pocketed export without opening the More drawer. */
+      setRawExport(raw: boolean): void;
+      /** Test hook: trigger Save project without clicking the hidden drawer button. */
+      save(): void;
     };
   }
 }
@@ -3562,4 +3715,13 @@ window.inlayr = {
     const s = readSizeState();
     return { dimensions: s.dimensions, locked: s.locked };
   },
+  setRawExport: (raw: boolean) => {
+    exportMode = raw ? 'raw' : 'pocketed';
+    get<HTMLInputElement>('rawExport').checked = raw;
+    get('uncutBadge').hidden = !raw;
+    status(raw
+      ? 'Raw export: the model is left whole; a slicer that supports negative parts can cut the pockets.'
+      : 'Pocketed export: each inward artwork body is cut out of the model.');
+  },
+  save: () => { get<HTMLButtonElement>('save').click(); },
 };

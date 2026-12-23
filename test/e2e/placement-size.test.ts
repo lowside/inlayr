@@ -353,7 +353,7 @@ describe('save / reopen round-trip', () => {
 
     // Save
     const dl = harness.page.waitForEvent('download');
-    await harness.page.click('#save');
+    await harness.page.evaluate(() => window.inlayr.save());
     const saved = await dl;
     const savedPath = await saved.path();
     expect(savedPath).toBeTruthy();

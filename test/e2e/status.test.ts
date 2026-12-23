@@ -280,7 +280,7 @@ describe('C3: draft-preview suffix not on unrelated messages', () => {
     // The rawExport toggle calls status() without any queuePreview, so it cannot
     // schedule a future rAF that would re-stamp the attribute. This proves that
     // status() itself clears dataset.preview (C3).
-    await harness.page.click('#rawExport');
+    await harness.page.evaluate(() => window.inlayr.setRawExport(true));
     await harness.page.waitForTimeout(50);
     expect((await readStatus()).preview).toBeUndefined();
   }, 240_000);
