@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { startHarness, type Harness } from './harness';
+import { editNumber, startHarness, type Harness } from './harness';
 import { boxStl, twoGroupsSvg, oneGroupSvg } from './fixtures';
 
 let harness: Harness;
@@ -22,6 +22,10 @@ async function generate() {
   const { page } = harness;
   await page.click('#generate');
   await page.waitForSelector('#generate:enabled');
+
+async function fillDepth(value: string): Promise<void> {
+  await editNumber(harness.page.locator('#depth'), value);
+}
 
 async function showAll() {
   const toggle = harness.page.locator('#statusToggle[aria-expanded="false"]');
@@ -80,18 +84,23 @@ describe('feedback lifetimes', () => {
     const { page } = harness;
     const stale = page.locator('.sc-stale');
     await setUp();
-    await page.fill('#depth', '-1');
+    await fillDepth('-1');
     expect(await stale.count()).toBe(0);
     await generate();
     await page.keyboard.press('ArrowRight');
     expect(await stale.innerText()).toContain('regenerate to export');
-    await page.fill('#depth', '0');
+    await fillDepth('0');
     await page.click('#draft');
     await generate();
     expect(await harness.text('.sc-error')).toContain('Generated no bodies');
     expect(await page.locator('.sc-progress').count()).toBe(0);
     expect(await stale.isVisible()).toBe(true);
-    await page.fill('#depth', '-2');
+    // Re-activate all excluded groups via per-group row inputs (inc3: panel only targets exporting groups).
+    await page.locator('#groupsSection > summary').click();
+    for (const row of await page.locator('#groups fieldset.group').all()) {
+      await row.locator('.fold').click();
+      await editNumber(row.locator('.depthControl .depth'), '-2');
+    }
     await generate();
     expect(await page.locator('.sc-error,.sc-stale').count()).toBe(0);
     await page.keyboard.press('ArrowUp');
@@ -163,7 +172,7 @@ it('preserves concurrent notices, keyboard focus and hit targets across size and
     await page.getByRole('button', { name: 'View result' }).click();
   }
   await page.setViewportSize({ width: 600, height: 844 });
-  await page.fill('#depth', '-11');
+  await fillDepth('-11');
   await harness.upload('#svg', 'broken.svg', 'not SVG');
   await page.locator('.sc-error').waitFor();
   expect(await toggle.innerText()).toContain('4 notices: 1 error · 1 stale · 2 risks · 1 hidden — Show all');
@@ -219,14 +228,14 @@ describe('live wall risks', () => {
     const { page } = harness;
     await setUp(oneGroupSvg);
     await page.check('input[name=scope][value=group]');
-    await page.fill('#depth', '-11');
+    await fillDepth('-11');
     const wall = page.locator('.sc-wall');
     expect(await wall.innerText()).toMatch(/wolf.*mm of material/);
     await page.check('input[name=scope][value=all]');
     await harness.upload('#svg', 'new.svg', twoGroupsSvg);
     await page.locator('.sc-transient').filter({ hasText: '3 groups' }).waitFor();
     expect(await wall.innerText()).toContain('wolf');
-    await page.fill('#depth', '-1');
+    await fillDepth('-1');
     await wall.waitFor({ state: 'detached' });
     await page.click('#undo');
     expect(await wall.innerText()).toContain('wolf');
@@ -235,7 +244,7 @@ describe('live wall risks', () => {
   it('retains both walls and labels both old trims after a nudge; only the fixed risk goes away', async () => {
     const { page } = harness;
     await setUp();
-    await page.fill('#depth', '-11');
+    await fillDepth('-11');
     await generate();
     await page.keyboard.press('ArrowRight');
     await showAll();
@@ -248,7 +257,7 @@ describe('live wall risks', () => {
     const first = page.locator('#groups fieldset.group').first();
     expect(await first.locator('.fold').getAttribute('aria-expanded')).toBe('true');
     expect(await first.locator('.depth:focus').inputValue()).toBe('-11');
-    await first.locator('.depth').fill('-1');
+    await editNumber(first.locator('.depthControl .depth'), '-1');
     await expect.poll(() => walls.allInnerTexts()).toEqual([expect.stringContaining('green')]);
     expect(await trims.count()).toBe(2);
     await generate();
@@ -272,7 +281,7 @@ describe('live wall risks', () => {
     await setUp();
     const red = page.locator('#groups fieldset.group').first();
     await red.locator('.fold').click();
-    await red.locator('.depth').fill('-11');
+    await editNumber(red.locator('.depthControl .depth'), '-11');
     await red.locator('.depthControl .formLayers').click();
     await red.locator('.fold').click();
     const state = () => page.evaluate(() => ({

@@ -215,7 +215,7 @@ describe('result view (spec 0013)', () => {
         await page.mouse.move(at.x + 20, at.y + 10, { steps: 3 });
         await page.mouse.up();
       } else if (action.startsWith('Arrow')) await page.keyboard.press(action);
-      else if (action === 'depth' || action === 'scaleX') await page.fill(`#${action}`, action === 'depth' ? '-1' : '95');
+      else if (action === 'depth' || action === 'scaleX') await editNumber(page.locator(`#${action}`).first(), action === 'depth' ? '-1' : '95');
       else await page.click(`#${action}`);
       expect(await page.isDisabled('#export3mf'), action).toBe(true);
       expect(await page.isHidden('#viewResult'), action).toBe(true);
