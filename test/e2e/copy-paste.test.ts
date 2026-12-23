@@ -151,6 +151,7 @@ describe('apply artwork (0033)', () => {
     await page.waitForFunction(() => window.inlayr.previewBounds().some((mesh) => mesh.id === window.inlayr.activeGroupId()));
     expect(await page.evaluate(() => window.inlayr.previewBounds())).toHaveLength(2);
     expect(await harness.text('#svgLoaded')).toBe(sourceName);
+    expect(await page.isVisible('#faces .face.active:focus')).toBe(true);
     await page.keyboard.press('Control+Z');
     expect(await page.evaluate(() => window.inlayr.faces()[1].groups)).toEqual(['wolf']);
     expect(await page.evaluate(() => window.inlayr.layoutClipboard())).toEqual(clipboard);

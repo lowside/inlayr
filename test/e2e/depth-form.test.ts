@@ -71,17 +71,19 @@ describe('printer layer depth entry', () => {
       expect(await page.locator(`${card} .summaryText`).innerText()).toContain(`${mm.toFixed(1)} mm (${Number(value)} × 0.2)`);
       expect(await harness.text('#statusItems')).toContain(`${Number(value)} × 0.2 mm = ${mm.toFixed(2)} mm`);
     }
-    expect(await harness.text('#warnings')).toContain('11.0 mm deep (-55 × 0.2 mm)');
+    const wall = page.locator('.sc-wall');
+    expect(await wall.innerText()).toContain('11.0 mm deep (-55 × 0.2 mm)');
+    expect(await harness.text('.sc-transient')).not.toContain('mm deep');
     await page.click('#undo');
     expect(await depth()).toBe(1);
-    expect(await page.locator('#warnings').isVisible()).toBe(false);
+    await wall.waitFor({ state: 'detached' });
     await page.click('#redo');
     expect(await count.inputValue()).toBe('-55');
-    expect(await harness.text('#warnings')).toContain('-55 × 0.2 mm');
+    expect(await wall.innerText()).toContain('-55 × 0.2 mm');
     await page.locator(`${card} .visible`).uncheck();
-    expect(await page.locator('#warnings').isVisible()).toBe(false);
+    await wall.waitFor({ state: 'detached' });
     await page.locator(`${card} .visible`).check();
-    expect(await harness.text('#warnings')).toContain('-55 × 0.2 mm');
+    expect(await wall.innerText()).toContain('-55 × 0.2 mm');
   });
 
   it('uses the remembered default and refuses negative underprint counts without undo', async () => {

@@ -78,8 +78,6 @@ export interface GroupRowContext {
   /** Stores a stack as the device preset: one preferences write, no undo step. */
   saveUnderprintPreset: (layers: UnderLayer[]) => void;
   slots: () => FilamentSlot[];
-  /** Appends active wall-warning text to `message` for use in a status call. */
-  withWarnings: (message: string) => string;
 }
 
 /** Two stacks are the same preset when every layer's stored fields match. */
@@ -322,7 +320,7 @@ export function renderGroupRows(list: HTMLElement, context: GroupRowContext): vo
 }
 
 function buildRow(index: number, group: Group, context: GroupRowContext, expandedView: boolean): HTMLElement {
-  const { face, checkpoint, queuePreview, status, withWarnings } = context;
+  const { face, checkpoint, queuePreview, status } = context;
   const underprintPreset = context.underprintPreset();
   const row = document.createElement('fieldset');
   row.className = 'group';
@@ -555,7 +553,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     row.querySelector<HTMLElement>('.underprintLine')!.textContent = underprintLine(group);
     context.syncTransformInputs();
     context.refreshWallWarnings();
-    status(withWarnings(`${group.name}: ${value === 0 ? 'excluded from export' : depthStatus(group)}.`));
+    status(`${group.name}: ${value === 0 ? 'excluded from export' : depthStatus(group)}.`);
     queuePreview();
   };
 

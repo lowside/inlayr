@@ -97,21 +97,26 @@ section.export h2{font-size:.8rem;margin:0;text-transform:uppercase;letter-spaci
 #app.sidebar-collapsed #actionBar{position:fixed;bottom:0;left:0;z-index:3;background:var(--cube-right);border:1px solid var(--cube-top);border-radius:4px 4px 0 0;min-width:0}
 #actionRow{display:flex;align-items:center;gap:6px;padding:7px 10px;flex-wrap:nowrap}
 /* Generate and Export keep fixed positions; only their visual weight changes. */
-#generate,#export3mf{font-size:.82rem;padding:6px 11px;white-space:nowrap;flex-shrink:0}
+#generate,#export3mf{font-size:.82rem;padding:6px 8px;white-space:nowrap;flex-shrink:0}
 /* State-driven primary accent: lime background = the action to take now. */
 button.action-primary{background:var(--accent);color:#111215;border-color:var(--accent)}
 button.action-primary:hover{background:#d4ff33;border-color:#d4ff33}
 /* Uncut on badge: passive text, never a button. */
 .uncut-badge{font-size:.7rem;color:#ffd479;border:1px solid #7a6520;border-radius:3px;padding:1px 5px;white-space:nowrap;flex-shrink:0}
 /* More button: always at the right edge of the action row. */
-#moreBtn{font-size:.82rem;padding:6px 10px;flex-shrink:0;white-space:nowrap;margin-left:auto}
+#moreBtn{font-size:.82rem;padding:6px 8px;flex-shrink:0;white-space:nowrap;margin-left:auto}
+@media(max-width:359px){
+  #actionRow{padding-inline:4px;gap:3px}
+  #generate,#export3mf,#moreBtn{padding-inline:4px}
+}
 #moreBtn[aria-expanded=true]{border-color:var(--accent);color:var(--accent)}
 /* State line: single row of brief cues below the action row. */
 .state-line{font-size:.72rem;color:#8fa0b6;padding:2px 10px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* More drawer: slides up from the action bar; bounded height with internal scroll. */
 #moreDrawer{position:absolute;bottom:100%;left:0;right:0;background:var(--cube-right);border:1px solid var(--cube-top);border-radius:4px 4px 0 0;max-height:min(400px,calc(100vh - 100px));overflow-y:auto;z-index:4;display:flex;flex-direction:column}
 #moreDrawer[hidden]{display:none}
-#app.sidebar-collapsed #moreDrawer{right:auto;width:min(240px,calc(100vw - 20px))}
+#app.sidebar-collapsed #moreDrawer{right:auto;width:min(240px,calc(100vw - 20px));max-height:min(400px,calc(100vh - 100% - 48px))}
+body:has(#viewport-notice) #app.sidebar-collapsed #moreDrawer{max-height:min(400px,calc(100vh - 100% - 78px))}
 .drawer-header{display:flex;align-items:center;gap:6px;padding:8px 10px 4px;position:sticky;top:0;background:var(--cube-right);z-index:1;flex-shrink:0}
 .drawer-title{flex:1;font-size:.72rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:#9fb0c6;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #moreClose{all:unset;cursor:pointer;color:#9fb0c6;font-size:1rem;line-height:1;padding:3px 7px;border-radius:3px;border:1px solid var(--cube-top)}
@@ -143,8 +148,6 @@ button.action-primary:hover{background:#d4ff33;border-color:#d4ff33}
 .skip-link:focus{top:0}
 /* Autosave-off notice: overlay above the action bar without growing it. */
 #autosaveOff:not([hidden]){position:absolute;bottom:100%;left:0;right:0;margin:0;padding:4px 10px;font-size:.72rem;background:var(--cube-left);border-top:1px solid var(--cube-top);z-index:2}
-/* More drawer open: Generated result chip would visually collide with drawer header at tiny canvases. */
-body:has(#moreDrawer:not([hidden])) #resultMode{visibility:hidden}
 /* Folded card: the legend's summary (name, count, transform) stays; the form rows
    and the object list collapse. Scoping to the fieldset keeps the group picker's
    own .row rule from being caught by a bare .folded match. */

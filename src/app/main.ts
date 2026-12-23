@@ -531,7 +531,7 @@ root.innerHTML = `
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const sidebarToggle = get<HTMLButtonElement>('sidebarToggle');
 
-const sc = createStatusCentre(get('view'), goToGroup);
+const sc = createStatusCentre(get('view'), get('actionBar'), get('moreDrawer'), goToGroup);
 
 /** Opens the More slide-out drawer and focuses the appropriate control. */
 function openMoreDrawer(): void {
@@ -578,8 +578,7 @@ function goToGroup(groupId: string): void {
   setSidebarCollapsed(false);
   if (current() !== face) activateFace(face.id);
   get<HTMLDetailsElement>('groupsSection').open = true;
-  // Defer focus to after the rAF scroll-restoration in setSidebarCollapsed (spec 0041 C, AC11).
-  requestAnimationFrame(() => focusGroupDepth(get('groups'), groupId));
+  focusGroupDepth(get('groups'), groupId);
 }
 
 /** True while the hold hint is showing or was shown this browser session. */
@@ -820,12 +819,6 @@ function wallWarnings(): Map<string, string> {
   return warnings;
 }
 
-
-/** Status text for a finished action, with any wall warnings appended. */
-function withWarnings(message: string): string {
-  const warnings = wallWarnings();
-  return warnings.size ? `${message} ⚠ ${[...warnings.values()].join('; ')}` : message;
-}
 
 /** Closes a continuous edit, so the next one is a separate undo step. */
 function seal(): void {
@@ -1607,12 +1600,12 @@ function setPanelDepth(depth: number): void {
       || (target.depthForm === display.form && target.layerHeight === display.height)))) return;
     checkpoint();
     for (const target of targets) setGroupDepth(target, depth, byCount ? display : undefined);
-    status(withWarnings(`Depth ${layers}${formatField(depth, units)} ${unitSuffix(units)} for ${result}.`));
+    status(`Depth ${layers}${formatField(depth, units)} ${unitSuffix(units)} for ${result}.`);
   } else {
     if (group.depth === depth) return;
     checkpoint();
     setGroupDepth(group, depth);
-    status(withWarnings(`${group.name}: ${depth === 0 ? 'excluded from export' : depthStatus(group)}.`));
+    status(`${group.name}: ${depth === 0 ? 'excluded from export' : depthStatus(group)}.`);
   }
   refreshWallWarnings();
   syncTransformInputs();
@@ -2005,7 +1998,6 @@ function groupRowContext(): GroupRowContext {
     underprintPreset: () => getPreferences().underprintPreset,
     saveUnderprintPreset: (layers) => setPreference('underprintPreset', layers),
     slots: () => state.slots,
-    withWarnings,
   };
 }
 
