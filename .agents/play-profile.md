@@ -64,9 +64,9 @@ Deliberate behaviour. Out of scope for a play review.
 | text controls | `#textValue` `#textFont` `#textSize` `#textSpacing` `#textAlign` `#addText` | `grep -q 'id="addText"' src/app/main.ts` |
 | export | `#generate` `#export3mf` | `grep -q 'id="export3mf"' src/app/main.ts` |
 | project | `#save` `#open` | `grep -q 'id="save"' src/app/main.ts` |
-| status centre | `#statusCentre` | `grep -q 'id="statusCentre"' src/app/status-centre.ts` |
-| status centre toggle | `#statusToggle` | `grep -q 'id="statusToggle"' src/app/status-centre.ts` |
-| status legacy sync (tests only) | `#status` | `grep -q 'id="status"' src/app/main.ts` |
+| canvas feedback | `#statusCentre` | `grep -q "centre.id = 'statusCentre'" src/app/status-centre.ts` |
+| expand notices, Escape to collapse | `#statusToggle` | `grep -q 'id="statusToggle"' src/app/status-centre.ts` |
+| scroll notices including wall actions, stale and Latest export | `#statusList` | `grep -q 'id="statusList"' src/app/status-centre.ts` |
 | hold hint | `#holdHint` | `grep -q 'id="holdHint"' src/app/main.ts` |
 | load example button (Help) | `#helpExample` | `grep -q 'id="helpExample"' src/app/main.ts` |
 | load example button (Welcome) | `#welcomeExample` | `grep -q 'id="welcomeExample"' src/app/main.ts` |
@@ -80,6 +80,11 @@ Deliberate behaviour. Out of scope for a play review.
 | privacy dialog | `#privacy` | `grep -q 'id="privacy"' src/app/main.ts` |
 | feedback dialog | `#feedback` | `grep -q 'id="feedback"' src/app/main.ts` |
 | feedback open button | `#openFeedback` | `grep -q 'id="openFeedback"' src/app/main.ts` |
+
+Inspect **visible** feedback, expanding and scrolling as needed. Use Edit placement then
+View result before editing; Export should survive inspection, not a nudge. On a fresh
+session a short click on overlapping groups leaves the hint visible. Holding still
+for 350 ms opens the picker; a handle press or one group does not.
 
 A walker may also call `window.inlayr` in the page for coordinates and state:
 `faces()`, `activeFaceId()`, `handles()`, `pointOnFace`-style projections via

@@ -77,7 +77,6 @@ export function zoneDirection(faceIndex: number, x: number, y: number): CubeDire
 const sameDirection = (a: CubeDirection, b: CubeDirection) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 
 /** Inset size in CSS pixels, and its gap from the canvas's top-right corner. */
-const SIZE = 180;
 const MARGIN = 10;
 /** Half the inset's width in cube units: the cube spans −1…1, the ring and arrows sit outside it. */
 const HALF = 2.25;
@@ -96,6 +95,14 @@ const IDLE = new THREE.Color(0x8fa0b6);
 const HOVER = new THREE.Color(0xB8F200);
 
 export class ViewCube {
+  private size = 180;
+  private top = MARGIN;
+
+  /** Keep the same inset for drawing, projection and picking, even beside a narrow chip. */
+  resize(width: number, height: number, topInset: number): void {
+    this.top = MARGIN + topInset;
+    this.size = Math.max(88, Math.min(180, width - 136, Math.floor(height * 0.6) - this.top - 12));
+  }
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.OrthographicCamera(-HALF, HALF, HALF, -HALF, 0.1, 20);
   private readonly faces: THREE.Mesh[] = [];
@@ -161,7 +168,7 @@ export class ViewCube {
 
   /** The inset square in canvas CSS pixels. */
   rect(canvasWidth: number): { x: number; y: number; size: number } {
-    return { x: canvasWidth - SIZE - MARGIN, y: MARGIN, size: SIZE };
+    return { x: canvasWidth - this.size - MARGIN, y: this.top, size: this.size };
   }
 
   /** Turns the cube with the main camera: same orientation, so the same face faces the user. */
@@ -199,7 +206,7 @@ export class ViewCube {
   hit(x: number, y: number, canvasWidth: number): CubeHit | null {
     const point = this.local(x, y, canvasWidth);
     if (!point) return null;
-    const perPixel = (2 * HALF) / SIZE;
+    const perPixel = (2 * HALF) / this.size;
     const { at } = point;
     if (at.distanceTo(new THREE.Vector2(...HOME_AT)) <= HOME_HIT_PIXELS * perPixel) return { kind: 'home' };
     for (const [arrow, angle] of Object.entries(ARROW_ANGLES) as [CubeArrow, number][]) {
@@ -313,7 +320,7 @@ export class ViewCube {
 
   /** Ring radius in CSS pixels, for tests that drag it. */
   get ringPixels(): number {
-    return (RING_RADIUS / HALF) * (SIZE / 2);
+    return (RING_RADIUS / HALF) * (this.size / 2);
   }
 
   dispose(): void {

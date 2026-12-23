@@ -1,9 +1,3 @@
-/**
- * End-to-end: status tone, stale state feedback, persistent warnings, and the
- * Text block summary label. Covers B1, B2, B3, B4, R2, C3 from the 2026-12-13
- * review (item 2 of the implementation plan).
- */
-
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startHarness, type Harness } from './harness';
 import { boxStl, twoGroupsSvg, oneGroupSvg } from './fixtures';
@@ -12,278 +6,287 @@ let harness: Harness;
 beforeEach(async () => { harness = await startHarness(); }, 180_000);
 afterEach(async () => { await harness?.close(); }, 60_000);
 
-const waitStatus = (match: string | RegExp) =>
-  harness.page.waitForFunction(
-    (source) => typeof source === 'string'
-      ? document.getElementById('status')!.textContent!.includes(source)
-      : new RegExp(source).test(document.getElementById('status')!.textContent ?? ''),
-    typeof match === 'string' ? match : match.source,
-    { timeout: 60_000 },
-  );
-
-function put(selector: string, name: string, data: string | Uint8Array): Promise<void> {
-  return harness.page.setInputFiles(selector, { name, mimeType: 'application/octet-stream', buffer: Buffer.from(data) });
+async function setUp(svg = twoGroupsSvg) {
+  const { page } = harness;
+  await harness.upload('#model', 'box.stl', boxStl());
+  await page.locator('.sc-transient').filter({ hasText: 'Click a flat face' }).waitFor();
+  await page.mouse.click(900, 450);
+  await page.locator('.sc-transient').filter({ hasText: 'Added Face 1' }).waitFor();
+  expect(await harness.text('#textLoaded')).toBe('onto Face 1');
+  await harness.upload('#svg', 'blocks.svg', svg);
+  await page.locator('.sc-transient').filter({ hasText: 'onto Face 1' }).waitFor();
+  await page.waitForFunction(() => window.inlayr.handles() !== null);
 }
 
-async function type(selector: string, value: string): Promise<void> {
-  await harness.page.evaluate(async ([sel, next]) => {
-    const input = document.querySelector<HTMLInputElement>(sel)!;
-    input.focus();
-    input.value = next;
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-  }, [selector, value] as [string, string]);
+async function generate() {
+  const { page } = harness;
+  await page.click('#generate');
+  await page.waitForSelector('#generate:enabled');
 }
 
-async function generate(): Promise<void> {
-  await harness.page.click('#generate');
-  await harness.page.waitForFunction(
-    () => !(document.getElementById('generate') as HTMLButtonElement).disabled,
-    undefined, { timeout: 60_000 },
-  );
+async function showAll() {
+  const toggle = harness.page.locator('#statusToggle[aria-expanded="false"]');
+  if (await toggle.isVisible()) await toggle.click();
 }
 
-async function setUp(): Promise<void> {
-  await put('#model', 'box.stl', boxStl());
-  await waitStatus('Click a flat face to add it');
-  await harness.page.mouse.click(900, 450);
-  await waitStatus('Added Face 1');
-  await put('#svg', 'blocks.svg', twoGroupsSvg);
-  await waitStatus(/onto Face 1/);
-  await harness.page.waitForFunction(() => window.inlayr.handles() !== null, undefined, { timeout: 60_000 });
-}
+describe('feedback lifetimes', () => {
+  it('keeps loading until the request finishes, pauses success on hover and focus, then expires', async () => {
+    const { page } = harness;
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    await page.route('**/examples/slab.stl', async route => { await gate; await route.continue(); });
+    await page.clock.install();
+    await page.click('#openHelp');
+    await page.click('#helpExample');
+    await page.clock.fastForward(7000);
+    expect(await harness.text('.sc-progress')).toBe('Loading example…');
+    expect(await page.getAttribute('#helpExample', 'aria-busy')).toBe('true');
+    release();
+    const loaded = page.locator('.sc-transient').filter({ hasText: 'Example loaded' });
+    await loaded.waitFor();
+    expect(await page.locator('.sc-progress').count()).toBe(0);
+    await loaded.hover();
+    await page.clock.fastForward(7000);
+    expect(await loaded.isVisible()).toBe(true);
+    await page.locator('#statusList').focus();
+    await page.mouse.move(20, 20);
+    await page.clock.fastForward(7000);
+    expect(await loaded.isVisible()).toBe(true);
+    await page.locator('#generate').focus();
+    await page.clock.fastForward(6100);
+    expect(await loaded.isVisible()).toBe(false);
+  });
 
-/** Returns the current status element's text, tone, and preview attribute. */
-const readStatus = () => harness.page.evaluate(() => {
-  const el = document.getElementById('status')!;
-  return { text: el.textContent ?? '', tone: el.dataset.tone ?? '', preview: el.dataset.preview };
-});
-
-/** Returns the warnings list items' text, or [] when the list is hidden. */
-const readWarnings = () => harness.page.evaluate(() => {
-  const list = document.getElementById('warnings') as HTMLUListElement;
-  if (list.hidden) return [];
-  return [...list.querySelectorAll('li')].map((li) => li.textContent ?? '');
-});
-
-// ─── B1: stale state ─────────────────────────────────────────────────────────
-
-describe('B1: status after artwork edit when already generated', () => {
-  it('shows an info-tone stale message after a nudge following a generate', async () => {
+  it('renders actionable model and SVG failures; only the matching retry clears an error', async () => {
+    const { page } = harness;
+    await harness.upload('#model', 'invalid.stl', new Uint8Array(10));
+    const error = page.locator('.sc-error .sc-text');
+    await error.waitFor();
+    expect(await error.innerText()).toMatch(/STL/);
     await setUp();
-    await type('#depth', '-1');
-
+    expect(await error.count()).toBe(0);
+    await harness.upload('#svg', 'bad.svg', 'not SVG');
+    await error.waitFor();
+    const message = await error.innerText();
+    expect(message).toMatch(/svg|xml/i);
     await generate();
-    // After a successful generate the status says "Ready to export".
-    const afterGenerate = await readStatus();
-    expect(afterGenerate.text).toContain('Ready to export');
-    expect(afterGenerate.tone).toBe('ok');
-    expect((await harness.page.evaluate(() => (document.getElementById('export3mf') as HTMLButtonElement).disabled))).toBe(false);
+    expect(await page.isEnabled('#export3mf')).toBe(true);
+    expect(await error.innerText()).toBe(message);
+    await harness.upload('#svg', 'good.svg', oneGroupSvg);
+    await page.locator('.sc-transient').filter({ hasText: 'onto Face 1' }).waitFor();
+    expect(await error.count()).toBe(0);
+  });
 
-    // A nudge calls checkpoint → invalidate; the status must reflect the stale state.
-    await harness.page.keyboard.press('ArrowRight');
-    await harness.page.waitForTimeout(100);
-
-    const afterNudge = await readStatus();
-    expect(afterNudge.text).toContain('regenerate to export');
-    expect(afterNudge.tone).toBe('info');
-    // Export buttons must now be disabled.
-    expect(await harness.page.evaluate(() => (document.getElementById('export3mf') as HTMLButtonElement).disabled)).toBe(true);
-  }, 240_000);
-
-  it('does not stamp a stale message on the first invalidate before any generate', async () => {
+  it('survives subsequent edits, preview changes and a failed retry; success and replacement clear stale', async () => {
+    const { page } = harness;
+    const stale = page.locator('.sc-stale');
     await setUp();
-    // Editing depth before any generate should not show a stale notice.
-    await type('#depth', '-2');
-    const s = await readStatus();
-    expect(s.text).not.toContain('regenerate to export');
-  }, 240_000);
-});
+    await page.fill('#depth', '-1');
+    expect(await stale.count()).toBe(0);
+    await generate();
+    await page.keyboard.press('ArrowRight');
+    expect(await stale.innerText()).toContain('regenerate to export');
+    await page.fill('#depth', '0');
+    await page.click('#draft');
+    await generate();
+    expect(await harness.text('.sc-error')).toContain('Generated no bodies');
+    expect(await page.locator('.sc-progress').count()).toBe(0);
+    expect(await stale.isVisible()).toBe(true);
+    await page.fill('#depth', '-2');
+    await generate();
+    expect(await page.locator('.sc-error,.sc-stale').count()).toBe(0);
+    await page.keyboard.press('ArrowUp');
+    expect(await stale.isVisible()).toBe(true);
+    page.once('dialog', dialog => dialog.accept());
+    await harness.upload('#model', 'replacement.stl', boxStl());
+    await page.locator('.sc-transient').filter({ hasText: 'replacement.stl' }).waitFor();
+    expect(await stale.count()).toBe(0);
+  });
 
-// ─── B3: error tone ───────────────────────────────────────────────────────────
-
-describe('B3: error tone on catch-site errors', () => {
-  it('renders a failed model load with error tone', async () => {
-    // A file too short to be a valid STL (< 84 bytes).
-    await put('#model', 'bad.stl', new Uint8Array(10));
-    await harness.page.waitForFunction(
-      () => document.getElementById('status')!.dataset.tone === 'error',
-      undefined, { timeout: 60_000 },
-    );
-    const s = await readStatus();
-    expect(s.tone).toBe('error');
-    expect(s.text.length).toBeGreaterThan(0);
-  }, 60_000);
-
-  it('renders an SVG parse error with error tone', async () => {
-    await put('#model', 'box.stl', boxStl());
-    await waitStatus('Click a flat face to add it');
-    await harness.page.mouse.click(900, 450);
-    await waitStatus('Added Face 1');
-
-    // Load a file that is not valid SVG.
-    await put('#svg', 'bad.svg', new Uint8Array([0xff, 0xfe, 0x00]));
-    await harness.page.waitForFunction(
-      () => document.getElementById('status')!.dataset.tone === 'error',
-      undefined, { timeout: 60_000 },
-    );
-    const s = await readStatus();
-    expect(s.tone).toBe('error');
-  }, 60_000);
-});
-
-// ─── B4: Text block summary ───────────────────────────────────────────────────
-
-describe('B4: text block summary label', () => {
-  it('shows "onto Face 1" in the Text summary with model + face, no SVG loaded', async () => {
-    await put('#model', 'box.stl', boxStl());
-    await waitStatus('Click a flat face to add it');
-    await harness.page.mouse.click(900, 450);
-    await waitStatus('Added Face 1');
-
-    // No SVG loaded; the Text block should still say "onto Face 1".
-    const label = await harness.page.locator('#textLoaded').innerText();
-    expect(label).toBe('onto Face 1');
-  }, 120_000);
-
-  it('shows the face label after SVG is loaded', async () => {
+  it('shows the active face in Text and limits the draft suffix to preview updates', async () => {
+    const { page } = harness;
+    expect(await harness.text('#textLoaded')).toBe('');
     await setUp();
-    const label = await harness.page.locator('#textLoaded').innerText();
-    expect(label).toBe('onto Face 1');
-  }, 120_000);
-
-  it('shows nothing when no model is loaded', async () => {
-    const label = await harness.page.locator('#textLoaded').innerText();
-    expect(label).toBe('');
-  }, 60_000);
+    expect(await harness.text('#textLoaded')).toBe('onto Face 1');
+    const transient = page.locator('.sc-transient');
+    expect(await transient.getAttribute('data-preview')).toBeNull();
+    await page.click('#draft');
+    expect(await transient.getAttribute('data-preview')).toBe('exact');
+    await page.click('#draft');
+    expect(await transient.getAttribute('data-preview')).toBe('draft');
+    await page.click('#rawExport');
+    expect(await transient.getAttribute('data-preview')).toBeNull();
+  });
 });
 
-// ─── B2: wall warning from panel depth ───────────────────────────────────────
-
-describe('B2: single-group panel depth edit produces a wall warning', () => {
-  it('warns when the panel depth reaches through the material', async () => {
-    // Use a single-group SVG to exercise the single-target path.
-    await put('#model', 'box.stl', boxStl());
-    await waitStatus('Click a flat face to add it');
-    await harness.page.mouse.click(900, 450);
-    await waitStatus('Added Face 1');
-    await put('#svg', 'one.svg', oneGroupSvg);
-    await waitStatus(/onto Face 1/);
-    await harness.page.waitForFunction(() => window.inlayr.handles() !== null, undefined, { timeout: 60_000 });
-
-    // Switch to group scope so single target is used.
-    await harness.page.click('label:has(input[name=scope][value=group])');
-
-    // box is 10 mm tall; a depth of 11 mm punches through.
-    // Wall warnings are now keyed risk items in the status centre, not appended to
-    // the status text; they sync to #warnings for backward-compat (spec 0041 B, B2).
-    await type('#depth', '-11');
-    const warnings = await readWarnings();
-    expect(warnings.length).toBeGreaterThan(0);
-    expect(warnings[0]).toContain('mm of material');
-  }, 240_000);
+it('preserves concurrent notices, keyboard focus and hit targets across size and collapse transitions', async () => {
+  await setUp();
+  const { page } = harness;
+  await generate();
+  const toggle = page.locator('#statusToggle');
+  const settle = () => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
+  const geometry = () => page.evaluate(() => {
+    const canvas = document.querySelector('#view canvas')!;
+    const view = canvas.getBoundingClientRect();
+    const centre = document.getElementById('statusCentre')!.getBoundingClientRect();
+    const blocked: string[] = [];
+    for (const key of ['home', 'up', 'down', 'left', 'right'] as const) {
+      const at = window.inlayr.viewCubePoint(key)!;
+      if (document.elementFromPoint(at.x, at.y) !== canvas) blocked.push(key);
+    }
+    const handles = window.inlayr.handles();
+    if (handles) for (const p of [handles.center, ...handles.corners, ...handles.edges]) {
+      const at = window.inlayr.faceScreenPoint(null, ...p)!;
+      if (at.x < 0 || at.y < 0 || at.x >= view.width || at.y >= view.height) continue;
+      if (document.elementFromPoint(view.x + at.x, view.y + at.y) !== canvas) blocked.push(`handle ${p}`);
+    }
+    const button = document.getElementById('statusToggle')!;
+    return {
+      blocked, height: centre.height, cap: Math.min(192, view.height * .4), width: view.width,
+      fits: view.bottom <= innerHeight + 1 && centre.bottom <= view.bottom && centre.left >= view.left && centre.right <= view.right,
+      clipped: button.scrollWidth > button.clientWidth + 1,
+    };
+  });
+  const check = async () => {
+    await settle();
+    const g = await geometry();
+    expect(g.blocked).toEqual([]);
+    expect(g.fits).toBe(true);
+    expect(g.clipped).toBe(false);
+    expect(g.height).toBeGreaterThan(0);
+    expect(g.height).toBeLessThanOrEqual(g.cap + .5);
+    return g;
+  };
+  for (const width of [600, 601, 390, 599]) {
+    await page.setViewportSize({ width, height: 844 });
+    await check();
+    await page.getByRole('button', { name: 'Generated result · Edit placement' }).click();
+    await page.getByRole('button', { name: 'View result' }).click();
+  }
+  await page.setViewportSize({ width: 600, height: 844 });
+  await page.fill('#depth', '-11');
+  await harness.upload('#svg', 'broken.svg', 'not SVG');
+  await page.locator('.sc-error').waitFor();
+  expect(await toggle.innerText()).toContain('4 notices: 1 error · 1 stale · 2 risks · 1 hidden — Show all');
+  const visible = page.locator('.sc-item:visible');
+  const kinds = () => visible.evaluateAll(nodes => nodes.map(el => el.getAttribute('data-kind')));
+  expect(await kinds()).toEqual(['error', 'wall', 'stale']);
+  const error = await page.locator('.sc-error').elementHandle();
+  const initial = await visible.allInnerTexts();
+  for (const key of ['Enter', 'Space']) {
+    await toggle.press(key);
+    expect(await kinds()).toEqual(['error', 'wall', 'wall', 'stale']);
+    expect(await visible.allInnerTexts()).toEqual([initial[0], initial[1], expect.stringContaining('green'), initial[2]]);
+    expect(await page.evaluate(el => el!.isConnected, error)).toBe(true);
+    expect(await page.isVisible('#statusToggle:focus')).toBe(true);
+    await page.keyboard.press('Escape');
+    expect(await page.isVisible('#statusToggle:focus')).toBe(true);
+    expect(await kinds()).toEqual(['error', 'wall', 'stale']);
+  }
+  await toggle.click();
+  for (const [width, height] of [[600, 844], [601, 844], [768, 844], [640, 240], [390, 844], [599, 844], [1280, 720]]) {
+    await page.setViewportSize({ width, height });
+    const before = await check();
+    if (width >= 600) {
+      const scroll = () => page.locator('#sidebarContent').evaluate(el => el.scrollTop);
+      const start = await scroll();
+      await page.click('#sidebarToggle');
+      expect((await check()).width).toBe(width);
+      await page.click('#sidebarToggle');
+      expect((await check()).width).toBe(before.width);
+      expect(await scroll()).toBe(start);
+    }
+    expect(await toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(await kinds()).toEqual(['error', 'wall', 'wall', 'stale']);
+    if (height === 240) {
+      await toggle.hover();
+      await page.mouse.wheel(0, 1600);
+      await expect.poll(() => page.locator('.sc-stale').evaluate(el => {
+        const r = el.getBoundingClientRect(), list = document.querySelector('#statusList')!.getBoundingClientRect();
+        return r.top >= list.top - 1 && r.bottom <= list.bottom + 1;
+      })).toBe(true);
+    }
+  }
+  await page.fill('#x', '7.5');
+  await page.fill('#y', '-5');
+  await check();
+  await page.click('.sc-dismiss');
+  expect(await page.isVisible('#statusToggle:focus')).toBe(true);
+  await page.keyboard.press('Escape');
+  expect(await toggle.getAttribute('aria-expanded')).toBe('false');
 });
+describe('live wall risks', () => {
+  it('tracks a single panel target across scope, additive artwork, depth and undo', async () => {
+    const { page } = harness;
+    await setUp(oneGroupSvg);
+    await page.check('input[name=scope][value=group]');
+    await page.fill('#depth', '-11');
+    const wall = page.locator('.sc-wall');
+    expect(await wall.innerText()).toMatch(/wolf.*mm of material/);
+    await page.check('input[name=scope][value=all]');
+    await harness.upload('#svg', 'new.svg', twoGroupsSvg);
+    await page.locator('.sc-transient').filter({ hasText: '3 groups' }).waitFor();
+    expect(await wall.innerText()).toContain('wolf');
+    await page.fill('#depth', '-1');
+    await wall.waitFor({ state: 'detached' });
+    await page.click('#undo');
+    expect(await wall.innerText()).toContain('wolf');
+  });
 
-// ─── R2: persistent warning area ─────────────────────────────────────────────
-
-describe('R2: persistent warning area', () => {
-  it('a wall warning survives an intervening trivial status message', async () => {
-    // oneGroupSvg: single group for simpler wall math.
-    await put('#model', 'box.stl', boxStl());
-    await waitStatus('Click a flat face to add it');
-    await harness.page.mouse.click(900, 450);
-    await waitStatus('Added Face 1');
-    await put('#svg', 'one.svg', oneGroupSvg);
-    await waitStatus(/onto Face 1/);
-    await harness.page.waitForFunction(() => window.inlayr.handles() !== null, undefined, { timeout: 60_000 });
-
-    // Push depth through the material.
-    await harness.page.click('label:has(input[name=scope][value=group])');
-    await type('#depth', '-11');
-    const warnings1 = await readWarnings();
-    expect(warnings1.length).toBeGreaterThan(0);
-    expect(warnings1[0]).toMatch(/mm of material/);
-
-    // A trivial status message (scope toggle) must not clear the warning area.
-    await harness.page.click('label:has(input[name=scope][value=all])');
-    const warnings2 = await readWarnings();
-    expect(warnings2.length).toBeGreaterThan(0);
-    expect(warnings2[0]).toMatch(/mm of material/);
-  }, 240_000);
-
-  it('wall warning disappears when depth is reduced below the wall', async () => {
-    await put('#model', 'box.stl', boxStl());
-    await waitStatus('Click a flat face to add it');
-    await harness.page.mouse.click(900, 450);
-    await waitStatus('Added Face 1');
-    await put('#svg', 'one.svg', oneGroupSvg);
-    await waitStatus(/onto Face 1/);
-    await harness.page.waitForFunction(() => window.inlayr.handles() !== null, undefined, { timeout: 60_000 });
-
-    await harness.page.click('label:has(input[name=scope][value=group])');
-    await type('#depth', '-11');
-    expect(await readWarnings()).toHaveLength(1);
-
-    // Reduce depth; warning should clear.
-    await type('#depth', '-1');
-    expect(await readWarnings()).toHaveLength(0);
-  }, 240_000);
-
-  it('warnings cleared wholesale on invalidate', async () => {
-    await put('#model', 'box.stl', boxStl());
-    await waitStatus('Click a flat face to add it');
-    await harness.page.mouse.click(900, 450);
-    await waitStatus('Added Face 1');
-    await put('#svg', 'one.svg', oneGroupSvg);
-    await waitStatus(/onto Face 1/);
-    await harness.page.waitForFunction(() => window.inlayr.handles() !== null, undefined, { timeout: 60_000 });
-
-    await harness.page.click('label:has(input[name=scope][value=group])');
-    await type('#depth', '-11');
-    expect((await readWarnings()).length).toBeGreaterThan(0);
-
-    // Loading a new SVG calls loadArtwork → history.record → invalidate.
-    // The B4 / warning area: load a fresh SVG that overwrites the existing one.
-    await put('#svg', 'new.svg', twoGroupsSvg);
-    await waitStatus(/onto Face 1/);
-    expect(await readWarnings()).toHaveLength(0);
-  }, 240_000);
-});
-
-// ─── C3: draft-preview suffix ────────────────────────────────────────────────
-
-describe('C3: draft-preview suffix not on unrelated messages', () => {
-  it('face-pick and SVG-load messages carry no draft-preview suffix', async () => {
-    // Load model and pick a face: "Added Face 1" must not stamp data-preview.
-    await put('#model', 'box.stl', boxStl());
-    await waitStatus('Click a flat face to add it');
-    await harness.page.mouse.click(900, 450);
-    await waitStatus('Added Face 1');
-    expect((await readStatus()).preview).toBeUndefined();
-
-    // Load artwork: the "Loaded N objects..." message is not preview-related either.
-    await put('#svg', 'blocks.svg', twoGroupsSvg);
-    await waitStatus(/onto Face 1/);
-    expect((await readStatus()).preview).toBeUndefined();
-  }, 180_000);
-
-  it('draft toggle sets the suffix; a following non-preview message clears it', async () => {
+  it('retains both walls and labels both old trims after a nudge; only the fixed risk goes away', async () => {
+    const { page } = harness;
     await setUp();
-    // Toggle draft off: statusPreview stamps data-preview=exact.
-    await harness.page.click('#draft');
-    await harness.page.waitForTimeout(100);
-    expect((await readStatus()).preview).toBe('exact');
+    await page.fill('#depth', '-11');
+    await generate();
+    await page.keyboard.press('ArrowRight');
+    await showAll();
+    const walls = page.locator('.sc-wall:visible');
+    const trims = page.locator('.sc-other:visible');
+    expect(await walls.allInnerTexts()).toEqual([expect.stringContaining('red'), expect.stringContaining('green')]);
+    expect(await trims.allInnerTexts()).toEqual(['Previous generate: Trimmed to owning body: Face 1: red', 'Previous generate: Trimmed to owning body: Face 1: green']);
+    expect(await page.isVisible('.sc-stale')).toBe(true);
+    await walls.first().getByRole('button').click();
+    const first = page.locator('#groups fieldset.group').first();
+    expect(await first.locator('.fold').getAttribute('aria-expanded')).toBe('true');
+    expect(await first.locator('.depth:focus').inputValue()).toBe('-11');
+    await first.locator('.depth').fill('-1');
+    await expect.poll(() => walls.allInnerTexts()).toEqual([expect.stringContaining('green')]);
+    expect(await trims.count()).toBe(2);
+    await generate();
+    expect(await trims.allInnerTexts()).toEqual(['Trimmed to owning body: Face 1: green']);
+  });
 
-    // Toggle back on: statusPreview stamps data-preview=draft.
-    await harness.page.click('#draft');
-    await harness.page.waitForTimeout(100);
-    expect((await readStatus()).preview).toBe('draft');
-
-    // The rawExport toggle calls status() without any queuePreview, so it cannot
-    // schedule a future rAF that would re-stamp the attribute. This proves that
-    // status() itself clears dataset.preview (C3).
-    await harness.page.click('#rawExport');
-    await harness.page.waitForTimeout(50);
-    expect((await readStatus()).preview).toBeUndefined();
-  }, 240_000);
+  it('Go to group reveals sidebar and focuses folded depth without mutation, selection, scope or undo', async () => {
+    const { page } = harness;
+    await setUp();
+    const red = page.locator('#groups fieldset.group').first();
+    await red.locator('.fold').click();
+    await red.locator('.depth').fill('-11');
+    await red.locator('.depthControl .formLayers').click();
+    await red.locator('.fold').click();
+    const state = () => page.evaluate(() => ({
+      undo: window.inlayr.undoDepth(), face: window.inlayr.activeFaceId(), active: window.inlayr.activeGroupId(),
+      scope: document.querySelector<HTMLInputElement>('input[name=scope]:checked')!.value,
+      values: [...document.querySelectorAll<HTMLInputElement>('#groups .depthControl input,#groups .visible')].map(el => [el.value, el.checked]),
+    }));
+    await generate();
+    await page.keyboard.press('ArrowRight');
+    await page.locator('.sc-stale').waitFor();
+    const before = await state();
+    await page.locator('#groupsSection > summary').click();
+    await page.locator('#model').scrollIntoViewIfNeeded();
+    await page.click('#sidebarToggle');
+    await showAll();
+    const wallBtn = page.locator('.sc-wall').filter({ hasText: /red/ }).getByRole('button');
+    await wallBtn.click();
+    expect(await page.getAttribute('#sidebarToggle', 'aria-expanded')).toBe('true');
+    expect(await state()).toEqual(before);
+    expect(await red.locator('.fold').getAttribute('aria-expanded')).toBe('true');
+    expect(await page.isVisible('#groupsSection[open]')).toBe(true);
+    const focused = red.locator('.depthControl .layers:focus');
+    expect(await focused.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      return r.height > 0 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
+    })).toBe(true);
+  });
 });

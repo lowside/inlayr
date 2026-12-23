@@ -1,431 +1,309 @@
-/**
- * Five-state feedback for the bottom-right canvas corner (spec 0041 B–C, Increment 1).
- *
- * States and their lifetimes:
- *   progress   – set by setProgress(); cleared by clearProgress() on operation end.
- *   transient  – set by setTransient(); auto-dismissed after 6 s unless hovered/focused.
- *   error      – set by setError(); dismissed by user, successful retry, or clearError().
- *   stale      – toggled by setStale(true/false); persists through edits and failed generate.
- *   risk       – keyed Map; each key set/cleared independently by setRisk/clearRisk.
- *
- * Overflow (0041 B):
- *   Collapsed shows ≤ 2 highest-severity non-stale items plus stale (always sticky at end).
- *   Toggle appears when any item is hidden or the list is expanded.
- *   Expanded shows all items; same 40% height cap; internal scroll.
- *   Escape while expanded collapses and returns focus to the toggle.
- *   Height cap: min(192 px, 40% canvas height).
- *
- * Severity order (top to bottom inside the scroll list):
- *   error > wall-risk > other-risk > latest-export > progress/transient > stale (always last).
- *
- * Legacy sync: keeps hidden #status and #warnings elements updated so existing
- * e2e tests that read those elements continue to pass without modification.
- */
+/** Canvas feedback: an item's lifetime is independent of whether it fits in the list. */
+type Kind = 'error' | 'wall' | 'other' | 'export' | 'progress' | 'transient' | 'stale';
+const priority: Kind[] = ['error', 'wall', 'other', 'export', 'progress', 'transient', 'stale'];
+const staleText = 'Artwork changed since the last generate — regenerate to export.';
+const lifetime = 6000;
 
-export type RiskKind = 'wall' | 'other';
-
-export interface WallRiskOpts {
-  kind: 'wall';
-  groupId: string;
-  onGoToGroup: () => void;
-}
-
-export interface OtherRiskOpts {
-  kind?: 'other';
-}
-
-export type RiskOpts = WallRiskOpts | OtherRiskOpts;
-
-interface RiskEntry {
+interface Notice {
+  kind: Kind;
   text: string;
-  kind: RiskKind;
-  groupId?: string;
-  onGoToGroup?: () => void;
+  element: HTMLElement;
 }
 
-/** What the caller passes to createStatusCentre(). */
-export interface StatusCentreConfig {
-  /** The <main id="view"> element the centre is appended to. */
-  view: HTMLElement;
-  /** Called when Go to group is activated: reveals sidebar if collapsed. */
-  revealSidebar(): void;
-  /** Scrolls the group card and focuses its depth input. */
-  focusGroupDepth(groupId: string): void;
-  /** Hidden #status element kept in sync for legacy e2e tests. */
-  legacyStatus?: HTMLElement | null;
-  /** Hidden #warnings element kept in sync for legacy e2e tests. */
-  legacyWarnings?: HTMLUListElement | null;
+/** Canvas-local, in CSS pixels. Also used for any controls over the bottom edge. */
+export interface Obstacle { left: number; right: number; top: number; bottom: number }
+
+/** Find a clear bottom edge, preferring full-sized right, then left, then a shorter scroller. */
+function placement(width: number, height: number, w: number, h: number, obstacles: readonly Obstacle[]) {
+  const bottom = height - 8;
+  const right = width - 8;
+  let best = { right, bottom, width: 0, height: 0 };
+  function consider(x: number, y: number) {
+    const available = Math.min(w, x - 8);
+    if (available < Math.min(130, w) || y < height * 0.5) return;
+    let space = Math.min(h, y - 8);
+    for (const box of obstacles) {
+      if (box.left < x && box.right > x - available && box.top < y) space = Math.min(space, y - box.bottom);
+    }
+    if (space > 0 && available * space > best.width * best.height) best = { right: x, bottom: y, width: available, height: space };
+  }
+  consider(right, bottom);
+  const collision = best.height < h;
+  if (collision) {
+    consider(8 + w, bottom);
+    for (const box of obstacles) {
+      if (best.width === w && best.height === h) break;
+      if (box.left > 8 && box.left < right) consider(box.left, bottom);
+      if (box.right > 8 && box.right + w < right) consider(box.right + w, bottom);
+      if (box.top < bottom && box.top > bottom - h) {
+        consider(right, box.top);
+        consider(8 + w, box.top);
+      }
+    }
+  }
+  return { ...best, collision };
 }
 
-/** The five-state feedback controller for the status centre. */
-export interface StatusCentre {
-  // ── five state setters ──────────────────────────────────────────────────
-  setProgress(message: string): void;
-  clearProgress(): void;
-  /**
-   * Shows a transient success/info message; auto-dismissed after 6 s unless
-   * hovered or focused. `preview` mirrors the C3 data-preview attribute.
-   */
-  setTransient(message: string, options?: { preview?: 'draft' | 'exact' }): void;
-  setError(message: string): void;
-  clearError(): void;
-  /** Pass true to show/update the stale notice; false to clear it. */
-  setStale(show: boolean, message?: string): void;
-  setRisk(id: string, text: string, opts?: RiskOpts): void;
-  clearRisk(id: string): void;
-  clearAllRisks(): void;
-  setLatestExport(text: string): void;
-  clearLatestExport(): void;
-  /** Job change clears everything. */
-  clearAll(): void;
-}
-
-// Max non-stale items shown in collapsed view.
-const COLLAPSE_SHOW = 2;
-const TRANSIENT_MS  = 6000;
-
-export function createStatusCentre(cfg: StatusCentreConfig): StatusCentre {
-  // ── private state ────────────────────────────────────────────────────────
-  let _progress: string | null  = null;
-  let _transient: { message: string; preview?: 'draft' | 'exact' } | null = null;
-  let _transientTimer: number | undefined;
-  let _transientRemain = TRANSIENT_MS;
-  let _transientAt = 0;
-  let _transientPaused = false;
-  let _error: string | null = null;
-  let _staleMsg: string | null = null;
-  let _latestExport: string | null = null;
-  const _risks = new Map<string, RiskEntry>();
-  let _expanded = false;
-
-  // ── build DOM ────────────────────────────────────────────────────────────
-  const centre = document.createElement('div');
+export function createStatusCentre(view: HTMLElement, goToGroup: (id: string) => void) {
+  const centre = document.createElement('section');
   centre.id = 'statusCentre';
-  centre.className = 'status-centre';
   centre.setAttribute('aria-label', 'Feedback');
+  centre.hidden = true;
+  centre.innerHTML = `<div id="statusList" tabindex="0" aria-label="Notices">
+    <button id="statusToggle" type="button" aria-controls="statusItems" aria-expanded="false" hidden></button>
+    <div id="statusItems" role="list"></div>
+  </div>`;
+  const list = centre.querySelector<HTMLElement>('#statusList')!;
+  const toggle = centre.querySelector<HTMLButtonElement>('#statusToggle')!;
+  const items = centre.querySelector<HTMLElement>('#statusItems')!;
+  // Only deltas are live. Expanding, scrolling or moving an existing notice never speaks it again.
+  const polite = document.createElement('div');
+  const alert = document.createElement('div');
+  polite.className = alert.className = 'sc-announcement';
+  polite.setAttribute('role', 'status');
+  alert.setAttribute('role', 'alert');
+  view.append(centre, polite, alert);
+  const notices = new Map<string, Notice>();
+  let expanded = false;
+  let obstacles: readonly Obstacle[] = [];
+  let timer: number | undefined;
+  let remaining = lifetime;
+  let started = 0;
+  let announcements: string[] = [];
 
-  const toggle = document.createElement('button');
-  toggle.id = 'statusToggle';
-  toggle.className = 'status-toggle';
-  toggle.type = 'button';
-  toggle.setAttribute('aria-expanded', 'false');
-  toggle.setAttribute('aria-controls', 'statusList');
-  toggle.hidden = true;
-
-  const list = document.createElement('div');
-  list.id = 'statusList';
-  list.className = 'status-list';
-  list.setAttribute('role', 'list');
-
-  centre.append(toggle, list);
-  cfg.view.appendChild(centre);
-
-  // ── toggle keyboard / click ───────────────────────────────────────────────
-  toggle.addEventListener('click', () => {
-    _expanded = !_expanded;
-    render();
-    toggle.focus();
-  });
-
-  centre.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && _expanded) {
-      e.stopPropagation();
-      _expanded = false;
-      render();
-      toggle.focus();
-    }
-  });
-
-  // Pause auto-dismiss while the centre is hovered or contains focus.
-  centre.addEventListener('mouseenter', pauseTransient);
-  centre.addEventListener('focusin',    pauseTransient);
-  centre.addEventListener('mouseleave', resumeTransient);
-  centre.addEventListener('focusout',   resumeTransient);
-
-  // ── transient timer ──────────────────────────────────────────────────────
-  function startTransientTimer() {
-    clearTimeout(_transientTimer);
-    _transientAt = Date.now();
-    _transientTimer = window.setTimeout(() => {
-      _transientTimer = undefined;
-      _transient = null;
-      render();
-    }, _transientRemain);
+  function announce(text: string) {
+    if (!announcements.length) queueMicrotask(() => {
+      polite.textContent = announcements.join(' ');
+      announcements = [];
+    });
+    announcements.push(text);
   }
 
-  function pauseTransient() {
-    if (_transientTimer === undefined || _transientPaused) return;
-    _transientPaused = true;
-    _transientRemain = Math.max(0, _transientRemain - (Date.now() - _transientAt));
-    clearTimeout(_transientTimer);
-    _transientTimer = undefined;
+  function remove(key: string) {
+    const notice = notices.get(key);
+    if (!notice) return false;
+    notice.element.remove();
+    notices.delete(key);
+    return true;
   }
 
-  function resumeTransient() {
-    if (!_transientPaused || _transient === null) return;
-    _transientPaused = false;
-    if (_transientRemain > 0) startTransientTimer();
-  }
-
-  // ── render ───────────────────────────────────────────────────────────────
-  function render() {
-    // Build ordered item descriptors. Severity order:
-    //   error > wall-risk > other-risk > export > progress/transient > stale (last).
-    type Action = { label: string; onClick: () => void };
-    type ItemDesc = { kind: string; id?: string; text: string; action?: Action };
-
-    const items: ItemDesc[] = [];
-    if (_error !== null) items.push({ kind: 'error', text: _error });
-
-    for (const [id, r] of _risks) {
-      if (r.kind === 'wall') {
-        items.push({ kind: 'wall', id, text: r.text,
-          action: r.onGoToGroup ? { label: 'Go to group', onClick: r.onGoToGroup } : undefined });
-      }
-    }
-    for (const [id, r] of _risks) {
-      if (r.kind !== 'wall') items.push({ kind: r.kind, id, text: r.text });
-    }
-
-    if (_latestExport !== null) items.push({ kind: 'export', text: _latestExport });
-
-    if (_progress !== null) {
-      items.push({ kind: 'progress', text: _progress });
-    } else if (_transient !== null) {
-      items.push({ kind: 'transient', text: _transient.message, id: _transient.preview });
-    }
-
-    const staleDesc: ItemDesc | null = _staleMsg !== null ? { kind: 'stale', text: _staleMsg } : null;
-
-    // Determine overflow: how many non-stale items are hidden in collapsed mode.
-    const hidden = !_expanded && items.length > COLLAPSE_SHOW ? items.length - COLLAPSE_SHOW : 0;
-    const showToggle = hidden > 0 || _expanded;
-
-    if (showToggle) {
-      toggle.hidden = false;
-      const errCount  = _error !== null ? 1 : 0;
-      const riskCount = _risks.size;
-      const staleCount = _staleMsg !== null ? 1 : 0;
-      const totalNotices = items.length + staleCount;
-      const parts: string[] = [];
-      if (errCount)   parts.push(`${errCount} error`);
-      if (staleCount) parts.push(`${staleCount} stale`);
-      if (riskCount)  parts.push(`${riskCount} risk${riskCount > 1 ? 's' : ''}`);
-      const hiddenSuffix = hidden ? ` · ${hidden} hidden` : '';
-      const action = _expanded ? 'Show less' : 'Show all';
-      toggle.textContent = parts.length
-        ? `${totalNotices} notice${totalNotices > 1 ? 's' : ''}: ${parts.join(' · ')}${hiddenSuffix} — ${action}`
-        : action;
-      toggle.setAttribute('aria-expanded', String(_expanded));
-    } else {
-      toggle.hidden = true;
-      toggle.setAttribute('aria-expanded', 'false');
-    }
-
-    // Rebuild the item list DOM.
-    list.replaceChildren();
-    let shown = 0;
-    for (const desc of items) {
-      if (!_expanded && shown >= COLLAPSE_SHOW) break;
-      shown++;
-      list.appendChild(buildItem(desc));
-    }
-    if (staleDesc) list.appendChild(buildItem(staleDesc));
-
-    centre.hidden = items.length === 0 && staleDesc === null;
-    syncLegacy();
-  }
-
-  function buildItem(desc: { kind: string; id?: string; text: string; action?: { label: string; onClick: () => void } }): HTMLElement {
-    const el = document.createElement('div');
-    el.className = `sc-item sc-${desc.kind}`;
-    el.setAttribute('role', 'listitem');
-
-    // Latest export wraps in a <details> disclosure.
-    if (desc.kind === 'export') {
-      const details = document.createElement('details');
-      details.className = 'sc-export-details';
-      const summary = document.createElement('summary');
-      summary.textContent = 'Latest export';
-      const content = document.createElement('p');
-      content.className = 'sc-text';
-      content.textContent = desc.text;
-      details.append(summary, content);
-      el.appendChild(details);
-      return el;
-    }
-
-    const textEl = document.createElement('p');
-    textEl.className = 'sc-text';
-    textEl.textContent = desc.text;
-    el.appendChild(textEl);
-
-    if (desc.kind === 'error') {
-      el.setAttribute('role', 'alert');
-      const dismiss = document.createElement('button');
-      dismiss.type = 'button';
-      dismiss.className = 'sc-dismiss';
-      dismiss.setAttribute('aria-label', 'Dismiss error');
-      dismiss.textContent = '✕';
-      dismiss.addEventListener('click', () => { _error = null; render(); syncLegacy(); });
-      el.appendChild(dismiss);
-    }
-
-    if (desc.action) {
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'sc-action';
-      btn.textContent = desc.action.label;
-      btn.addEventListener('click', desc.action.onClick);
-      el.appendChild(btn);
-    }
-
-    if (desc.kind === 'transient' && desc.id) el.dataset.preview = desc.id;
-
-    return el;
-  }
-
-  // ── legacy sync for e2e backward-compat ──────────────────────────────────
-  function syncLegacy() {
-    const statusEl = cfg.legacyStatus;
-    if (statusEl) {
-      // Priority for the single legacy line: progress > error > transient > stale > empty.
-      // setStale(true) clears _transient so the stale message shows immediately after an
-      // artwork-invalidating edit; a subsequent setTransient (e.g. SVG-load completion)
-      // then wins again, as it did in the original single-line status approach.
-      if (_progress !== null) {
-        statusEl.textContent = _progress;
-        statusEl.dataset.tone = 'ok';
-        delete statusEl.dataset.preview;
-      } else if (_error !== null) {
-        statusEl.textContent = _error;
-        statusEl.dataset.tone = 'error';
-        delete statusEl.dataset.preview;
-      } else if (_transient !== null) {
-        statusEl.textContent = _transient.message;
-        statusEl.dataset.tone = 'ok';
-        if (_transient.preview) statusEl.dataset.preview = _transient.preview;
-        else delete statusEl.dataset.preview;
-      } else if (_staleMsg !== null) {
-        statusEl.textContent = _staleMsg;
-        statusEl.dataset.tone = 'info';
-        delete statusEl.dataset.preview;
+  function put(key: string, kind: Kind, text: string, action?: () => void) {
+    const existing = notices.get(key);
+    if (existing?.text === text) return existing.element;
+    const element = existing?.element ?? document.createElement('div');
+    if (!existing) {
+      element.className = `sc-item sc-${kind}`;
+      element.setAttribute('role', 'listitem');
+      const next = [...items.children].find(child => priority.indexOf((child as HTMLElement).dataset.kind as Kind) > priority.indexOf(kind));
+      element.dataset.kind = kind;
+      items.insertBefore(element, next ?? null);
+      if (kind === 'export') {
+        element.innerHTML = '<details class="sc-export-details"><summary>Latest export</summary><p class="sc-text"></p></details>';
       } else {
-        statusEl.textContent = '';
-        statusEl.dataset.tone = 'ok';
-        delete statusEl.dataset.preview;
+        element.innerHTML = '<p class="sc-text"></p>';
       }
-    }
-
-    const warningsEl = cfg.legacyWarnings;
-    if (warningsEl) {
-      if (_risks.size === 0) {
-        warningsEl.hidden = true;
-        warningsEl.replaceChildren();
-      } else {
-        warningsEl.hidden = false;
-        warningsEl.replaceChildren();
-        for (const r of _risks.values()) {
-          const li = document.createElement('li');
-          li.textContent = `⚠ ${r.text}`;
-          warningsEl.appendChild(li);
+      if (action) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        if (kind === 'error') {
+          button.className = 'sc-dismiss';
+          button.setAttribute('aria-label', 'Dismiss error');
+          button.textContent = '✕';
+        } else {
+          button.className = 'sc-action';
+          button.textContent = 'Go to group';
         }
+        button.onclick = action;
+        element.append(button);
       }
     }
+    notices.set(key, { kind, text, element });
+    element.querySelector('.sc-text')!.textContent = text;
+    if (kind === 'error') alert.replaceChildren(text);
+    else if (kind !== 'export') announce(text);
+    return element;
   }
 
-  // ── public API ────────────────────────────────────────────────────────────
+  // Measure the normal stack only when its contents change. Camera-only updates reuse it.
+  let naturalHeight = 0;
+  let summary = '';
+  function layout() {
+    if (centre.hidden) return;
+    const width = view.clientWidth, height = view.clientHeight;
+    const w = Math.min(320, width - 16);
+    const h = Math.min(192, height * 0.4, naturalHeight);
+    let area = placement(width, height, w, h, obstacles);
+    const compact = !expanded && area.collision;
+    if (compact) area = placement(width, height, w, 28, obstacles);
+    const label = compact ? `${notices.size} notice${notices.size === 1 ? '' : 's'} — Show all` : summary;
+    if (toggle.textContent !== label) toggle.textContent = label;
+    toggle.hidden = !compact && !summary;
+    items.hidden = compact;
+    centre.style.right = `${width - area.right}px`;
+    centre.style.bottom = `${height - area.bottom}px`;
+    centre.style.width = `${area.width}px`;
+    centre.style.maxHeight = `${area.height}px`;
+  }
+
+  function render() {
+    centre.hidden = !notices.size;
+    if (centre.hidden) { expanded = false; return; }
+    let count = 0;
+    for (const child of items.children) {
+      const item = child as HTMLElement;
+      item.hidden = item.dataset.kind !== 'stale' && ++count > 2 && !expanded;
+    }
+    const hidden = expanded ? 0 : Math.max(0, count - 2);
+    const parts: string[] = [];
+    let errors = 0, risks = 0;
+    for (const { kind } of notices.values()) {
+      if (kind === 'error') errors++;
+      if (kind === 'wall' || kind === 'other') risks++;
+    }
+    if (errors) parts.push(`${errors} error${errors === 1 ? '' : 's'}`);
+    if (notices.has('stale')) parts.push('1 stale');
+    if (risks) parts.push(`${risks} risk${risks === 1 ? '' : 's'}`);
+    for (const kind of ['export', 'progress', 'transient']) if (notices.has(kind)) parts.push(`1 ${kind === 'transient' ? 'update' : kind}`);
+    if (hidden) parts.push(`${hidden} hidden`);
+    summary = expanded || hidden ? `${notices.size} notice${notices.size === 1 ? '' : 's'}: ${parts.join(' · ')} — ${expanded ? 'Show less' : 'Show all'}` : '';
+    toggle.setAttribute('aria-expanded', String(expanded));
+    toggle.hidden = !summary;
+    toggle.textContent = summary;
+    items.hidden = false;
+    centre.style.width = centre.style.maxHeight = '';
+    naturalHeight = list.scrollHeight;
+    layout();
+  }
+
+  function expand(next: boolean) {
+    expanded = next;
+    render();
+    list.scrollTop = 0;
+    if (toggle.hidden) list.focus();
+    else toggle.focus();
+  }
+  toggle.onclick = () => expand(!expanded);
+  centre.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && expanded) {
+      event.stopPropagation();
+      expand(false);
+    }
+    if (event.key.startsWith('Arrow')) event.stopPropagation();
+  });
+  items.addEventListener('toggle', render, true);
+  new ResizeObserver(render).observe(view);
+
+  function stopTimer() {
+    clearTimeout(timer);
+    timer = undefined;
+  }
+  function updateTimer() {
+    if (!notices.has('transient')) return;
+    if (centre.matches(':hover, :focus-within')) {
+      if (timer !== undefined) remaining -= performance.now() - started;
+      stopTimer();
+    } else if (timer === undefined) {
+      started = performance.now();
+      timer = window.setTimeout(() => {
+        timer = undefined;
+        remove('transient');
+        render();
+      }, remaining);
+    }
+  }
+  for (const event of ['mouseenter', 'mouseleave', 'focusin', 'focusout']) centre.addEventListener(event, () => queueMicrotask(updateTimer));
+
+  // Completion of an older operation cannot remove another operation's progress.
+  const busy = new Map<HTMLElement, { message: string }>();
+  function progress(control: HTMLElement, message: string) {
+    const operation = { message };
+    busy.delete(control);
+    busy.set(control, operation);
+    control.setAttribute('aria-busy', 'true');
+    stopTimer();
+    remove('transient');
+    put('progress', 'progress', message);
+    render();
+    return () => {
+      if (busy.get(control) !== operation) return;
+      busy.delete(control);
+      control.removeAttribute('aria-busy');
+      const previous = [...busy.values()].at(-1);
+      if (previous) put('progress', 'progress', previous.message);
+      else remove('progress');
+      render();
+    };
+  }
+
+  function clearError(operation: string) {
+    if (remove(`error:${operation}`)) render();
+  }
+
   return {
-    setProgress(message) {
-      _progress = message;
-      _transient = null;
-      clearTimeout(_transientTimer);
-      _transientTimer = undefined;
+    progress, clearError,
+    setError(operation: string, message: string) {
+      put(`error:${operation}`, 'error', message, () => {
+        clearError(operation);
+        if (!centre.hidden) (toggle.hidden ? list : toggle).focus();
+        else view.querySelector<HTMLElement>('canvas')?.focus();
+      });
+      list.scrollTop = 0;
       render();
     },
-
-    clearProgress() {
-      _progress = null;
+    setTransient(message: string, preview?: 'draft' | 'exact') {
+      if (busy.size) return;
+      stopTimer();
+      const el = put('transient', 'transient', message);
+      if (preview) el.dataset.preview = preview;
+      else delete el.dataset.preview;
+      remaining = lifetime;
       render();
+      updateTimer();
     },
-
-    setTransient(message, options) {
-      clearTimeout(_transientTimer);
-      _transientTimer = undefined;
-      _transient = { message, preview: options?.preview };
-      _transientRemain = TRANSIENT_MS;
-      _transientPaused = false;
-      render();
-      startTransientTimer();
-    },
-
-    setError(message) {
-      _error = message;
-      render();
-    },
-
-    clearError() {
-      _error = null;
-      render();
-    },
-
-    setStale(show, message) {
-      _staleMsg = show ? (message ?? 'Artwork changed since the last generate — regenerate to export.') : null;
-      if (show) {
-        // Clear any previous success transient so the next setTransient call (from
-        // the artwork-load path) wins in the legacy sync element.
-        clearTimeout(_transientTimer);
-        _transientTimer = undefined;
-        _transient = null;
+    setStale() {
+      stopTimer();
+      remove('transient');
+      put('stale', 'stale', staleText);
+      for (const [key, notice] of notices) {
+        if (notice.kind === 'other') put(key, 'other', `Previous generate: ${notice.text}`);
       }
       render();
     },
-
-    setRisk(id, text, opts) {
-      const kind: RiskKind = opts && 'kind' in opts && opts.kind === 'wall' ? 'wall' : 'other';
-      const entry: RiskEntry = { text, kind };
-      if (kind === 'wall' && opts && 'groupId' in opts) {
-        const wallOpts = opts as WallRiskOpts;
-        entry.groupId = wallOpts.groupId;
-        entry.onGoToGroup = () => {
-          cfg.revealSidebar();
-          cfg.focusGroupDepth(wallOpts.groupId);
-        };
+    setGenerated(risks: Map<string, string>) {
+      remove('stale');
+      for (const [key, notice] of notices) if (notice.kind === 'other' && !risks.has(key)) remove(key);
+      for (const [key, text] of risks) put(key, 'other', text);
+      render();
+    },
+    setWalls(warnings: Map<string, string>) {
+      let changed = false;
+      for (const [key, notice] of notices) {
+        if (notice.kind === 'wall' && !warnings.has(key.slice(5))) changed = remove(key);
       }
-      _risks.set(id, entry);
+      for (const [id, text] of warnings) {
+        const key = `wall:${id}`;
+        if (notices.get(key)?.text === text) continue;
+        put(key, 'wall', text, () => goToGroup(id));
+        changed = true;
+      }
+      if (changed) render();
+    },
+    setLatestExport(text: string) {
+      put('export', 'export', text);
       render();
     },
-
-    clearRisk(id) {
-      _risks.delete(id);
-      render();
+    setObstacles(next: readonly Obstacle[]) {
+      obstacles = next;
+      layout();
     },
-
-    clearAllRisks() {
-      _risks.clear();
-      render();
-    },
-
-    setLatestExport(text) {
-      _latestExport = text;
-      render();
-    },
-
-    clearLatestExport() {
-      _latestExport = null;
-      render();
-    },
-
     clearAll() {
-      _progress = null;
-      _transient = null;
-      clearTimeout(_transientTimer);
-      _transientTimer = undefined;
-      _error = null;
-      _staleMsg = null;
-      _latestExport = null;
-      _risks.clear();
-      _expanded = false;
+      stopTimer();
+      for (const control of busy.keys()) control.removeAttribute('aria-busy');
+      busy.clear();
+      notices.clear();
+      announcements = [];
+      polite.textContent = alert.textContent = '';
+      items.replaceChildren();
       render();
     },
   };

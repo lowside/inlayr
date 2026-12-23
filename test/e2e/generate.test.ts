@@ -24,14 +24,14 @@ beforeEach(async () => { harness = await startHarness(); }, 180_000);
 afterEach(async () => { await harness?.close(); }, 60_000);
 
 const waitStatus = (match: RegExp) =>
-  harness.page.waitForFunction((source) => new RegExp(source).test(document.getElementById('status')!.textContent ?? ''), match.source, { timeout: 60_000 });
+  harness.page.locator('.sc-transient').filter({ hasText: match }).waitFor();
 
 /** Reads the workflow state the specs assert on, in one round trip. */
 const view = () => harness.page.evaluate(() => {
-  const status = document.getElementById('status')!;
+  const status = document.getElementById('statusItems')!;
   return {
-    status: status.textContent ?? '',
-    tone: status.dataset.tone,
+    status: status.innerText,
+    error: !!status.querySelector('.sc-error:not([hidden])'),
     panelDepth: document.querySelector<HTMLInputElement>('#depth')!.value,
     rowDepths: [...document.querySelectorAll<HTMLInputElement>('#groups fieldset .depth')].map((input) => input.value),
     excluded: [...document.querySelectorAll('#groups fieldset')].map((row) => row.classList.contains('excluded')),
@@ -98,7 +98,7 @@ describe('the depth field', () => {
     await type('#depth', '-1.5');
     await blur('#depth');
     const negative = await view();
-    expect(negative.tone).not.toBe('error');
+    expect(negative.error).toBe(false);
     expect(negative.panelDepth).toBe('-1.50');
     expect(negative.rowDepths).toEqual(['-1.5', '-1.5']);
     expect(negative.excluded).toEqual([false, false]);
@@ -122,7 +122,7 @@ describe('the depth field', () => {
     await type('#groups fieldset .depth', '-3');
     await blur('#groups fieldset .depth');
     const negative = await view();
-    expect(negative.tone).not.toBe('error');
+    expect(negative.error).toBe(false);
     expect(negative.rowDepths).toEqual(['-3', '-0.5']);
     expect(negative.panelDepth).toBe('-3.00');
 
@@ -132,6 +132,50 @@ describe('the depth field', () => {
 });
 
 describe('result view (spec 0013)', () => {
+  it('round-trips with mouse, Enter and Space and exports the same saved result from placement', async () => {
+    await setUp();
+    const { page } = harness;
+    await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+    await generate();
+    const chip = page.locator('#viewResult');
+    const undo = await page.evaluate(() => window.inlayr.undoDepth());
+    for (const key of ['click', 'Enter', 'Space']) {
+      for (const mode of ['placement', 'result']) {
+        if (key === 'click') await chip.click();
+        else await chip.press(key);
+        expect(await page.evaluate(() => window.inlayr.viewMode())).toBe(mode);
+        expect(await chip.innerText()).toContain(mode === 'placement' ? 'View result' : 'Edit placement');
+        expect(await page.isEnabled('#export3mf')).toBe(true);
+        expect(await harness.text('#projectLoaded')).not.toContain('Unsaved');
+        expect(await page.evaluate(() => window.inlayr.undoDepth())).toBe(undo);
+      }
+    }
+    await chip.click();
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click('#export3mf')]);
+    expect(download.suggestedFilename()).toBe('box-pocketed.3mf');
+  });
+
+  it('invalidates a result from fresh placement after drag, nudge, depth, scale, undo and redo', async () => {
+    await setUp();
+    const { page } = harness;
+    for (const action of ['drag', 'ArrowRight', 'ArrowUp', 'depth', 'scaleX', 'undo', 'redo']) {
+      await generate();
+      await page.click('#viewResult');
+      await page.waitForFunction(() => window.inlayr.handles() !== null);
+      if (action === 'drag') {
+        const at = await harness.pointOnFace(...await page.evaluate(() => window.inlayr.handles()!.center));
+        await page.mouse.move(at.x, at.y);
+        await page.mouse.down();
+        await page.mouse.move(at.x + 20, at.y + 10, { steps: 3 });
+        await page.mouse.up();
+      } else if (action.startsWith('Arrow')) await page.keyboard.press(action);
+      else if (action === 'depth' || action === 'scaleX') await page.fill(`#${action}`, action === 'depth' ? '-1' : '95');
+      else await page.click(`#${action}`);
+      expect(await page.isDisabled('#export3mf'), action).toBe(true);
+      expect(await page.isHidden('#viewResult'), action).toBe(true);
+      expect(await page.isVisible('.sc-stale'), action).toBe(true);
+    }
+  });
   it('switches to result mode after a successful generate and shows the bodies', async () => {
     await setUp();
     expect(await harness.page.evaluate(() => window.inlayr.viewMode())).toBe('placement');
@@ -224,12 +268,12 @@ describe('the Generate button', () => {
     // Sample once per frame for exactly as long as the button is disabled, inside
     // the page: the window is the run itself, not a guessed duration.
     const observed = await harness.page.evaluate(async () => {
-      const node = document.getElementById('status')!;
+      const node = document.getElementById('statusItems')!;
       const button = document.getElementById('generate') as HTMLButtonElement;
       const painted: string[] = [];
       const disabled: boolean[] = [];
       const sample = () => {
-        painted.push(node.textContent ?? '');
+        painted.push(node.innerText);
         disabled.push(button.disabled);
       };
       // Two clicks: the handler must ignore the second while it is running.
@@ -243,7 +287,7 @@ describe('the Generate button', () => {
       return {
         sawProgress: painted.some((line) => line.includes('Generating bodies')),
         disabledWhileRunning: disabled.some(Boolean),
-        final: node.textContent ?? '',
+        final: node.innerText,
       };
     });
     expect(observed.sawProgress).toBe(true);
@@ -260,7 +304,8 @@ describe('the Generate button', () => {
     await generate();
     const empty = await view();
     expect(empty.status).toContain('Generated no bodies');
-    expect(empty.tone).toBe('error');
+    expect(empty.error).toBe(true);
+    expect(await harness.page.locator('.sc-progress').count()).toBe(0);
     expect(empty.exportDisabled).toBe(true);
 
     // A real generate enables both, and the file holds one body per group.
@@ -292,7 +337,7 @@ describe('the Generate button', () => {
     await type('#groups fieldset .clearance', '-40');
     await generate();
     const failed = await view();
-    expect(failed.tone).toBe('error');
+    expect(failed.error).toBe(true);
     expect(failed.status).toContain('degenerate');
     expect(failed.exportDisabled).toBe(true);
     expect(failed.generateDisabled).toBe(false);

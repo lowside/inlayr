@@ -16,7 +16,9 @@ interface ColorContext {
   refresh(): void;
   showPlacement(): void;
   pointAt(x: number, y: number): { u: number; v: number } | null;
-  status(message: string, tone?: 'info' | 'ok' | 'error'): void;
+  status(message: string): void;
+  statusError(operation: string, message: string): void;
+  clearError(operation: string): void;
 }
 
 /** Keep the native swatch mounted throughout a drag; discrete picks have no drag key. */
@@ -114,7 +116,8 @@ export function createColorControls(toolbar: HTMLElement, view: HTMLElement, con
     if (!face) return;
     let colors: Palette;
     try { colors = paletteOf(workspace, workspace.slots[workspace.sourceSlot - 1].color); }
-    catch (error) { context.status(`Palette: ${String(error)}`, 'error'); return; }
+    catch (error) { context.statusError('palette', `Palette: ${String(error)}`); return; }
+    context.clearError('palette');
     opener = button;
     button.setAttribute('aria-expanded', 'true');
     palette.innerHTML = `<div class="usedColors">In use</div><div class="unusedColors">Artwork</div>
@@ -180,9 +183,10 @@ export function createColorControls(toolbar: HTMLElement, view: HTMLElement, con
       screen.onclick = async () => {
         try {
           const sample = await new EyeDropper().open();
+          context.clearError('screen');
           if (opener === button && screen.isConnected) pick(sample.sRGBHex);
         } catch (error) {
-          if (!(error instanceof DOMException && error.name === 'AbortError')) context.status(`Screen picker: ${String(error)}`, 'error');
+          if (!(error instanceof DOMException && error.name === 'AbortError')) context.statusError('screen', `Screen picker: ${String(error)}`);
         }
       };
       palette.append(screen);
@@ -209,7 +213,7 @@ export function createColorControls(toolbar: HTMLElement, view: HTMLElement, con
     if (changed) context.refresh();
     const messages = applied.length ? [`Applied to ${names(applied)}.`] : [];
     for (const group of skipped) messages.push(`${group.name} has no ${colorTargets[kind].toLowerCase()}.`);
-    context.status([...messages, ...colorWarnings(new Set(applied), clusters)].join(' '), skipped.length ? 'info' : 'ok');
+    context.status([...messages, ...colorWarnings(new Set(applied), clusters)].join(' '));
   };
   return { ...controls, cancel };
 }

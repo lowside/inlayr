@@ -33,15 +33,10 @@ export interface ExportState {
 
 export interface ExportContext {
   state: () => ExportState;
-  status: (message: string) => void;
-  /** Called for errors; defaults to status when omitted. */
-  statusError?: (message: string) => void;
-  /**
-   * Called after a successful export with the slot legend and summary text, so
-   * the caller can persist them in the status centre's Latest export disclosure
-   * (spec 0041 B, AC7).
-   */
-  onExportComplete?: (summaryWithLegend: string) => void;
+  begin(): () => void;
+  nextPaint(): Promise<void>;
+  onError(message: string): void;
+  onExportComplete(summaryWithLegend: string): void;
 }
 
 export function download(data: Uint8Array, name: string, type: string): void {
@@ -120,13 +115,17 @@ function overlapNotice(artwork: ExportBody[]): string {
 
 /** Wires the 3MF export button. */
 export function wireExportButtons(threeMf: HTMLElement, ctx: ExportContext): void {
-  const { state, status } = ctx;
-  const err_status = ctx.statusError ?? status;
+  const { state } = ctx;
   threeMf.onclick = async () => {
+    if (threeMf.hasAttribute('aria-busy')) return;
+    const inputs = state();
+    const finish = ctx.begin();
     try {
-      status('Building the 3MF…');
-      const inputs = state();
+      await ctx.nextPaint();
+      if (state().source !== inputs.source) return;
+      if (state().result !== inputs.result) throw new Error('The artwork changed. Generate bodies again.');
       const { bodies, name, summary } = await output(inputs);
+      if (state().source !== inputs.source) return;
       if (!state().generated || state().result !== inputs.result) throw new Error('The artwork changed. Generate bodies again.');
       const { bytes, legend, warnings } = writeFilament3mf(bodies, inputs.slots);
       download(bytes, name, 'model/3mf');
@@ -134,10 +133,12 @@ export function wireExportButtons(threeMf: HTMLElement, ctx: ExportContext): voi
       const artwork = inputs.result!.bodies;
       const same = artwork.filter((body) => colorsNear(body.color, inputs.slots[inputs.sourceSlot - 1].color));
       if (same.length) warnings.push(`The model and ${same.map((body) => body.name).join(', ')} share colour or a close match, so a slicer may put them on one filament.`);
-      const exportMessage = `Exported ${name}: ${summary}${overlapNotice(artwork)} ${legend} ${warnings.join(' ')} Open it in your slicer.`;
-      status(exportMessage);
-      // Persist the legend in the status centre's Latest export disclosure (spec 0041 B, AC7).
-      ctx.onExportComplete?.(`${name}: ${summary}${overlapNotice(artwork)} ${legend} ${warnings.join(' ')}`);
-    } catch (err) { err_status(String(err)); }
+      finish();
+      ctx.onExportComplete(`${name}: ${summary}${overlapNotice(artwork)} ${legend} ${warnings.join(' ')}`.trimEnd());
+    } catch (err) {
+      if (state().source === inputs.source) ctx.onError(String(err));
+    } finally {
+      finish();
+    }
   };
 }

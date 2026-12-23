@@ -39,7 +39,7 @@ import type { MeshData } from '../core/mesh';
 import type { Manifold as Solid, Vec2 } from 'manifold-3d';
 import * as THREE from 'three';
 import { Viewport } from './viewport';
-import { depthStatus, renderGroupRows, transformSummary, wallWarning } from './group-rows';
+import { depthStatus, focusGroupDepth, renderGroupRows, transformSummary, wallWarning } from './group-rows';
 import type { GroupRowContext } from './group-rows';
 import { download, wireExportButtons } from './export';
 import { hasUnsavedChanges } from './dirty-state';
@@ -57,7 +57,6 @@ import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
 import { colorsNear } from '../core/color';
 import type { TransformHandles } from './viewport';
 import { createStatusCentre } from './status-centre';
-import type { StatusCentre } from './status-centre';
 import './style.css';
 
 /**
@@ -144,8 +143,6 @@ root.innerHTML = `
 <aside id="sidebar">
   <div id="sidebarContent">
     <h1 class="app-logo" aria-label="inlayr">${lockupRaw}</h1>
-    <p id="status" class="sc-legacy" role="status" aria-hidden="true">Load an STL or 3MF to start.</p>
-    <ul id="warnings" class="sc-legacy" role="list" aria-label="Warnings" aria-hidden="true" hidden></ul>
     <label>Model <span class="picker"><input id="model" type="file" accept=".stl,.3mf"><span class="loaded" id="modelLoaded"></span></span></label>
     <details id="howToUse">
       <summary>How to use</summary>
@@ -380,7 +377,10 @@ root.innerHTML = `
       </table>
       <p class="hint">Shortcuts are ignored while you are typing in a field, except Save (⌘/Ctrl+S) and Open (⌘/Ctrl+O). Text fields keep their own undo and redo.</p>
       <h3>Feedback</h3>
-      <p>Progress, warnings and stale-output notices appear in the <strong>bottom-right corner of the 3D view</strong>. Wall-depth warnings include a <strong>Go to group</strong> link that scrolls to and focuses that group's depth field. After exporting, expand <strong>Latest export</strong> to see the slot legend and any overlap notes. When artwork overlaps and you are on a touch screen, pressing and holding for 350 ms lets you pick which group to move.</p>
+      <p>Use <strong>Edit placement</strong> and <strong>View result</strong> on the canvas to inspect a generated job without losing Export. Editing artwork or switching faces makes it stale. Generate again to export.</p>
+      <p>Look at the bottom of the 3D view for progress, errors and warnings. Choose <strong>Show all</strong> and scroll for more. Errors stay until dismissed or successfully retried. <strong>Go to group</strong> opens the right face and focuses its depth or layer count. Wall warnings follow edits; <strong>Previous generate</strong> refers to the old result.</p>
+      <p>Open <strong>Latest export</strong> for pocket splits, overlaps, body names and filament colours. Check assignments in your slicer, especially similar colours.</p>
+      <p>Press and hold overlapping artwork to choose a group. The first press shows a hint. Escape dismisses the hint or picker. Enter or Space activates the result and feedback buttons.</p>
     </section>
     <section class="dialog-footer-links">
       <button type="button" id="helpToFeedback">Send feedback</button>
@@ -481,22 +481,11 @@ root.innerHTML = `
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const sidebarToggle = get<HTMLButtonElement>('sidebarToggle');
 
-/** Five-state feedback controller (assigned immediately below, used throughout). */
-let sc: StatusCentre;
-
-// Initialise the five-state status centre (spec 0041 B–D).  Must come early
-// because status/statusError/statusPreview use `sc` (guarded with ?.); the
-// first invalidate() fires before sc is fully constructed, so the guard matters.
-sc = createStatusCentre({
-  view: get('view'),
-  revealSidebar: () => setSidebarCollapsed(false),
-  focusGroupDepth,
-  legacyStatus: get('status'),
-  legacyWarnings: get<HTMLUListElement>('warnings'),
-});
+const sc = createStatusCentre(get('view'), goToGroup);
 /** Saved sidebar scrollTop so Hide/Show restores it (spec 0041 C, AC11). */
 let _savedSidebarScroll = 0;
 function setSidebarCollapsed(collapsed: boolean): void {
+  if (root.classList.contains('sidebar-collapsed') === collapsed) return;
   const content = get('sidebarContent');
   if (collapsed) _savedSidebarScroll = content.scrollTop;
   root.classList.toggle('sidebar-collapsed', collapsed);
@@ -511,18 +500,14 @@ window.matchMedia('(max-width: 599px)').addEventListener('change', ({ matches })
   if (matches) setSidebarCollapsed(false);
 });
 
-/**
- * Scroll the given group's card into view and focus its depth input (spec 0041 B,
- * Go to group). Removes the `folded` class so the depth control is visible even in
- * All-groups scope. Does not change depth, visibility, inclusion or scope.
- */
-function focusGroupDepth(groupId: string): void {
-  const card = document.querySelector<HTMLElement>(`#groups fieldset[data-id="${CSS.escape(groupId)}"]`);
-  if (!card) return;
-  card.classList.remove('folded');
-  const input = card.querySelector<HTMLInputElement>('.depthEntry .depth')
-    ?? card.querySelector<HTMLInputElement>('.depthEntry .layers');
-  input?.focus();
+/** Navigation only: mount the owning face without selecting the group or recording an edit. */
+function goToGroup(groupId: string): void {
+  const face = state.faces.find(entry => entry.groups.some(group => group.id === groupId));
+  if (!face) return;
+  setSidebarCollapsed(false);
+  if (current() !== face) activateFace(face.id);
+  get<HTMLDetailsElement>('groupsSection').open = true;
+  focusGroupDepth(get('groups'), groupId);
 }
 
 /** True while the hold hint is showing or was shown this browser session. */
@@ -552,11 +537,9 @@ function showHoldHint(anchor: { x: number; y: number }): void {
   hint.append(msg, btn);
   // Position near the pointer within the canvas; never off-screen.
   const viewRect = get('view').getBoundingClientRect();
-  const relX = Math.max(8, Math.min(anchor.x - viewRect.left, viewRect.width - 260));
-  const relY = Math.max(8, anchor.y - viewRect.top - 48);
-  hint.style.left = `${relX}px`;
-  hint.style.top = `${relY}px`;
   hint.hidden = false;
+  hint.style.left = `${Math.max(8, Math.min(anchor.x - viewRect.left, viewRect.width - hint.offsetWidth - 8))}px`;
+  hint.style.top = `${Math.max(8, anchor.y - viewRect.top - hint.offsetHeight - 12)}px`;
   holdHintTimer = window.setTimeout(hideHoldHint, 6000);
 }
 
@@ -570,27 +553,18 @@ function hideHoldHint(): void {
 /** Last error message shown by statusError; exposed to the feedback diagnostics builder. */
 let lastError = '';
 
-/**
- * Shows a transient success/neutral message. Maps old `status(msg, 'ok')` callers.
- * 'info' tone (yellow) is used only for stale — that path now calls setStale().
- */
-function status(message: string, _tone: 'info' | 'ok' | 'error' = 'ok'): void {
-  sc?.setTransient(message);
-}
-
-/** Routes catch-site errors to the dismissible error state (spec 0041 B, B3). */
-function statusError(message: string): void {
+function statusError(operation: string, message: string): void {
   lastError = message;
-  sc?.setError(message);
+  sc.setError(operation, message);
 }
 
-/**
- * Status with draft-preview suffix — only called from preview-related paths (C3).
- * Callers: setDraft and renderPreview (the only sites that describe the preview state).
- */
-function statusPreview(message: string): void {
-  sc?.setTransient(message, { preview: draft ? 'draft' : 'exact' });
+function success(operation: string, message: string): void {
+  sc.clearError(operation);
+  sc.setTransient(message);
 }
+
+const { setTransient: status } = sc;
+
 
 const DEG = 180 / Math.PI;
 
@@ -608,24 +582,14 @@ let savedState: Workspace | null = snapshot(state);
 let result: Generated | null = null;
 /** True while `result` still matches the authoring state; any edit clears it. */
 let generated = false;
-/**
- * Risk key→text map from the last successful generate (non-watertight, trimmed bodies).
- * Tracked so invalidate() can label them "Previous generate: …" rather than drop them.
- */
-const generateRisks = new Map<string, string>();
-/**
- * Recomputes wall-risk items for every group on every face.
- * Called after any depth/direction change (spec 0041 B, 0016).
- * Risks are keyed by group id so each resolves independently.
- */
+/** Checkpoints precede mutation; sample the final placement once per painted frame. */
+let wallFrame = 0;
 function refreshWallWarnings(): void {
-  // Remove risks for all current groups, then re-add live ones.
-  for (const face of state.faces) {
-    for (const group of face.groups) sc?.clearRisk(group.id);
-  }
-  for (const [id, warning] of wallWarnings()) {
-    sc?.setRisk(id, warning, { kind: 'wall', groupId: id, onGoToGroup: () => focusGroupDepth(id) });
-  }
+  if (wallFrame) return;
+  wallFrame = requestAnimationFrame(() => {
+    wallFrame = 0;
+    sc.setWalls(wallWarnings());
+  });
 }
 /**
  * Which view the viewport shows.
@@ -669,25 +633,16 @@ let editSerial = 0;
 function invalidate(): void {
   const wasGenerated = generated;
   generated = false;
+  result = null;
   editSerial++;
-  // Checkpoints run just before the mutation. Compare once it has taken effect.
   queueMicrotask(syncDirtyState);
-  exitResultView();
+  if (viewMode === 'result') {
+    exitResultView();
+    queuePreview();
+  } else if (wasGenerated) syncViewModeButton();
   syncExportButtons();
-  // Clear wall risks for every currently-known group so stale groups (from a just-
-  // replaced SVG) don't linger. The edit path calls refreshWallWarnings() afterward,
-  // which recomputes risks from the new geometry (spec 0041 B).
-  for (const face of state.faces) {
-    for (const group of face.groups) sc?.clearRisk(group.id);
-  }
-  if (wasGenerated) {
-    // Stale persists through further edits and failed generate (spec 0041 A).
-    sc?.setStale(true);
-    // Clear generate-derived risks (non-watertight, trimmed) on invalidate; they
-    // reflect a past generate that no longer matches current geometry.
-    for (const id of generateRisks.keys()) sc?.clearRisk(id);
-    generateRisks.clear();
-  }
+  if (wasGenerated) sc.setStale();
+  refreshWallWarnings();
 }
 
 /** The face the preview, handles, inputs and shortcuts act on. */
@@ -723,17 +678,9 @@ function syncExportButtons(): void {
 function syncViewModeButton(): void {
   const btn = get<HTMLButtonElement>('viewResult');
   btn.hidden = !generated;
-  // In result view: "Generated result · Edit placement" (chip label = full context).
-  // In placement view with fresh result: "View result".
-  // Narrow canvas (<420 px): CSS shortens the visible text via ::before; aria-label
-  // keeps the full accessible name in both cases (spec 0041 A, E).
-  if (viewMode === 'result') {
-    btn.textContent = 'Generated result · Edit placement';
-    btn.setAttribute('aria-label', 'Generated result · Edit placement');
-  } else {
-    btn.textContent = 'View result';
-    btn.setAttribute('aria-label', 'View result');
-  }
+  const inspecting = viewMode === 'result';
+  btn.innerHTML = inspecting ? '<span>Generated result · </span>Edit placement' : 'View result';
+  btn.setAttribute('aria-label', inspecting ? 'Generated result · Edit placement' : 'View result');
 }
 
 /**
@@ -797,15 +744,6 @@ function wallWarnings(): Map<string, string> {
   return warnings;
 }
 
-/**
- * Returns the message unchanged — wall warnings are now separate risk items in
- * the status centre, not appended to the status text (spec 0041 B, B2).
- * Callers that previously relied on inline wall text must call refreshWallWarnings()
- * afterwards (all existing callers already do).
- */
-function withWarnings(message: string): string {
-  return message;
-}
 
 /** Closes a continuous edit, so the next one is a separate undo step. */
 function seal(): void {
@@ -914,6 +852,7 @@ function queuePreview({ exact = true }: { exact?: boolean } = {}): void {
   pending = true;
   requestAnimationFrame(() => {
     pending = false;
+    if (viewMode === 'result') return;
     const runExact = wantExact;
     wantExact = false;
     // Draft mode never clips: one cached extrusion moved by a matrix per frame.
@@ -1101,6 +1040,7 @@ let wheelSeal: ReturnType<typeof setTimeout> | undefined;
 const picker = createGroupPicker(document.body);
 
 const viewport = new Viewport(get('view'), {
+  onObstacles: sc.setObstacles,
   placement: () => activePlacement(),
   // One hit test for hover, press and the picker (spec 0011, ADR-0020).
   groupsAt: (u, v) => {
@@ -1244,12 +1184,13 @@ function renderPreview(exact: boolean): void {
   // base layer in its own colour, so the stack is judged before Generate.
   const flat = flattenGroups(face.groups, face.shared);
   let planned: typeof flat;
+  const errors: string[] = [];
   try {
     // One band per cluster of touching groups, planned in the face plane before
     // any clip, so a band and the bodies it wraps share one edge (spec 0026).
     planned = planOutlines(flat).bodies;
   } catch (err) {
-    statusError(`Outline: ${String(err)}`);
+    errors.push(`Outline: ${String(err)}`);
     planned = flat;
   }
   draftMeshes.clear();
@@ -1267,10 +1208,12 @@ function renderPreview(exact: boolean): void {
       }
       return { id: art.id, owner: art.group.id, color: state.slots[printSlot(art) - 1].color, mesh: shape.mesh, outside: shape.outside };
     } catch (err) {
-      statusError(`${art.name}: ${String(err)}`);
+      errors.push(`${art.name}: ${String(err)}`);
       return null;
     }
   }).filter((shape): shape is NonNullable<typeof shape> => shape !== null);
+  if (errors.length) statusError('preview', errors.join(' '));
+  else sc.clearError('preview');
   viewport.setPreview(shapes, activeGroup()?.id ?? null);
   previewPlacement.clear();
   for (const art of flat) previewPlacement.set(art.id, effectivePlacement(art.group.placement, face.shared));
@@ -1286,6 +1229,7 @@ function renderPreview(exact: boolean): void {
  * moved, rotated or scaled together; scope "group" boxes only the active group.
  */
 function handlesFor(group: Group | null): TransformHandles | null {
+  if (viewMode === 'result') return null;
   const face = current();
   if (!group || !face) return null;
   if (groupScope === 'all') {
@@ -1380,6 +1324,7 @@ const placementDepthEntry = createDepthEntry(
       const group = activeGroup();
       if (!group) return;
       setDepthForm(group, form);
+      refreshWallWarnings();
       renderGroups();
     },
     onHeight: (height) => {
@@ -1516,10 +1461,9 @@ function setPanelDepth(depth: number, discrete = false): void {
   if (targets.every((entry) => entry.depth === depth)) return;
   checkpoint(discrete ? null : 'field:depth');
   for (const entry of targets) { entry.depth = depth; entry.direction = directionOf(depth); }
-  status(withWarnings(targets.length > 1
+  status(targets.length > 1
     ? `Depth ${formatField(depth, getPreferences().units)} ${unitSuffix(getPreferences().units)} for ${targets.length} groups.`
-    : `${group.name}: ${depth === 0 ? 'excluded from export' : `${depthStatus(group, depth)}.`}`));
-  refreshWallWarnings();
+    : `${group.name}: ${depth === 0 ? 'excluded from export' : `${depthStatus(group, depth)}.`}`);
   updateHandleSummary();
   renderGroups();
   queuePreview();
@@ -1608,12 +1552,12 @@ function syncSelection(): void {
 function copyLayout(faceId: string): void {
   const face = state.faces.find((f) => f.id === faceId);
   if (!face || !face.groups.length) {
-    status('Copy layout: no groups on this face.', 'error');
+    statusError('copy', 'Copy layout: no groups on this face.');
     return;
   }
   layoutClipboard = copyFaceLayout(face);
   renderFaces();
-  status(`Copied layout from ${face.label} (${face.groups.length} group${face.groups.length === 1 ? '' : 's'}).`);
+  success('copy', `Copied layout from ${face.label} (${face.groups.length} group${face.groups.length === 1 ? '' : 's'}).`);
 }
 
 /**
@@ -1621,11 +1565,11 @@ function copyLayout(faceId: string): void {
  * Records one undo step.
  */
 function applyLayout(faceId: string, mirror?: 'x' | 'y'): void {
-  if (!layoutClipboard) { status('Paste layout: copy a layout first.', 'error'); return; }
+  if (!layoutClipboard) { statusError('paste', 'Paste layout: copy a layout first.'); return; }
   const face = state.faces.find((f) => f.id === faceId);
   if (!face) return;
   if (!face.groups.length) {
-    status(`${face.label} has no groups to paste onto.`, 'error');
+    statusError('paste', `${face.label} has no groups to paste onto.`);
     return;
   }
   checkpoint();
@@ -1635,7 +1579,7 @@ function applyLayout(faceId: string, mirror?: 'x' | 'y'): void {
     .filter((name) => !face.groups.some((group) => group.name === name));
   const mirrorNote = mirror ? ` Layout mirrored on ${mirror.toUpperCase()}.` : '';
   const unmatchedNote = unmatched.length ? ` Not found on ${face.label}: ${unmatched.join(', ')}.` : '';
-  status(`Pasted layout onto ${face.label}: ${matched} of ${layoutClipboard.groups.length} groups matched by name.${mirrorNote}${unmatchedNote}`);
+  success('paste', `Pasted layout onto ${face.label}: ${matched} of ${layoutClipboard.groups.length} groups matched by name.${mirrorNote}${unmatchedNote}`);
   if (face.id === state.activeFaceId) showActiveFace({ frame: false });
   else renderFaces();
   queuePreview();
@@ -1651,7 +1595,7 @@ function applyArtwork(targetId: string, mirror?: 'x' | 'y'): void {
   try {
     copy = prepareArtworkCopy(state, targetId, mirror);
   } catch (error) {
-    status(error instanceof Error ? error.message : String(error), 'error');
+    statusError('apply', error instanceof Error ? error.message : String(error));
     return;
   }
   const { target, replacement, count } = copy;
@@ -1659,7 +1603,7 @@ function applyArtwork(targetId: string, mirror?: 'x' | 'y'): void {
   Object.assign(target, replacement);
   showActiveFace({ frame: false });
   const note = mirror ? `, layout mirrored on ${mirror.toUpperCase()}` : '';
-  status(`Applied artwork to ${target.label}: ${count} group${count === 1 ? '' : 's'}${note}.`);
+  success('apply', `Applied artwork to ${target.label}: ${count} group${count === 1 ? '' : 's'}${note}.`);
 }
 
 function renderFaces(): void {
@@ -1760,7 +1704,7 @@ function renderFaces(): void {
 
 /** Switches the preview, handles, inputs and group list to another listed face. */
 function activateFace(id: string): void {
-  if (id === state.activeFaceId) {
+  if (id === state.activeFaceId && viewMode !== 'result') {
     // Picking the face you are already editing is a no-op, but silence reads as
     // a broken click; say where you already are.
     const face = current();
@@ -1768,7 +1712,7 @@ function activateFace(id: string): void {
     return;
   }
   state.activeFaceId = id;
-  syncDirtyState();
+  invalidate();
   showActiveFace();
 
   const face = current()!;
@@ -1833,7 +1777,7 @@ function clustersOf(face: FaceWork): Group[][] {
 }
 
 const colors = createColorControls(get('bulkColors'), get('view'), {
-  workspace: () => state, clusters: clustersOf, checkpoint, seal, status,
+  workspace: () => state, clusters: clustersOf, checkpoint, seal, status, statusError, clearError: sc.clearError,
   pointAt: (x, y) => viewport.facePointAt(x, y),
   showPlacement: () => {
     picker.close();
@@ -1867,7 +1811,11 @@ function groupRowContext(): GroupRowContext {
     // open on demand, so the export block stays in view (spec 0012).
     summaryOnly: groupScope === 'all' && face.groups.length > 1,
     status,
-    withWarnings,
+    outlineStatus: (id, message, failed) => {
+      const operation = `outline:${id}`;
+      if (failed) statusError(operation, message);
+      else success(operation, message);
+    },
     activeGroup,
     applySelection,
     // Row hover outlines the group on the model (spec 0011 AC8).
@@ -1933,13 +1881,14 @@ interface PreparedJob {
   message: string;
 }
 
-let pendingLoad: symbol | null = null;
+let pendingLoad: (() => void) | null = null;
 let saveSerial = 0;
 
 function cancelLoad(): void {
   if (!pendingLoad) return;
+  pendingLoad();
   pendingLoad = null;
-  status('Cancelled. Your current work is unchanged.', 'info');
+  status('Cancelled. Your current work is unchanged.');
 }
 
 for (const id of ['model', 'projectFile']) get(id).addEventListener('cancel', cancelLoad);
@@ -1949,8 +1898,9 @@ for (const id of ['model', 'projectFile']) get(id).addEventListener('cancel', ca
  * constructing the solid off to the side; ask about the *current* work after
  * the last await, so even an edit during a slow read is protected.
  */
-async function replaceJob(action: string, prepare: () => Promise<PreparedJob>, errorPrefix = ''): Promise<void> {
-  const request = Symbol();
+async function replaceJob(control: string, loading: string, action: string, prepare: () => Promise<PreparedJob>, errorPrefix = ''): Promise<void> {
+  pendingLoad?.();
+  const request = sc.progress(get(control), loading);
   pendingLoad = request;
   try {
     const next = await prepare();
@@ -1985,9 +1935,9 @@ async function replaceJob(action: string, prepare: () => Promise<PreparedJob>, e
     // A restored draft has no saved baseline, even if it contains only a palette.
     savedState = next.restoredKey ? null : snapshot(state);
     result = null;
-    // Job change: clear all five-state feedback and generate-derived risk tracking.
     sc.clearAll();
-    generateRisks.clear();
+    lastError = '';
+    hideHoldHint();
     history.clear();
     clearDepthForms();
     if (next.embeddedFonts?.size) {
@@ -2005,8 +1955,9 @@ async function replaceJob(action: string, prepare: () => Promise<PreparedJob>, e
     syncDirtyState();
     status(next.message);
   } catch (err) {
-    if (request === pendingLoad) statusError(errorPrefix + String(err));
+    if (request === pendingLoad) statusError(control, errorPrefix + String(err));
   } finally {
+    request();
     if (request === pendingLoad) pendingLoad = null;
   }
 }
@@ -2016,7 +1967,7 @@ get<HTMLInputElement>('model').addEventListener('change', (event) => {
   const file = input.files?.[0];
   if (!file) return cancelLoad();
   input.value = '';
-  void replaceJob('load this model', async () => {
+  void replaceJob('model', 'Loading model…', 'load this model', async () => {
     const buffer = await file.arrayBuffer();
     const mesh = file.name.toLowerCase().endsWith('.stl') ? parseStl(buffer) : mergeMeshes(parse3mf(buffer).map((body) => body.mesh));
     if (!mesh.triVerts.length) throw new Error('No model triangles found');
@@ -2041,9 +1992,9 @@ function pickFace(triangle: number): void {
     const face = addFace(state, selection);
     showActiveFace();
 
-    status(`Added ${face.label} (${bodyLabel(face)}). Load an SVG or type text for it.`);
+    success('face', `Added ${face.label} (${bodyLabel(face)}). Load an SVG or type text for it.`);
   } catch (err) {
-    statusError(String(err));
+    statusError('face', String(err));
   }
 }
 
@@ -2061,11 +2012,15 @@ get<HTMLInputElement>('svg').addEventListener('change', async (event) => {
   if (files.length === 1) {
     const serial = editSerial;
     const isCurrent = () => intent === artworkIntent && serial === editSerial && current() === face;
+    const finish = sc.progress(input, 'Loading artwork…');
     try {
       const text = await files[0].text();
+      finish();
       if (isCurrent()) addArtworkToFace(face, text, files[0].name);
     } catch (err) {
-      if (isCurrent()) statusError(String(err));
+      if (isCurrent()) statusError('svg', String(err));
+    } finally {
+      finish();
     }
     return;
   }
@@ -2129,6 +2084,8 @@ function assignArtwork(files: File[], activeId: string, intent: number): void {
     }
     const submit = dialog.querySelector<HTMLButtonElement>('button[type=submit]')!;
     submit.disabled = true;
+    const finish = sc.progress(submit, `Loading ${files.length} SVG files…`);
+    dialog.addEventListener('close', finish, { once: true });
     for (const select of selects) select.disabled = true;
     try {
       const texts = await Promise.all(files.map((file) => file.text()));
@@ -2154,10 +2111,16 @@ function assignArtwork(files: File[], activeId: string, intent: number): void {
       syncHistoryButtons();
       dialog.close();
       showActiveFace({ frame: false });
-      status(`Loaded ${files.length} SVG files onto ${files.length} faces.${warnings.length ? ` ${warnings.join(' ')}` : ''}`);
+      finish();
+      success('svg', `Loaded ${files.length} SVG files onto ${files.length} faces.${warnings.length ? ` ${warnings.join(' ')}` : ''}`);
     } catch (err) {
-      if (dialog.open) error.textContent = String(err);
+      if (dialog.open) {
+        error.textContent = String(err);
+        statusError('svg', String(err));
+      }
     } finally {
+      finish();
+      dialog.removeEventListener('close', finish);
       submit.disabled = false;
       for (const select of selects) select.disabled = false;
     }
@@ -2182,9 +2145,9 @@ function addArtworkToFace(face: FaceWork, text: string, name: string): void {
     const offCanvasWarning = parsed.offCanvasGroups.length
       ? ` ${parsed.offCanvasGroups.length} group(s) were parked outside the artboard (${parsed.offCanvasGroups.join(', ')}); aligned them onto it.`
       : '';
-    status(`Loaded ${parsed.objects.length} SVG objects in ${face.groups.length} groups onto ${face.label}. Place the artwork, then Generate bodies.${strokeWarning}${offCanvasWarning}${textWarning}`);
+    success('svg', `Loaded ${parsed.objects.length} SVG objects in ${face.groups.length} groups onto ${face.label}. Place the artwork, then Generate bodies.${strokeWarning}${offCanvasWarning}${textWarning}`);
   } catch (err) {
-    statusError(String(err));
+    statusError('svg', String(err));
   }
 }
 
@@ -2201,10 +2164,10 @@ function reloadArtworkStrokeMode(face: FaceWork, artworkIndex: number, strokeMod
     invalidate();
     syncHistoryButtons();
     showActiveFace({ frame: false });
-    status(`Stroke mode updated for ${artwork.name} on ${face.label}.`);
+    success('stroke', `Stroke mode updated for ${artwork.name} on ${face.label}.`);
   } catch (err) {
     renderArtworkList();
-    statusError(String(err));
+    statusError('stroke', String(err));
   }
 }
 
@@ -2286,9 +2249,8 @@ function findTopFaceTri(mesh: MeshData): number {
   return best;
 }
 
-async function loadExample(): Promise<void> {
-  status('Loading example…', 'info');
-  await replaceJob('load the example', async () => {
+async function loadExample(control: string): Promise<void> {
+  await replaceJob(control, 'Loading example…', 'load the example', async () => {
     const [stlResponse, svgResponse] = await Promise.all([
       fetch('/examples/slab.stl'),
       fetch('/examples/inlayr-lockup.svg'),
@@ -2315,9 +2277,8 @@ async function loadExample(): Promise<void> {
  * Routes through replaceJob so unsaved-work guard fires identically to any
  * other replacement (spec 0018, req 4).
  */
-async function loadIntro(): Promise<void> {
-  status('Loading intro example…', 'info');
-  await replaceJob('load the intro example', async () => {
+async function loadIntro(control: string): Promise<void> {
+  await replaceJob(control, 'Loading intro example…', 'load the intro example', async () => {
     const [stlResponse, svgResponse] = await Promise.all([
       fetch('/examples/slab.stl'),
       fetch('/examples/intro.svg'),
@@ -2401,12 +2362,12 @@ get<HTMLDialogElement>('welcome').addEventListener('close', () => {
 
 get<HTMLButtonElement>('welcomeExample').addEventListener('click', () => {
   get<HTMLDialogElement>('welcome').close();
-  void loadExample();
+  void loadExample('welcomeExample');
 });
 
 get<HTMLButtonElement>('welcomeIntro').addEventListener('click', () => {
   get<HTMLDialogElement>('welcome').close();
-  void loadIntro();
+  void loadIntro('welcomeIntro');
 });
 
 get<HTMLButtonElement>('welcomeHelp').addEventListener('click', () => {
@@ -2666,12 +2627,12 @@ get<HTMLButtonElement>('addSlot').onclick = () => {
 // the welcome dialog and Help are the two entry points.
 get<HTMLButtonElement>('helpExample').addEventListener('click', () => {
   get<HTMLDialogElement>('help').close();
-  void loadExample();
+  void loadExample('helpExample');
 });
 
 get<HTMLButtonElement>('helpIntro').addEventListener('click', () => {
   get<HTMLDialogElement>('help').close();
-  void loadIntro();
+  void loadIntro('helpIntro');
 });
 
 // Close dialogs on backdrop click.
@@ -2818,7 +2779,7 @@ const bundledFont: Promise<TextFont> = fetch(bundledFontUrl)
     renderFontOptions(font.id);
     return font;
   });
-bundledFont.catch((err) => statusError(`Bundled font failed to load: ${String(err)}`));
+bundledFont.catch((err) => statusError('bundledFont', `Bundled font failed to load: ${String(err)}`));
 
 /** Rebuilds the font picker from the library, keeping or switching the selection. */
 function renderFontOptions(selected = get<HTMLSelectElement>('textFont').value): void {
@@ -2837,14 +2798,18 @@ get<HTMLInputElement>('fontFile').addEventListener('change', async (event) => {
   const file = input.files?.[0];
   if (!file) return;
   input.value = '';
+  const finish = sc.progress(input, 'Loading font…');
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     const font = loadFont(bytes, await fontIdOf(bytes), true);
     fonts.set(font.id, font);
     renderFontOptions(font.id);
-    status(`Loaded font ${font.name} from ${file.name}. It is embedded in saved projects that use it.`);
+    finish();
+    success('font', `Loaded font ${font.name} from ${file.name}. It is embedded in saved projects that use it.`);
   } catch (err) {
-    statusError(`${file.name}: ${String(err)}`);
+    statusError('font', `${file.name}: ${String(err)}`);
+  } finally {
+    finish();
   }
 });
 
@@ -2877,12 +2842,12 @@ get('addText').onclick = async () => {
     const units = getPreferences().units;
     const small = size < SMALL_TEXT_MM ? ` Text under ${units === 'metric' ? SMALL_TEXT_MM : formatSummary(SMALL_TEXT_MM, units)} ${unitSuffix(units)} tall may not print cleanly.` : '';
     const lost = dropped.length ? ` Left out: ${dropped.join('; ')}.` : '';
-    status(`Added "${group.name}" to ${face.label}: ${group.objects.length} glyphs, ${units === 'metric' ? size : formatField(size, units)} ${unitSuffix(units)} cap height.${small}${lost}`);
+    success('text', `Added "${group.name}" to ${face.label}: ${group.objects.length} glyphs, ${units === 'metric' ? size : formatField(size, units)} ${unitSuffix(units)} cap height.${small}${lost}`);
     // One text per placement is the common case: fold the block so the next task
     // is visible without scrolling past the same form twice.
     (get('addText').closest('details') as HTMLDetailsElement).open = false;
   } catch (err) {
-    statusError(String(err));
+    statusError('text', String(err));
   }
 };
 
@@ -2916,9 +2881,9 @@ function setDraft(next: boolean): void {
   document.body.classList.toggle('draft', draft);
   viewport.setHandles(handlesFor(activeGroup()));
   queuePreview();
-  statusPreview(draft
+  sc.setTransient(draft
     ? 'Draft preview: shapes are not trimmed to the part, so placing stays fast. Generate always trims them exactly.'
-    : 'Exact preview: shapes are trimmed to the face and the part.');
+    : 'Exact preview: shapes are trimmed to the face and the part.', draft ? 'draft' : 'exact');
 }
 
 for (const input of document.querySelectorAll<HTMLInputElement>('input[name=scope]')) {
@@ -3117,21 +3082,22 @@ get('generate').onclick = async () => {
   if (generating) return;
   generating = true;
   get<HTMLButtonElement>('generate').disabled = true;
+  const finish = sc.progress(get('generate'), 'Generating bodies…');
+  const job = source;
   try {
     if (!source || !state.faces.some((face) => face.groups.length)) throw new Error('Load a model, add a face and load artwork for it.');
-    // Say so before the first await: `kernelReady` resolves on a later microtask,
-    // and a status set only after it was never painted at all.
-    status('Generating bodies…');
     // The serial marks the state the click asked about. It is taken here, before
     // the frame yield below, so the yield and the clip are both inside the window
     // an edit can invalidate; taking it afterwards would leave no reachable case.
     const serial = ++editSerial;
     await kernelReady;
     await nextPaint();
+    if (job !== source) return;
     const produced = await generateBodies(source, state.faces, state.slots);
+    if (job !== source) return;
     // An edit, a project open or a model load during the await makes this result
     // stale; never claim bodies that no longer match what is on screen.
-    if (serial !== editSerial) { statusError('The artwork changed while generating; press Generate bodies again.'); return; }
+    if (serial !== editSerial) { statusError('generate', 'The artwork changed while generating; press Generate bodies again.'); return; }
     const notes: string[] = [];
     if (produced.excluded.length) notes.push(`Left out: ${produced.excluded.map((entry) => `${entry.name} (${entry.group.visible ? 'zero depth' : 'hidden'})`).join(', ')}.`);
     if (produced.missing.length) notes.push(`Not on the face, so left out: ${produced.missing.join(', ')}.`);
@@ -3145,47 +3111,32 @@ get('generate').onclick = async () => {
     if (!produced.bodies.length) {
       // Nothing to export: keeping `generated` true enabled the export buttons for
       // a file with no artwork body in it.
-      result = null;
       invalidate();
-      statusError(`Generated no bodies: nothing is visible with a non-zero depth on a face.${note}`);
+      statusError('generate', `Generated no bodies: nothing is visible with a non-zero depth on a face.${note}`);
       return;
     }
     result = produced;
     generated = true;
     syncExportButtons();
-    // Clear stale, error and previous generate risks on a successful generate.
-    sc.setStale(false);
-    sc.clearError();
-    // Clear the previous generate risks before adding fresh ones.
-    for (const id of generateRisks.keys()) sc.clearRisk(id);
-    generateRisks.clear();
+    const generateRisks = new Map<string, string>();
     enterResultView();
     const count = produced.bodies.length;
     // An open edge means the body is not a closed solid; a slicer has to repair it.
     const open = produced.bodies.filter((body) => edgeCounts(body.mesh).free > 0).map((body) => body.name);
     const closed = open.length ? ` Not watertight: ${open.join(', ')}; a slicer may need to repair ${open.length === 1 ? 'it' : 'them'}.` : ' All watertight.';
-    // Add generate-derived risks as keyed items (spec 0041 B, R2).
-    for (const name of open) {
-      const id = `nonwatertight:${name}`;
-      const text = `Not watertight: ${name}`;
-      generateRisks.set(id, text);
-      sc.setRisk(id, text, { kind: 'other' });
-    }
-    for (const name of produced.trimmed) {
-      const id = `trimmed:${name}`;
-      const text = `Trimmed to owning body: ${name}`;
-      generateRisks.set(id, text);
-      sc.setRisk(id, text, { kind: 'other' });
-    }
-    // Recompute wall risks from freshly generated geometry.
+    for (const [i, name] of open.entries()) generateRisks.set(`open:${i}`, `Not watertight: ${name}. Check repairs in your slicer.`);
+    for (const [i, name] of produced.trimmed.entries()) generateRisks.set(`trim:${i}`, `Trimmed to owning body: ${name}`);
+    sc.setGenerated(generateRisks);
     refreshWallWarnings();
     const faces = state.faces.filter((face) => face.groups.some(exportsGroup)).length;
-    status(withWarnings(`Generated ${count} bod${count === 1 ? 'y' : 'ies'} on ${faces} face${faces === 1 ? '' : 's'}.${closed}${note} Ready to export.`));
+    finish();
+    success('generate', `Generated ${count} bod${count === 1 ? 'y' : 'ies'} on ${faces} face${faces === 1 ? '' : 's'}.${closed}${note} Ready to export.`);
   } catch (err) {
-    result = null;
+    if (job !== source) return;
     invalidate();
-    statusError(err instanceof Error ? `${err.name}: ${err.message}` : String(err));
+    statusError('generate', err instanceof Error ? `${err.name}: ${err.message}` : String(err));
   } finally {
+    finish();
     generating = false;
     get<HTMLButtonElement>('generate').disabled = false;
   }
@@ -3210,15 +3161,20 @@ get<HTMLInputElement>('rawExport').onchange = () => {
 
 wireExportButtons(get('export3mf'), {
   state: () => ({ source, result, generated, mode: exportMode, stem: downloadStem(), slots: state.slots, sourceSlot: state.sourceSlot }),
-  status,
-  statusError,
-  onExportComplete: (text) => sc.setLatestExport(text),
+  begin: () => sc.progress(get('export3mf'), 'Building the 3MF…'),
+  nextPaint,
+  onError: message => statusError('export', message),
+  onExportComplete: text => {
+    sc.setLatestExport(text);
+    success('export', `Exported ${text} Open it in your slicer.`);
+  },
 });
 
 /* ---------- project save / open ---------- */
 
 get('save').onclick = async () => {
   const serial = ++saveSerial;
+  const finish = sc.progress(get('save'), 'Saving project…');
   try {
     if (!source || !modelBytes) throw new Error('Load a model before saving.');
     // serialize awaits the model hash before reading the faces. Freeze exactly
@@ -3240,9 +3196,12 @@ get('save').onclick = async () => {
     void autosave?.discard(key).catch(() => {});
     syncDirtyState();
     const count = saving.faces.length;
-    status(`Saved ${name}: ${count} face${count === 1 ? '' : 's'}.`);
+    finish();
+    success('save', `Saved ${name}: ${count} face${count === 1 ? '' : 's'}.`);
   } catch (err) {
-    if (serial === saveSerial) statusError(String(err));
+    if (serial === saveSerial) statusError('save', String(err));
+  } finally {
+    finish();
   }
 };
 
@@ -3291,8 +3250,7 @@ get<HTMLInputElement>('projectFile').addEventListener('change', (event) => {
   const file = input.files?.[0];
   if (!file) return cancelLoad();
   input.value = '';
-  status('Opening project…');
-  void replaceJob('open this project', () => prepareProject(file.name, () => file.text(), fileStem(file.name)));
+  void replaceJob('open', 'Opening project…', 'open this project', () => prepareProject(file.name, () => file.text(), fileStem(file.name)));
 });
 
 /* ---------- recovery drafts (spec 0040) ---------- */
@@ -3321,7 +3279,7 @@ autosave = createAutosave({
   onDisabled: (message) => {
     get('autosaveOff').textContent = message;
     get('autosaveOff').hidden = false;
-    status(message, 'info');
+    status(message);
   },
 });
 
@@ -3407,7 +3365,7 @@ get('recoveryRestore').addEventListener('click', () => {
   if (!draft) return;
   hideRecovery();
   void replaceJob(
-    'restore this draft',
+    'recoveryRestore', 'Restoring draft…', 'restore this draft',
     () => prepareProject('your unsaved draft', () => Promise.resolve(draft.bytes), draft.projectName, draft.key),
     'Draft: ',
   );
@@ -3419,8 +3377,8 @@ get('recoveryDiscard').addEventListener('click', () => {
   hideRecovery();
   if (!autosave) return;
   void autosave.discard(draft.key).then(
-    () => status('Recovery draft discarded.'),
-    () => status('Could not delete the recovery draft. It may be offered again.', 'info'),
+    () => success('discard', 'Recovery draft discarded.'),
+    () => statusError('discard', 'Could not delete the recovery draft. It may be offered again.'),
   );
 });
 
