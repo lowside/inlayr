@@ -1589,9 +1589,13 @@ function setPanelDepth(depth: number): void {
   const face = current();
   if (!group || !face || Math.abs(depth) > 100) return;
   if (groupScope === 'all') {
-    // Target all visible groups (depth=0 "excluded" can be re-activated by the panel).
-    const targets = face.groups.filter((g) => g.visible);
-    if (!targets.length) return;
+    // Describe eligibility before zeroing; repaint the live tag afterwards.
+    const targets = face.groups.filter(exportsGroup);
+    const result = depthScopeText(face.groups, true);
+    if (!targets.length) {
+      status(`Depth unchanged for ${result}.`);
+      return;
+    }
     const display = depthDisplay(group);
     const byCount = display.form === 'printer-layers';
     const units = getPreferences().units;
@@ -1602,7 +1606,6 @@ function setPanelDepth(depth: number): void {
       || (target.depthForm === display.form && target.layerHeight === display.height)))) return;
     checkpoint();
     for (const target of targets) setGroupDepth(target, depth, byCount ? display : undefined);
-    const result = depthScopeText(face.groups, true);
     status(withWarnings(`Depth ${layers}${formatField(depth, units)} ${unitSuffix(units)} for ${result}.`));
   } else {
     if (group.depth === depth) return;
