@@ -168,8 +168,14 @@ describe('scope decoupling (R3) — switching scope preserves fold state', () =>
     await setup();
     const { page } = harness;
     for (const id of await groupIds()) await clickFold(id);
+    // The scope radios are at the top of the Placement section. Focus the radio first
+    // (scrollTop=0, radio is visible → no browser scroll-to-focused), then push
+    // scrollTop to a small nonzero value via evaluate so the radio stays visible and
+    // ArrowRight/ArrowLeft never triggers scroll-to-focused. Scope switches must
+    // preserve this established position and must not re-fold the open cards.
     const scope = page.locator('input[name=scope]');
     await scope.first().focus();
+    await page.locator('#sidebarContent').evaluate((el) => { el.scrollTop = 100; });
     const scroll = () => page.locator('#sidebarContent').evaluate((node) => node.scrollTop);
     const before = await scroll();
     expect(before).toBeGreaterThan(0);
