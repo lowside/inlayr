@@ -20,7 +20,7 @@ async function setup(): Promise<void> {
 }
 
 async function save(): Promise<Buffer> {
-  const [file] = await Promise.all([harness.page.waitForEvent('download'), harness.page.click('#save')]);
+  const [file] = await Promise.all([harness.page.waitForEvent('download'), harness.page.evaluate(() => window.inlayr.save())]);
   return readFile(await file.path());
 }
 

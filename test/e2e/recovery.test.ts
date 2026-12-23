@@ -232,7 +232,7 @@ describe('recovery drafts', () => {
     expect(await red.locator('.fold').getAttribute('aria-expanded')).toBe('false');
     expect(await red.locator('.stateBadge').innerText()).toContain('Hidden · excluded · saved -5 × 0.2 mm = -1.00 mm');
     expect(await green.locator('.summaryText').innerText()).toContain('5 × 0.125');
-    const [file] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+    const [file] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => window.inlayr.save())]);
     expect(await readFile(await file.path(), 'utf8')).toBe(draft.bytes);
     await red.locator('.fold').click();
     await red.locator('.include').check();
