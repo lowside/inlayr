@@ -22,7 +22,7 @@ export interface DepthEntryHandlers {
   onForm(form: DepthForm): void;
   /** A ruler typed for this depth. The count follows; the millimetres do not move. */
   onHeight(height: number): void;
-  /** A whole count typed; the sign comes from the direction, never from the count. */
+  /** A signed insert count or a positive base count. */
   onCount(count: number): void;
   /** A millimetres figure typed in distance mode. */
   onDistance(depth: number): void;
@@ -43,16 +43,58 @@ export interface DepthEntry {
   element: HTMLElement;
   /** Writes every box from the current state: after another surface edited it. */
   sync(force?: boolean): void;
-  /** Refreshes the readout and the snap offer without touching a box being typed. */
-  repaint(): void;
 }
 
-/** A field's usable value, or null for blank and half-typed text. */
-function numberIn(input: HTMLInputElement): number | null {
-  const raw = input.value.trim();
-  if (raw === '') return null;
-  const value = Number(raw);
-  return Number.isFinite(value) ? value : null;
+/** Chromium exposes `2.` as 2 and filters letters out of number inputs. Keep
+ * those unfinished/invalid edits out of the model, even on an explicit commit. */
+export function numericDraft(input: HTMLInputElement) {
+  let partial = false;
+  let invalid = false;
+  let beforeDelete = '';
+  const reset = () => { partial = invalid = false; beforeDelete = ''; };
+  input.addEventListener('beforeinput', (event) => {
+    const text = event.data ?? '';
+    if (event.inputType.startsWith('delete')) reset();
+    beforeDelete = event.inputType === 'deleteContentBackward' ? input.value : '';
+    partial = text.endsWith('.');
+    if (/[^0-9eE.+-]/.test(text)) invalid = true;
+  });
+  input.addEventListener('input', () => {
+    // Backspacing the last digit of `0.7` also leaves an unfinished `0.`.
+    if (beforeDelete && beforeDelete.slice(0, -2) === input.value && beforeDelete.at(-2) === '.') partial = true;
+    beforeDelete = '';
+  });
+  return {
+    reset,
+    value: () => partial || invalid || !Number.isFinite(input.valueAsNumber) ? null : input.valueAsNumber,
+  };
+}
+
+/** Enter and blur commit one complete edit. Never re-parse rounded display text
+ * on a subsequent blur, or mutate the targets while a prefix is being typed. */
+function bindEdit(input: HTMLInputElement, apply: (value: number) => void, sync: (force: boolean) => void): void {
+  const draft = numericDraft(input);
+  let editing = false;
+  input.oninput = () => { editing = true; };
+  const finish = (commit: boolean) => {
+    const value = editing && commit ? draft.value() : null;
+    editing = false;
+    draft.reset();
+    if (value !== null) apply(value);
+    sync(true);
+  };
+  input.onchange = () => finish(true);
+  input.onblur = () => finish(true);
+  input.onkeydown = (event) => {
+    if (event.isComposing || (event.key !== 'Enter' && event.key !== 'Escape')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    finish(event.key === 'Enter');
+  };
+}
+
+export function validCount(value: number, height: number, signed: boolean): boolean {
+  return Number.isSafeInteger(value) && (signed ? value !== 0 : value > 0) && Math.abs(value) <= maxCountFor(height);
 }
 
 export function createDepthEntry(
@@ -72,7 +114,7 @@ export function createDepthEntry(
     <label class="distanceField">Depth (mm) <input class="depth" type="number" min="-100" step="0.1"></label>
     <span class="layerFields">
       <label class="heightField" title="This printer's layer height">Height (mm) <input class="height" type="number" min="0.001" step="0.01"></label>
-      <label class="countField" title="Whole printer layers; negative = inward">Layers <input class="layers" type="number" min="1" step="1"></label>
+      <label class="countField" title="${allowNegativeCount ? 'Whole printer layers; negative = inward' : 'Positive whole printer layers'}">Layers <input class="layers" type="number" min="1" step="1"></label>
     </span>
     <span class="layerOutput"></span>
     <button type="button" class="snap" hidden></button>`;
@@ -95,7 +137,7 @@ export function createDepthEntry(
   const paint = (): void => {
     const { display, depth } = read();
     const layerMode = display.form === 'printer-layers';
-    const height = shownHeight();
+    const height = display.height;
     const units = getPreferences().units;
     const heightLabel = element.querySelector<HTMLElement>('.heightField')!;
     heightLabel.firstChild!.textContent = `Height (${unitSuffix(units)}) `;
@@ -127,20 +169,13 @@ export function createDepthEntry(
     if (allowNegativeCount) {
       countInput.min = String(-maxCount);
     }
-    // The count follows the height: 5 layers at 0.2 is 10 at 0.1, same millimetres.
-    // Never while it is being typed into, or the box would fight the keystrokes.
-    // A zero depth has no count at all: the box empties, rather than reading "0
-    // layers", which would be mistaken for "no pocket" (spec 0027).
-    if (document.activeElement !== countInput) {
-      countInput.value = depth === 0 ? '' : (allowNegativeCount ? signedCountText(depth, height) : countText(depth, height));
-    }
     // Off the grid is reported, never fixed: moving it would change a pocket.
     const snapped = snapToLayers(depth, height);
     const offGrid = depth !== 0 && Math.abs(snapped) <= 100 && !layersOf(depth, height).exact;
     snap.hidden = !offGrid;
     if (offGrid) {
       const signedSnap = allowNegativeCount ? signedCountText(snapped, height) : countText(snapped, height);
-      snap.textContent = `Snap to ${signedSnap} × ${heightText(toDisplay(height, units))} ${unitSuffix(units)} (${formatField(Math.abs(snapped), units)} ${unitSuffix(units)})`;
+      snap.textContent = `Snap to ${signedSnap} × ${heightText(toDisplay(height, units))} ${unitSuffix(units)} (${formatField(snapped, units)} ${unitSuffix(units)})`;
     }
   };
 
@@ -163,59 +198,19 @@ export function createDepthEntry(
   formDistance.onclick = () => { handlers.onForm('distance'); sync(); };
   formLayers.onclick = () => { handlers.onForm('printer-layers'); sync(); };
 
-  depthInput.oninput = () => {
-    // A blank box is the user clearing it to type; a half-typed number is not a
-    // depth. Either way nothing is stored and no undo step is recorded. The box is
-    // never rewritten here, or typing "-0.5" would lose its minus sign.
-    const value = numberIn(depthInput);
-    if (value !== null) handlers.onDistance(toMillimetres(value, getPreferences().units));
-    paint();
-  };
-  // A commit re-reads the box from state, whatever holds the focus: a real blur
-  // has already moved it, but an Enter-commit has not, so the guard above (which
-  // protects a box mid-typing) must not apply to the value the user committed.
-  depthInput.onchange = () => { depthInput.value = read().distanceText; paint(); };
-
-  heightInput.oninput = () => {
-    const value = numberIn(heightInput);
-    // A ruler has to measure something: zero, a negative and junk are refused. The
-    // caller is not touched, so the stored depth and the undo depth stay put.
-    if (value !== null && value > 0) handlers.onHeight(toMillimetres(value, getPreferences().units));
-    paint();
-  };
-  // A commit re-reads the box from state: an Enter-commit keeps the focus, so the
-  // mid-typing guard must not leave a refused value (0, a negative, junk) sitting
-  // in the ruler's box as if the app had accepted it.
-  heightInput.onchange = () => {
-    const units = getPreferences().units;
-    const value = toDisplay(read().display.height, units);
-    heightInput.value = units === 'imperial' ? formatField(read().display.height, units) : heightText(value);
-    paint();
-  };
-
-  countInput.oninput = () => {
-    const value = numberIn(countInput);
-    const height = shownHeight();
-    const max = maxCountFor(height);
-    if (allowNegativeCount) {
-      // Insert depth: signed integer, nonzero, within ±cap (spec 0042 §2).
-      if (value === null || value === 0 || !Number.isSafeInteger(value) || Math.abs(value) > max) return;
-    } else {
-      // Underprint: positive integer only (spec 0042 §2).
-      if (value === null || value < 1 || !Number.isSafeInteger(value) || value > max) return;
-    }
-    handlers.onCount(value);
-    paint();
-  };
-  // A commit re-reads the box from state, refusals included: an Enter-commit keeps
-  // the focus, so the mid-typing guard must not leave a refused value in the box.
-  countInput.onchange = () => {
-    const state = read();
-    countInput.value = state.depth === 0 ? '' : (allowNegativeCount ? signedCountText(state.depth, state.display.height) : countText(state.depth, state.display.height));
-    paint();
-  };
+  bindEdit(depthInput, (value) => {
+    const depth = toMillimetres(value, getPreferences().units);
+    if (Math.abs(depth) <= 100 && (allowNegativeCount || depth > 0)) handlers.onDistance(depth);
+  }, sync);
+  bindEdit(heightInput, (value) => {
+    const height = toMillimetres(value, getPreferences().units);
+    if (Number.isFinite(height) && height > 0) handlers.onHeight(height);
+  }, sync);
+  bindEdit(countInput, (value) => {
+    if (validCount(value, shownHeight(), allowNegativeCount)) handlers.onCount(value);
+  }, sync);
 
   snap.onclick = () => { handlers.onSnap(); sync(); };
 
-  return { element, sync, repaint: paint };
+  return { element, sync };
 }

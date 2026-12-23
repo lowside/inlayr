@@ -94,7 +94,7 @@ property of *how that depth was thought of*, and a part is usually one part.
 - **Not only app-wide**, because a part can mix a pocket that wants a 0.1 mm
   variable-layer finish at the top with a deep background cut; the group that
   lands on the finish should be able to say so.
-- **Not a project field.** See *Persistence*.
+- **Authored forms are project fields** (0042). See *Persistence*.
 
 **The group card.** The depth row becomes, in layer mode:
 
@@ -106,8 +106,8 @@ Depth  [ mm │ layers ]   0.2 mm × [ 5 ]   = 1.00 mm
   and is the same control in both scopes (the folded card in All-groups scope
   keeps its one-line summary).
 - In layer mode the row has a **height** field (mm, step 0.01, `min` above zero,
-  default = the preferences value) and a **count** field (`min=1`, integer step,
-  `max` such that `count × height ≤ 100`, the existing depth cap).
+  default = the preferences value) and a signed **count** field (integer step,
+  nonzero, `|count × height| ≤ 100`, the existing depth cap).
 - The height field is per group and initialised from the preference; editing it
   re-expresses the *same* stored millimetres as a new count, so changing height
   from 0.2 to 0.1 turns 5 layers into 10 layers and does not move the geometry
@@ -153,11 +153,11 @@ always shown *beside* the millimetres, never instead of them:
 
 | Surface | Distance mode (default) | Layer mode |
 |---|---|---|
-| Depth field | `-1.00 mm` | `0.2 mm × 5`, with `= -1.00 mm` beside it |
-| Group card summary (`transformSummary`) | `… · -1.0 mm` | `… · -1.0 mm (5 × 0.2)` |
-| Depth status after an edit | `Ruby: -1.00 mm inward.` | `Ruby: 5 × 0.2 mm = -1.00 mm inward.` |
-| Wall warning (spec 0016) | `… is 1.3 mm deep but only 1.0 mm of material` | `… is 1.3 mm deep (6.5 × 0.2 mm) but only 1.0 mm of material` |
-| Group picker row | `-0.5 mm inward` | `-0.5 mm (2.5 × 0.2) outward/inward` |
+| Depth field | `-1.00 mm` | `0.2 mm × -5`, with `= -1.00 mm` beside it |
+| Group card summary (`transformSummary`) | `… · -1.0 mm` | `… · -1.0 mm (-5 × 0.2)` |
+| Depth status after an edit | `Ruby: -1.00 mm inward.` | `Ruby: -5 × 0.2 mm = -1.00 mm inward.` |
+| Wall warning (spec 0016) | `… is 1.3 mm deep but only 1.0 mm of material` | `… is 1.3 mm deep (-6.5 × 0.2 mm) but only 1.0 mm of material` |
+| Group picker row | `-0.5 mm inward` | `-0.5 mm (-2.5 × 0.2) inward` |
 | Drag readout, nudge | unchanged | unchanged — a drag is continuous, not a layer count |
 | 3MF, project file | millimetres | millimetres, unchanged |
 
@@ -173,10 +173,8 @@ card.
   the same stance ADR-0025 took for units.
 - **The cap in layer mode** is `count × height ≤ 100`: the count field's `max` is
   `Math.floor(100 / height)`, so the existing limit needs no new rule.
-- **Zero depth is not expressible as a count.** A count has a `min` of 1; a group
-  is excluded by unchecking Visible or by typing `0` in distance mode. Stated,
-  because a zero-count field would otherwise read as "no layers" and be mistaken
-  for no pocket.
+- **Zero depth is not expressible as a count.** Exclude via Include off or `0`
+  distance. Visible hides independently and does not change depth.
 - **The warning message gains the formulation** in layer mode (table above) so
   the fix — one layer less — is the number in the message.
 - **Wall warnings do not round up.** The measured wall is a millimetre figure
@@ -224,12 +222,9 @@ formulation of its own; its card shows the group's depth in the group's form.
   meaning "the device default". It is a ruler, not a geometry value; a file
   opened on a device with a different default still generates exactly the same
   mesh, because `depth` in millimetres is unchanged.
-- **The per-group mode is not stored in the project.** Opening a project authored
-  in layer mode on a device set to distance shows `-1.00 mm`, which is the same
-  part; the geometry is identical because the snapping already happened at
-  authoring time. Spec 0023's unit question is settled the same way (ADR-0025,
-  `docs/open-questions.md` item 7): the display is the device's, the geometry is
-  the file's. This is why this spec adds no project version of its own.
+- **0042 amendment:** the project stores the chosen group form and effective
+  ruler. Include restores the previous nonzero signed value and formulation,
+  independent of device defaults. Only dimensions convert when switching units.
 - **One key, written only on a user action** (spec 0021 AC4): changing the
   Settings row writes the preferences document; changing a group's form or height
   writes nothing until Save.
@@ -258,7 +253,7 @@ Changing the direction still flips the stored depth's sign.
 - **AC6** — Ten mode switches and ten height switches leave `depth`, every
   `thickness` and the generated mesh byte-identical: nothing re-parses the
   displayed string.
-- **AC7** — Refusals: count `0`, count `-1`, count `abc`, a fraction `2.5`, and a
+- **AC7** — Refusals: count `0`, base count `-1`, count `abc`, a fraction `2.5`, and a
   height of `0`, `-0.2` or `abc` each leave state and the undo depth untouched;
   `max` on the count is `floor(100 / height)` and the depth cap still holds.
 - **AC8** — Rules do not move: the wall warning's numbers are the same in both
@@ -284,13 +279,12 @@ Changing the direction still flips the stored depth's sign.
 
 ## Test mapping
 
-AC2–AC6, AC8 and AC10's geometry half are new cases in
-`test/depth-form.test.ts`, in the style of `test/units.test.ts` plus
-`test/clearance.test.ts` for the mesh comparisons. AC10's card half, AC9 and
-AC12 are `test/e2e/depth-form.test.ts`, seeding the preference through
-`addInitScript` as spec 0023 describes. AC11's store half extends
-`test/preferences.test.ts` and its file half `test/project.test.ts`. AC7
-extends the existing depth-field cases in `test/e2e/status.test.ts`.
+`test/depth-form.test.ts` covers conversion, signed formatting, caps and Snap.
+`test/e2e/depth-form.test.ts` exercises both editors by keyboard, refused edits,
+unit and ruler switches, generated 3MF model equality, wall warnings, underprint
+and Save/Open. `test/underprint.test.ts` covers stack geometry. Defaults and
+project migration are covered in `test/preferences.test.ts` and `test/project.test.ts`;
+`test/e2e/recovery.test.ts` checks the saved formulation after a device-default change.
 
 ## Non-goals
 
@@ -327,11 +321,8 @@ convention), `docs/specs/0026-group-outline.md` (no formulation of its own),
 
 ## Risks
 
-- **A device-level mode makes the same project read differently on two
-  machines.** The numbers differ in form, never in value, and the millimetre
-  figure is always beside the count. Accepted for the same reason ADR-0025
-  accepted it for units; the alternative is a project version and a file that
-  speaks for how it was drawn.
+- **Legacy groups** without a saved form use the device default. Missing
+  restoration data must never substitute that default for a signed value.
 - **The app's layer height is a claim about someone else's printer.** 0.2 mm is a
   default, not a fact, and a print at 0.12 mm shows counts that are wrong until
   the height is changed. Mitigated by the height being visible in the same row as
@@ -357,11 +348,8 @@ convention), `docs/specs/0026-group-outline.md` (no formulation of its own),
    it. A user's own value would have to win over a read one anyway, so the read
    would buy nothing but a dependency on one slicer's private format.
    `docs/open-questions.md` item 11, ADR-0028.
-2. **Should a project remember the formulation** (a `depthForm` per group and a
-   version hop), so a shared file opens in the form it was drawn in? Today's
-  answer is no: the millimetres are identical either way, and it is the same
-  question spec 0023 settled for units (ADR-0025, `docs/open-questions.md` item
-  7).
+2. **Should a project remember the formulation?** Yes (0042 §3). Save the
+   signed millimetres, form and ruler. Display units stay device-level.
 3. **Should the wall warning offer the safe count** — "fits 4 layers at 0.2 mm"
    — instead of only stating the millimetres? It is the natural fix on the
    message, but it is a second number the user did not type.

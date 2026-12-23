@@ -288,7 +288,7 @@ no independent direction that can contradict it. `direction` survives on the
 group as a **derived** field (`directionOf(depth)`) so rows, pickers and status
 lines can name it without re-deriving, and `flattenGroups` translates the sign
 into geometry's positive-distance-plus-direction contract in exactly one place.
-The direction selector flips the sign rather than setting a second state.
+Signed distance or insert count sets the direction; there is no separate selector (0042).
 
 *Reason:* with an unsigned depth and a separate direction there were two truths,
 and the default shipped as `depth: 1, direction: 'outward'` while a pocket is what
@@ -470,9 +470,10 @@ inlayr never reads it either — authoring stays independent of one slicer's
 undocumented format (owner, 2026-12-14, `docs/open-questions.md` item 11).
 
 *Cost of reversing:* low. Two pure functions and two preference fields; the stored
-geometry never depended on them. The accepted cost is that the formulation is
-device-level, so the same project reads in counts on one machine and millimetres on
-another while generating identical meshes — the same trade ADR-0025 took for units.
+geometry never depended on them. **Amended by 0042:** the default is device-level,
+but a chosen group form and its ruler travel with the project. An excluded group
+retains its previous signed depth, form and effective ruler independently of any
+later display edits. The count is still derived, never a second geometry value.
 
 ## ADR-0029 — The device model colour seeds the source slot · accepted (spec 0028)
 

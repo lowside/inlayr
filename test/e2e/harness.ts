@@ -8,11 +8,19 @@
  */
 
 import { createServer, type ViteDevServer } from 'vite';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildDefines } from '../../vite.define';
+
+/** Real input prefixes, followed by a keyboard commit or cancellation. */
+export async function editNumber(field: Locator, value: string, key: 'Enter' | 'Tab' | 'Escape' = 'Enter'): Promise<void> {
+  await field.selectText();
+  if (value) await field.pressSequentially(value);
+  else await field.press('Backspace');
+  await field.press(key);
+}
 
 export interface Harness {
   page: Page;

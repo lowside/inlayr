@@ -2,7 +2,7 @@
 
 **Status:** implemented (`src/app/main.ts`, `src/app/group-rows.ts`, `src/app/depth-entry.ts`,
 `src/core/groups.ts`, `src/core/project.ts`, `src/core/workspace.ts`, `src/core/depth-form.ts`,
-project version 11) · **Horizon:** Beta polish · **Depends on / amends:**
+project version 12) · **Horizon:** Beta polish · **Depends on / amends:**
 [0012](0012-sidebar-layout.md), [0016](0016-wall-thickness-warnings.md),
 [0025](0025-underprint-layers.md), [0027](0027-extrusion-layer-form.md),
 [0036](0036-physical-placement.md), ADR-0023.
@@ -27,7 +27,7 @@ card list is rendered and its own manual fold state is restored.
 
 Fold buttons appear for both scope modes whenever there is more than one group
 (`summaryOnly: face.groups.length > 1`). Active-group scope does **not** force every card
-open. `src/app/main.ts` preserves `sidebar.scrollTop` around scope radio `onchange`.
+open. `src/app/main.ts` preserves `sidebarContent.scrollTop` around scope radio `onchange`.
 
 Spec 0012 AC3 is amended: "In Active group scope no card is forcibly unfolded; fold
 state from All-groups scope is retained."
@@ -45,6 +45,8 @@ removed. **Both Placement and group-card editors** present:
   carries `min="-N"` and `max="N"` where N = `maxCountFor(height)`.
 - Negative counts are accepted **only for insert depth**, where they mean inward. Count 0,
   fractions, nonnumbers, invalid height and values over cap leave state and undo unchanged.
+- Enter or leaving the field commits the whole value once. Escape cancels. Prefixes
+  such as `0` in `-0.75` and `-50` in `-501` never edit groups or spend undo.
 - Typing a count is an explicit snap to `count × height`. An existing off-grid distance
   displays its honest fractional signed count (`signedCountText`) and retains the explicit
   Snap action; switching forms or units never silently snaps. Millimetres remain visible
@@ -75,27 +77,30 @@ control.
 | Hidden only | ≠ 0 | false | "Hidden" |
 | Excluded, known depth | 0 | true | "Excluded · saved <depth>" |
 | Excluded, no saved depth | 0 | true | "Excluded · no saved depth" |
-| Hidden and excluded | 0 | false | "Hidden · excluded" |
+| Hidden and excluded | 0 | false | "Hidden · excluded" plus saved depth or "no saved depth" |
 
-- **Include off** stores depth 0 and retains the previous signed value as `restoredDepth`
-  and `restoredForm` on the group.
+- **Include off** or committing zero distance in either editor stores depth 0 and
+  retains each group's signed `restoredDepth`, `restoredForm` and `restoredLayerHeight`.
+  A new nonzero edit replaces any previous restoration.
 - **Include on** restores that exact value, sign and layer/distance formulation. When
   `restoredDepth` is absent (a legacy zero or missing field), an inline "Enter the depth
   to include" field is shown; the app never substitutes a default.
 - Undo/redo restores exclusion, visibility, exact prior depth and form as their original edits.
 - Bulk operations skip excluded/hidden groups and preserve their restoration values.
-- Intentional exclusion text is muted via `.excluded { opacity: 0.55 }`.
-- Folded cards retain their colour swatch (`.depthSwatch`) and saved depth in the transform
-  summary line.
+- Intentional exclusion text is muted, not amber. Controls remain at full contrast.
+- Folded cards retain their colour swatch and saved depth and form, even when hidden.
 
 **Decided: persist the previous nonzero signed depth and input formulation.** Project
-version 11 stores `restoredDepth?: number` and `restoredForm?: DepthForm` per group.
-Migration is additive: absent fields mean "no saved depth". Recovery drafts carry exact
-project bytes and use the same migrated representation.
+version 12 stores the authored `depthForm` and exact ruler, including the effective
+default for layer edits. A separate saved ruler survives edits while excluded.
+Migration is additive: v11 explicit rulers survive; missing or malformed restoration
+data means "no saved depth". Recovery drafts use the same project bytes.
 
 **Unknown prior depth always requires explicit re-entry.** A zero-depth group with no
 known prior value shows "Excluded · no saved depth". Turning Include on opens an inline,
-focused signed-depth field. The app never substitutes −0.5 mm or any other default.
+focused signed-depth field in the current form and units. Enter or Include confirms
+a valid nonzero value. Cancel or Escape discards it and refocuses Include. The app
+never substitutes −0.5 mm or any other default.
 
 ## 4. Scope breakdown and status text
 
@@ -172,28 +177,12 @@ X/Y/rotation/scale scope tags continue to read `"all M"` unchanged.
 | AC1 | `test/e2e/group-cards.test.ts` scope decoupling suite |
 | AC2 | `test/e2e/group-cards.test.ts` fold suite |
 | AC3–AC4 | `test/e2e/depth-form.test.ts`, `test/depth-form.test.ts` |
-| AC5 | `test/e2e/depth-form.test.ts` bulk scope; `test/e2e/group-cards.test.ts` scope tags |
-| AC6 | `test/e2e/generate.test.ts`, `test/wall.test.ts` |
+| AC5 | `test/e2e/generate.test.ts` bulk scope; `test/e2e/group-cards.test.ts` scope tags |
+| AC6 | `test/e2e/depth-form.test.ts` generated model XML and wall warnings; `test/wall.test.ts` |
 | AC7 | `test/e2e/depth-form.test.ts` Include tests |
-| AC8 | `test/project.test.ts` v11 migration suite; `test/e2e/depth-form.test.ts` Save/Open; `test/e2e/recovery.test.ts` |
-| AC9 | `test/e2e/depth-form.test.ts` bulk skip; `test/group-export.test.ts` |
+| AC8 | `test/project.test.ts` migration suite; `test/e2e/depth-form.test.ts` Save/Open and legacy Include; `test/e2e/recovery.test.ts` |
+| AC9 | `test/e2e/generate.test.ts` bulk skip and 3MF objects; `test/group-export.test.ts` |
 | AC10 | `test/e2e/group-cards.test.ts` naming dialog suite |
-
-## Implementation notes
-
-- `src/core/groups.ts`: `Group` gains `restoredDepth?: number` and `restoredForm?: DepthForm`.
-- `src/core/depth-form.ts`: exports `signedCountText(mm, height)`.
-- `src/core/project.ts`: `PROJECT_VERSION = 11`; `migrateV10` identity migration; `ProjectGroup`
-  gains `restoredDepth?` and `restoredForm?`; `serialize` writes them conditionally.
-- `src/core/workspace.ts`: group restore copies `restoredDepth`/`restoredForm`.
-- `src/app/depth-entry.ts`: `createDepthEntry` accepts `options.allowNegativeCount`; signed
-  count input validation, display, snap text.
-- `src/app/group-rows.ts`: Direction dropdown removed; Include checkbox; `syncState` for
-  distinct badge text; `summaryOnly: face.groups.length > 1`; colour swatch on folded rows.
-- `src/app/main.ts`: scope radio above Placement fields; `scrollTop` preservation; signed
-  panel count handler; `setPanelDepth` skips excluded/hidden; scope tag with breakdown;
-  Merge uses in-app dialog with focus; Help text updated.
-- `src/app/style.css`: `.depthSwatch`, `.includeEntry`, `.excluded` comment.
 
 ## Amended specs
 

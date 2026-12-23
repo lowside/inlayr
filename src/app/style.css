@@ -128,7 +128,7 @@ fieldset.group .rankGlyph{width:.7rem;height:.7rem;flex:none;border-radius:50%;b
 fieldset.group.active .rankGlyph{background:var(--accent);border-color:var(--accent)}
 fieldset.group.selected:not(.active) .rankGlyph{background:transparent;border-color:var(--accent);border-width:2px}
 /* Intentional exclusion is muted; actionable risks (amber) stay unaffected (spec 0042 §3). */
-fieldset.group.excluded{opacity:.55}
+fieldset.group.excluded .summaryText{color:#9fb0c6}
 /* Colour swatch on the folded summary line so colour is identifiable without opening (spec 0042 §3). */
 fieldset.group .depthSwatch{display:none;width:12px;height:12px;border-radius:2px;border:1px solid rgba(0,0,0,.35);flex:none}
 fieldset.group.folded .depthSwatch{display:inline-block}
@@ -157,7 +157,7 @@ fieldset.group.selected:not(.active) .activeTag .rankGlyph{border-width:1.5px}
 fieldset.group .clusterTag{font-size:.72rem;color:#8fa0b6;margin:0}
 /* A group that exports no body says why on its own card instead of only fading. */
 fieldset.group .stateLine{margin:0}
-fieldset.group .stateBadge{font-size:.68rem;color:#ffd479;border:1px solid #7a6520;background:#231f0e;border-radius:3px;padding:1px 5px;white-space:nowrap}
+fieldset.group .stateBadge{display:inline-block;font-size:.75rem;color:#b2bed0;border:1px solid #4a5568;background:#1a1d22;border-radius:3px;padding:2px 5px;overflow-wrap:anywhere}
 fieldset.group .objects{font-size:.75rem;color:#8fa0b6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 fieldset.group .transform{display:flex;align-items:center;gap:5px;font-size:.72rem;color:var(--accent);font-variant-numeric:tabular-nums;border:0;background:none;padding:0;margin:0}
 /* Only the active card's numbers are the ones the Placement panel edits, so only

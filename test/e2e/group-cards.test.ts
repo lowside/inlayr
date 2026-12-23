@@ -8,7 +8,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { startHarness, type Harness } from './harness';
+import { editNumber, startHarness, type Harness } from './harness';
 import { boxStl, twoGroupsSvg } from './fixtures';
 
 let harness: Harness;
@@ -62,7 +62,7 @@ async function setup(): Promise<void> {
 }
 
 describe('deferred sidebar polish', () => {
-  it('signed depth replaces direction dropdown; in-app naming dialog on both paths (spec 0042 §2/§4)', async () => {
+  it('shows signed depth instead of direction and focuses the new group after Move', async () => {
     await setup();
     const [id] = await groupIds();
     await clickFold(id);
@@ -72,12 +72,11 @@ describe('deferred sidebar polish', () => {
     // Positive signed count → outward depth (spec 0042 §2 AC3).
     await harness.page.click(`#groups fieldset[data-id="${id}"] .depthControl .formLayers`);
     const countInput = card.locator('.depthControl .layers');
-    await countInput.fill('3');
-    await countInput.press('Enter');
-    expect(Number(await card.locator('.depthControl .depth').isHidden() ? '-1' : await card.locator('.depth').inputValue())).not.toBeNaN();
-    // Count input now shows signed negative for the initial inward depth.
-    await harness.page.click(`#groups fieldset[data-id="${id}"] .depthControl .formDistance`);
-    expect(Number(await card.locator('.depth').inputValue())).toBeGreaterThan(0);
+    await editNumber(countInput, '3');
+    expect(await card.locator('.layerOutput').innerText()).toBe('= 0.60 mm outward');
+    expect(await harness.page.locator('#depthCount').inputValue()).toBe('3');
+    await card.locator('.depthControl .formDistance').click();
+    expect(Number(await card.locator('.depth').inputValue())).toBeCloseTo(0.6);
     // Move-to → New group: Cancel is atomic no-op (spec 0042 §4, AC10).
     await card.locator('.target').selectOption('__new');
     const dialog = harness.page.getByRole('dialog', { name: 'New group' });
@@ -90,9 +89,45 @@ describe('deferred sidebar polish', () => {
     await harness.page.waitForFunction(() => [...document.querySelectorAll<HTMLInputElement>('#groups .name')].some((input) => input.value === 'New colour'));
     expect(await harness.page.locator('#groups .name').evaluateAll((nodes) => nodes.map((node) => (node as HTMLInputElement).value))).toContain('New colour');
     // Focus landed on the destination group's card name field (AC10).
-    const focused = await harness.page.evaluate(() => document.activeElement?.className ?? '');
-    expect(focused).toContain('name');
+    await harness.page.waitForFunction(() => document.activeElement?.matches('#groups .name')
+      && (document.activeElement as HTMLInputElement).value === 'New colour');
   }, 240_000);
+
+  it('Merge and Move cancel on Escape or Cancel, return focus, and create one undoable destination', async () => {
+    await setup();
+    const { page } = harness;
+    const native: string[] = [];
+    page.on('dialog', async (dialog) => { native.push(dialog.type()); await dialog.dismiss(); });
+    const rows = page.locator('#groups fieldset');
+    await rows.first().locator('.fold').click();
+    await rows.first().locator('.count').click();
+    await rows.last().locator('.count').click({ modifiers: ['Shift'] });
+    const original = await groupIds();
+    const before = await page.evaluate(() => window.inlayr.undoDepth());
+    for (const move of [true, false]) {
+      const invoker = move ? rows.first().locator('.target') : page.locator('#merge');
+      const dialog = page.getByRole('dialog', { name: 'New group' });
+      for (const action of ['Cancel', 'Escape', 'Create group']) {
+        if (move) await invoker.selectOption('__new');
+        else await invoker.click();
+        await dialog.getByLabel('Group name').fill('Destination');
+        if (action === 'Escape') await page.keyboard.press('Escape');
+        else await dialog.getByRole('button', { name: action }).click();
+        if (action === 'Create group') {
+          await page.waitForFunction(() => document.activeElement?.matches('#groups .name')
+            && (document.activeElement as HTMLInputElement).value === 'Destination');
+          expect(await page.evaluate(() => window.inlayr.undoDepth())).toBe(before + 1);
+          await page.click('#undo');
+        } else {
+          await expect.poll(() => invoker.evaluate((node) => node === document.activeElement)).toBe(true);
+          if (move) expect(await invoker.inputValue()).toBe('');
+        }
+        expect(await groupIds()).toEqual(original);
+        expect(await page.evaluate(() => window.inlayr.undoDepth())).toBe(before);
+      }
+    }
+    expect(native).toEqual([]);
+  });
 
   it('collapses and restores the sidebar at a narrow viewport', async () => {
     await harness.page.setViewportSize({ width: 600, height: 800 });
@@ -129,6 +164,23 @@ describe('group card fold (R5) — multiple cards open at once', () => {
 });
 
 describe('scope decoupling (R3) — switching scope preserves fold state', () => {
+  it('keeps the actual sidebar scroller and keyboard focus stable with multiple cards open', async () => {
+    await setup();
+    const { page } = harness;
+    for (const id of await groupIds()) await clickFold(id);
+    const scope = page.locator('input[name=scope]');
+    await scope.first().focus();
+    const scroll = () => page.locator('#sidebarContent').evaluate((node) => node.scrollTop);
+    const before = await scroll();
+    expect(before).toBeGreaterThan(0);
+    for (const [key, value] of [['ArrowRight', 'group'], ['ArrowLeft', 'all']]) {
+      await page.keyboard.press(key);
+      expect(await page.locator('input[name=scope]:focus:checked').inputValue()).toBe(value);
+      expect(await scroll()).toBe(before);
+      expect(await page.locator('#groups .fold[aria-expanded=true]').count()).toBe(2);
+    }
+  });
+
   it('switching to Active-group scope and back leaves opened cards open', async () => {
     await setup();
     const [id1, id2] = await groupIds();
@@ -158,7 +210,7 @@ describe('per-field scope tags (R3)', () => {
     for (const id of ['xScope', 'yScope', 'rotationScope', 'scaleXScope', 'scaleYScope']) {
       expect(await scopeTagText(id)).toBe('all 2');
     }
-    // Depth scope shows "eligible of total" — with 2 included visible groups: "2 of 2" (spec 0042 §2, AC5/AC18).
+    // Depth scope shows eligible of total, not the transform scope (0042 AC5).
     expect(await scopeTagText('depthScope')).toBe('2 of 2');
   });
 

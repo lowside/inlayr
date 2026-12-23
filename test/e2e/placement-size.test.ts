@@ -76,12 +76,6 @@ async function setUp(): Promise<void> {
 
 /** Clicks Generate and waits for it to finish. */
 async function generate(): Promise<void> {
-  // Set a small inward depth first so there is something to export.
-  await harness.page.evaluate(() => {
-    const depth = document.querySelector<HTMLInputElement>('#depth')!;
-    depth.value = '-0.5';
-    depth.dispatchEvent(new Event('input', { bubbles: true }));
-  });
   await harness.page.click('#generate');
   await harness.page.waitForFunction(
     () => !(document.getElementById('generate') as HTMLButtonElement).disabled,

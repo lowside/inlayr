@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { startHarness, type Harness } from './harness';
+import { editNumber, startHarness, type Harness } from './harness';
 import { boxStl, oneGroupSvg, twoGroupsSvg } from './fixtures';
 import { parse3mf } from '../../src/core/threemf';
 
@@ -40,11 +40,8 @@ describe('device units and model colour', () => {
     expect(await harness.page.locator('#x').inputValue()).toBe('0.043');
     const undo = await harness.page.evaluate(() => window.inlayr.undoDepth());
     for (const invalid of ['0.5in', '0,5', '-', '.', 'e5', '']) {
-      await harness.page.evaluate((value) => {
-        const input = document.querySelector<HTMLInputElement>('#depth')!;
-        input.value = value;
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-      }, invalid);
+      await editNumber(harness.page.locator('#depth'), invalid, 'Tab');
+      expect(await harness.page.locator('#depth').inputValue()).toBe('0.500');
     }
     expect(await harness.page.evaluate(() => window.inlayr.undoDepth())).toBe(undo);
     const [saved] = await Promise.all([harness.page.waitForEvent('download'), harness.page.click('#save')]);

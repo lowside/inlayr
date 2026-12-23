@@ -16,12 +16,12 @@ never zipped**, which is what makes AC5's byte-identical second save possible
 compression dependency at all: `serialize()` returns
 `JSON.stringify(project, null, 2) + '\n'` and `parse()` is `JSON.parse`.
 
-The current writer emits **version 10** (`PROJECT_VERSION`, `src/core/project.ts`).
+The current writer emits **version 12** (`PROJECT_VERSION`, `src/core/project.ts`).
 This is a real `serialize()` output, elided only in the two base64 blobs:
 
 ```jsonc
 {
-  "version": 10,
+  "version": 12,
   "model": {
     "name": "scales.stl",
     "data": "…base64 of the model file…",
@@ -120,9 +120,8 @@ migrate — `migrateV6` only fills `outline: null`.
 [0027](0027-extrusion-layer-form.md) enters and reads `depth` and each layer's
 `thickness` as `height × count`, and stores the product in millimetres. A file
 opened on a device with a different default height therefore generates exactly the
-same mesh. The per-group *form* (`distance` or `printer-layers`) is a device
-preference and is **not** written here — spec 0027 takes no version hop of its
-own.
+same mesh. The device sets the default form for unset groups; an authored
+form is saved with the group (0042).
 
 **Version 8** adds only `scope` per face (spec [0032](0032-object-scoped-inlay.md)).
 New faces start at `owning-body`; faces from versions 1–7 open as `whole-source`.
@@ -138,6 +137,14 @@ and a one-based `slot` on every group, base layer and outline. Migration seeds
 the source from the device model colour and assigns by artwork colour in face
 and group order, then auxiliary bands. Later changes to the device default do
 not change the saved palette (spec 0009).
+
+**Version 11** adds `restoredDepth` and `restoredForm` for excluded groups.
+**Version 12** stores `depthForm` (`distance` or `printer-layers`) and freezes
+`restoredLayerHeight` separately from the active `layerHeight`. Insert depth
+and both rulers retain full precision. A v11 exclusion uses its recorded form
+and explicit ruler; an absent layer ruler cannot be guessed. A missing or
+invalid restoration (including zero or a depth beyond ±100 mm) requires explicit
+re-entry. Pre-v11 zeros have no saved depth. Recovery uses this same format.
 
 ## Acceptance criteria
 

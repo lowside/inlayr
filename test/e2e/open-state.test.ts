@@ -37,6 +37,7 @@ const allDepths = (value: string) => harness.page.evaluate((next) => {
   for (const depth of document.querySelectorAll<HTMLInputElement>('#groups fieldset .depth')) {
     depth.value = next;
     depth.dispatchEvent(new Event('input', { bubbles: true }));
+    depth.dispatchEvent(new Event('change', { bubbles: true }));
   }
 }, value);
 

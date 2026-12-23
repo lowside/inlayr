@@ -9,8 +9,8 @@
 
 import type { FilamentSlot, Group, Outline, OutlineEdges, Placement, UnderLayer } from '../core/groups';
 import {
-  MAX_UNDERPRINT_LAYERS, createGroup, defaultOutline, defaultUnderLayer, directionOf, effectivePlacement, exportsGroup,
-  dominantColor, hasOutline, moveObjects, stackDepth,
+    MAX_UNDERPRINT_LAYERS, createGroup, defaultOutline, defaultUnderLayer, directionOf, effectivePlacement,
+    dominantColor, hasOutline, moveObjects, stackDepth
 } from '../core/groups';
 import { applyColor, colorWarnings } from '../core/group-colors';
 import type { ColorTarget } from '../core/group-colors';
@@ -18,11 +18,11 @@ import { bindSwatch, colorChip } from './color-controls';
 import type { ColorControls } from './color-controls';
 import type { FaceWork } from '../core/workspace';
 import type { Artwork } from '../core/svg-artwork';
-import { countText, snapToLayers } from '../core/depth-form';
-import { createDepthEntry } from './depth-entry';
-import { depthDisplay, setDepthForm } from './depth-display';
+import { maxCountFor, snapToLayers, type DepthDisplay, type DepthForm } from '../core/depth-form';
+import { createDepthEntry, numericDraft, validCount, type DepthEntry } from './depth-entry';
+import { depthDisplay, layerText, setGroupDepth } from './depth-display';
 import { getPreferences } from './preferences-store';
-import { convertStep, formatField, formatSummary, toDisplay, toMillimetres, unitSuffix } from '../core/units';
+import { convertStep, formatField, formatSummary, toMillimetres, unitSuffix } from '../core/units';
 
 export interface GroupRowContext {
   face: FaceWork;
@@ -35,14 +35,11 @@ export interface GroupRowContext {
   renderGroups: () => void;
   queuePreview: () => void;
   syncTransformInputs: () => void;
+  chooseDepthForm: (group: Group, form: DepthForm) => void;
   updateHandleSummary: () => void;
   /** Placement scope, so the active card can say which groups Placement edits. */
   scope: 'all' | 'group';
-  /**
-   * True in "All groups" scope: the Placement panel edits the shared transform,
-   * so cards fold to a one-line summary (name, count, transform) with a button to
-   * open the full form (spec 0012).
-   */
+  /** Multi-group faces offer the same fold controls in both scopes. */
   summaryOnly: boolean;
   status: (message: string, tone?: 'info' | 'ok' | 'error') => void;
   /** Status text with any wall warnings appended. */
@@ -96,9 +93,6 @@ export function sameStack(a: readonly UnderLayer[], b: readonly UnderLayer[]): b
 const copyLayers = (layers: readonly UnderLayer[]): UnderLayer[] =>
   layers.map(({ thickness, color, material }) => material ? { thickness, color, material } : { thickness, color });
 
-const layerText = (depth: number, height: number): string =>
-  `${countText(depth, height)} × ${toDisplay(height, getPreferences().units)}`;
-
 const escapeHtml = (value: string): string =>
   value.replace(/[&<>"]/g, (char) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[char]!));
 
@@ -133,9 +127,8 @@ export function underprintLine(group: Group): string {
  * The insert's own depth stays the figure named first. A stack spends depth
  * invisibly, so the total is stated wherever the depth is (spec 0025).
  */
-export function depthStatus(group: Group, depth = group.depth): string {
+export function depthStatus(group: Group, depth = group.depth, display = depthDisplay(group)): string {
   const layers = (group.underprint ?? []).length;
-  const display = depthDisplay(group);
   const units = getPreferences().units;
   const formulation = display.form === 'printer-layers' && depth !== 0 ? `${layerText(depth, display.height)} ${unitSuffix(units)} = ` : '';
   const head = `${formulation}${formatField(depth, units)} ${unitSuffix(units)} ${directionOf(depth)}`;
@@ -143,7 +136,7 @@ export function depthStatus(group: Group, depth = group.depth): string {
   const total = Math.abs(depth) + underprintThickness(group);
   if (display.form === 'printer-layers') {
     const bands = group.underprint.map((layer) => `${layerText(layer.thickness, bandHeights.get(layer) ?? display.height)} ${unitSuffix(units)} base`).join(' + ');
-    return `${layerText(depth, display.height)} ${unitSuffix(units)} insert + ${bands} = ${mm(total)} ${directionOf(depth)}`;
+    return `${head} insert, ${bands}, total ${mm(total)}`;
   }
   return `${head}, total ${mm(total)} with ${layers} layer${layers === 1 ? '' : 's'}`;
 }
@@ -173,7 +166,7 @@ export function wallWarning(faceLabel: string, group: Group, total: number, wall
   const breakdown = depthBreakdown(group);
   const display = depthDisplay(group);
   const units = getPreferences().units;
-  const layers = display.form === 'printer-layers' ? `${layerText(total, display.height)} ${unitSuffix(units)}` : '';
+  const layers = display.form === 'printer-layers' ? `${layerText(Math.sign(group.depth) * total, display.height)} ${unitSuffix(units)}` : '';
   const detail = [layers, breakdown].filter(Boolean).join('; ');
   const deep = `${group.name} is ${formatSummary(total, units)} ${unitSuffix(units)} deep${detail ? ` (${detail})` : ''}`;
   return `${faceLabel}: ${deep} but only ${formatSummary(wall, units)} ${unitSuffix(units)} of material`;
@@ -257,6 +250,32 @@ function focusByPath(from: HTMLElement, path: string): HTMLElement | null {
   return node === from ? null : node;
 }
 
+/** The invoking select may disappear when a move empties its source. */
+export function nameGroup(invoker: HTMLElement, initial: string, create: (name: string) => string): void {
+  const dialog = document.createElement('dialog');
+  dialog.setAttribute('aria-label', 'New group');
+  dialog.innerHTML = `<form method="dialog" class="dialog-body">
+    <h2>New group</h2>
+    <label>Group name <input name="name" required></label>
+    <div class="feedback-actions"><button type="button" class="cancel">Cancel</button><button value="create">Create group</button></div>
+  </form>`;
+  const input = dialog.querySelector<HTMLInputElement>('input')!;
+  input.value = initial;
+  dialog.querySelector<HTMLButtonElement>('.cancel')!.onclick = () => dialog.close();
+  dialog.addEventListener('close', () => {
+    dialog.remove();
+    if (dialog.returnValue !== 'create') {
+      invoker.focus();
+      return;
+    }
+    const id = create(input.value.trim() || 'Group');
+    requestAnimationFrame(() => document.querySelector<HTMLInputElement>(`#groups fieldset[data-id="${id}"] .name`)?.focus());
+  }, { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+  input.select();
+}
+
 /** Rebuilds the whole list from the active face's groups. */
 export function renderGroupRows(list: HTMLElement, context: GroupRowContext): void {
   const { face } = context;
@@ -286,7 +305,7 @@ export function renderGroupRows(list: HTMLElement, context: GroupRowContext): vo
   if (focused) {
     const card = list.querySelector<HTMLElement>(`fieldset[data-id="${focused}"]`);
     const target = (card && focusByPath(card, control)) || card;
-    target?.focus();
+    target?.focus({ preventScroll: true });
   }
 }
 
@@ -310,7 +329,6 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   if (selected) row.classList.add('selected');
   if (active) row.classList.add('active');
   row.dataset.rank = active ? 'active' : selected ? 'selected' : 'idle';
-  if (!exportsGroup(group)) row.classList.add('excluded');
   if (!expandedView) row.classList.add('folded');
   // An outline builds a band around the whole shape this group belongs to, so the
   // card names its cluster before the band appears (spec 0026's cluster indicator).
@@ -331,7 +349,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   row.draggable = true;
   row.innerHTML = `
     <legend><input class="name" type="text" aria-label="Group name"><span class="count">${index + 1} · ${group.objects.length} object${group.objects.length === 1 ? '' : 's'}</span>${context.summaryOnly ? `<button class="fold" type="button" title="Show this group's depth, clearance and move controls" aria-expanded="${expandedView}"></button>` : ''}</legend>
-    ${activeTag}<p class="stateLine" hidden><span class="stateBadge"></span></p><p class="transform"><span class="depthSwatch" aria-hidden="true"></span>${escapeHtml(transformSummary(group, face.shared))}</p>
+    ${activeTag}<p class="stateLine" hidden><span class="stateBadge"></span></p><p class="transform"><span class="depthSwatch" aria-hidden="true"></span><span class="summaryText">${escapeHtml(transformSummary(group, face.shared))}</span></p>
     <div class="row">
       <label title="Artwork fill, independent of the print slot">Colour <input class="color" type="color"></label>
       <label>Print slot <select class="slotSelect"></select></label>
@@ -341,10 +359,10 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     <div class="artworkColors" hidden></div>
     <div class="row depthRow">
       <div class="depthControl"></div>
-      <p class="hint">Negative depth cuts inward; positive depth raises the artwork.</p>
+      <p class="hint">Negative depth or layers cut inward; positive values raise the artwork.</p>
     </div>
     <div class="includeEntry" hidden>
-      <label>Enter the depth to include <input class="includeDepth" type="number" step="0.1" min="-100" max="100" placeholder="e.g. −0.5"></label>
+      <label>Enter the depth to include <span class="includeUnit"></span><input class="includeDepth" type="number" required></label>
       <div class="feedback-actions"><button class="cancelInclude" type="button">Cancel</button><button class="confirmInclude" type="button">Include</button></div>
     </div>
     <div class="row">
@@ -399,8 +417,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     queuePreview();
   };
 
-  // The fold toggle only exists in summary scope; it opens one card at a time so
-  // the list stays an overview rather than a second form panel.
+  // Each card folds independently of scope, selection and the other cards.
   row.querySelector<HTMLButtonElement>('.fold')?.addEventListener('click', (event) => {
     event.stopPropagation();
     if (expanded.has(group.id)) {
@@ -436,6 +453,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     const result = applyColor([group], target, hex, () => checkpoint(continuous ? key : null));
     if (!result.changed) return;
     if (target === 'fill') {
+      depthSwatch.style.background = group.color;
       if (name.value !== group.name) {
         name.value = group.name;
         row.setAttribute('aria-label', `${group.name}, ${active ? 'active group' : selected ? 'also selected' : 'not selected'}`);
@@ -470,163 +488,148 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
 
   // State line and colour swatch are derived from group state; both update without
   // a full list rebuild so the card stays accurate as the user edits.
-  const stateLine = row.querySelector<HTMLElement>('.stateLine');
-  const stateBadge = stateLine?.querySelector<HTMLElement>('.stateBadge') ?? null;
-  const depthSwatch = row.querySelector<HTMLElement>('.depthSwatch');
-
-  /** Distinct badge text for each exclusion/hidden combination (spec 0042 §3). */
-  const exclusionLabel = (): string => {
-    const isExcluded = group.depth === 0;
-    const isHidden = !group.visible;
-    if (isExcluded && isHidden) return 'Hidden · excluded';
-    if (isExcluded) {
-      return group.restoredDepth !== undefined
-        ? `Excluded · saved ${depthStatus(group, group.restoredDepth)}`
-        : 'Excluded · no saved depth';
-    }
-    return 'Hidden';
+  const stateLine = row.querySelector<HTMLElement>('.stateLine')!;
+  const stateBadge = row.querySelector<HTMLElement>('.stateBadge')!;
+  const depthSwatch = row.querySelector<HTMLElement>('.depthSwatch')!;
+  depthSwatch.style.background = group.color;
+  const summaryLine = () => {
+    row.querySelector<HTMLElement>('.summaryText')!.textContent = transformSummary(group, face.shared);
   };
+  const visible = row.querySelector<HTMLInputElement>('.visible')!;
+  const include = row.querySelector<HTMLInputElement>('.include')!;
+  const includeEntry = row.querySelector<HTMLElement>('.includeEntry')!;
+  const input = row.querySelector<HTMLInputElement>('.includeDepth')!;
+  const draft = numericDraft(input);
+  const confirm = row.querySelector<HTMLButtonElement>('.confirmInclude')!;
+  const bandEntries: DepthEntry[] = [];
 
-  const syncState = (): void => {
-    const isExcluded = group.depth === 0;
-    const isHidden = !group.visible;
-    // Intentional exclusion is muted (spec 0042 §3); actionable risks stay amber.
-    row.classList.toggle('excluded', isExcluded);
-    if (depthSwatch) depthSwatch.style.background = group.color;
-    if (!stateLine) return;
-    stateLine.hidden = !isExcluded && !isHidden;
-    if (stateBadge) stateBadge.textContent = exclusionLabel();
-    // Keep Include checkbox in sync when depth is changed externally.
-    const include = row.querySelector<HTMLInputElement>('.include');
-    if (include) include.checked = !isExcluded;
+  const savedDisplay = (): DepthDisplay => ({
+    form: group.restoredForm!, height: group.restoredLayerHeight ?? depthDisplay(group).height,
+  });
+  const syncState = () => {
+    const excluded = group.depth === 0;
+    row.classList.toggle('excluded', excluded);
+    include.checked = !excluded;
+    visible.checked = group.visible;
+    stateLine.hidden = !excluded && group.visible;
+    if (!excluded) {
+      stateBadge.textContent = group.visible ? '' : 'Hidden';
+      return;
+    }
+    const saved = group.restoredDepth === undefined ? 'no saved depth'
+      : `saved ${depthStatus(group, group.restoredDepth, savedDisplay())}`;
+    stateBadge.textContent = `${group.visible ? 'Excluded' : 'Hidden · excluded'} · ${saved}`;
   };
   syncState();
 
-  const visible = row.querySelector<HTMLInputElement>('.visible')!;
-  visible.checked = group.visible;
   visible.onchange = () => {
     checkpoint();
     group.visible = visible.checked;
     syncState();
+    context.syncTransformInputs();
+    context.refreshWallWarnings();
     queuePreview();
   };
 
-  // Include in export: depth 0 = excluded; nonzero = included. Turning off saves
-  // the signed depth for restoration; turning on restores it, or shows an inline
-  // entry field when no prior depth is known (spec 0042 §3, AC7, AC8).
-  const include = row.querySelector<HTMLInputElement>('.include')!;
-  const includeEntry = row.querySelector<HTMLElement>('.includeEntry')!;
-  include.checked = group.depth !== 0;
-
-  const applyIncludeDepth = (value: number): void => {
-    if (!Number.isFinite(value) || value === 0 || Math.abs(value) > 100) return;
+  const updateDepth = (value: number, display = depthDisplay(group)) => {
+    if (Math.abs(value) > 100 || value === group.depth) return;
     checkpoint();
-    group.depth = value;
-    group.direction = directionOf(value);
-    group.restoredDepth = undefined;
-    group.restoredForm = undefined;
+    setGroupDepth(group, value, display);
     includeEntry.hidden = true;
-    include.checked = true;
     syncState();
     entry.sync();
-    const summary = row.querySelector<HTMLElement>('.transform');
-    if (summary) summary.textContent = transformSummary(group, face.shared);
-    status(withWarnings(`${group.name}: ${depthStatus(group)}.`));
-    context.refreshWallWarnings();
+    for (const band of bandEntries) band.sync();
+    summaryLine();
+    row.querySelector<HTMLElement>('.underprintLine')!.textContent = underprintLine(group);
     context.syncTransformInputs();
+    context.refreshWallWarnings();
+    status(withWarnings(`${group.name}: ${value === 0 ? 'excluded from export' : depthStatus(group)}.`));
     queuePreview();
-    include.focus();
   };
 
+  // An unknown prior value is a separate, explicit confirmation, never a
+  // blur-commit. The signed count uses the group's exact (not displayed) ruler.
+  const includeValue = (): number | null => {
+    const value = draft.value();
+    if (value === null || value === 0) return null;
+    const { form, height } = depthDisplay(group);
+    if (form === 'printer-layers') return validCount(value, height, true) ? value * height : null;
+    const depth = toMillimetres(value, units);
+    return Math.abs(depth) <= 100 ? depth : null;
+  };
   include.onchange = () => {
-    if (include.checked) {
-      if (group.restoredDepth !== undefined) {
-        // Restore known prior depth and form (spec 0042 §3, AC8).
-        checkpoint();
-        group.depth = group.restoredDepth;
-        group.direction = directionOf(group.restoredDepth);
-        if (group.restoredForm) setDepthForm(group, group.restoredForm);
-        group.restoredDepth = undefined;
-        group.restoredForm = undefined;
-        syncState();
-        entry.sync();
-        const summary = row.querySelector<HTMLElement>('.transform');
-        if (summary) summary.textContent = transformSummary(group, face.shared);
-        status(withWarnings(`${group.name}: ${depthStatus(group)}.`));
-        context.refreshWallWarnings();
-        context.syncTransformInputs();
-        queuePreview();
-      } else {
-        // No saved depth: require explicit entry; never substitute a default.
-        include.checked = false;
-        includeEntry.hidden = false;
-        row.querySelector<HTMLInputElement>('.includeDepth')?.focus();
-      }
+    if (!include.checked) {
+      updateDepth(0);
+    } else if (group.restoredDepth !== undefined) {
+      updateDepth(group.restoredDepth, savedDisplay());
     } else {
-      checkpoint();
-      if (group.depth !== 0) {
-        group.restoredDepth = group.depth;
-        group.restoredForm = depthDisplay(group).form;
-      }
-      group.depth = 0;
-      group.direction = 'inward';
-      includeEntry.hidden = true;
-      syncState();
-      entry.sync();
-      const summary = row.querySelector<HTMLElement>('.transform');
-      if (summary) summary.textContent = transformSummary(group, face.shared);
-      status(`${group.name}: excluded from export.`);
-      context.refreshWallWarnings();
-      context.syncTransformInputs();
-      queuePreview();
+      const { form, height } = depthDisplay(group);
+      const layers = form === 'printer-layers';
+      const limit = layers ? maxCountFor(height) : convertStep(100, units);
+      include.checked = false;
+      input.value = '';
+      draft.reset();
+      input.min = String(-limit);
+      input.max = String(limit);
+      input.step = layers ? '1' : 'any';
+      row.querySelector<HTMLElement>('.includeUnit')!.textContent = layers
+        ? `Signed layers × ${units === 'metric' ? height : formatField(height, units)} ${unitSuffix(units)}`
+        : `Signed distance (${unitSuffix(units)})`;
+      confirm.disabled = true;
+      includeEntry.hidden = false;
+      input.focus();
+    }
+  };
+  const cancelInclude = () => {
+    includeEntry.hidden = true;
+    input.value = '';
+    draft.reset();
+    include.focus();
+  };
+  input.oninput = () => { confirm.disabled = includeValue() === null; };
+  confirm.onclick = () => {
+    const value = includeValue();
+    if (value === null) return;
+    updateDepth(value);
+    include.focus();
+  };
+  row.querySelector<HTMLButtonElement>('.cancelInclude')!.onclick = cancelInclude;
+  includeEntry.onkeydown = (event) => {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      cancelInclude();
+    } else if (event.key === 'Enter' && event.target === input && !event.isComposing) {
+      event.preventDefault();
+      event.stopPropagation();
+      confirm.click();
     }
   };
 
-  row.querySelector<HTMLButtonElement>('.confirmInclude')!.onclick = () => {
-    const input = row.querySelector<HTMLInputElement>('.includeDepth')!;
-    const value = Number(input.value);
-    applyIncludeDepth(value);
-  };
-  row.querySelector<HTMLButtonElement>('.cancelInclude')!.onclick = () => {
-    includeEntry.hidden = true;
-    include.focus();
-  };
-
-  const updateDepth = (value: number, key: string | null = `depth:${group.id}`) => {
-    if (Math.abs(value) > 100 || value === group.depth) return;
-    checkpoint(key);
-    group.depth = value;
-    group.direction = directionOf(value);
-    syncState();
-    const summary = row.querySelector<HTMLElement>('.transform');
-    if (summary) summary.textContent = transformSummary(group, face.shared);
-    status(withWarnings(`${group.name}: ${value === 0 ? 'excluded from export' : `${depthStatus(group, value)}.`}`));
-    context.refreshWallWarnings();
-    context.syncTransformInputs();
-    queuePreview();
-  };
   const entry = createDepthEntry(
     () => ({ display: depthDisplay(group), depth: group.depth, distanceText: units === 'metric' ? String(group.depth) : formatField(group.depth, units) }),
     {
-      onForm: (form) => { setDepthForm(group, form); context.renderGroups(); context.syncTransformInputs(); },
+      onForm: (form) => context.chooseDepthForm(group, form),
       onHeight: (height) => {
-        if (group.layerHeight === height) return;
-        checkpoint(`layerHeight:${group.id}`);
+        if (depthDisplay(group).height === height) return;
+        checkpoint();
+        group.depthForm = 'printer-layers';
         group.layerHeight = height;
-        row.querySelector<HTMLElement>('.transform')!.textContent = transformSummary(group, face.shared);
+        includeEntry.hidden = true;
+        for (const band of bandEntries) band.sync();
+        summaryLine();
+        row.querySelector<HTMLElement>('.underprintLine')!.textContent = underprintLine(group);
         context.refreshWallWarnings();
         context.syncTransformInputs();
       },
-      // Count is signed: negative = inward, positive = outward (spec 0042 §2).
       onCount: (count) => updateDepth(count * depthDisplay(group).height),
       onDistance: (value) => updateDepth(value),
-      onSnap: () => updateDepth(snapToLayers(group.depth, depthDisplay(group).height), null),
+      onSnap: () => updateDepth(snapToLayers(group.depth, depthDisplay(group).height)),
     },
     {},
     { allowNegativeCount: true },
   );
   row.querySelector('.depthControl')!.append(entry.element);
-  entry.element.querySelector('.height')!.addEventListener('change', () => context.renderGroups());
   entry.sync();
 
   const clearance = row.querySelector<HTMLInputElement>('.clearance')!;
@@ -648,8 +651,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   const layers = (): UnderLayer[] => (group.underprint ??= []);
   /** The summary line and the status both state the total, so keep them in step. */
   const refreshStack = (message?: string): void => {
-    const summary = row.querySelector<HTMLElement>('.transform');
-    if (summary) summary.textContent = transformSummary(group, context.face.shared);
+    summaryLine();
     const caption = row.querySelector<HTMLElement>('.underprintLine');
     if (caption) caption.textContent = underprintLine(group);
     context.refreshWallWarnings();
@@ -703,9 +705,9 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     const index = Number(element.dataset.layer);
     const layer = group.underprint[index];
 
-    const updateThickness = (value: number, discrete = false) => {
+    const updateThickness = (value: number) => {
       if (!Number.isFinite(value) || value <= 0 || value > 100 || value === layer.thickness) return;
-      checkpoint(discrete ? null : `layerThickness:${group.id}:${index}`);
+      checkpoint();
       layer.thickness = value;
       refreshStack(`${group.name}: base layer ${index + 1} ${mm(value)}, total ${mm(stackDepth(group))}.`);
     };
@@ -716,16 +718,17 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
         distanceText: units === 'metric' ? String(layer.thickness) : formatField(layer.thickness, units),
       }),
       {
-        onForm: (form) => { setDepthForm(group, form); context.renderGroups(); context.syncTransformInputs(); },
+        onForm: (form) => context.chooseDepthForm(group, form),
         onHeight: (height) => { bandHeights.set(layer, height); },
         onCount: (count) => updateThickness(count * (bandHeights.get(layer) ?? depthDisplay(group).height)),
         onDistance: (value) => updateThickness(value),
-        onSnap: () => updateThickness(snapToLayers(layer.thickness, bandHeights.get(layer) ?? depthDisplay(group).height), true),
+        onSnap: () => updateThickness(snapToLayers(layer.thickness, bandHeights.get(layer) ?? depthDisplay(group).height)),
       },
     );
     bandEntry.element.querySelector('.depth')!.classList.add('layerThickness');
     bandEntry.element.querySelector('.distanceField')!.firstChild!.textContent = 'Thickness (mm) ';
     element.querySelector('.layerDepth')!.append(bandEntry.element);
+    bandEntries.push(bandEntry);
     bandEntry.sync();
 
     const color = element.querySelector<HTMLInputElement>('.layerColor')!;
@@ -775,10 +778,6 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     if (outline) bindSlot(outlineSlot, outline);
   };
   syncOutline();
-  const summaryLine = () => {
-    const summary = row.querySelector<HTMLElement>('.transform');
-    if (summary) summary.textContent = transformSummary(group, context.face.shared);
-  };
   // Every outline field writes the whole `Outline`, never a partial one: a width
   // with no colour would be a band in whatever the swatch happened to show.
   // A mid-edit state — an outline on one group of a cluster only — is legal, and
@@ -850,33 +849,12 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
       if (destination) move(destination, false);
       return;
     }
-    const dialog = document.createElement('dialog');
-    dialog.setAttribute('aria-label', 'New group');
-    dialog.innerHTML = `<form method="dialog" class="dialog-body">
-      <h2>New group</h2>
-      <label>Group name <input name="name" value="Group" required></label>
-      <div class="feedback-actions"><button value="cancel" formnovalidate>Cancel</button><button value="create">Create group</button></div>
-    </form>`;
-    document.body.append(dialog);
-    dialog.addEventListener('close', () => {
-      if (dialog.returnValue === 'create') {
-        const name = dialog.querySelector<HTMLInputElement>('input')!.value.trim() || 'Group';
-        const destination = { ...createGroup(name, group.objects, dominantColor(group.objects)), slot: group.slot };
-        move(destination, true);
-        // Focus destination group's card name field (spec 0042 §4, AC10).
-        requestAnimationFrame(() => {
-          const card = row.closest('#groups, .groups')?.querySelector<HTMLInputElement>(`fieldset[data-id="${destination.id}"] .name`)
-            ?? row.ownerDocument.querySelector<HTMLInputElement>(`fieldset[data-id="${destination.id}"] .name`);
-          card?.focus();
-        });
-      } else {
-        target.value = '';
-        target.focus();
-      }
-      dialog.remove();
-    }, { once: true });
-    dialog.showModal();
-    dialog.querySelector<HTMLInputElement>('input')!.select();
+    target.value = '';
+    nameGroup(target, 'Group', (name) => {
+      const destination = { ...createGroup(name, group.objects, dominantColor(group.objects)), slot: group.slot };
+      move(destination, true);
+      return destination.id;
+    });
   };
 
   row.querySelector<HTMLButtonElement>('.delete')!.onclick = () => {

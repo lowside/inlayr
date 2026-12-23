@@ -41,13 +41,13 @@ check 'shortcut: group card numbers'   "grep -q 'Toggle group visibility by its 
 check 'shortcut: paste + mirror X'     "grep -q 'Paste + Mirror X' README.md && grep -q 'Paste + Mirror X' src/app/main.ts"
 check 'shortcut: ignored while typing' "grep -q 'Shortcuts are ignored while you are typing in a field' src/app/main.ts"
 check 'CONTRIBUTING exists'            "test -f CONTRIBUTING.md"
-# Spec 0042: signed counts, direction dropdown removed, Include checkbox, project v11.
+# Spec 0042: signed counts, direction dropdown removed, Include checkbox, project v12.
 check 'spec 0042 exists'               "test -f docs/specs/0042-depth-direction-scope.md"
 check 'direction dropdown removed'     "! grep -q 'class=\"direction\"' src/app/group-rows.ts"
 check 'no window.prompt for naming'    "! grep -q 'window.prompt' src/app/main.ts"
 check 'Include in export checkbox'     "grep -q 'class=\"include\"' src/app/group-rows.ts"
 check 'restoredDepth in Group type'    "grep -q 'restoredDepth' src/core/groups.ts"
-check 'project version 11'            "grep -q 'PROJECT_VERSION = 11' src/core/project.ts"
+check 'project version 12'            "grep -q 'PROJECT_VERSION = 12' src/core/project.ts"
 check 'signedCountText exported'       "grep -q 'export function signedCountText' src/core/depth-form.ts"
 check 'scope radio above placement grid' "sed -n '/id=\"transform\"/,/\\/section/p' src/app/main.ts | grep -n 'name=\"scope\"\|class=\"grid\"' | head -2 | head -1 | grep -q 'name=\"scope\"'"
 check 'depthSwatch in group rows'      "grep -q 'depthSwatch' src/app/group-rows.ts"

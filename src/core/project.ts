@@ -20,6 +20,7 @@ import type { StrokeMode } from './svg-artwork.js';
 import type { TextParams } from './text.js';
 
 /**
+ * 12: preserve the active depth form and the exact ruler at exclusion.
  * 11: additive exclusion restoration: restoredDepth and restoredForm per group (spec 0042 §3, AC8).
  * 10: project filament slots and one-based print assignments (spec 0009).
  * 9: ordered artworks, each with its own stroke mode (spec 0034 C2).
@@ -32,7 +33,7 @@ import type { TextParams } from './text.js';
  * 3: faces carry typed texts and the project embeds loaded fonts.
  * 2: several faces, each with its own artwork. Older versions migrate on open.
  */
-export const PROJECT_VERSION = 11;
+export const PROJECT_VERSION = 12;
 
 export type ClipScope = 'owning-body' | 'whole-source';
 
@@ -75,6 +76,7 @@ export interface ProjectGroup {
   color: string;
   /** Signed: negative carves into the part, positive stands proud of it. */
   depth: number;
+  depthForm?: DepthForm;
   /** Optional printer-layer ruler; absent uses the device default. */
   layerHeight?: number;
   /** Written for older readers; always agrees with the sign of `depth`. */
@@ -106,6 +108,7 @@ export interface ProjectGroup {
   restoredDepth?: number;
   /** Depth-entry form active when the group was excluded. */
   restoredForm?: DepthForm;
+  restoredLayerHeight?: number;
 }
 
 export interface ProjectFace {
@@ -192,8 +195,11 @@ export async function serialize(input: SerializeInput): Promise<string> {
         id: group.id,
         name: group.name,
         color: group.color,
-        depth: round(group.depth),
-        ...(group.layerHeight !== undefined ? { layerHeight: group.layerHeight } : {}),
+        // The count is derived. Keep both operands exact, even for sub-micron
+        // fractions and products like 3 × 0.1.
+        depth: group.depth,
+        depthForm: group.depthForm,
+        layerHeight: group.layerHeight,
         // Derived on write, so a file can never record a direction its depth denies.
         direction: directionOf(group.depth),
         visible: group.visible,
@@ -204,7 +210,9 @@ export async function serialize(input: SerializeInput): Promise<string> {
         underprint: (group.underprint ?? []).map(roundLayer),
         outline: writeOutline(group.outline),
         slot: group.slot,
-        ...(group.restoredDepth !== undefined ? { restoredDepth: round(group.restoredDepth), restoredForm: group.restoredForm } : {}),
+        restoredDepth: group.restoredDepth,
+        restoredForm: group.restoredForm,
+        restoredLayerHeight: group.restoredLayerHeight,
       })),
       texts: face.texts.map(({ params }) => ({
         text: params.text,
@@ -361,7 +369,39 @@ function migrateV9(project: ProjectV9, sourceColor?: string): Project {
  * `restoredDepth`/`restoredForm` means "no saved depth" (spec 0042 §3, AC8).
  */
 function migrateV10(project: Project): Project {
+  for (const face of project.faces) {
+    for (const group of face.groups) {
+      delete group.restoredDepth;
+      delete group.restoredForm;
+    }
+  }
   return { ...project, version: 11 };
+}
+
+/** v11 knew the excluded form, but only saved explicit rulers. A missing
+ * layer ruler cannot be inferred from this device's current preferences. */
+function migrateV11(project: Project): Project {
+  for (const face of project.faces) {
+    for (const group of face.groups) {
+      delete group.depthForm;
+      if (group.depth !== 0 || group.restoredDepth === undefined) continue;
+      group.depthForm = group.restoredForm;
+      group.restoredLayerHeight = group.layerHeight;
+    }
+  }
+  return { ...project, version: 12 };
+}
+
+function validateDepthEntry(group: ProjectGroup): void {
+  if (group.depthForm !== 'distance' && group.depthForm !== 'printer-layers') delete group.depthForm;
+  const height = group.restoredLayerHeight;
+  if (group.depth === 0 && group.restoredDepth !== undefined && Number.isFinite(group.restoredDepth)
+    && group.restoredDepth !== 0 && Math.abs(group.restoredDepth) <= 100
+    && (group.restoredForm === 'distance' || group.restoredForm === 'printer-layers')
+    && (height === undefined ? group.restoredForm === 'distance' : Number.isFinite(height) && height > 0)) return;
+  delete group.restoredDepth;
+  delete group.restoredForm;
+  delete group.restoredLayerHeight;
 }
 
 /** Version 5 placements carried one `scale`. Version 6 scales each axis on its
@@ -442,9 +482,11 @@ export async function parse(text: string, sourceColor?: string): Promise<ParsedP
   if (stored.version < 8) data = migrateV7(data as ProjectV8);
   if (stored.version < 9) data = migrateV8(data as ProjectV8);
   if (stored.version < 10) data = migrateV9(data as ProjectV9, sourceColor);
-  const project = stored.version < 11 ? migrateV10(data as Project) : data as Project;
+  if (stored.version < 11) data = migrateV10(data as Project);
+  const project = stored.version < 12 ? migrateV11(data as Project) : data as Project;
   validateSlots(project);
   for (const face of project.faces) {
+    for (const group of face.groups) validateDepthEntry(group);
     if (face.scope !== 'owning-body' && face.scope !== 'whole-source') {
       throw new Error(`${face.label}: invalid clipping scope`);
     }

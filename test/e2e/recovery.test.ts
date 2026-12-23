@@ -11,8 +11,8 @@ import { readFile } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { PROJECT_VERSION } from '../../src/core/project';
 import { parse3mf } from '../../src/core/threemf';
-import { startHarness, type Harness } from './harness';
-import { boxStl, oneGroupSvg } from './fixtures';
+import { editNumber, startHarness, type Harness } from './harness';
+import { boxStl, oneGroupSvg, twoGroupsSvg } from './fixtures';
 
 let harness: Harness;
 let crossOrigin: string[] = [];
@@ -195,6 +195,59 @@ describe('recovery offer with the welcome still due', () => {
 });
 
 describe('recovery drafts', () => {
+  it('recovers exact included and excluded layer entries after the device ruler changes', async () => {
+    const { page } = harness;
+    await pick('#model', 'box.stl', boxStl());
+    await waitStatus('Loaded box.stl');
+    await page.mouse.click(900, 450);
+    await waitStatus('Added Face 1');
+    await pick('#svg', 'two.svg', twoGroupsSvg);
+    await waitStatus('onto Face 1');
+    await page.click('#placementDepth .formLayers');
+    await editNumber(page.locator('#depthCount'), '-5', 'Tab');
+    const rows = page.locator('#groups fieldset');
+    const red = rows.first(), green = rows.last();
+    await red.locator('.fold').click();
+    await red.locator('.include').uncheck();
+    await red.locator('.visible').uncheck();
+    await green.locator('.fold').click();
+    expect(await green.locator('.layers').isVisible()).toBe(true);
+    expect(await green.locator('.layers').inputValue()).toBe('-5');
+    await editNumber(green.locator('.height'), '0.125');
+    await editNumber(green.locator('.layers'), '+5');
+    await expect.poll(async () => {
+      const [draft] = await drafts();
+      return draft && JSON.parse(String(draft.bytes)).faces[0]?.groups;
+    }, { timeout: 30_000 }).toMatchObject([
+      { depth: 0, visible: false, restoredDepth: -1, restoredForm: 'printer-layers', restoredLayerHeight: 0.2 },
+      { depth: 0.625, depthForm: 'printer-layers', layerHeight: 0.125 },
+    ]);
+    const [draft] = await drafts();
+    await page.click('#settingsSection summary');
+    await editNumber(page.locator('#layerHeight'), '0.25', 'Tab');
+    await reloadAcceptingWarning();
+    expect(await page.locator('#layerHeight').inputValue()).toBe('0.25');
+    await draftButton('recoveryRestore').click();
+    await waitStatus('Opened your unsaved draft');
+    expect(await red.locator('.fold').getAttribute('aria-expanded')).toBe('false');
+    expect(await red.locator('.stateBadge').innerText()).toContain('Hidden · excluded · saved -5 × 0.2 mm = -1.00 mm');
+    expect(await green.locator('.summaryText').innerText()).toContain('5 × 0.125');
+    const [file] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+    expect(await readFile(await file.path(), 'utf8')).toBe(draft.bytes);
+    await red.locator('.fold').click();
+    await red.locator('.include').check();
+    expect(await red.locator('.visible').isChecked()).toBe(false);
+    expect(await red.locator('.layers').isVisible()).toBe(true);
+    expect(await red.locator('.layers').inputValue()).toBe('-5');
+    expect(await red.locator('.height').inputValue()).toBe('0.2');
+    expect(await red.locator('.layerOutput').innerText()).toBe('= -1.00 mm inward');
+    await page.click('#undo');
+    expect(await red.locator('.stateBadge').innerText()).toContain('saved -5 × 0.2 mm');
+    await page.click('#redo');
+    expect(await red.locator('.layers').inputValue()).toBe('-5');
+    expect(harness.failures).toEqual([]);
+  });
+
   it('offers the draft after a reload, restores it on request, and keeps it dirty', async () => {
     const { page } = harness;
     // Nothing is stored before the first edit: reading is not writing (spec 0021).

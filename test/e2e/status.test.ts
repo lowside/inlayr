@@ -5,7 +5,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { startHarness, type Harness } from './harness';
+import { editNumber, startHarness, type Harness } from './harness';
 import { boxStl, twoGroupsSvg, oneGroupSvg } from './fixtures';
 
 let harness: Harness;
@@ -26,13 +26,7 @@ function put(selector: string, name: string, data: string | Uint8Array): Promise
 }
 
 async function type(selector: string, value: string): Promise<void> {
-  await harness.page.evaluate(async ([sel, next]) => {
-    const input = document.querySelector<HTMLInputElement>(sel)!;
-    input.focus();
-    input.value = next;
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-  }, [selector, value] as [string, string]);
+  await editNumber(harness.page.locator(selector), value);
 }
 
 async function generate(): Promise<void> {

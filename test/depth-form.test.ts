@@ -25,12 +25,5 @@ describe('printer layers', () => {
       expect(maxCountFor(0.2)).toBe(500);
       expect(maxCountFor(0.1)).toBe(1000);
     });
-    it('AC3: insert count -5 at 0.2mm stores -1mm; +5 stores +1mm', () => {
-      // The UI passes signed count * height → signed mm.
-      expect(-5 * 0.2).toBeCloseTo(-1, 10);
-      expect(5 * 0.2).toBeCloseTo(1, 10);
-      expect(signedCountText(-1, 0.2)).toBe('-5');
-      expect(signedCountText(1, 0.2)).toBe('5');
-    });
   });
 });

@@ -360,6 +360,7 @@ function rendered(group: Group, preferences: PreferencesStore = createPreference
     renderGroups: () => renderGroupRows(list, context),
     queuePreview: () => {},
     syncTransformInputs: () => {},
+    chooseDepthForm: (group, form) => { group.depthForm = form; },
     updateHandleSummary: () => {},
     scope: 'group',
     summaryOnly: false,
@@ -385,6 +386,7 @@ describe('AC10 — refusals change nothing', () => {
     const input = list.querySelector<HTMLInputElement>('.layerThickness')!;
     input.value = value;
     input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    input.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
   };
 
   it.each(['0', '-0.1', 'NaN', ''])('refuses thickness %j without a state change or an undo step', (value) => {
@@ -400,9 +402,11 @@ describe('AC10 — refusals change nothing', () => {
     const { list, checkpoints } = rendered(group);
     typeThickness(list, '0.15');
     expect(group.underprint[0].thickness).toBe(0.15);
-    expect(checkpoints).toEqual([`layerThickness:${group.id}:0`]);
+    // Each accepted commit is discrete, not coalesced with the previous edit.
+    typeThickness(list, '0.25');
+    expect(checkpoints).toEqual(['', '']);
     // The card states the new total, not the old one.
-    expect(list.querySelector('.underprintLine')!.textContent).toContain('total 0.65 mm');
+    expect(list.querySelector('.underprintLine')!.textContent).toContain('total 0.75 mm');
   });
 
   it('adds two layers, then refuses a third and disables the button', () => {

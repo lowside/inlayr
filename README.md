@@ -35,7 +35,8 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 
 **Groups and placement**
 - SVG groups come from `<g>` elements (nested included); leftover shapes go in "Ungrouped".
-- **Depth** (mm) is signed: negative carves a pocket, positive stands proud, zero excludes the group from export. Groups default to −0.5 mm.
+- **Depth** accepts a signed distance or a signed whole number of printer layers: negative carves a pocket, positive stands proud. Groups default to −0.5 mm. Enter or Tab commits; Escape cancels. Underprint counts are positive only.
+- **Include in export** off or zero distance excludes a group. Include restores its saved depth, form and layer height; if none was saved, enter a nonzero value. **Visible** is independent. All groups depth edits skip hidden and excluded groups.
 - Corner/edge squares scale, the centre dot moves, the rotation ring rotates. Scope: **All groups** (default) or **Active group**.
 - X/Y/Rotation/Scale/Depth fields update live during a drag.
 - Type the width or height before rotation and clipping, in millimetres or inches. Unlock the aspect ratio to stretch one axis, or fit and centre the artwork on demand.
