@@ -821,6 +821,12 @@ function wallWarnings(): Map<string, string> {
 }
 
 
+/** Status text for a finished action, with any wall warnings appended. */
+function withWarnings(message: string): string {
+  const warnings = wallWarnings();
+  return warnings.size ? `${message} ⚠ ${[...warnings.values()].join('; ')}` : message;
+}
+
 /** Closes a continuous edit, so the next one is a separate undo step. */
 function seal(): void {
   history.seal();
@@ -1999,6 +2005,7 @@ function groupRowContext(): GroupRowContext {
     underprintPreset: () => getPreferences().underprintPreset,
     saveUnderprintPreset: (layers) => setPreference('underprintPreset', layers),
     slots: () => state.slots,
+    withWarnings,
   };
 }
 

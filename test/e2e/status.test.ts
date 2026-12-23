@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { editNumber, startHarness, type Harness } from './harness';
+import { startHarness, type Harness } from './harness';
 import { boxStl, twoGroupsSvg, oneGroupSvg } from './fixtures';
 
 let harness: Harness;
@@ -22,10 +22,6 @@ async function generate() {
   const { page } = harness;
   await page.click('#generate');
   await page.waitForSelector('#generate:enabled');
-
-async function type(selector: string, value: string): Promise<void> {
-  await editNumber(harness.page.locator(selector), value);
-}
 
 async function showAll() {
   const toggle = harness.page.locator('#statusToggle[aria-expanded="false"]');

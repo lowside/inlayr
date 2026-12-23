@@ -374,6 +374,7 @@ function rendered(group: Group, preferences: PreferencesStore = createPreference
     underprintPreset: () => preferences.getPreferences().underprintPreset,
     saveUnderprintPreset: (layers) => preferences.setPreference('underprintPreset', layers),
     slots: () => [],
+    withWarnings: (message: string) => message,
   };
   // main.ts re-renders on the store's change event; the test wires the same.
   preferences.onPreferencesChange(() => renderGroupRows(list, context));
