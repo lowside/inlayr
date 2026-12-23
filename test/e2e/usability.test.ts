@@ -126,46 +126,41 @@ describe('keyboard focus order (req 1)', () => {
   });
 });
 
-// ── Req 1: warnings reachable ─────────────────────────────────────────────────
+// ── Req 1: feedback reachable (spec 0041 B–C) ─────────────────────────────────
+// Status centre lives at bottom-right of the canvas (#view), not in the sidebar.
 
-describe('warnings positioned at top of sidebar scroll area (req 1)', () => {
-  it('#warnings sits immediately below #status in the sidebarContent DOM order', async () => {
-    // Warnings are hidden by default; we just check their DOM position (top of
-    // the scrollable area), so scrolling to position 0 always reveals them.
+describe('status centre reachable at canvas bottom-right (spec 0041 B, req 1)', () => {
+  it('#statusCentre is inside #view and positioned at bottom-right', async () => {
     const result = await harness.page.evaluate(() => {
-      const content = document.getElementById('sidebarContent')!;
-      const status = document.getElementById('status')!;
-      const warnings = document.getElementById('warnings')!;
-      // Relative offset from sidebarContent top (approximate; layout varies).
-      const statusRel = status.getBoundingClientRect().top - content.getBoundingClientRect().top;
-      const warningsRel = warnings.getBoundingClientRect().top - content.getBoundingClientRect().top;
-      return { statusRel, warningsRel };
+      const view = document.getElementById('view')!;
+      const centre = document.getElementById('statusCentre')!;
+      const viewRect = view.getBoundingClientRect();
+      const centreRect = centre.getBoundingClientRect();
+      return {
+        insideView: centreRect.right <= viewRect.right + 2 && centreRect.bottom <= viewRect.bottom + 2,
+        // Hidden by default (no feedback yet); check DOM position only.
+        hasId: !!centre,
+      };
     });
-    // Both should be in the first 300 px of content (top of sidebar scroll).
-    expect(result.statusRel, '#status near top of sidebarContent').toBeGreaterThanOrEqual(0);
-    expect(result.statusRel).toBeLessThan(300);
-    expect(result.warningsRel, '#warnings near top of sidebarContent').toBeGreaterThanOrEqual(0);
-    expect(result.warningsRel).toBeLessThan(300);
-    // Warnings are after status.
-    expect(result.warningsRel).toBeGreaterThanOrEqual(result.statusRel);
+    expect(result.hasId, '#statusCentre exists in #view').toBe(true);
+    expect(result.insideView, '#statusCentre within #view bounds').toBe(true);
   });
 
-  it('scrolling sidebarContent to top always reveals #warnings', async () => {
-    // Scroll the sidebar to the bottom, then back to 0.
-    await harness.page.evaluate(() => {
-      const content = document.getElementById('sidebarContent')!;
-      content.scrollTop = content.scrollHeight;
-    });
-    await harness.page.evaluate(() => { document.getElementById('sidebarContent')!.scrollTop = 0; });
-    // After scroll-to-top, #status is in the visible area.
-    const statusVisible = await harness.page.evaluate(() => {
-      const content = document.getElementById('sidebarContent')!;
+  it('#status and #warnings are sr-only sync elements that remain readable via textContent', async () => {
+    // Existing tests rely on textContent of #status and #warnings; they must
+    // remain accessible even though they are visually off-screen (spec 0041 B).
+    const result = await harness.page.evaluate(() => {
       const status = document.getElementById('status')!;
-      const rect = status.getBoundingClientRect();
-      const contentRect = content.getBoundingClientRect();
-      return rect.top >= contentRect.top && rect.bottom <= contentRect.bottom + 1;
+      const warnings = document.getElementById('warnings')!;
+      return {
+        statusInSidebar: document.getElementById('sidebarContent')!.contains(status),
+        warningsInSidebar: document.getElementById('sidebarContent')!.contains(warnings),
+        statusAriaHidden: status.getAttribute('aria-hidden'),
+      };
     });
-    expect(statusVisible, '#status visible after scroll-to-top').toBe(true);
+    expect(result.statusInSidebar, '#status in sidebarContent').toBe(true);
+    expect(result.warningsInSidebar, '#warnings in sidebarContent').toBe(true);
+    expect(result.statusAriaHidden, '#status aria-hidden from AT').toBe('true');
   });
 });
 

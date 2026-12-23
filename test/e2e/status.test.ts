@@ -85,7 +85,7 @@ describe('B1: status after artwork edit when already generated', () => {
     await harness.page.waitForTimeout(100);
 
     const afterNudge = await readStatus();
-    expect(afterNudge.text).toContain('export paused');
+    expect(afterNudge.text).toContain('regenerate to export');
     expect(afterNudge.tone).toBe('info');
     // Export buttons must now be disabled.
     expect(await harness.page.evaluate(() => (document.getElementById('export3mf') as HTMLButtonElement).disabled)).toBe(true);
@@ -93,10 +93,10 @@ describe('B1: status after artwork edit when already generated', () => {
 
   it('does not stamp a stale message on the first invalidate before any generate', async () => {
     await setUp();
-    // Editing depth before any generate should not show "export paused".
+    // Editing depth before any generate should not show a stale notice.
     await type('#depth', '-2');
     const s = await readStatus();
-    expect(s.text).not.toContain('export paused');
+    expect(s.text).not.toContain('regenerate to export');
   }, 240_000);
 });
 
@@ -175,10 +175,12 @@ describe('B2: single-group panel depth edit produces a wall warning', () => {
     await harness.page.click('label:has(input[name=scope][value=group])');
 
     // box is 10 mm tall; a depth of 11 mm punches through.
+    // Wall warnings are now keyed risk items in the status centre, not appended to
+    // the status text; they sync to #warnings for backward-compat (spec 0041 B, B2).
     await type('#depth', '-11');
-    const s = await readStatus();
-    expect(s.text).toContain('mm of material');
-    expect(s.tone).not.toBe('error');
+    const warnings = await readWarnings();
+    expect(warnings.length).toBeGreaterThan(0);
+    expect(warnings[0]).toContain('mm of material');
   }, 240_000);
 });
 

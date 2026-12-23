@@ -136,10 +136,12 @@ describe('result view (spec 0013)', () => {
     await setUp();
     expect(await harness.page.evaluate(() => window.inlayr.viewMode())).toBe('placement');
     expect(await harness.page.evaluate(() => window.inlayr.viewResultVisible())).toBe(false);
-    expect(await harness.page.locator('#resultMode').isVisible()).toBe(false);
+    // Result chip hidden before first generate.
+    expect(await harness.page.locator('#viewResult').isHidden()).toBe(true);
 
     await generate();
-    expect(await harness.page.locator('#resultMode').isVisible()).toBe(true);
+    // After generate the chip is visible (spec 0041 A).
+    expect(await harness.page.locator('#viewResult').isVisible()).toBe(true);
 
     const afterGenerate = await harness.page.evaluate(() => ({
       mode: window.inlayr.viewMode(),
@@ -165,7 +167,8 @@ describe('result view (spec 0013)', () => {
 
     // Click the button: returns to placement mode (AC2).
     await harness.page.click('#viewResult');
-    expect(await harness.page.locator('#resultMode').isVisible()).toBe(false);
+    // In placement mode the chip still shows (fresh result), but reads "View result".
+    expect(await harness.page.evaluate(() => document.getElementById('viewResult')!.textContent)).toMatch(/view result/i);
     // viewMode flips synchronously; handles come back after the first preview frame.
     expect(await harness.page.evaluate(() => window.inlayr.viewMode())).toBe('placement');
     await harness.page.waitForFunction(() => window.inlayr.handles() !== null, undefined, { timeout: 10_000 });

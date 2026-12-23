@@ -248,8 +248,10 @@ selection alone, and no path re-clips geometry.
 
 Findings from the 2026-12-13 UI/UX review:
 
+- **B1, R2, B2, B3, C3** — five-state status centre at canvas bottom-right; persistent stale and keyed wall risks; `statusError` routes catch-site errors; preview suffix restricted to preview paths · **done** (Increment 1, spec 0041 A–D; `src/app/status-centre.ts`).
 - **R4** — depth and direction grouped and explained on each group card · **done**.
-- **R6** — viewport chip identifies generated result mode · **done**.
+- **R6** — viewport chip (two-way "Generated result · Edit placement" / "View result") at canvas top-left; hold-to-pick hint near pointer on first multi-group press · **done** (Increment 1, spec 0041 A, D).
+- **R8** — Go to group on wall-risk cards reveals sidebar, scrolls card and focuses depth input without changing values · **done** (Increment 1, spec 0041 B).
 - **R7** — exact reclip on release remains manual. A warm local synthetic measurement took 8–36 ms for 6–30 simple groups but 187 ms for one 200-ring group; automatically blocking after every release is not safe for complex artwork. The Draft preview toggle remains available.
 - **R9** — face layout actions folded into a disclosure; Mirror Y exposed alongside X · **done**.
 - **R10** — in-app group naming dialog · **done**.

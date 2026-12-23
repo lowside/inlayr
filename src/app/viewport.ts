@@ -95,6 +95,12 @@ export interface ViewportCallbacks {
    * not move while a menu is open, so no drag was started.
    */
   onHold?(groups: string[], anchor: { x: number; y: number }): void;
+  /**
+   * First press that finds more than one group under the pointer (spec 0041 D).
+   * Fires immediately on pointerdown — before the hold timer — so the hold-hint
+   * can appear without delaying the press. `anchor` is page coordinates.
+   */
+  onMultiHit?(groups: string[], anchor: { x: number; y: number }): void;
   /** A click (not a drag) landed on artwork; `additive` carries the modifier keys. */
   onSelectGroup?(id: string, additive: boolean): void;
   /**
@@ -1584,6 +1590,9 @@ export class Viewport {
       const under = this.groupsUnderPoint(point.u, point.v);
       if (under.length > 1) {
         const rect = this.renderer.domElement.getBoundingClientRect();
+        // Notify the app immediately (before the hold timer) so a hold-hint can
+        // appear on the first multi-group press without delaying the interaction.
+        this.callbacks.onMultiHit?.(under, { x: rect.left + this.canvasPoint(event).x, y: rect.top + this.canvasPoint(event).y });
         this.hold = {
           groups: under,
           pointerId: event.pointerId,

@@ -1,6 +1,6 @@
 # 0016 — Wall-thickness warnings
 
-**Status:** implemented (`minWallUnderArt` / `groupRisk` in `src/core/geometry.ts`, `wallWarnings` / `withWarnings` in `src/app/main.ts`) · **Horizon:** P0 · **Owner need:** a pocket deeper than the material behind it ruins the print, and the export only reports the piece count *after* the fact.
+**Status:** implemented; feedback location updated to status centre (`src/app/status-centre.ts`, `src/app/main.ts`) — see amendment below · **Horizon:** P0 · **Owner need:** a pocket deeper than the material behind it ruins the print, and the export only reports the piece count *after* the fact.
 
 ## Story
 
@@ -34,15 +34,21 @@ shared placement, and produces one warning per risky group:
 `<face>: <group> is X mm deep but only Y mm of material`. `withWarnings(message)`
 appends these to a status message with a `⚠` separator, or returns the message
 unchanged when there are none. Warnings appear on the depth-related edits that
-`withWarnings` wraps: the Generate status line, group-card depth and direction
-changes, and **every** Placement-panel depth edit — single-group scope included,
-which `test/e2e/status.test.ts` asserts.
+`withWarnings` now returns the message unchanged — wall warnings are separate risk
+items in the **status centre** (`src/app/status-centre.ts`), not appended to the
+status text. `refreshWallWarnings()` calls `sc.setRisk(groupId, text, {kind:'wall',...})`
+after every depth/direction change, keying each by group id so they resolve
+independently. Each wall-risk card includes a **Go to group** action that reveals
+the sidebar, scrolls to the affected group card and focuses its depth input.
 
-The same messages also appear in a persistent warning list below the status
-line (`#warnings`, `persistentWarnings`, `syncWarnings`): wall warnings are
-keyed by group id and removed when the risk resolves; generate-time
-non-watertight bodies join the same list. That list was a P1.5b result (R2), so
-it is part of the shipped behaviour, not a non-goal.
+Wall warnings also sync to the hidden `#warnings` element for existing e2e tests
+(`StatusCentre.syncLegacy`). The status centre is at the bottom-right of the canvas,
+inside `#view`, not inside the sidebar. Non-watertight/trimmed generate-derived risks
+join the same centre as keyed `other`-kind items; they are cleared on the next
+`invalidate()` call.
+
+**Amendment (Increment 1, 0041 B):** wall risks have visual priority inside the status
+centre — they appear before the subdued stale notice.
 
 Generation itself is never blocked: the clip still runs, `prism ∩ solid` clamps
 the insert to the actual material, and the export reports a piece count when

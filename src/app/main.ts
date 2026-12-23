@@ -56,6 +56,8 @@ import type { PlacementSizeControl, PlacementSizeState } from './placement-size'
 import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
 import { colorsNear } from '../core/color';
 import type { TransformHandles } from './viewport';
+import { createStatusCentre } from './status-centre';
+import type { StatusCentre } from './status-centre';
 import './style.css';
 
 /**
@@ -142,8 +144,8 @@ root.innerHTML = `
 <aside id="sidebar">
   <div id="sidebarContent">
     <h1 class="app-logo" aria-label="inlayr">${lockupRaw}</h1>
-    <p id="status" role="status">Load an STL or 3MF to start.</p>
-    <ul id="warnings" role="list" aria-label="Warnings" hidden></ul>
+    <p id="status" class="sc-legacy" role="status" aria-hidden="true">Load an STL or 3MF to start.</p>
+    <ul id="warnings" class="sc-legacy" role="list" aria-label="Warnings" aria-hidden="true" hidden></ul>
     <label>Model <span class="picker"><input id="model" type="file" accept=".stl,.3mf"><span class="loaded" id="modelLoaded"></span></span></label>
     <details id="howToUse">
       <summary>How to use</summary>
@@ -247,7 +249,6 @@ root.innerHTML = `
     <p class="hint">Inward inserts overlap the uncut model; subtract them in your slicer.</p>
     <div class="toolbar export">
       <button id="generate">Generate bodies</button>
-      <button id="viewResult" hidden>View result</button>
       <button id="export3mf">Export 3MF</button>
     </div>
     <div class="toolbar project">
@@ -279,7 +280,8 @@ root.innerHTML = `
 </aside>
 <main id="view">
   <button id="sidebarToggle" type="button" aria-controls="sidebar" aria-expanded="true">Hide sidebar</button>
-  <span id="resultMode" class="result-mode" hidden>Generated result</span>
+  <button id="viewResult" class="result-chip" hidden aria-label="View result">View result</button>
+  <div id="holdHint" class="hold-hint" hidden aria-live="polite" aria-atomic="true"></div>
 </main>
 <dialog id="help" aria-modal="true" aria-label="inlayr Help">
   <div class="dialog-header">
@@ -294,7 +296,7 @@ root.innerHTML = `
         <li><strong>Click a flat face</strong> on the 3D model to add it. Spin the view by dragging the background.</li>
         <li><strong>Add artwork</strong> — pick an SVG to add it to the active face (additive; use the Remove button in the artwork list to remove one). Select several SVGs to assign each to a different existing face; those assignments replace the first artwork on each face. You can also type text in the Add text section.</li>
         <li><strong>Place and size</strong> the artwork using the handles on screen, the arrow keys, or the X/Y/Rotation/Scale/Depth fields. Depth (<span class="helpUnit">mm</span>) controls how deep the inlay cuts or how proud it stands: negative = inward pocket, positive = proud of surface.</li>
-        <li><strong>Generate bodies</strong>, then <strong>Export 3MF</strong>. Each colour group becomes a separate body in the file. After generating, the viewport shows the generated bodies; <strong>← Edit placement</strong> switches back to editing, and any edit returns to it automatically.</li>
+        <li><strong>Generate bodies</strong>, then <strong>Export 3MF</strong>. Each colour group becomes a separate body in the file. After generating, the viewport shows the generated bodies. A <strong>Generated result · Edit placement</strong> chip appears in the top-left corner of the view — click it (or press Enter/Space) to return to editing; any depth or placement edit returns automatically.</li>
       </ol>
     </section>
     <section>
@@ -373,9 +375,12 @@ root.innerHTML = `
           <tr><td>⇧ (while dragging)</td><td>Constrain the move, or snap rotation to 15°</td></tr>
           <tr><td>Alt (edge square)</td><td>Stretch that axis alone</td></tr>
           <tr><td>Esc / ↑ / ↓ / Enter</td><td>Close the group picker / previous / next / choose</td></tr>
+          <tr><td>Esc (on status centre)</td><td>Collapse the feedback area if it is expanded</td></tr>
         </tbody>
       </table>
       <p class="hint">Shortcuts are ignored while you are typing in a field, except Save (⌘/Ctrl+S) and Open (⌘/Ctrl+O). Text fields keep their own undo and redo.</p>
+      <h3>Feedback</h3>
+      <p>Progress, warnings and stale-output notices appear in the <strong>bottom-right corner of the 3D view</strong>. Wall-depth warnings include a <strong>Go to group</strong> link that scrolls to and focuses that group's depth field. After exporting, expand <strong>Latest export</strong> to see the slot legend and any overlap notes. When artwork overlaps and you are on a touch screen, pressing and holding for 350 ms lets you pick which group to move.</p>
     </section>
     <section class="dialog-footer-links">
       <button type="button" id="helpToFeedback">Send feedback</button>
@@ -475,11 +480,30 @@ root.innerHTML = `
 
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const sidebarToggle = get<HTMLButtonElement>('sidebarToggle');
+
+/** Five-state feedback controller (assigned immediately below, used throughout). */
+let sc: StatusCentre;
+
+// Initialise the five-state status centre (spec 0041 B–D).  Must come early
+// because status/statusError/statusPreview use `sc` (guarded with ?.); the
+// first invalidate() fires before sc is fully constructed, so the guard matters.
+sc = createStatusCentre({
+  view: get('view'),
+  revealSidebar: () => setSidebarCollapsed(false),
+  focusGroupDepth,
+  legacyStatus: get('status'),
+  legacyWarnings: get<HTMLUListElement>('warnings'),
+});
+/** Saved sidebar scrollTop so Hide/Show restores it (spec 0041 C, AC11). */
+let _savedSidebarScroll = 0;
 function setSidebarCollapsed(collapsed: boolean): void {
+  const content = get('sidebarContent');
+  if (collapsed) _savedSidebarScroll = content.scrollTop;
   root.classList.toggle('sidebar-collapsed', collapsed);
   get('sidebar').inert = collapsed;
   sidebarToggle.setAttribute('aria-expanded', String(!collapsed));
   sidebarToggle.textContent = collapsed ? 'Show sidebar' : 'Hide sidebar';
+  if (!collapsed) content.scrollTop = _savedSidebarScroll;
 }
 sidebarToggle.onclick = () => setSidebarCollapsed(!root.classList.contains('sidebar-collapsed'));
 // The stacked phone layout hides the toggle, so it cannot inherit an inert sidebar.
@@ -488,33 +512,85 @@ window.matchMedia('(max-width: 599px)').addEventListener('change', ({ matches })
 });
 
 /**
- * Sets the status line. tone='error' shows red; 'info' shows grey; 'ok' shows green.
- * Preview suffix is set only by preview-specific call sites (C3), never here.
+ * Scroll the given group's card into view and focus its depth input (spec 0041 B,
+ * Go to group). Removes the `folded` class so the depth control is visible even in
+ * All-groups scope. Does not change depth, visibility, inclusion or scope.
  */
-const status = (message: string, tone: 'info' | 'ok' | 'error' = 'ok') => {
-  const node = get('status');
-  node.textContent = message;
-  node.dataset.tone = tone;
-  // Clear any preview suffix left by statusPreview; only preview call sites re-add it (C3).
-  delete node.dataset.preview;
-};
+function focusGroupDepth(groupId: string): void {
+  const card = document.querySelector<HTMLElement>(`#groups fieldset[data-id="${CSS.escape(groupId)}"]`);
+  if (!card) return;
+  card.classList.remove('folded');
+  const input = card.querySelector<HTMLInputElement>('.depthEntry .depth')
+    ?? card.querySelector<HTMLInputElement>('.depthEntry .layers');
+  input?.focus();
+}
+
+/** True while the hold hint is showing or was shown this browser session. */
+let holdHintTimer: number | undefined;
+
+/**
+ * Shows the one-time per-session hold-to-pick hint near the pointer (spec 0041 D).
+ * No-ops after the first call per session.
+ */
+function showHoldHint(anchor: { x: number; y: number }): void {
+  if (sessionStorage.getItem('holdHintShown')) return;
+  sessionStorage.setItem('holdHintShown', '1');
+  const hint = get('holdHint');
+  const coarse = window.matchMedia('(pointer: coarse)').matches;
+  const text = coarse
+    ? 'Press and hold to choose a group.'
+    : 'Hold still for 350 ms to choose an overlapping group.';
+  hint.textContent = '';
+  const msg = document.createElement('span');
+  msg.textContent = text;
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'hold-hint-dismiss';
+  btn.setAttribute('aria-label', 'Dismiss');
+  btn.textContent = '✕';
+  btn.addEventListener('click', hideHoldHint);
+  hint.append(msg, btn);
+  // Position near the pointer within the canvas; never off-screen.
+  const viewRect = get('view').getBoundingClientRect();
+  const relX = Math.max(8, Math.min(anchor.x - viewRect.left, viewRect.width - 260));
+  const relY = Math.max(8, anchor.y - viewRect.top - 48);
+  hint.style.left = `${relX}px`;
+  hint.style.top = `${relY}px`;
+  hint.hidden = false;
+  holdHintTimer = window.setTimeout(hideHoldHint, 6000);
+}
+
+/** Hides the hold hint (on ✕, Escape, picker open, drag start, or timer). */
+function hideHoldHint(): void {
+  clearTimeout(holdHintTimer);
+  holdHintTimer = undefined;
+  get('holdHint').hidden = true;
+}
 
 /** Last error message shown by statusError; exposed to the feedback diagnostics builder. */
 let lastError = '';
-/** status() variant that always uses error tone; routes all catch-site errors. */
-const statusError = (message: string) => { lastError = message; status(message, 'error'); };
+
+/**
+ * Shows a transient success/neutral message. Maps old `status(msg, 'ok')` callers.
+ * 'info' tone (yellow) is used only for stale — that path now calls setStale().
+ */
+function status(message: string, _tone: 'info' | 'ok' | 'error' = 'ok'): void {
+  sc?.setTransient(message);
+}
+
+/** Routes catch-site errors to the dismissible error state (spec 0041 B, B3). */
+function statusError(message: string): void {
+  lastError = message;
+  sc?.setError(message);
+}
 
 /**
  * Status with draft-preview suffix — only called from preview-related paths (C3).
- * Callers that set this suffix are: setDraft and renderPreview (the only sites that
- * describe the preview state to the user).
+ * Callers: setDraft and renderPreview (the only sites that describe the preview state).
  */
-const statusPreview = (message: string) => {
-  const node = get('status');
-  node.textContent = message;
-  node.dataset.tone = 'ok';
-  node.dataset.preview = draft ? 'draft' : 'exact';
-};
+function statusPreview(message: string): void {
+  sc?.setTransient(message, { preview: draft ? 'draft' : 'exact' });
+}
 
 const DEG = 180 / Math.PI;
 
@@ -533,37 +609,23 @@ let result: Generated | null = null;
 /** True while `result` still matches the authoring state; any edit clears it. */
 let generated = false;
 /**
- * Persistent warning items shown below the status line.
- *
- * Keys are stable identifiers (group ids for wall warnings, 'nonwatertight:...'
- * for generate-time bodies). Cleared wholesale on invalidate(); removed item-by-
- * item when a wall warning resolves.
+ * Risk key→text map from the last successful generate (non-watertight, trimmed bodies).
+ * Tracked so invalidate() can label them "Previous generate: …" rather than drop them.
  */
-const persistentWarnings = new Map<string, string>();
-
-/** Redraws the warning list from `persistentWarnings`. */
-function syncWarnings(): void {
-  const list = get<HTMLUListElement>('warnings');
-  if (persistentWarnings.size === 0) { list.hidden = true; list.replaceChildren(); return; }
-  list.hidden = false;
-  list.replaceChildren();
-  for (const text of persistentWarnings.values()) {
-    const li = document.createElement('li');
-    li.textContent = text;
-    list.appendChild(li);
-  }
-}
-
+const generateRisks = new Map<string, string>();
 /**
- * Recomputes wall-warning persistent items for every group on every face
- * and updates the warning area. Called after any depth/direction change.
+ * Recomputes wall-risk items for every group on every face.
+ * Called after any depth/direction change (spec 0041 B, 0016).
+ * Risks are keyed by group id so each resolves independently.
  */
 function refreshWallWarnings(): void {
+  // Remove risks for all current groups, then re-add live ones.
   for (const face of state.faces) {
-    for (const group of face.groups) persistentWarnings.delete(group.id);
+    for (const group of face.groups) sc?.clearRisk(group.id);
   }
-  for (const [id, warning] of wallWarnings()) persistentWarnings.set(id, `⚠ ${warning}`);
-  syncWarnings();
+  for (const [id, warning] of wallWarnings()) {
+    sc?.setRisk(id, warning, { kind: 'wall', groupId: id, onGoToGroup: () => focusGroupDepth(id) });
+  }
 }
 /**
  * Which view the viewport shows.
@@ -612,12 +674,20 @@ function invalidate(): void {
   queueMicrotask(syncDirtyState);
   exitResultView();
   syncExportButtons();
-  if (wasGenerated) {
-    status('Artwork changed since the last generate — export paused.', 'info');
+  // Clear wall risks for every currently-known group so stale groups (from a just-
+  // replaced SVG) don't linger. The edit path calls refreshWallWarnings() afterward,
+  // which recomputes risks from the new geometry (spec 0041 B).
+  for (const face of state.faces) {
+    for (const group of face.groups) sc?.clearRisk(group.id);
   }
-  // Wholesale-clear the warning area on invalidate (R2: cleared on artwork change).
-  persistentWarnings.clear();
-  syncWarnings();
+  if (wasGenerated) {
+    // Stale persists through further edits and failed generate (spec 0041 A).
+    sc?.setStale(true);
+    // Clear generate-derived risks (non-watertight, trimmed) on invalidate; they
+    // reflect a past generate that no longer matches current geometry.
+    for (const id of generateRisks.keys()) sc?.clearRisk(id);
+    generateRisks.clear();
+  }
 }
 
 /** The face the preview, handles, inputs and shortcuts act on. */
@@ -653,8 +723,17 @@ function syncExportButtons(): void {
 function syncViewModeButton(): void {
   const btn = get<HTMLButtonElement>('viewResult');
   btn.hidden = !generated;
-  btn.textContent = viewMode === 'result' ? '← Edit placement' : 'View result';
-  get('resultMode').hidden = viewMode !== 'result';
+  // In result view: "Generated result · Edit placement" (chip label = full context).
+  // In placement view with fresh result: "View result".
+  // Narrow canvas (<420 px): CSS shortens the visible text via ::before; aria-label
+  // keeps the full accessible name in both cases (spec 0041 A, E).
+  if (viewMode === 'result') {
+    btn.textContent = 'Generated result · Edit placement';
+    btn.setAttribute('aria-label', 'Generated result · Edit placement');
+  } else {
+    btn.textContent = 'View result';
+    btn.setAttribute('aria-label', 'View result');
+  }
 }
 
 /**
@@ -718,10 +797,14 @@ function wallWarnings(): Map<string, string> {
   return warnings;
 }
 
-/** Status text for a finished action, with any wall warnings appended. */
+/**
+ * Returns the message unchanged — wall warnings are now separate risk items in
+ * the status centre, not appended to the status text (spec 0041 B, B2).
+ * Callers that previously relied on inline wall text must call refreshWallWarnings()
+ * afterwards (all existing callers already do).
+ */
 function withWarnings(message: string): string {
-  const warnings = wallWarnings();
-  return warnings.size ? `${message} ⚠ ${[...warnings.values()].join('; ')}` : message;
+  return message;
 }
 
 /** Closes a continuous edit, so the next one is a separate undo step. */
@@ -1043,8 +1126,11 @@ const viewport = new Viewport(get('view'), {
     if (!face || face.selectedGroupIds[0] === id) return;
     applySelection([id]);
   },
+  // First multi-group press: show the one-time discoverable hold hint (spec 0041 D).
+  onMultiHit: (_ids, anchor) => { showHoldHint(anchor); },
   // A still press on overlapping artwork offers the groups under it.
   onHold: (ids, anchor) => {
+    hideHoldHint();  // hint dismissed when picker opens (spec 0041 D).
     const face = current();
     if (!face) return;
     const rows = ids
@@ -1068,6 +1154,7 @@ const viewport = new Viewport(get('view'), {
   },
   onFacePicked: (faceIndex) => pickFace(faceIndex),
   onDrag: (delta) => {
+    hideHoldHint();  // drag starts: dismiss hint (spec 0041 D).
     const placement = activePlacement();
     if (!placement) return;
     checkpoint('drag');
@@ -1898,6 +1985,9 @@ async function replaceJob(action: string, prepare: () => Promise<PreparedJob>, e
     // A restored draft has no saved baseline, even if it contains only a palette.
     savedState = next.restoredKey ? null : snapshot(state);
     result = null;
+    // Job change: clear all five-state feedback and generate-derived risk tracking.
+    sc.clearAll();
+    generateRisks.clear();
     history.clear();
     clearDepthForms();
     if (next.embeddedFonts?.size) {
@@ -2902,6 +2992,8 @@ get('merge').onclick = () => {
 // The picker owns the keyboard only while it is open, so the global shortcuts
 // (0-9, arrows nudge, R) are untouched the rest of the time.
 window.addEventListener('keydown', (event) => {
+  // Dismiss the hold hint on Escape (spec 0041 D).
+  if (event.key === 'Escape' && !get('holdHint').hidden) { hideHoldHint(); return; }
   if (event.key === 'Escape' && colors.cancel()) { event.preventDefault(); return; }
   if (picker.isOpen()) {
     if (event.key === 'Escape') { event.preventDefault(); picker.close(); viewport.setHoverOutline(null); return; }
@@ -3039,7 +3131,7 @@ get('generate').onclick = async () => {
     const produced = await generateBodies(source, state.faces, state.slots);
     // An edit, a project open or a model load during the await makes this result
     // stale; never claim bodies that no longer match what is on screen.
-    if (serial !== editSerial) { status('The artwork changed while generating; press Generate bodies again.', 'error'); return; }
+    if (serial !== editSerial) { statusError('The artwork changed while generating; press Generate bodies again.'); return; }
     const notes: string[] = [];
     if (produced.excluded.length) notes.push(`Left out: ${produced.excluded.map((entry) => `${entry.name} (${entry.group.visible ? 'zero depth' : 'hidden'})`).join(', ')}.`);
     if (produced.missing.length) notes.push(`Not on the face, so left out: ${produced.missing.join(', ')}.`);
@@ -3055,25 +3147,37 @@ get('generate').onclick = async () => {
       // a file with no artwork body in it.
       result = null;
       invalidate();
-      status(`Generated no bodies: nothing is visible with a non-zero depth on a face.${note}`, 'error');
+      statusError(`Generated no bodies: nothing is visible with a non-zero depth on a face.${note}`);
       return;
     }
     result = produced;
     generated = true;
     syncExportButtons();
+    // Clear stale, error and previous generate risks on a successful generate.
+    sc.setStale(false);
+    sc.clearError();
+    // Clear the previous generate risks before adding fresh ones.
+    for (const id of generateRisks.keys()) sc.clearRisk(id);
+    generateRisks.clear();
     enterResultView();
     const count = produced.bodies.length;
     // An open edge means the body is not a closed solid; a slicer has to repair it.
     const open = produced.bodies.filter((body) => edgeCounts(body.mesh).free > 0).map((body) => body.name);
     const closed = open.length ? ` Not watertight: ${open.join(', ')}; a slicer may need to repair ${open.length === 1 ? 'it' : 'them'}.` : ' All watertight.';
-    // R2: add non-watertight bodies to the persistent warning area.
+    // Add generate-derived risks as keyed items (spec 0041 B, R2).
     for (const name of open) {
-      persistentWarnings.set(`nonwatertight:${name}`, `⚠ Not watertight: ${name}`);
+      const id = `nonwatertight:${name}`;
+      const text = `Not watertight: ${name}`;
+      generateRisks.set(id, text);
+      sc.setRisk(id, text, { kind: 'other' });
     }
     for (const name of produced.trimmed) {
-      persistentWarnings.set(`trimmed:${name}`, `⚠ Trimmed to owning body: ${name}`);
+      const id = `trimmed:${name}`;
+      const text = `Trimmed to owning body: ${name}`;
+      generateRisks.set(id, text);
+      sc.setRisk(id, text, { kind: 'other' });
     }
-    // Live wall warnings also live here now.
+    // Recompute wall risks from freshly generated geometry.
     refreshWallWarnings();
     const faces = state.faces.filter((face) => face.groups.some(exportsGroup)).length;
     status(withWarnings(`Generated ${count} bod${count === 1 ? 'y' : 'ies'} on ${faces} face${faces === 1 ? '' : 's'}.${closed}${note} Ready to export.`));
@@ -3108,6 +3212,7 @@ wireExportButtons(get('export3mf'), {
   state: () => ({ source, result, generated, mode: exportMode, stem: downloadStem(), slots: state.slots, sourceSlot: state.sourceSlot }),
   status,
   statusError,
+  onExportComplete: (text) => sc.setLatestExport(text),
 });
 
 /* ---------- project save / open ---------- */

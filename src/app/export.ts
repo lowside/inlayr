@@ -36,6 +36,12 @@ export interface ExportContext {
   status: (message: string) => void;
   /** Called for errors; defaults to status when omitted. */
   statusError?: (message: string) => void;
+  /**
+   * Called after a successful export with the slot legend and summary text, so
+   * the caller can persist them in the status centre's Latest export disclosure
+   * (spec 0041 B, AC7).
+   */
+  onExportComplete?: (summaryWithLegend: string) => void;
 }
 
 export function download(data: Uint8Array, name: string, type: string): void {
@@ -128,7 +134,10 @@ export function wireExportButtons(threeMf: HTMLElement, ctx: ExportContext): voi
       const artwork = inputs.result!.bodies;
       const same = artwork.filter((body) => colorsNear(body.color, inputs.slots[inputs.sourceSlot - 1].color));
       if (same.length) warnings.push(`The model and ${same.map((body) => body.name).join(', ')} share colour or a close match, so a slicer may put them on one filament.`);
-      status(`Exported ${name}: ${summary}${overlapNotice(artwork)} ${legend} ${warnings.join(' ')} Open it in your slicer.`);
+      const exportMessage = `Exported ${name}: ${summary}${overlapNotice(artwork)} ${legend} ${warnings.join(' ')} Open it in your slicer.`;
+      status(exportMessage);
+      // Persist the legend in the status centre's Latest export disclosure (spec 0041 B, AC7).
+      ctx.onExportComplete?.(`${name}: ${summary}${overlapNotice(artwork)} ${legend} ${warnings.join(' ')}`);
     } catch (err) { err_status(String(err)); }
   };
 }
