@@ -179,6 +179,10 @@ root.innerHTML = `
     </details>
     <section id="transform" class="transform">
       <h2>Placement <span id="transformFor"></span></h2>
+      <div class="scope" role="group" aria-label="Transform scope">
+        <label><input type="radio" name="scope" value="all" checked> All groups</label>
+        <label><input type="radio" name="scope" value="group"> Active group</label>
+      </div>
       <div class="grid">
         <label><span id="xLabel">X (mm)</span> <span class="scopeTag" id="xScope"></span><input id="x" type="number" step="0.1"></label>
         <label><span id="yLabel">Y (mm)</span> <span class="scopeTag" id="yScope"></span><input id="y" type="number" step="0.1"></label>
@@ -188,11 +192,6 @@ root.innerHTML = `
         <div class="placementDepthRow">Depth <span class="scopeTag" id="depthScope"></span><div id="placementDepth"></div></div>
       </div>
       <label class="toggle draft"><input id="draft" type="checkbox" checked> Draft preview (faster; shapes are not trimmed to the part)</label>
-      <p class="hint">Scope: Placement and drag edits affect all groups or only the active one.</p>
-      <div class="scope" role="group" aria-label="Transform scope">
-        <label><input type="radio" name="scope" value="all" checked> All groups</label>
-        <label><input type="radio" name="scope" value="group"> Active group</label>
-      </div>
       <button id="reset" type="button">Reset placement</button>
     </section>
     <details id="groupsSection" class="sidebar-section">
@@ -1235,15 +1234,25 @@ function syncTransformInputs(): void {
   }
   label.textContent = groupScope === 'all' ? '· all groups' : `· ${group.name}`;
   // Say which groups the Depth field will change, since it is a group field in a
-  // panel that otherwise edits the placement layer.
+  // Depth scope tag: "N of M · K excluded, J hidden" for All-groups bulk,
+  // or the group name for Active-group (spec 0042 §2, AC5, AC18).
   const depthScope = get('depthScope');
-  // Every group, not just the exported ones: depth 0 is what excludes a group, so
-  // naming only the exported count would hide the group the field needs to revive.
-  const targets = groupScope === 'all' ? (current()?.groups.length ?? 0) : 1;
-  const scopeTag = groupScope === 'all' && targets > 1 ? `all ${targets}` : group.name;
+  const face = current();
+  const totalGroups = face?.groups.length ?? 0;
+  let scopeTag: string;
+  if (groupScope === 'all' && totalGroups > 1) {
+    const eligible = face!.groups.filter((g) => g.depth !== 0 && g.visible).length;
+    const excl = face!.groups.filter((g) => g.depth === 0).length;
+    const hidn = face!.groups.filter((g) => !g.visible && g.depth !== 0).length;
+    const breakdown = [excl > 0 && `${excl} excluded`, hidn > 0 && `${hidn} hidden`].filter(Boolean).join(', ');
+    scopeTag = `${eligible} of ${totalGroups}${breakdown ? ` · ${breakdown}` : ''}`;
+  } else {
+    scopeTag = group.name;
+  }
   depthScope.textContent = scopeTag;
-  // Tag every Placement field with which groups it will edit, matching the depth label.
-  for (const id of ['xScope', 'yScope', 'rotationScope', 'scaleXScope', 'scaleYScope']) get(id).textContent = scopeTag;
+  // Transform fields show the same scope tag (all vs single-group).
+  const xyScopeTag = groupScope === 'all' && totalGroups > 1 ? `all ${totalGroups}` : group.name;
+  for (const id of ['xScope', 'yScope', 'rotationScope', 'scaleXScope', 'scaleYScope']) get(id).textContent = xyScopeTag;
   get<HTMLInputElement>('x').value = formatField(placement.x, getPreferences().units);
   get<HTMLInputElement>('y').value = formatField(placement.y, getPreferences().units);
   get<HTMLInputElement>('rotation').value = placement.rotation.toFixed(1);
@@ -1303,9 +1312,10 @@ const placementDepthEntry = createDepthEntry(
       renderGroups();
       refreshWallWarnings();
     },
+    // Count is signed: negative = inward, positive = outward (spec 0042 §2).
     onCount: (count) => {
       const group = activeGroup();
-      if (group) setPanelDepth((group.direction === 'inward' ? -1 : 1) * count * depthDisplay(group).height);
+      if (group) setPanelDepth(count * depthDisplay(group).height);
     },
     onDistance: (depth) => setPanelDepth(depth),
     onSnap: () => {
@@ -1314,6 +1324,7 @@ const placementDepthEntry = createDepthEntry(
     },
   },
   { depth: 'depth', height: 'depthHeight', count: 'depthCount' },
+  { allowNegativeCount: true },
 );
 get('placementDepth').append(placementDepthEntry.element);
 placementDepthEntry.element.addEventListener('change', () => seal());
@@ -1425,13 +1436,26 @@ function setPanelDepth(depth: number, discrete = false): void {
   const group = activeGroup();
   const face = current();
   if (!group || !face || Math.abs(depth) > 100) return;
-  const targets = groupScope === 'all' ? face.groups : [group];
-  if (targets.every((entry) => entry.depth === depth)) return;
-  checkpoint(discrete ? null : 'field:depth');
-  for (const entry of targets) { entry.depth = depth; entry.direction = directionOf(depth); }
-  status(withWarnings(targets.length > 1
-    ? `Depth ${formatField(depth, getPreferences().units)} ${unitSuffix(getPreferences().units)} for ${targets.length} groups.`
-    : `${group.name}: ${depth === 0 ? 'excluded from export' : `${depthStatus(group, depth)}.`}`));
+  if (groupScope === 'all') {
+    // Bulk: apply only to included (nonzero depth) and visible groups.
+    // Excluded (depth=0) and hidden (visible=false) are skipped (spec 0042 §2, AC5).
+    const eligible = face.groups.filter((g) => g.depth !== 0 && g.visible);
+    if (!eligible.length || eligible.every((g) => g.depth === depth)) return;
+    checkpoint(discrete ? null : 'field:depth');
+    for (const g of eligible) { g.depth = depth; g.direction = directionOf(depth); }
+    const excluded = face.groups.filter((g) => g.depth === 0).length;
+    const hidden = face.groups.filter((g) => !g.visible && g.depth !== 0).length;
+    const breakdown = [excluded > 0 && `${excluded} excluded`, hidden > 0 && `${hidden} hidden`].filter(Boolean).join(', ');
+    status(withWarnings(
+      `Depth ${formatField(depth, getPreferences().units)} ${unitSuffix(getPreferences().units)} for ${eligible.length} of ${face.groups.length} group${face.groups.length === 1 ? '' : 's'}${breakdown ? ` · ${breakdown}` : ''}.`,
+    ));
+  } else {
+    if (group.depth === depth) return;
+    checkpoint(discrete ? null : 'field:depth');
+    group.depth = depth;
+    group.direction = directionOf(depth);
+    status(withWarnings(`${group.name}: ${depth === 0 ? 'excluded from export' : `${depthStatus(group, depth)}.`}`));
+  }
   refreshWallWarnings();
   updateHandleSummary();
   renderGroups();
@@ -1778,7 +1802,9 @@ function groupRowContext(): GroupRowContext {
     scope: groupScope,
     // In All groups scope the list is an overview: cards fold to a summary line and
     // open on demand, so the export block stays in view (spec 0012).
-    summaryOnly: groupScope === 'all' && face.groups.length > 1,
+    // Folds are preserved in both scope directions (spec 0042 §1, AC1):
+    // cards stay foldable regardless of scope when there is more than one group.
+    summaryOnly: face.groups.length > 1,
     status,
     withWarnings,
     activeGroup,
@@ -2833,9 +2859,13 @@ function setDraft(next: boolean): void {
 
 for (const input of document.querySelectorAll<HTMLInputElement>('input[name=scope]')) {
   input.onchange = () => {
+    // Preserve sidebar scroll and group fold state across scope switches (spec 0042 §1, AC1).
+    const sidebar = get('sidebar');
+    const savedScroll = sidebar.scrollTop;
     groupScope = input.value === 'group' ? 'group' : 'all';
     syncTransformInputs();
     renderGroups();
+    sidebar.scrollTop = savedScroll;
     viewport.setHandles(handlesFor(activeGroup()));
     queuePreview();
   };
@@ -2893,10 +2923,34 @@ get('merge').onclick = () => {
     status('Select two or more group rows (⇧ or ⌘/Ctrl-click), then create a group.');
     return;
   }
-  const name = window.prompt('Group name', activeGroup()!.name);
-  if (name === null) return;
-  const merged = mergeGroups(face.groups, face.selectedGroupIds, name.trim() || 'Group');
-  regroup(merged, [merged[0].id]);
+  const mergeBtn = get('merge');
+  const defaultName = activeGroup()?.name ?? 'Group';
+  // Same in-app dialog as "Move objects to → New group…" (spec 0042 §4, AC10).
+  const dialog = document.createElement('dialog');
+  dialog.setAttribute('aria-label', 'New group');
+  dialog.innerHTML = `<form method="dialog" class="dialog-body">
+    <h2>New group</h2>
+    <label>Group name <input name="name" value="${defaultName.replace(/"/g, '&quot;')}" required></label>
+    <div class="feedback-actions"><button value="cancel" formnovalidate>Cancel</button><button value="create">Create group</button></div>
+  </form>`;
+  document.body.append(dialog);
+  dialog.addEventListener('close', () => {
+    if (dialog.returnValue === 'create') {
+      const name = dialog.querySelector<HTMLInputElement>('input')!.value.trim() || 'Group';
+      const merged = mergeGroups(face.groups, face.selectedGroupIds, name);
+      regroup(merged, [merged[0].id]);
+      // Focus destination group's card name field (spec 0042 §4, AC10).
+      requestAnimationFrame(() => {
+        const card = get('groups').querySelector<HTMLElement>(`fieldset[data-id="${merged[0].id}"] .name`);
+        (card as HTMLInputElement | null)?.focus();
+      });
+    } else {
+      mergeBtn.focus();
+    }
+    dialog.remove();
+  }, { once: true });
+  (dialog as HTMLDialogElement).showModal();
+  dialog.querySelector<HTMLInputElement>('input')!.select();
 };
 
 // The picker owns the keyboard only while it is open, so the global shortcuts

@@ -499,7 +499,7 @@ describe('project round-trip', () => {
     const serialized = await serialize({ model, faces: [faceInput], activeFaceId: 'face-1', slots, sourceSlot: 2 });
     const { project } = await parse(serialized);
     expect(project).toMatchObject({
-      version: 10, sourceSlot: 2, slots,
+      version: 11, sourceSlot: 2, slots,
       faces: [{ scope: 'owning-body', artworks: faceInput.artworks, groups: [{ slot: 1 }] }],
     });
     expect(project.faces[0]!.groups[0]!.placement.scaleX).toBeCloseTo(2.5, 5);

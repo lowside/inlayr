@@ -15,10 +15,12 @@
 import { directionOf } from './groups.js';
 import { assignSlots, sourcePalette, validateSlots, visitPaints } from './filaments.js';
 import type { FilamentSlot, Group, Outline, OutlineEdges, Placement, UnderLayer } from './groups.js';
+import type { DepthForm } from './depth-form.js';
 import type { StrokeMode } from './svg-artwork.js';
 import type { TextParams } from './text.js';
 
 /**
+ * 11: additive exclusion restoration: restoredDepth and restoredForm per group (spec 0042 §3, AC8).
  * 10: project filament slots and one-based print assignments (spec 0009).
  * 9: ordered artworks, each with its own stroke mode (spec 0034 C2).
  * 8: each face chooses owning-body or whole-source clipping (spec 0032).
@@ -30,7 +32,7 @@ import type { TextParams } from './text.js';
  * 3: faces carry typed texts and the project embeds loaded fonts.
  * 2: several faces, each with its own artwork. Older versions migrate on open.
  */
-export const PROJECT_VERSION = 10;
+export const PROJECT_VERSION = 11;
 
 export type ClipScope = 'owning-body' | 'whole-source';
 
@@ -97,6 +99,13 @@ export interface ProjectGroup {
   outline?: Outline | null;
   /** Absent until default assignment during serialization or v9 migration. */
   slot?: number;
+  /**
+   * Signed depth from before the group was excluded (spec 0042 §3, AC8).
+   * Absent means no restoration data; Include on shows an explicit entry field.
+   */
+  restoredDepth?: number;
+  /** Depth-entry form active when the group was excluded. */
+  restoredForm?: DepthForm;
 }
 
 export interface ProjectFace {
@@ -195,6 +204,7 @@ export async function serialize(input: SerializeInput): Promise<string> {
         underprint: (group.underprint ?? []).map(roundLayer),
         outline: writeOutline(group.outline),
         slot: group.slot,
+        ...(group.restoredDepth !== undefined ? { restoredDepth: round(group.restoredDepth), restoredForm: group.restoredForm } : {}),
       })),
       texts: face.texts.map(({ params }) => ({
         text: params.text,
@@ -346,6 +356,14 @@ function migrateV9(project: ProjectV9, sourceColor?: string): Project {
   return mapped;
 }
 
+/**
+ * Version 10 → 11: additive restoration fields. No data moves; absent
+ * `restoredDepth`/`restoredForm` means "no saved depth" (spec 0042 §3, AC8).
+ */
+function migrateV10(project: Project): Project {
+  return { ...project, version: 11 };
+}
+
 /** Version 5 placements carried one `scale`. Version 6 scales each axis on its
  * own, so an old placement becomes `scaleX = scaleY = scale`.
  */
@@ -423,7 +441,8 @@ export async function parse(text: string, sourceColor?: string): Promise<ParsedP
   if (stored.version < 7) data = migrateV6(data as ProjectV8);
   if (stored.version < 8) data = migrateV7(data as ProjectV8);
   if (stored.version < 9) data = migrateV8(data as ProjectV8);
-  const project = stored.version < 10 ? migrateV9(data as ProjectV9, sourceColor) : data as Project;
+  if (stored.version < 10) data = migrateV9(data as ProjectV9, sourceColor);
+  const project = stored.version < 11 ? migrateV10(data as Project) : data as Project;
   validateSlots(project);
   for (const face of project.faces) {
     if (face.scope !== 'owning-body' && face.scope !== 'whole-source') {

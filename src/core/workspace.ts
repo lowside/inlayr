@@ -402,6 +402,7 @@ export function restoreWorkspace(project: Project, mesh: MeshData, options: Rest
         underprint: (stored.underprint ?? []).map((layer) => ({ ...layer })),
         outline: stored.outline ? { ...stored.outline } : null,
         slot: stored.slot,
+        ...(stored.restoredDepth !== undefined ? { restoredDepth: stored.restoredDepth, restoredForm: stored.restoredForm } : {}),
       };
     });
     face.shared = { ...saved.shared };

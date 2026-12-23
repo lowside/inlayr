@@ -7,6 +7,7 @@
 
 import type { Vec2 } from 'manifold-3d';
 import type { Artwork, Bounds2 } from './svg-artwork.js';
+import type { DepthForm } from './depth-form.js';
 import { colorDistance } from './color.js';
 
 /**
@@ -115,6 +116,14 @@ export interface Group {
   outline: Outline | null;
   /** Assigned when attached to a project's one-based filament table. */
   slot?: number;
+  /**
+   * The signed depth from before this group was excluded (depth 0). Absent when
+   * Include has never been turned off or no prior depth was known. Used by Include
+   * restoration without substituting a default (spec 0042 §3, AC8).
+   */
+  restoredDepth?: number;
+  /** The depth-entry form that was active when the group was excluded. */
+  restoredForm?: DepthForm;
 }
 
 export interface Placement {

@@ -11,7 +11,8 @@
  */
 
 import {
-  countText, heightText, layersOf, maxCountFor, snapToLayers, type DepthDisplay, type DepthForm,
+  countText, heightText, layersOf, maxCountFor, signedCountText, snapToLayers,
+  type DepthDisplay, type DepthForm,
 } from '../core/depth-form';
 import { getPreferences } from './preferences-store';
 import { convertStep, formatField, toDisplay, toMillimetres, unitSuffix } from '../core/units';
@@ -58,7 +59,9 @@ export function createDepthEntry(
   read: () => DepthEntryState,
   handlers: DepthEntryHandlers,
   ids: { depth?: string; height?: string; count?: string } = {},
+  options: { allowNegativeCount?: boolean } = {},
 ): DepthEntry {
+  const { allowNegativeCount = false } = options;
   const element = document.createElement('div');
   element.className = 'depthEntry';
   element.innerHTML = `
@@ -69,7 +72,7 @@ export function createDepthEntry(
     <label class="distanceField">Depth (mm) <input class="depth" type="number" min="-100" step="0.1"></label>
     <span class="layerFields">
       <label class="heightField" title="This printer's layer height">Height (mm) <input class="height" type="number" min="0.001" step="0.01"></label>
-      <label class="countField" title="Whole printer layers: the direction owns the sign">Layers <input class="layers" type="number" min="1" step="1"></label>
+      <label class="countField" title="Whole printer layers; negative = inward">Layers <input class="layers" type="number" min="1" step="1"></label>
     </span>
     <span class="layerOutput"></span>
     <button type="button" class="snap" hidden></button>`;
@@ -117,17 +120,28 @@ export function createDepthEntry(
     // Millimetres never disappear: they are what the wall and the file are measured in.
     // A zero depth has no direction to name; it excludes the group, as it always has.
     output.textContent = `= ${formatField(depth, units)} ${unitSuffix(units)}${depth === 0 ? '' : ` ${depth < 0 ? 'inward' : 'outward'}`}`;
-    countInput.max = String(maxCountFor(height));
+    const maxCount = maxCountFor(height);
+    countInput.max = String(maxCount);
+    // Signed insert depth: count carries the direction (negative = inward).
+    // Underprint bands are positive-only (spec 0042 §2).
+    if (allowNegativeCount) {
+      countInput.min = String(-maxCount);
+    }
     // The count follows the height: 5 layers at 0.2 is 10 at 0.1, same millimetres.
     // Never while it is being typed into, or the box would fight the keystrokes.
     // A zero depth has no count at all: the box empties, rather than reading "0
     // layers", which would be mistaken for "no pocket" (spec 0027).
-    if (document.activeElement !== countInput) countInput.value = depth === 0 ? '' : countText(depth, height);
+    if (document.activeElement !== countInput) {
+      countInput.value = depth === 0 ? '' : (allowNegativeCount ? signedCountText(depth, height) : countText(depth, height));
+    }
     // Off the grid is reported, never fixed: moving it would change a pocket.
     const snapped = snapToLayers(depth, height);
     const offGrid = depth !== 0 && Math.abs(snapped) <= 100 && !layersOf(depth, height).exact;
     snap.hidden = !offGrid;
-    if (offGrid) snap.textContent = `Snap to ${countText(snapped, height)} × ${heightText(toDisplay(height, units))} ${unitSuffix(units)} (${formatField(Math.abs(snapped), units)} ${unitSuffix(units)})`;
+    if (offGrid) {
+      const signedSnap = allowNegativeCount ? signedCountText(snapped, height) : countText(snapped, height);
+      snap.textContent = `Snap to ${signedSnap} × ${heightText(toDisplay(height, units))} ${unitSuffix(units)} (${formatField(Math.abs(snapped), units)} ${unitSuffix(units)})`;
+    }
   };
 
   const sync = (force = false): void => {
@@ -140,7 +154,9 @@ export function createDepthEntry(
       const value = toDisplay(state.display.height, units);
       heightInput.value = units === 'imperial' ? formatField(state.display.height, units) : heightText(value);
     }
-    if (force || document.activeElement !== countInput) countInput.value = state.depth === 0 ? '' : countText(state.depth, state.display.height);
+    if (force || document.activeElement !== countInput) {
+      countInput.value = state.depth === 0 ? '' : (allowNegativeCount ? signedCountText(state.depth, state.display.height) : countText(state.depth, state.display.height));
+    }
     paint();
   };
 
@@ -180,10 +196,14 @@ export function createDepthEntry(
   countInput.oninput = () => {
     const value = numberIn(countInput);
     const height = shownHeight();
-    // A count is a whole number of layers, at least one. The sign is the direction's,
-    // so `-1` is refused rather than flipped into a pocket, and the count's max keeps
-    // the existing 100 mm cap without a new rule.
-    if (value === null || value < 1 || !Number.isSafeInteger(value) || value > maxCountFor(height)) return;
+    const max = maxCountFor(height);
+    if (allowNegativeCount) {
+      // Insert depth: signed integer, nonzero, within ±cap (spec 0042 §2).
+      if (value === null || value === 0 || !Number.isSafeInteger(value) || Math.abs(value) > max) return;
+    } else {
+      // Underprint: positive integer only (spec 0042 §2).
+      if (value === null || value < 1 || !Number.isSafeInteger(value) || value > max) return;
+    }
     handlers.onCount(value);
     paint();
   };
@@ -191,7 +211,7 @@ export function createDepthEntry(
   // the focus, so the mid-typing guard must not leave a refused value in the box.
   countInput.onchange = () => {
     const state = read();
-    countInput.value = state.depth === 0 ? '' : countText(state.depth, state.display.height);
+    countInput.value = state.depth === 0 ? '' : (allowNegativeCount ? signedCountText(state.depth, state.display.height) : countText(state.depth, state.display.height));
     paint();
   };
 
