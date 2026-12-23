@@ -127,7 +127,15 @@ function getById(id: string): HTMLElement {
     bar.remove();
   });
   bar.append(text, dismiss);
-  document.body.prepend(bar);
+  // Insert AFTER the skip link (first child of #app) so skipToActions stays
+  // the first Tab stop. The notice is position:fixed so its DOM position
+  // doesn't affect visual layout.
+  const appRoot = document.querySelector<HTMLDivElement>('#app');
+  if (appRoot && appRoot.children.length > 1) {
+    appRoot.insertBefore(bar, appRoot.children[1]);
+  } else {
+    document.body.prepend(bar);
+  }
 })();
 
 /* ---- version string (Commit 2) ---- */
@@ -150,7 +158,7 @@ root.innerHTML = `
       <span class="source-label">Model</span>
       <span class="loaded" id="modelLoaded">None loaded</span>
       <button type="button" class="source-action" id="replaceModelBtn">Replace</button>
-      <input id="model" type="file" accept=".stl,.3mf" class="hidden-picker" aria-label="Replace model">
+      <input id="model" type="file" accept=".stl,.3mf" class="hidden-picker" tabindex="-1" aria-label="Replace model">
     </div>
     <details id="howToUse">
       <summary>How to use</summary>
@@ -171,7 +179,7 @@ root.innerHTML = `
       <button type="button" class="source-action" id="addSvgBtn" disabled>Add SVG</button>
     </div>
     <span class="loaded reason" id="svgLoaded" aria-hidden="true"></span>
-    <input id="svg" type="file" accept=".svg" multiple disabled class="hidden-picker" aria-label="Add SVG artwork">
+    <input id="svg" type="file" accept=".svg" multiple disabled class="hidden-picker" tabindex="-1" aria-label="Add SVG artwork">
     <div id="artworkList" class="artwork-list"></div>
     <details class="text" aria-label="Text">
       <summary>Add text <span class="loaded" id="textLoaded"></span></summary>
@@ -269,6 +277,7 @@ root.innerHTML = `
 <div id="actionBar">
   <div id="moreDrawer" hidden aria-label="More actions">
     <div class="drawer-header">
+      <span class="drawer-title" aria-hidden="true">More actions</span>
       <button type="button" id="moreClose" aria-label="Close more actions">✕</button>
     </div>
     <div class="drawer-body">
@@ -310,7 +319,7 @@ root.innerHTML = `
     <button id="generate" type="button" class="action-primary">Generate bodies</button>
     <button id="export3mf" type="button" disabled>Export 3MF</button>
     <span id="uncutBadge" class="uncut-badge" hidden>Uncut on</span>
-    <button id="moreBtn" type="button" aria-expanded="false" aria-controls="moreDrawer">More</button>
+    <button id="moreBtn" type="button" aria-expanded="false" aria-controls="moreDrawer" aria-label="More actions">More</button>
   </div>
   <div id="stateLine" class="state-line" aria-live="polite">Project ready</div>
   <p class="loaded reason" id="autosaveOff" hidden></p>
@@ -329,11 +338,11 @@ root.innerHTML = `
     <section>
       <h3>Quick start</h3>
       <ol>
-        <li><strong>Load a model</strong> — click "Choose file" next to Model and pick an STL or 3MF, or try a bundled example: <button type="button" class="example-btn-inline" id="helpExample">▶ Logo inlay</button> or <button type="button" class="example-btn-inline" id="helpIntro">▶ Simple intro</button></li>
+        <li><strong>Load a model</strong> — click <strong>Replace</strong> next to Model and pick an STL or 3MF, or try a bundled example: <button type="button" class="example-btn-inline" id="helpExample">▶ Logo inlay</button> or <button type="button" class="example-btn-inline" id="helpIntro">▶ Simple intro</button></li>
         <li><strong>Click a flat face</strong> on the 3D model to add it. Spin the view by dragging the background.</li>
-        <li><strong>Add artwork</strong> — pick an SVG to add it to the active face (additive; use the Remove button in the artwork list to remove one). Select several SVGs to assign each to a different existing face; those assignments replace the first artwork on each face. You can also type text in the Add text section.</li>
+        <li><strong>Add artwork</strong> — click <strong>Add SVG</strong> to add an SVG to the active face (additive; use the Remove button in the artwork list to remove one). Select several SVGs to assign each to a different existing face; those assignments replace the first artwork on each face. You can also type text in the Add text section.</li>
         <li><strong>Place and size</strong> the artwork using the handles on screen, the arrow keys, or the X/Y/Rotation/Scale/Depth fields. Depth (<span class="helpUnit">mm</span>) controls how deep the inlay cuts or how proud it stands: negative = inward pocket, positive = proud of surface.</li>
-        <li><strong>Generate bodies</strong>, then <strong>Export 3MF</strong>. Each colour group becomes a separate body in the file. After generating, the viewport shows the generated bodies; <strong>← Edit placement</strong> switches back to editing, and any edit returns to it automatically.</li>
+        <li><strong>Generate bodies</strong>, then <strong>Export 3MF</strong>. Each colour group becomes a separate body in the file. After generating, the viewport shows the generated bodies; <strong>← Edit placement</strong> switches back to editing, and any edit returns to it automatically. Project files (Save project… / Open project…) and other options are in <strong>More</strong>.</li>
       </ol>
     </section>
     <section>
@@ -865,6 +874,8 @@ function syncOpenState(): void {
     get<HTMLInputElement>('svg').disabled = false;
   } else {
     svgSource.hidden = true;
+    get('svgFaceCount').textContent = '';
+    get<HTMLButtonElement>('addSvgBtn').disabled = true;
     get<HTMLInputElement>('svg').disabled = true;
   }
   // Keep #svgLoaded text and #svg title for backward compatibility with tests.
@@ -896,8 +907,8 @@ function syncStateLine(): void {
   const parts: string[] = [];
   const dirty = !savedState || hasUnsavedChanges(state, savedState);
   if (dirty) parts.push('Unsaved');
-  if (autosaveIsOff) parts.push('Autosave off');
-  if (draftIsOffered) parts.push('Draft');
+  if (autosaveIsOff) parts.push('Recovery off');
+  if (draftIsOffered) parts.push('Draft available');
   get('stateLine').textContent = parts.length ? parts.join(' · ') : 'Project ready';
 }
 
@@ -1759,6 +1770,7 @@ function renderFaces(): void {
       checkpoint();
       face.label = next;
       renderFaces();
+      syncOpenState(); // update svgFaceCount with new face label
     };
     row.querySelector<HTMLButtonElement>('.activate')!.onclick = () => activateFace(face.id);
     row.querySelector<HTMLButtonElement>('.copy-layout')!.onclick = () => copyLayout(face.id);
@@ -1788,6 +1800,11 @@ function activateFace(id: string): void {
   state.activeFaceId = id;
   syncDirtyState();
   showActiveFace();
+  // renderFaces() destroys the trigger button; focus a stable target.
+  requestAnimationFrame(() => {
+    const lbl = get('faces').querySelector<HTMLInputElement>('.face.active .label');
+    lbl?.focus();
+  });
 
   const face = current()!;
   status(`${face.label} active (${bodyLabel(face)}): ${face.groups.length ? `${face.groups.length} groups from ${face.artworks.map((a) => a.name).join(', ') || 'artwork'}` : 'load artwork for it'}.`);
@@ -1960,9 +1977,9 @@ function cancelLoad(): void {
   status('Cancelled. Your current work is unchanged.', 'info');
 }
 
-get<HTMLInputElement>('model').addEventListener('cancel', () => { cancelLoad(); get<HTMLButtonElement>('replaceModelBtn').focus(); });
-get<HTMLInputElement>('projectFile').addEventListener('cancel', () => { cancelLoad(); get<HTMLButtonElement>('open').focus(); });
-get<HTMLInputElement>('svg').addEventListener('cancel', () => { get<HTMLButtonElement>('addSvgBtn').focus(); });
+  get<HTMLInputElement>('model').addEventListener('cancel', () => { cancelLoad(); get<HTMLButtonElement>('replaceModelBtn').focus(); });
+  get<HTMLInputElement>('projectFile').addEventListener('cancel', () => { cancelLoad(); get<HTMLButtonElement>('open').focus(); });
+  get<HTMLInputElement>('svg').addEventListener('cancel', () => { cancelLoad(); get<HTMLButtonElement>('addSvgBtn').focus(); });
 
 /**
  * Only the latest replacement can commit. Finish parsing, restoring artwork and
@@ -2439,8 +2456,10 @@ get<HTMLButtonElement>('closeWelcome').addEventListener('click', () => get<HTMLD
  * leaves localStorage empty (spec 0021 AC4).
  */
 get<HTMLDialogElement>('welcome').addEventListener('close', () => {
-  if (!get<HTMLInputElement>('welcomeDismiss').checked) return;
-  setPreference('welcomeDismissed', true);
+  if (get<HTMLInputElement>('welcomeDismiss').checked) setPreference('welcomeDismissed', true);
+  // Browser returns focus after the close event, overriding a synchronous call. Defer so
+  // the browser's post-close focus restoration runs first, then we move to skip (AC16).
+  requestAnimationFrame(() => { get<HTMLElement>('skipToActions').focus(); });
 });
 
 get<HTMLButtonElement>('welcomeExample').addEventListener('click', () => {
@@ -3390,6 +3409,11 @@ function hideRecovery(): void {
   draftIsOffered = false;
   get('recovery').hidden = true;
   syncStateLine();
+  // Close the More drawer that displayed the recovery callout and return focus
+  // to the skip link (AC16/AC12: Tab after Restore/Discard reaches Generate).
+  closeMoreDrawer();
+  // Defer focus so the browser's post-action UI state settles first.
+  requestAnimationFrame(() => { get<HTMLElement>('skipToActions').focus(); });
 }
 
 /**

@@ -1,0 +1,62 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "inlayr",
+  // Bump deliberately: this date selects Workers runtime behaviour for the
+  // deployed bundle. Docs: https://developers.cloudflare.com/workers/configuration/compatibility-dates/
+  "compatibility_date": "2026-12-13",
+  "main": "src/worker/index.ts",
+  "assets": {
+    // `npm run build` (vite) writes the bundle here.
+    "directory": "dist",
+    "binding": "ASSETS",
+    // The app is a single-page client: unmatched navigation requests get index.html.
+    "not_found_handling": "single-page-application",
+    // Only /api/* and the "/" document run Worker code first; every other path
+    // (assets, public/ files) is served by the asset router and picks up its
+    // headers from dist/_headers.
+    // Docs: https://developers.cloudflare.com/workers/static-assets/routing/worker-script/
+    // The bare "/api" is listed separately: unlike a Pages `_routes.json`, a
+    // `run_worker_first` pattern of "/api/*" does not match "/api" itself.
+    // "/" runs the Worker so it can negotiate text/markdown for agents
+    // (src/worker/negotiate.ts); browser requests pass through to the asset
+    // unchanged. Keep this list narrow: Worker-routed requests are billed as
+    // Worker invocations, while asset-router requests are free and unlimited.
+    "run_worker_first": ["/api", "/api/*", "/"]
+  },
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "redact_query_string": false,
+    "logs": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "invocation_logs": true,
+      "persist": true
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 1,
+      "persist": true
+    }
+  },
+  // Preview deployments (non-production branches) do not inherit production
+  // settings, so observability is declared explicitly here. Logs are on for
+  // debugging branch builds; traces stay off to keep preview traffic cheap.
+  // (Cloudflare's suggested snippet also lists `issue_detection`, which
+  // wrangler 4.173.1 rejects as an unknown field, so it is omitted.)
+  "previews": {
+    "observability": {
+      "logs": {
+        "enabled": true,
+        "head_sampling_rate": 1,
+        "invocation_logs": true,
+        "persist": true
+      },
+      "traces": {
+        "enabled": false,
+        "head_sampling_rate": 1,
+        "persist": true
+      }
+    }
+  }
+}

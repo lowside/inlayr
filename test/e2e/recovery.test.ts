@@ -342,6 +342,8 @@ describe('recovery drafts', () => {
     await page.waitForFunction(() => !document.getElementById('autosaveOff')!.hidden, undefined, { timeout: 30_000 });
     expect(await harness.text('#autosaveOff')).toContain('Autosave is off');
     expect(await harness.text('#status')).toContain('Autosave is off');
+    // State line also reflects the failure (brief label matches updated syncStateLine).
+    expect(await harness.text('#stateLine')).toContain('Recovery off');
     // Autosave stops dead: a further edit arms no write at all, so the last good
     // draft is exactly what is still stored.
     const before = await drafts();

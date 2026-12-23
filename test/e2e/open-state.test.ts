@@ -113,12 +113,15 @@ describe('open state and export names', () => {
     expect((await download('#export3mf')).name).toBe('Ruby- v2-pocketed.3mf');
     expect((await download('#save')).name).toBe('Ruby- v2.inlayr');
 
-    // Loading a model on its own closes the project.
+    // Loading a model on its own closes the project: faces cleared, SVG source hidden.
     await put('#model', 'other.stl', boxStl(30, 30, 10));
     await waitStatus('Loaded other.stl');
     expect(await text('projectLoaded')).toBe('No project open');
     expect(await page.title()).toBe('inlayr');
     expect(await text('svgLoaded')).toBe('Click a flat face on the model first');
+    // svgSource must be hidden and svgFaceCount cleared after model reload (P1 regression).
+    expect(await page.locator('#svgSource').isVisible()).toBe(false);
+    expect(await page.locator('#svgFaceCount').textContent()).toBe('');
     expect(harness.failures).toEqual([]);
   }, 240_000);
 

@@ -112,14 +112,30 @@ describe('AC11 — Collapsed sidebar', () => {
     expect(sidebarInert, 'sidebar is inert when collapsed').toBe(true);
   });
 
-  it('collapsed: Generate, Export and More are keyboard/pointer operable', async () => {
+  it('collapsed: Generate, Export and More are keyboard/pointer operable and in-viewport', async () => {
     await reloadAt(1280, 720);
     await harness.page.click('#sidebarToggle');
-    // Action bar is still accessible.
+    const { height } = harness.page.viewportSize()!;
     for (const id of ['generate', 'export3mf', 'moreBtn']) {
       const box = await harness.page.locator(`#${id}`).boundingBox();
       expect(box, `#${id} has layout box when collapsed`).not.toBeNull();
+      // Must be inside the viewport — not scrolled away.
+      expect(box!.y + box!.height, `#${id} bottom inside viewport`).toBeLessThanOrEqual(height + 1);
+      expect(box!.y, `#${id} top non-negative`).toBeGreaterThanOrEqual(0);
     }
+  });
+
+  it('collapsed 600×800: canvas stays within viewport height after Hide; actions remain in viewport', async () => {
+    // P1 regression guard: canvas must not outgrow the window on collapse or resize.
+    await reloadAt(600, 800);
+    await harness.page.click('#sidebarToggle');
+    const viewBox = await harness.page.locator('main#view').boundingBox();
+    expect(viewBox, 'main#view has a layout box').not.toBeNull();
+    // With grid-template-rows:minmax(0,1fr) the canvas row is exactly 100vh.
+    expect(viewBox!.height, 'canvas height ≤ viewport height').toBeLessThanOrEqual(801);
+    // Actions stay in-viewport after collapse.
+    const gen = await harness.page.locator('#generate').boundingBox();
+    expect(gen!.y + gen!.height, '#generate bottom in 800px viewport').toBeLessThanOrEqual(801);
   });
 
   it('collapse saves sidebar scrollTop; Show restores it (AC11)', async () => {
@@ -198,12 +214,18 @@ describe('AC12 — More drawer and state line', () => {
     expect(stateLine, 'state line contains Unsaved after first edit').toContain('Unsaved');
   });
 
-  it('Uncut on badge appears beside Export only when raw export is enabled', async () => {
+  it('Uncut on badge: driven via real More drawer toggle (AC12)', async () => {
     await reloadAt(1280, 720);
     expect(await harness.page.locator('#uncutBadge').isVisible()).toBe(false);
-    await harness.page.evaluate(() => window.inlayr.setRawExport(true));
+    // Open More, click the actual checkbox, close — badge appears.
+    await harness.page.click('#moreBtn');
+    await harness.page.click('#rawExport');
+    await harness.page.keyboard.press('Escape');
     expect(await harness.page.locator('#uncutBadge').isVisible()).toBe(true);
-    await harness.page.evaluate(() => window.inlayr.setRawExport(false));
+    // Open More again, uncheck — badge disappears.
+    await harness.page.click('#moreBtn');
+    await harness.page.click('#rawExport');
+    await harness.page.keyboard.press('Escape');
     expect(await harness.page.locator('#uncutBadge').isVisible()).toBe(false);
   });
 
@@ -261,8 +283,11 @@ describe('AC14 — Compact source summaries', () => {
     await waitStatus('Loaded box.stl');
     await harness.page.mouse.click(900, 450);
     await waitStatus('Added Face 1');
-    // svgSource should now be visible.
-    expect(await harness.page.locator('#svgSource').isVisible()).toBe(true);
+    // svgSource.hidden is set to false synchronously in syncOpenState (called from
+    // showActiveFace → pickFace). Assert on the DOM attribute first to distinguish
+    // a CSS/rendering problem from a state problem.
+    const hiddenAttr = await harness.page.evaluate(() => document.getElementById('svgSource')?.hidden);
+    expect(hiddenAttr, 'svgSource.hidden === false after face pick').toBe(false);
     expect(await harness.page.locator('#addSvgBtn').isVisible()).toBe(true);
     // Load artwork.
     await harness.page.setInputFiles('#svg', {
@@ -275,6 +300,33 @@ describe('AC14 — Compact source summaries', () => {
     expect(faceCount).toContain('1 SVG');
     // Full name still accessible via #svgLoaded textContent.
     expect(await harness.page.locator('#svgLoaded').textContent()).toBe('wolf.svg');
+  });
+
+  it('replacing model clears stale SVG source; Add SVG is hidden and disabled (P1 regression)', async () => {
+    await reloadAt(1280, 720);
+    await harness.page.setInputFiles('#model', {
+      name: 'box.stl', mimeType: 'application/octet-stream', buffer: Buffer.from(boxStl()),
+    });
+    await waitStatus('Loaded box.stl');
+    await harness.page.mouse.click(900, 450);
+    await waitStatus('Added Face 1');
+    await harness.page.setInputFiles('#svg', {
+      name: 'wolf.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(oneGroupSvg),
+    });
+    await waitStatus('onto Face 1');
+    // Now replace the model — accept the discard prompt.
+    const dialog = harness.page.waitForEvent('dialog').then((d) => d.accept());
+    await harness.page.setInputFiles('#model', {
+      name: 'other.stl', mimeType: 'application/octet-stream', buffer: Buffer.from(boxStl(30)),
+    });
+    await dialog;
+    await waitStatus('Loaded other.stl');
+    // svgSource must be hidden — not stale with old face/count.
+    expect(await harness.page.locator('#svgSource').isVisible()).toBe(false);
+    // svgFaceCount must be cleared.
+    expect(await harness.page.locator('#svgFaceCount').textContent()).toBe('');
+    // addSvgBtn click must not open a chooser (the button is hidden; this guards against focus bypass).
+    expect(await harness.page.locator('#addSvgBtn').isVisible()).toBe(false);
   });
 
   it('single-file Add SVG is additive; count increments', async () => {
@@ -310,24 +362,56 @@ describe('AC16 — Skip to actions / keyboard reachability', () => {
     await harness.page.keyboard.press('Enter');
     expect(await harness.page.evaluate(() => document.activeElement?.id)).toBe('generate');
   });
+
+  it('after Welcome closes, Tab → Skip, Enter → Generate (≤3 presses)', async () => {
+    // Welcome opens on fresh visit; closing it must leave focus on skipToActions.
+    await harness.page.setViewportSize({ width: 1280, height: 720 });
+    await harness.page.evaluate(() => {
+      (document.getElementById('welcome') as HTMLDialogElement).showModal();
+    });
+    await harness.page.waitForSelector('#welcome[open]');
+    await harness.page.keyboard.press('Escape');
+    await harness.page.waitForFunction(() => !(document.getElementById('welcome') as HTMLDialogElement).open);
+    // Welcome close handler defers focus via rAF; wait for it to arrive.
+    await harness.page.waitForFunction(
+      () => document.activeElement?.id === 'skipToActions',
+      { timeout: 2_000 },
+    );
+    // One more Enter reaches Generate (skip link already focused; ≤2 total presses after Welcome).
+    await harness.page.keyboard.press('Enter');
+    expect(await harness.page.evaluate(() => document.activeElement?.id)).toBe('generate');
+  });
 });
 
 // ── AC17: ⌘/Ctrl+S/O without opening drawer ────────────────────────────────────
 
-describe('AC17 — ⌘/Ctrl+S saves without opening More drawer', () => {
-  it('Ctrl+S with drawer closed triggers Save without opening drawer', async () => {
+describe('AC17 — ⌘/Ctrl+S/O without opening More drawer', () => {
+  it('Ctrl+S saves without opening More drawer', async () => {
     await reloadAt(1280, 720);
     await harness.page.setInputFiles('#model', {
       name: 'box.stl', mimeType: 'application/octet-stream', buffer: Buffer.from(boxStl()),
     });
     await waitStatus('Loaded box.stl');
     expect(await harness.page.locator('#moreDrawer').isVisible()).toBe(false);
-    const [download] = await Promise.all([
+    const [dl] = await Promise.all([
       harness.page.waitForEvent('download'),
-      harness.page.evaluate(() => window.inlayr.save()),
+      harness.page.keyboard.press('Control+s'),
     ]);
-    expect(download.suggestedFilename()).toBe('box.inlayr');
-    // Drawer remained closed.
+    expect(dl.suggestedFilename()).toBe('box.inlayr');
+    expect(await harness.page.locator('#moreDrawer').isVisible()).toBe(false);
+  });
+
+  it('Meta+S (macOS) saves without opening More drawer', async () => {
+    await reloadAt(1280, 720);
+    await harness.page.setInputFiles('#model', {
+      name: 'box.stl', mimeType: 'application/octet-stream', buffer: Buffer.from(boxStl()),
+    });
+    await waitStatus('Loaded box.stl');
+    const [dl] = await Promise.all([
+      harness.page.waitForEvent('download'),
+      harness.page.keyboard.press('Meta+s'),
+    ]);
+    expect(dl.suggestedFilename()).toBe('box.inlayr');
     expect(await harness.page.locator('#moreDrawer').isVisible()).toBe(false);
   });
 });

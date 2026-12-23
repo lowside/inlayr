@@ -1,0 +1,137 @@
+import { describe, it, expect } from 'vitest';
+import createManifold from 'manifold-3d';
+import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
+import { clipArtwork, edgeCounts } from '../src/core/geometry';
+import type { Artwork } from '../src/core/geometry';
+import type { Vec2 } from 'manifold-3d';
+import { write3mf, parse3mf } from '../src/core/threemf';
+import { signedVolume } from '../src/core/mesh';
+import type { MeshData } from '../src/core/mesh';
+
+import { FRAME as frame, rectangle, FACE as face } from './fixtures';
+const art: Artwork = {name:'art',color:'#ff0000',contours:[rectangle(-5,-5,5,5)],fillRule:'evenodd',direction:'outward',depth:4};
+const wasm = await createManifold(); wasm.setup();
+const box = wasm.Manifold.cube([20,20,10],true).translate([0,0,-5]);
+function mesh(s: typeof box) { const m = s.getMesh(); return {vertProperties:new Float32Array(m.vertProperties),triVerts:new Uint32Array(m.triVerts)}; }
+function check(body: MeshData, label: string) {
+  const counts = edgeCounts(body); console.log(`${label}: ${counts.free} free edges`); expect(counts.nonManifold).toBe(0);
+}
+
+describe('clipped surface bodies', () => {
+  it('preserves a hole through the extrusion', async () => {
+    const ring = await clipArtwork(mesh(box),frame,face,{...art,contours:[rectangle(-5,-5,5,5),rectangle(-2,-2,2,2)]});
+    expect(ring).not.toBeNull(); check(ring!,'hole');
+    expect(Math.abs(signedVolume(ring!))).toBeCloseTo((100-16)*4,3);
+  });
+  it('unions overlapping drawable paths in one top-level object', async () => {
+    const a=rectangle(-4,-2,1,2), b=rectangle(-1,-2,4,2);
+    const result=await clipArtwork(mesh(box),frame,face,{...art,contours:[a,b],regions:[[a],[b]]});
+    expect(result).not.toBeNull(); check(result!,'group');
+    expect(Math.abs(signedVolume(result!))).toBeCloseTo(8*4*4,3);
+  });
+  it('omits an object entirely outside the selected face and keeps export valid', async () => {
+    const outside = await clipArtwork(mesh(box),frame,face,{...art,contours:[rectangle(30,30,40,40)]});
+    expect(outside).toBeNull();
+    const bytes = write3mf([{name:'source',color:'#ffffff',mesh:mesh(box)}]);
+    expect(parse3mf(bytes.buffer as ArrayBuffer)).toHaveLength(1);
+  });
+  it('converts inch 3MF coordinates to millimeters', () => {
+    const original = write3mf([{name:'source',color:'#ffffff',mesh:mesh(box)}]);
+    const files=unzipSync(original), key='3D/3dmodel.model';
+    files[key]=strToU8(strFromU8(files[key]).replace('unit="millimeter"','unit="inch"'));
+    const bytes=zipSync(files);
+    const imported=parse3mf(bytes.buffer as ArrayBuffer)[0].mesh;
+    expect(Math.max(...imported.vertProperties)).toBeCloseTo(254,4);
+  });
+  it('resolves nested component transforms and rejects cycles', () => {
+    const original=write3mf([{name:'source',color:'#ffffff',mesh:mesh(box)}]);
+    const files=unzipSync(original), key='3D/3dmodel.model';
+    const transform=(x:number)=>`1 0 0 0 1 0 0 0 1 ${x} 0 0`;
+    const xml=strFromU8(files[key]).replace('</resources>',`<object id="3" type="model"><components><component objectid="2" transform="${transform(2)}"/></components></object><object id="4" type="model"><components><component objectid="3" transform="${transform(1)}"/></components></object></resources>`).replace('<item objectid="2"/>','<item objectid="4"/>');
+    files[key]=strToU8(xml);
+    let bytes=zipSync(files);
+    const imported=parse3mf(bytes.buffer as ArrayBuffer)[0].mesh.vertProperties;
+    const xs=Array.from(imported).filter((_,index)=>index%3===0);
+    expect(Math.max(...xs)).toBeCloseTo(13,4);
+    files[key]=strToU8(xml.replace('component objectid="3"','component objectid="4"'));
+    bytes=zipSync(files);
+    expect(()=>parse3mf(bytes.buffer as ArrayBuffer)).toThrow('component cycle');
+  });
+  it('trims outward extrusion against a curved wall and remains watertight', async () => {
+    const wall = wasm.Manifold.cylinder(5,2,2,{segments:64}).translate([4,0,0]);
+    const source = box.add(wall);
+    const result = await clipArtwork(mesh(source),frame,face,art);
+    expect(result).not.toBeNull(); check(result!,'curved wall');
+    const volume = Math.abs(signedVolume(result!));
+    expect(volume).toBeLessThan(400); expect(volume).toBeGreaterThan(300);
+    source.delete(); wall.delete();
+  });
+  it('trims inward extrusion against a curved wall and remains watertight with depth from the face plane', async () => {
+    const depth = 4;
+    // Cylinder fused along the right edge of the box (centre x=10, r=4), reaching depth+1 deep
+    // so the prism bottom at z=−depth is never the cylinder bottom.
+    const wall = wasm.Manifold.cylinder(depth + 1, 4, 4, {segments:64}).translate([10, 0, -(depth + 1)]);
+    const source = box.add(wall);
+    // Face extends to x=14 to include the cylinder's top footprint.
+    const extFace = [rectangle(-10, -10, 14, 10)];
+    // Artwork overlaps the cylinder exterior (x=10..13 is cylinder-only zone, curved in y).
+    const inArt: Artwork = { ...art, contours: [rectangle(-5, -4, 13, 4)], direction: 'inward', depth };
+    const result = await clipArtwork(mesh(source), frame, extFace, inArt);
+    expect(result).not.toBeNull(); check(result!, 'inward curved wall');
+    // Volume < full prism because the cylinder curves inward between x=10 and x=13.
+    const fullPrism = (13 - (-5)) * (4 - (-4)) * depth; // 18 * 8 * 4 = 576
+    expect(Math.abs(signedVolume(result!))).toBeLessThan(fullPrism);
+    // Depth is measured from the face plane (z=0), not from the curved surface.
+    const verts = result!.vertProperties;
+    let minZ = Infinity;
+    for (let i = 2; i < verts.length; i += 3) minZ = Math.min(minZ, verts[i]);
+    expect(Math.abs(minZ + depth)).toBeLessThan(1e-3);
+    source.delete(); wall.delete();
+  });
+  it('inward ring path has volume (outer − inner) × depth', async () => {
+    const outer = rectangle(-5,-5,5,5), inner = rectangle(-2,-2,2,2);
+    const ring = await clipArtwork(mesh(box), frame, face, { ...art, contours:[outer,inner], fillRule:'evenodd', direction:'inward', depth:4 });
+    expect(ring).not.toBeNull(); check(ring!, 'inward ring');
+    const vol = Math.abs(signedVolume(ring!));
+    expect(Math.abs(vol - (100 - 16) * 4)).toBeLessThan(0.1);
+  });
+  it('inward overlapping paths in one group take the union area, not the sum', async () => {
+    const a=rectangle(-4,-2,1,2), b=rectangle(-1,-2,4,2);
+    const result = await clipArtwork(mesh(box), frame, face, { ...art, contours:[a,b], regions:[[a],[b]], direction:'inward' });
+    expect(result).not.toBeNull(); check(result!, 'inward group');
+    expect(Math.abs(signedVolume(result!))).toBeCloseTo(8*4*4, 3);
+  });
+  it('inward contour off the face returns null and 3MF with only the source still parses', async () => {
+    const outside = await clipArtwork(mesh(box), frame, face, { ...art, contours:[rectangle(30,30,40,40)], direction:'inward' });
+    expect(outside).toBeNull();
+    const bytes = write3mf([{name:'source',color:'#ffffff',mesh:mesh(box)}]);
+    expect(parse3mf(bytes.buffer as ArrayBuffer)).toHaveLength(1);
+  });
+  it('inward artwork beyond the flat faceContours still fills the full solid area (curved-face regression)', async () => {
+    // Reproduces: inlay stops at the flat-plane boundary on a tapered/curved face.
+    // selectFace returns only coplanar triangles, so faceContours covers just the flat
+    // region. Artwork extending into the curved region was silently clipped to the flat
+    // boundary before the 3D boolean — now the 3D boolean alone controls the boundary.
+    //
+    // Simulate the scenario: faceContours = only the left half of the box top face.
+    // Artwork = full 20×20 rectangle covering both halves.
+    // Expected: volume = 20×20×4 = 1600 mm³ (full artwork within the box).
+    // Pre-fix: volume = 10×20×4 = 800 mm³ (clipped to left-half face contours).
+    const narrowFace: Vec2[][] = [rectangle(-10, -10, 0, 10)]; // left-half "flat region" only
+    const fullArt: Artwork = { ...art, contours: [rectangle(-10, -10, 10, 10)], direction: 'inward', depth: 4 };
+    const result = await clipArtwork(mesh(box), frame, narrowFace, fullArt);
+    expect(result).not.toBeNull();
+    check(result!, 'curved-face full area');
+    // Full 20×20 footprint × 4 mm deep — not half that.
+    expect(Math.abs(signedVolume(result!))).toBeCloseTo(20 * 20 * 4, 0);
+  });
+  it('exports overlapping objects in opposite directions with separate colors', async () => {
+    const up = await clipArtwork(mesh(box),frame,face,art);
+    const down = await clipArtwork(mesh(box),frame,face,{...art,name:'inlay',color:'#0000ff',direction:'inward'});
+    expect(up).not.toBeNull(); expect(down).not.toBeNull(); check(up!,'outward'); check(down!,'inward');
+    const bytes = write3mf([{name:'source',color:'#ffffff',mesh:mesh(box)},{name:art.name,color:art.color,mesh:up!},{name:'inlay',color:'#0000ff',mesh:down!}]);
+    const restored = parse3mf(bytes.buffer as ArrayBuffer);
+    expect(restored.map(x=>x.color)).toEqual(['#ffffff','#ff0000','#0000ff']);
+    expect(restored.map(x=>x.name)).toEqual(['source','art','inlay']);
+  });
+});

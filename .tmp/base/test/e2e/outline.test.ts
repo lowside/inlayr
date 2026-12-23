@@ -1,0 +1,277 @@
+/**
+ * End-to-end: the outline block on the group card — spec 0026's cluster
+ * formulation, driven the way a maker drives it.
+ *
+ * - the card edits width, colour, edge choice and material per group, and the
+ *   card's summary carries the outline once set;
+ * - the cluster indicator names the groups that share a shape before any band
+ *   exists, because the setting edits their geometry too;
+ * - the status line says what the next generate will build, and names the shape
+ *   when it is more than one group;
+ * - generate builds one band per shape (never one per group), and a cluster
+ *   whose groups disagree exports no band and says why;
+ * - persistence: the outline survives a save and reopen through the project
+ *   file, and the exported 3MF carries exactly one `outline` body per shape;
+ * - the device preset (spec 0022's `outlinePreset`) is edited in Settings and
+ *   applied by an explicit **Use default** to one group only, never on open;
+ * - an inner width that would erase the shape is refused at input, by name.
+ */
+
+import { unzipSync, strFromU8 } from 'fflate';
+import { readFile } from 'node:fs/promises';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { startHarness, type Harness } from './harness';
+import { boxStl } from './fixtures';
+
+let harness: Harness;
+beforeEach(async () => { harness = await startHarness(); }, 180_000);
+afterEach(async () => { await harness?.close(); }, 60_000);
+
+const waitStatus = (match: RegExp) =>
+  harness.page.waitForFunction((source) => new RegExp(source).test(document.getElementById('status')?.textContent ?? ''), match.source, { timeout: 60_000 });
+
+/** Two abutting colour regions — one 10×20 shape split in two — and an isolated one. */
+const abuttingSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-15 -15 30 30">
+  <g id="left"><rect x="-6" y="-3" width="6" height="6" fill="#ff0000"/></g>
+  <g id="right"><rect x="0" y="-3" width="6" height="6" fill="#00ff00"/></g>
+  <g id="mark"><rect x="8" y="-1" width="4" height="2" fill="#0000ff"/></g>
+</svg>`;
+
+/** The visible state of one group's Outline block, read in one round trip. */
+const outlineOf = (name: string) => harness.page.evaluate((group) => {
+  const row = [...document.querySelectorAll<HTMLElement>('#groups fieldset')]
+    .find((entry) => entry.querySelector<HTMLInputElement>('.name')!.value === group)!;
+  return {
+    on: row.querySelector<HTMLInputElement>('.outlineOn')!.checked,
+    width: row.querySelector<HTMLInputElement>('.outlineWidth')!.value,
+    edges: row.querySelector<HTMLSelectElement>('.outlineEdges')!.value,
+    color: row.querySelector<HTMLInputElement>('.outlineColor')!.value,
+    material: row.querySelector<HTMLInputElement>('.outlineMaterial')!.value,
+    cluster: row.querySelector<HTMLElement>('.clusterTag')?.textContent ?? '',
+    summary: row.querySelector<HTMLElement>('.transform')!.textContent ?? '',
+  };
+}, name);
+
+/** Clicks a control inside one group's card, without moving the artwork. */
+const click = (name: string, selector: string) => harness.page.evaluate(([group, sel]) => {
+  const row = [...document.querySelectorAll<HTMLElement>('#groups fieldset')]
+    .find((entry) => entry.querySelector<HTMLInputElement>('.name')!.value === group)!;
+  const input = row.querySelector<HTMLInputElement>(sel)!;
+  input.focus();
+  input.click();
+}, [name, selector] as [string, string]);
+
+/** Types into a field the way a user does, and lets the frame it queues draw. */
+async function type(name: string, selector: string, value: string): Promise<void> {
+  await harness.page.evaluate(([group, sel, next]) => {
+    const row = [...document.querySelectorAll<HTMLElement>('#groups fieldset')]
+      .find((entry) => entry.querySelector<HTMLInputElement>('.name')!.value === group)!;
+    const input = row.querySelector<HTMLInputElement>(sel)!;
+    input.focus();
+    input.value = next;
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  }, [name, selector, value] as [string, string, string]);
+}
+
+/** Sets a value and fires `change`, the path a select or a rejected number takes. */
+const change = (name: string, selector: string, value: string) => harness.page.evaluate(([group, sel, next]) => {
+  const row = [...document.querySelectorAll<HTMLElement>('#groups fieldset')]
+    .find((entry) => entry.querySelector<HTMLInputElement>('.name')!.value === group)!;
+  const input = row.querySelector<HTMLInputElement>(sel)!;
+  input.value = next;
+  input.dispatchEvent(new Event('change', { bubbles: true }));
+}, [name, selector, value] as [string, string, string]);
+
+async function setUp(): Promise<void> {
+  await harness.upload('#model', 'box.stl', boxStl());
+  await waitStatus(/Click a flat face to add it/);
+  await harness.page.mouse.click(900, 450);
+  await waitStatus(/Added Face 1/);
+  await harness.upload('#svg', 'shapes.svg', abuttingSvg);
+  await waitStatus(/onto Face 1/);
+  await harness.page.waitForFunction(() => window.inlayr.handles() !== null, undefined, { timeout: 60_000 });
+}
+
+/** Clicks Generate and waits for the button to come back with the status text. */
+async function generate(): Promise<string> {
+  await harness.page.click('#generate');
+  await harness.page.waitForFunction(() => !(document.getElementById('generate') as HTMLButtonElement).disabled, undefined, { timeout: 60_000 });
+  return harness.page.evaluate(() => document.getElementById('status')?.textContent ?? '');
+}
+
+/** Exports the 3MF and returns its body names. */
+async function exportNames(): Promise<string[]> {
+  const zip = harness.page.waitForEvent('download');
+  await harness.page.click('#export3mf');
+  const file = await zip;
+  const bytes = await readFile(await file.path());
+  const files = unzipSync(new Uint8Array(bytes));
+  const model = strFromU8(files['3D/3dmodel.model']);
+  return [...model.matchAll(/<object[^>]*name="([^"]*)"/g)].map((match) => match[1]);
+}
+
+describe('the outline block', () => {
+  it('starts off, and turning it on reveals the 0.4 mm white outer default', async () => {
+    await setUp();
+    const before = await outlineOf('left');
+    expect(before.on).toBe(false);
+    expect(before.width).toBe('0.4');
+    expect(before.edges).toBe('outer');
+    expect(before.color).toBe('#ffffff');
+    expect(before.material).toBe('');
+
+    await click('left', '.outlineOn');
+    // The status names the shape — left and right abut, so it is one — and says
+    // what the next generate will build.
+    await waitStatus(/left \+ right: outline 0\.4 mm inward, outer edge \(one shape\)\./);
+    const after = await outlineOf('left');
+    expect(after.on).toBe(true);
+    expect(after.summary).toMatch(/outline 0\.4 mm/);
+  }, 240_000);
+
+  it('names the shape a group shares, before any band exists', async () => {
+    await setUp();
+    expect((await outlineOf('left')).cluster).toMatch(/One shape with right/);
+    expect((await outlineOf('right')).cluster).toMatch(/One shape with left/);
+    expect((await outlineOf('mark')).cluster).toBe('');
+  }, 240_000);
+
+  it('refuses a cluster whose groups disagree, then builds the band once they match', async () => {
+    await setUp();
+    await click('left', '.outlineOn');
+    const refused = await generate();
+    expect(refused).toMatch(/left has a 0\.4 mm outline but right has none/);
+    expect(await exportNames()).toEqual(['Source', 'Face 1: left', 'Face 1: right', 'Face 1: mark']);
+
+    await click('right', '.outlineOn');
+    const built = await generate();
+    expect(built).not.toMatch(/has none/);
+    // The shared white band prints on the slot after the three group colours.
+    expect(built).toMatch(/Generated 4 bod/);
+    expect(await exportNames()).toEqual(['Source', 'Face 1: left', 'Face 1: right', 'Face 1: mark', 'Face 1: left outline']);
+    await change('right', '.outlineSlot', '2');
+    expect(await generate()).toContain('outline print slots must match');
+    expect(await exportNames()).toEqual(['Source', 'Face 1: left', 'Face 1: right', 'Face 1: mark']);
+    await change('left', '.outlineSlot', '2');
+    expect(await generate()).toMatch(/Generated 4 bod/);
+    expect(await exportNames()).toEqual(['Source', 'Face 1: left', 'Face 1: left outline', 'Face 1: right', 'Face 1: mark']);
+  }, 240_000);
+
+  it('keeps a width in millimetres: a rejected edit changes nothing', async () => {
+    await setUp();
+    await click('left', '.outlineOn');
+    await type('left', '.outlineWidth', '');
+    expect((await outlineOf('left')).width).toBe('');
+    await change('left', '.outlineWidth', 'abc');
+    // The box re-reads from state, so a rejected edit cannot leave a lie behind.
+    expect((await outlineOf('left')).width).toBe('0.4');
+    await type('left', '.outlineWidth', '0.25');
+    await waitStatus(/outline 0\.25 mm/);
+    expect((await outlineOf('left')).summary).toMatch(/outline 0\.25 mm/);
+  }, 240_000);
+
+  it('survives a save and reopen with its edges, colour and material', async () => {
+    await setUp();
+    await click('left', '.outlineOn');
+    await click('right', '.outlineOn');
+    await change('left', '.outlineEdges', 'inner');
+    await change('right', '.outlineEdges', 'inner');
+    await change('left', '.outlineColor', '#e8e8e8');
+    await change('right', '.outlineColor', '#e8e8e8');
+    await change('left', '.outlineMaterial', 'White base');
+    await change('right', '.outlineMaterial', 'White base');
+
+    const download = harness.page.waitForEvent('download');
+    await harness.page.click('#save');
+    const savedPath = await (await download).path();
+    expect(savedPath).toBeTruthy();
+    await harness.upload('#projectFile', 'job.inlayr', await readFile(savedPath));
+    await waitStatus(/Opened .*job\.inlayr/);
+
+    const reopened = await outlineOf('left');
+    expect(reopened.on).toBe(true);
+    expect(reopened.edges).toBe('inner');
+    expect(reopened.color).toBe('#e8e8e8');
+    expect(reopened.material).toBe('White base');
+    expect(reopened.cluster).toMatch(/One shape with right/);
+    // And the reopened project generates the band it was saved with.
+    expect(await generate()).toMatch(/Generated 4 bod/);
+  }, 240_000);
+
+  it('refuses an inner width that would erase the shape, and names it', async () => {
+    await setUp();
+    // `mark` is 2 mm tall after placement scaling at most, so a wide inner band
+    // cannot fit; the edit is refused and the box re-reads the state.
+    await click('mark', '.outlineOn');
+    await change('mark', '.outlineEdges', 'inner');
+    await type('mark', '.outlineWidth', '5');
+    await waitStatus(/mark is narrower than 10 mm somewhere; a 5 mm inner outline would erase it\. Not applied\./);
+    const state = await outlineOf('mark');
+    expect(state.summary).toMatch(/outline 0\.4 mm/);
+    expect(state.summary).not.toMatch(/outline 5 mm/);
+  }, 240_000);
+});
+
+describe('the default outline preset', () => {
+  /** The preference document as stored, or null. */
+  const storedPreset = () => harness.page.evaluate(() => {
+    const raw = localStorage.getItem('inlayr.preferences');
+    return raw === null ? null : (JSON.parse(raw).outlinePreset ?? null);
+  });
+  const hasUseDefault = (name: string) => harness.page.evaluate((group) => {
+    const row = [...document.querySelectorAll<HTMLElement>('#groups fieldset')]
+      .find((entry) => entry.querySelector<HTMLInputElement>('.name')!.value === group)!;
+    return row.querySelector('.outlineDefault') !== null;
+  }, name);
+
+  it('is off by default, and a card offers Use default only once one is set', async () => {
+    await setUp();
+    expect(await storedPreset()).toBeNull();
+    expect(await hasUseDefault('left')).toBe(false);
+
+    await harness.page.evaluate(() => { (document.getElementById('settingsSection') as HTMLDetailsElement).open = true; });
+    expect(await harness.page.locator('.outlinePreset .hint').innerText()).toBe(
+      'These outline settings are a preset. Apply them to a chosen group with Use default.',
+    );
+    await harness.page.locator('#presetOn').check();
+    await harness.page.locator('#presetWidth').fill('0.6');
+    await harness.page.locator('#presetWidth').dispatchEvent('change');
+    await harness.page.locator('#presetEdges').selectOption('both');
+    expect(await storedPreset()).toEqual({ width: 0.6, color: '#ffffff', edges: 'both' });
+    // Setting the preset changed no group: it is a template, never applied alone.
+    for (const name of ['left', 'right', 'mark']) expect((await outlineOf(name)).on).toBe(false);
+    expect(await hasUseDefault('left')).toBe(true);
+  }, 240_000);
+
+  it('Use default applies it to that group only, and opening a project applies it to nothing', async () => {
+    await setUp();
+    // Save the project before any preset or outline exists.
+    const download = harness.page.waitForEvent('download');
+    await harness.page.click('#save');
+    const savedPath = await (await download).path();
+
+    await harness.page.evaluate(() => { (document.getElementById('settingsSection') as HTMLDetailsElement).open = true; });
+    await harness.page.locator('#presetOn').check();
+    await harness.page.locator('#presetEdges').selectOption('inner');
+
+    await click('left', '.outlineDefault');
+    await waitStatus(/left \+ right: outline 0\.4 mm inward, inner edge \(one shape\)\./);
+    const left = await outlineOf('left');
+    expect(left.on).toBe(true);
+    expect(left.edges).toBe('inner');
+    expect((await outlineOf('right')).on).toBe(false);
+    expect((await outlineOf('mark')).on).toBe(false);
+
+    // Reopening the earlier project: the preset is on this device, but the file
+    // asks for no outline, and nothing applies it.
+    const [prompt] = await Promise.all([
+      harness.page.waitForEvent('dialog').then(async (dialog) => { await dialog.accept(); return dialog; }),
+      harness.upload('#projectFile', 'job.inlayr', await readFile(savedPath)),
+    ]);
+    expect(prompt.type()).toBe('confirm');
+    expect(prompt.message()).toMatch(/discard unsaved changes and open this project/i);
+    await waitStatus(/Opened .*job\.inlayr/);
+    for (const name of ['left', 'right', 'mark']) expect((await outlineOf(name)).on).toBe(false);
+    expect(await storedPreset()).toEqual({ width: 0.4, color: '#ffffff', edges: 'inner' });
+  }, 240_000);
+});
