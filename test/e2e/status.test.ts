@@ -281,7 +281,7 @@ describe('live wall risks', () => {
     await setUp();
     const red = page.locator('#groups fieldset.group').first();
     await red.locator('.fold').click();
-    await editNumber(red.locator('.depthControl .depth'), '-11');
+    await red.locator('.depth').fill('-11');
     await red.locator('.depthControl .formLayers').click();
     await red.locator('.fold').click();
     const state = () => page.evaluate(() => ({

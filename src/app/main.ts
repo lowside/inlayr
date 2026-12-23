@@ -578,7 +578,8 @@ function goToGroup(groupId: string): void {
   setSidebarCollapsed(false);
   if (current() !== face) activateFace(face.id);
   get<HTMLDetailsElement>('groupsSection').open = true;
-  focusGroupDepth(get('groups'), groupId);
+  // Defer focus to after the rAF scroll-restoration in setSidebarCollapsed (spec 0041 C, AC11).
+  requestAnimationFrame(() => focusGroupDepth(get('groups'), groupId));
 }
 
 /** True while the hold hint is showing or was shown this browser session. */
