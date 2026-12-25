@@ -4,7 +4,12 @@ import { startHarness, type Harness } from './harness';
 import { boxStl, oneGroupSvg } from './fixtures';
 
 let harness: Harness;
-beforeEach(async () => { harness = await startHarness(); }, 180_000);
+beforeEach(async () => {
+  harness = await startHarness();
+  // Playwright intercepts file pickers only while something listens, and turning that on
+  // takes a moment. Listening from the start keeps the first Ctrl+O from being cancelled.
+  harness.page.on('filechooser', () => {});
+}, 180_000);
 afterEach(async () => { await harness?.close(); }, 60_000);
 
 const put = (selector: string, name: string, data: string | Uint8Array) =>
