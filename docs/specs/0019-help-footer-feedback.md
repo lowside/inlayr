@@ -47,12 +47,12 @@ compact inline row rather than stretching full-width inside the drawer grid.
 
 ## Sidebar header Help button
 
-A `<button id="sidebarHelp" class="sidebar-help-btn" aria-label="Help" title="Help (?)">?</button>`
+A `<button id="sidebarHelp" class="sidebar-help-btn" aria-label="Help" title="Help">?</button>`
 lives in the `.sidebar-header` flex row alongside the inlayr logo, in the top-right
 corner of the sidebar. It is visible at all viewport sizes (desktop and phone), so
 Help is always one click from the sidebar without opening the More drawer.
 
-Requirements: `aria-label="Help"` for screen readers; `title="Help (?)"` tooltip;
+Requirements: `aria-label="Help"` for screen readers; `title="Help"` tooltip;
 visible `:focus-visible` outline (`2px solid var(--accent)`); `min-width/height:44px`
 touch target; `border-radius:50%` circular button. Focus returns to `#sidebarHelp`
 when the dialog closes. The More drawer `#moreHelp` and phone `#openHelpCompact` buttons
@@ -109,7 +109,7 @@ Also contains a "▶ Load example" inline button.
 - **AC3** — Esc closes the help dialog; focus returns to the trigger button: `#sidebarHelp`
   when opened from the sidebar header, `#moreHelp` when opened from the More drawer.
   When Help was opened from the welcome dialog, that button is gone, so focus goes to **More**.
-- **AC9** — `#sidebarHelp` has `aria-label="Help"`, `title="Help (?)"`, a visible
+- **AC9** — `#sidebarHelp` has `aria-label="Help"`, `title="Help"`, a visible
   `:focus-visible` outline, and a `min-width/height` of at least `44px` for touch targets.
 - **AC4** — Help dialog contains a 5-step list, the Saving section, and a
   shortcuts table.
