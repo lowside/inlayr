@@ -578,6 +578,32 @@ describe('press-drag moves the pressed group (AC6)', () => {
     expect(await activeGroupId()).toBe(pressed);
   }, 240_000);
 
+  it('hides the empty face’s tint behind the part', async () => {
+    const { page } = harness;
+    await harness.upload('#model', 'box.stl', boxStl());
+    await waitStatus('Click a flat face');
+    await page.mouse.click(900, 450);
+    await waitStatus('Added Face 1');
+    /** Green minus blue beside the model's centre: the bare grey part is slightly blue. */
+    const tint = async (view: 'top' | 'bottom') => {
+      await page.evaluate((name) => window.inlayr.setView(name), view);
+      await page.mouse.move(400, 880);
+      await page.waitForFunction(() => !window.inlayr.cameraState().moving);
+      await page.waitForTimeout(200);
+      const box = (await page.evaluate(() => window.inlayr.modelScreenBox()))!;
+      const png = await page.screenshot({ clip: { x: box.x + box.width / 2 - 40, y: box.y + box.height / 2 - 40, width: 8, height: 8 } });
+      return page.evaluate(async (data) => {
+        const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+        const context = new OffscreenCanvas(8, 8).getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        const [, green, blue] = context.getImageData(4, 4, 1, 1).data;
+        return green! - blue!;
+      }, png.toString('base64'));
+    };
+    expect(await tint('top')).toBeGreaterThan(20);
+    expect(await tint('bottom')).toBeLessThan(0);
+  }, 240_000);
+
   it('in All-groups scope the same gesture moves every group', async () => {
     await setup();
     const ids = await harness.page.evaluate(() => [...document.querySelectorAll<HTMLElement>('#groups fieldset')].map((row) => row.dataset.id!));

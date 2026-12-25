@@ -4,7 +4,7 @@
 
 ## Story
 
-As the maker, I want to drop a 3MF model on the Model picker like an STL, so I can start inlaying whatever file the part came in.
+As the maker, I want to load a 3MF model like an STL, chosen or dropped on the page (spec 0012 AC9), so I can start inlaying whatever file the part came in.
 
 ## Model
 
