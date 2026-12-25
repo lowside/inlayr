@@ -157,7 +157,7 @@ describe('import notes', () => {
     await page.locator('.face.active .layout-row summary').click();
     await page.locator('.artwork-target').selectOption((await page.evaluate(() => window.inlayr.faces()))[1].id);
     await page.locator('.apply-artwork').click();
-    await transient('Applied artwork to Face 2').waitFor();
+    await transient('Replaced target.svg on Face 2 with mixed.svg.').waitFor();
     await activate(1);
     expect(await listed()).toEqual(source);
     await page.locator('.remove-artwork').click();
