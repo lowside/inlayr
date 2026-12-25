@@ -88,6 +88,24 @@ The last three are reported until Part 2 stops importing them.
 nested `<svg>` positions, `<foreignObject>`, and CSS rules other than a single class or id. The app
 therefore never says a file imported completely.
 
+### How the straight-line fix works
+
+An open path already takes the outline branch in both stroke modes, so the loss is inside
+`strokeOutlines`. It walks the tessellated quad strip taking one edge from triangle vertices
+`0, 3, 6, …` and the other from `1, 4, 7, …`, then drops a ring whose edges have fewer than three
+samples. Measured, a straight 2-unit stroke over `M0 0H50` tessellates to two triangles —
+`(0,1) (0,−1) (50,−1)` and `(0,1) (50,−1) (50,1)` — so the alternating walk collects only
+`(0,1) (50,−1)` on one side and `(0,−1)` on the other, and the ring is discarded.
+
+The fix: when that walk yields fewer than three samples, build the ring from **boundary edges**,
+the triangle edges used by exactly one triangle, joined into loops. Measured on the same geometry,
+it returns one closed loop per stroke with the right area: `M0 0H50` → 4 points, area **100.00**
+(50 × 2); `M0 0H50V20` → 6 points, **140.00**; `M0 0L20 0L20 20L40 20` → 8 points, **120.00**;
+`M0 0C10 30 40 30 50 0` → 26 points, **143.56**. The fallback runs only where today's walk failed,
+so every path that imports today keeps its exact contours and ring count: a closed square still
+gives one ring of area 121 for a 1-unit stroke, measured both ways. A stroke with no area (zero
+width) has no single-use edge and stays out, which is what `stroke-lost` reports.
+
 ### Where it appears
 
 | Place | Content |
@@ -176,7 +194,8 @@ same objects.
     const straight = svg('<path id="rule" d="M 0 0 H 50" fill="none" stroke="#000000" stroke-width="2"/>');
     const filled = parseArtwork(straight, options);
     expect(filled.objects.map(o => o.name)).toEqual(['rule']);        // today: []
-    expect(filled.objects[0].strokeWidth).toBeUndefined();
+    expect(filled.objects[0].strokeWidth).toBe(2);                    // an open path is an outline in both modes
+    expect(ringArea(filled.objects[0].contours)).toBeCloseTo(100, 0); // 50 long × 2 wide
     expect(filled.notes.find(n => n.code === 'stroke-lost')).toBeUndefined();
     const outlined = parseArtwork(straight, { ...options, strokeMode: 'stroke' });
     expect(outlined.objects[0].strokeWidth).toBe(2);                  // today: no object
