@@ -503,7 +503,8 @@ ol.welcome-steps li::before{
 .placementSize{display:grid;grid-template-columns:1fr 1fr;gap:6px;border-top:1px solid var(--cube-right);padding-top:8px;margin-top:4px}
 .placementSize .widthLabel,.placementSize .heightLabel{display:flex;flex-direction:column;gap:4px;font-size:.85rem}
 .placementSize input[type=number]{width:100%;padding:5px 6px}
-.placementSize .lockLabel{grid-column:1/-1;flex-direction:row;align-items:center;gap:6px}
+.placementSize .lockLabel{grid-column:1/-1;display:flex;flex-direction:row;align-items:center;gap:6px}
+.placementSize .lockLabel input{width:auto}
 .placementSize .fitBtn,.placementSize .centreBtn{font-size:.85rem;padding:5px 8px}
 
 /* ---- Compact footer links (phone only, inside sidebarContent) ---- */

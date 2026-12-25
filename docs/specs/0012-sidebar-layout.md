@@ -94,6 +94,14 @@ moves the objects into a named group; Cancel or Escape moves nothing.
   click, Enter or Space. **Add SVG** is always shown: disabled, with the reason
   beside it, until a face exists, then enabled next to the active face's SVG
   count. No chooser opens while it is disabled.
+- **AC9** — Files dropped anywhere on the page stay in the app; the browser never
+  opens or downloads them. One STL or 3MF loads as **Load model** does, including
+  the unsaved-work question. SVGs add as **Add SVG** does: one goes on the active
+  face, several open the assignment dialog (spec 0034). With no face yet, a notice
+  gives the reason **Add SVG** is disabled. Any other file or mix, a project file
+  or a dragged link shows an error naming what can be dropped, and changes nothing.
+  Welcome closes for a drop; any other open dialog refuses it with a notice. Text
+  fields, the font picker and group-card reordering keep their own drops.
 
 ## Test mapping
 
@@ -107,7 +115,9 @@ document-order indexes with every stop inside the sidebar); AC7's 600 px
 two-column behaviour is pinned by the existing collapse/restore case in
 `test/e2e/group-cards.test.ts`. AC8 is in `test/e2e/load-controls.test.ts`, which
 clicks the visible buttons and waits for the real file chooser; setting files on
-the hidden inputs would pass with the buttons missing.
+the hidden inputs would pass with the buttons missing. AC9 is in
+`test/e2e/file-drop.test.ts`, which drops real files through the browser's own drag
+input, so the browser's default would run if the app missed one.
 
 ## Non-goals
 

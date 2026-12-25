@@ -248,4 +248,27 @@ describe('unsaved project work', () => {
     expect(await wouldWarn()).toBe(false);
     expect(harness.failures).toEqual([]);
   }, 180_000);
+
+  it('opening an STL as a project shows an actionable message, not a JSON parser error', async () => {
+    const { page } = harness;
+    // Set up a job so we can verify it is unchanged after the failed open.
+    await job();
+    const modelBefore = await harness.text('#modelLoaded');
+
+    // Bypass the picker's .inlayr filter and open an STL as a project file.
+    await put('#projectFile', 'box.stl', boxStl());
+
+    // Error notice must appear and start with the standard prefix.
+    await waitStatus('Not a project file');
+
+    // The raw JSON parser output must not be surfaced to the user.
+    const statusText = await page.evaluate(
+      () => document.getElementById('statusItems')!.innerText,
+    );
+    expect(statusText).not.toMatch(/JSON|token/i);
+
+    // The current job must be unchanged.
+    expect(await harness.text('#modelLoaded')).toBe(modelBefore);
+    expect(harness.failures).toEqual([]);
+  }, 180_000);
 });

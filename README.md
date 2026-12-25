@@ -22,6 +22,7 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 
 **Loading models**
 - Load STL (binary and ASCII) and 3MF models with a full 3D viewport (orbit, zoom, pan).
+- Drop an STL, 3MF or SVG anywhere on the page to load it as **Load model** and **Add SVG** do.
 - Try either example from Welcome or Help. Both load a slab with the artwork already placed.
 
 **Faces and artwork**
