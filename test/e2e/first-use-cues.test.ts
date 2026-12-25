@@ -232,6 +232,8 @@ describe('AC10 — the longest state line', () => {
     const line = 'Unsaved · Changed — generate again to export · Recovery off';
     const shown = await page.evaluate(() => {
       const element = document.getElementById('stateLine')!;
+      // System fonts differ in width: widen this one until the row has to clip its end.
+      element.style.letterSpacing = '0.8px';
       const text = element.firstChild as Text;
       const cue = 'Changed — generate again to export';
       const range = document.createRange();
@@ -239,9 +241,12 @@ describe('AC10 — the longest state line', () => {
       range.setEnd(text, text.data.indexOf(cue) + cue.length);
       const outer = element.getBoundingClientRect();
       const inner = range.getBoundingClientRect();
-      return { text: text.data, title: element.title, cueFits: inner.left >= outer.left && inner.right <= outer.right && range.getClientRects().length === 1 };
+      return {
+        text: text.data, title: element.title, clipped: element.scrollWidth > element.clientWidth,
+        cueFits: inner.left >= outer.left && inner.right <= outer.right && inner.bottom <= outer.bottom,
+      };
     });
-    expect(shown).toEqual({ text: line, title: line, cueFits: true });
+    expect(shown).toEqual({ text: line, title: line, clipped: true, cueFits: true });
     expect(await page.locator('#autosaveOff').innerText()).toContain('Autosave is off');
     expect(await buttons()).toEqual(before);
   });
