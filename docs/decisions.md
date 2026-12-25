@@ -646,6 +646,10 @@ body; slot against used slot); none of them re-implements the measure or the
 constant. Equality alone is not a separate case: it is distance 0, so it is
 covered by the same test and reports through the same string.
 
+*Amended 2026-12-25 (spec 0045):* spec 0029's notices now compare the colours of
+print slots, not of artwork. Sharing one slot is certain rather than likely, so it
+has its own sentence; the distance applies to two different slots.
+
 *Reason:* a colour-matching slicer clusters by nearness, not equality, so an exact
 match test under-reports the failure the user actually hits — a dark-grey part and
 a black inlay land on one spool without being equal. Two specs and three call

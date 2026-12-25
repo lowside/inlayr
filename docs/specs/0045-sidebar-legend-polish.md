@@ -2,7 +2,8 @@
 
 **Status:** implemented · **Horizon:** P2.1 ·
 **Amends:** spec [0009](0009-material-mapping.md) (legend sentence), specs
-[0028](0028-source-colour.md) and [0032](0032-object-scoped-inlay.md) (body name), spec [0040](0040-local-recovery.md) (Discard button) ·
+[0028](0028-source-colour.md) and [0032](0032-object-scoped-inlay.md) (body name), spec [0029](0029-group-colour-editing.md)
+(colour notices), spec [0040](0040-local-recovery.md) (Discard button) ·
 **Source:** play-review batch 7, findings 21, 22, 24, 25, 27 ·
 **Owner decision (2026-12-25):** the source body is `Model` in the exported 3MF as well as on screen.
 
