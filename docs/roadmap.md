@@ -163,8 +163,9 @@ The owner also approved the two layout designs on 2026-12-25:
 
 | Spec | State |
 |---|---|
-| [0041](specs/0041-action-bar-status-centre.md) | **owner-approved v5 with four amendments**: Generate unaccented until artwork, a state line reading No model loaded / No unsaved changes, the stale cue in that line, and the desktop sidebar footer moved into More and Help with the Beta badge, while the phone keeps its links. Increments 1–2 shipped; the amendments have not. |
+| [0041](specs/0041-action-bar-status-centre.md) | **owner-approved v5 with four amendments**: Generate unaccented until artwork, a state line reading No model loaded / No unsaved changes, the stale cue in that line, and the desktop sidebar footer moved into More and Help with the Beta badge, while the phone keeps its links. Increments 1–2 and the amendments are implemented. |
 | [0042](specs/0042-depth-direction-scope.md) | **owner-approved and implemented** (project version 12) |
+| [0043](specs/0043-first-use-cues.md) | **owner-approved and implemented**: first-use cues in the state line, the action accents, the example messages, Placement and Help (findings 2, 8, 15, 20) |
 | [0044](specs/0044-apply-artwork-disclosure.md) | **implemented** (findings 12, 13, 14 — apply-artwork disclosure and multi-file guard) |
 | [0045](specs/0045-sidebar-legend-polish.md) | **implemented** (findings 21, 22, 24, 25, 27 — card scroll, section markers, legend, Discard, face count, colorWarnings) |
 
