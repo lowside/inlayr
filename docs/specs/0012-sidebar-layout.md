@@ -76,9 +76,10 @@ moves the objects into a named group; Cancel or Escape moves nothing.
   switches to a single-column vertical layout: `aside` stacks above `main#view`,
   with `max-height: 42vh` on `aside` so the 3D view receives at least 300 px of
   width and roughly 58 vh of height. The sidebar toggle (`#sidebarToggle`) is
-  hidden in this layout. (The footer this clause used to hide is removed entirely by
-  [0041](0041-action-bar-status-centre.md) owner amendment 4, 2026-12-25.) No precision-editing is required because scrolling the sidebar and
-  tapping large controls remains viable.
+  hidden in this layout. The pinned footer this clause used to hide is removed by
+  [0041](0041-action-bar-status-centre.md) owner amendment 4 (2026-12-25); the phone keeps its
+  support links at the end of the scrolling sidebar (`.compact-footer-links`). No precision-editing
+  is required because scrolling the sidebar and tapping large controls remains viable.
 - **AC7** — Exactly 600 px wide is still the two-column layout: the media
   query's threshold is 599 px, so `#sidebarToggle` stays visible and operable at
   600 px and the narrow-viewport collapse/restore path keeps working. The

@@ -33,12 +33,13 @@ criteria below are amended where they conflict, and AC19 is new.
    to the same line, so the reason Export is disabled is readable beside the disabled button and not
    only in the canvas centre. The centre keeps its existing, longer stale notice unchanged; the
    state line states the condition, it does not repeat that sentence.
-4. **The sidebar footer is removed.** Help, Feedback, Privacy, Licenses and the Source link live in
-   the More drawer's **Support** group and are cross-linked from the Help dialog. The **Beta** badge
-   and the version string sit in that group and in Help. Nothing is pinned to the bottom of the
-   sidebar, which is the scroll space the owner wants back: the baseline measured the footer at
-   about 36 px, so the sidebar's usable viewport grows by roughly that much (AC9's product gate is
-   unchanged and easier to meet). This amends
+4. **The desktop sidebar footer is removed.** Help, Feedback, Privacy, Licenses and the Source link
+   live in the More drawer's **Support** group and are cross-linked from the Help dialog. The
+   **Beta** badge and the version string sit in that group and in Help. Nothing is pinned to the
+   bottom of the sidebar, which is the scroll space the owner wants back: the baseline measured the
+   footer at about 36 px, so the sidebar's usable viewport grows by roughly that much (AC9's product
+   gate is unchanged and easier to meet). **The phone keeps its own links**
+   (`.compact-footer-links`), which scroll with the sidebar and are not pinned. This amends
    [0019](0019-help-footer-feedback.md) AC1 and [0012](0012-sidebar-layout.md) AC6 (its
    "footer hidden on phone" clause has nothing left to hide).
 
@@ -202,8 +203,9 @@ The line never disappears and never moves the fixed actions: with nothing to rep
 canvas. It groups **Project** (Save project…, Open project…, filename and recovery/autosave
 state), **Export** (the Settings uncut toggle), and **Support** (existing Help, Feedback, Privacy
 dialogs, `/licenses/` and the Source link). The **Beta** badge and the version string sit in that
-group and in Help. The sidebar footer is gone (owner amendment 4), so the drawer's Support group is
-the only route to Privacy, Licenses and the Source link.
+group and in Help. The desktop sidebar footer is gone (owner amendment 4), so on desktop the drawer's
+Support group and Help are the routes to Privacy, Licenses and the Source link. The phone also keeps
+its Help, Feedback, Privacy and Licenses links at the end of the scrolling sidebar.
 The drawer has a visible Close button, a heading that does not cover controls, internal scrolling
 and a bounded height that fits inside the 42 vh phone pane. It opens with focus on Close (or Restore draft for a
 recovery offer); Escape/Close returns focus to More. Focus is not trapped because it is not a
@@ -312,7 +314,8 @@ but uses 31 px more height than archived v3 at 720. The scroll extent is reporte
   With a draft, More opens with recovery callout and focus on Restore; Welcome does not open.
   With no draft on a first visit, Welcome opens and Skip follows after it closes. There is no
   `.sidebar-footer` anywhere, at any width, and Privacy, Licenses and the Source link are reachable
-  from the drawer's Support group and from Help.
+  from the drawer's Support group and from Help. Below 600 px `.compact-footer-links` stays at the
+  end of the scrolling sidebar.
 - **AC13** — Help routes open existing Help/Feedback/Privacy dialogs and `/licenses/`; every
   dialog/picker close or cancel returns focus to its opener. Help shows the **Beta** badge and
   the full version string, as the drawer's Support group does.
@@ -344,16 +347,16 @@ but uses 31 px more height than archived v3 at 720. The scroll extent is reporte
 One increment: `syncExportButtons` decides the Generate accent from the active face's group count
 and the source action carries it otherwise; `syncStateLine` gains `No model loaded` and
 `No unsaved changes` and the stale segment from the same string the status centre uses; the
-`<footer class="sidebar-footer">` markup, its CSS and the `.compact-footer-links` nav are deleted,
-with the drawer's Support group and Help keeping every route. No project field and no geometry
-change.
+`<footer class="sidebar-footer">` markup and its CSS are deleted, with the drawer's Support group and
+Help keeping every route. The phone's `.compact-footer-links` nav stays. No project field and no
+geometry change.
 
 Implementing these changes three existing checks, which this spec supersedes:
 `test/e2e/drawer.test.ts` pins `Project ready` on a fresh page and the initial Generate accent;
-`test/e2e/support.test.ts` pins `.sidebar-footer` and `test/e2e/placement-size.test.ts` pins both
-`.sidebar-footer` and `.compact-footer-links`. Each is rewritten to the amended layout rather than
-kept alongside it: the footer assertions become assertions that Privacy, Licenses and the Source
-link are reachable from the drawer and Help at every width. README's "What's new" footer line and
+`test/e2e/support.test.ts` and `test/e2e/placement-size.test.ts` pin `.sidebar-footer`. Each is
+rewritten to the amended layout rather than kept alongside it: the footer assertions become
+assertions that Privacy, Licenses and the Source link are reachable from the drawer and Help at every
+width. The checks on `.compact-footer-links` stay. README's "What's new" footer line and
 `docs/deploy.md`'s two footer references move to the drawer in the same change.
 
 - **AC19** — On a fresh page `#stateLine` reads **No model loaded**, and `#generate` and
