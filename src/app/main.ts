@@ -1801,6 +1801,8 @@ function renderFaces(): void {
     list.innerHTML = `<p class="hint">${source ? 'Click a flat face on the model to add it.' : 'Load a model, then click its flat faces.'}</p>`;
     return;
   }
+  // AC6, AC7 (spec 0045): show SVG object count, hide body row for single-body models.
+  const multiBody = source ? sourceBodies(source).meshes.length > 1 : false;
   for (const face of state.faces) {
     const active = face.id === state.activeFaceId;
     const row = document.createElement('div');
@@ -1811,12 +1813,13 @@ function renderFaces(): void {
     row.setAttribute('aria-label', face.label);
     const hasGroups = face.groups.length > 0;
     const canPaste = layoutClipboard !== null;
+    const faceObjs = face.groups.reduce((sum, g) => sum + g.objects.length, 0);
     row.innerHTML = `
       <input class="label" type="text" aria-label="Face label">
-      <span class="count">${face.triangles.length} tri · ${face.groups.length} group${face.groups.length === 1 ? '' : 's'}</span>
+      <span class="count">${faceObjs} object${faceObjs === 1 ? '' : 's'}</span>
       <button class="activate" type="button"${active ? ' disabled' : ''}>${active ? 'Active' : 'Edit'}</button>
       <button class="delete" type="button" title="Delete face and its artwork">Delete</button>
-      <label class="toggle body-scope"><input type="checkbox"> Clip to owning body <span class="count">${bodyLabel(face)}</span></label>
+      ${multiBody ? `<label class="toggle body-scope"><input type="checkbox"> Clip to owning body <span class="count">${bodyLabel(face)}</span></label>` : ''}
       <details class="layout-row">
         <summary>Layout actions</summary>
         <div>
@@ -1826,15 +1829,17 @@ function renderFaces(): void {
           <button class="paste-mirror-y" type="button" title="${canPaste ? 'Paste layout mirrored on Y' : 'Copy a layout first'}"${canPaste ? '' : ' disabled'}>Paste + Mirror Y</button>
         </div>
       </details>`;
-    const scope = row.querySelector<HTMLInputElement>('.body-scope input')!;
-    scope.checked = face.scope === 'owning-body';
-    scope.onchange = () => {
-      checkpoint();
-      face.scope = scope.checked ? 'owning-body' : 'whole-source';
-      showActiveFace({ frame: false });
-      refreshWallWarnings();
-      status(`${face.label}: clipping to ${scope.checked ? bodyLabel(face) : 'the whole source'}. Generate bodies to export.`);
-    };
+    const scope = row.querySelector<HTMLInputElement>('.body-scope input');
+    if (scope) {
+      scope.checked = face.scope === 'owning-body';
+      scope.onchange = () => {
+        checkpoint();
+        face.scope = scope.checked ? 'owning-body' : 'whole-source';
+        showActiveFace({ frame: false });
+        refreshWallWarnings();
+        status(`${face.label}: clipping to ${scope.checked ? bodyLabel(face) : 'the whole source'}. Generate bodies to export.`);
+      };
+    }
     // Apply artwork to another face (spec 0033): visible when active face has artwork and there are other faces.
     if (active && face.artworks.length > 0 && state.faces.length > 1) {
       const actions = row.querySelector('.layout-row')!;

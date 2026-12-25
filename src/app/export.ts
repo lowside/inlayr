@@ -80,14 +80,14 @@ export async function output(
   const pockets = new Set(inward.map((entry) => entry.art.group.id)).size;
   if (mode === 'raw') {
     return {
-      bodies: [{ name: 'Source', ...sourceMaterial, mesh: source }, ...inserts],
+      bodies: [{ name: 'Model', ...sourceMaterial, mesh: source }, ...inserts],
       name: `${stem}-inlay.3mf`,
       summary: `the model${pockets ? ', with no pockets cut,' : ''} plus ${artwork}.`,
     };
   }
   const pocketed = await cutPockets(source, inward);
   const sources = pocketed.map(({ mesh }, index) => ({
-    name: pocketed.length === 1 ? 'Source' : `Source ${index + 1}`, ...sourceMaterial, mesh,
+    name: pocketed.length === 1 ? 'Model' : `Model ${index + 1}`, ...sourceMaterial, mesh,
   }));
   const splits = pocketed.map(({ pieces }, index) => {
     if (pieces <= 1) return '';

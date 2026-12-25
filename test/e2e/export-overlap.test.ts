@@ -45,7 +45,7 @@ it('names overlapping colours only at export and still downloads both bodies', a
   expect(await harness.text('#statusItems')).not.toMatch(/overlap/i);
   const pocketed = await exportFile();
   expect(pocketed.name).toMatch(/-pocketed\.3mf$/);
-  expect(pocketed.bodies.map((body) => body.name)).toEqual(['Source', 'Face 1: Ruby', 'Face 1: Jade']);
+  expect(pocketed.bodies.map((body) => body.name)).toEqual(['Model', 'Face 1: Ruby', 'Face 1: Jade']);
   expect(pocketed.status).toContain('Face 1: Ruby and Face 1: Jade overlap');
   expect(await harness.page.isVisible('#holdHint')).toBe(false);
   await harness.page.mouse.move(20, 20);
@@ -66,5 +66,5 @@ it('does not warn about the intentional intersection with the uncut raw model', 
   const raw = await exportFile();
   expect(raw.status).toContain('no pockets cut');
   expect(raw.status).not.toMatch(/overlap/i);
-  expect(raw.bodies.map((body) => body.name)).toEqual(['Source', 'Face 1: red', 'Face 1: green']);
+  expect(raw.bodies.map((body) => body.name)).toEqual(['Model', 'Face 1: red', 'Face 1: green']);
 });

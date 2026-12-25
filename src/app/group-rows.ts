@@ -436,12 +436,22 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   // Each card folds independently of scope, selection and the other cards.
   row.querySelector<HTMLButtonElement>('.fold')?.addEventListener('click', (event) => {
     event.stopPropagation();
-    if (expanded.has(group.id)) {
+    const opening = !expanded.has(group.id);
+    if (!opening) {
       expanded.delete(group.id);
     } else {
       expanded.add(group.id);
     }
+    // Save the list reference before renderGroups replaces all children.
+    const list = row.parentElement;
     context.renderGroups();
+    // AC1 (spec 0045): scroll the depth input into view when a card is opened.
+    if (opening && list) {
+      const card = `fieldset[data-id="${CSS.escape(group.id)}"]`;
+      list.querySelector<HTMLElement>(
+        `${card} .depthControl .distanceField:not([hidden]) .depth, ${card} .depthControl .layerFields:not([hidden]) .layers`,
+      )?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
   });
 
   const bindSlot = (select: HTMLSelectElement, paint: { slot?: number }) => {

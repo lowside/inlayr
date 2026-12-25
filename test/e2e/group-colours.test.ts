@@ -59,10 +59,11 @@ describe('group colour editing', () => {
     await page.click('#applyColor');
     expect(await values('.color')).toEqual(['#ffffff', '#ffffff']);
     const status = await harness.text('.sc-transient');
-    expect(status).toContain('left: base layer 1');
-    expect(status).toContain('left: the outline');
-    expect(status).toContain('right: the outline');
-    expect(status).toContain('left and right have matching fills');
+    expect(status).toContain('left: base layer 1 colour matches the fill slot');
+    expect(status).toContain('left: outline colour matches the fill slot');
+    expect(status).toContain('right: outline colour matches the fill slot');
+    // AC8 (spec 0045): slot/filament language.
+    expect(status).toContain('left and right fills match; a slicer may print them on the same filament');
     expect(await depth()).toBe(before + 1);
     await page.click('#undo');
     expect(await values('.color')).toEqual(['#ff0000', '#123456']);

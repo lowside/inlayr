@@ -1,0 +1,104 @@
+# 0045 — Sidebar and legend polish
+
+**Status:** implemented · **Horizon:** P2.1 ·
+**Amends:** spec [0009](0009-material-mapping.md) (legend sentence), spec [0040](0040-draft-recovery.md) (Discard button) ·
+**Source:** play-review batch 7, findings 21, 22, 24, 25, 27 ·
+**Owner decisions:** none needed.
+
+## Problem
+
+Five small usability gaps found in batch 7 and routed to spec 0045:
+
+**F21 — Opening a card does not scroll its depth into view.**
+When a card is opened via the ▸ fold button, the depth input can remain above
+the viewport's visible area in the sidebar. The user has to scroll manually.
+
+**F22 — Section headings do not look openable.**
+The Faces and Groups `<details>` section headings have no disclosure marker, so a
+first-time user cannot tell they are interactive.
+
+**F24 — Legend line repeats the slot name when it is the default.**
+The 3MF legend (and status line) writes `Filament 1 (Filament 1): …` when the
+slot name has not been changed from the default. The source model body is called
+"Source" in the 3MF object list; that term appeared in the legend and confused
+walkers who had already read "Model" everywhere else in the app.
+
+**F25 — Discard draft looks like Restore draft.**
+Both buttons in the recovery callout share the same neutral border. Discard
+deletes the draft irreversibly on one click with no confirmation; it should read
+as a destructive action like the Delete button on group cards.
+
+**F27 — Face list row says "tri" and "groups"; body row is redundant when there is only one body.**
+"tri" is a mesh internal (triangle count), not a user concept. The count that
+matters to a user is SVG objects. "Body 1 of 1" in the owning-body row is
+meaningless when every face belongs to the same body.
+
+Additionally, the two colour-match notices in `colorWarnings()` talk about
+"artwork fill colours" rather than print slots, inconsistently with the identical
+slot warning in `renderSlots()`.
+
+## Changes
+
+### F21 — Scroll depth into view on card open (`src/app/group-rows.ts`)
+
+After `expanded.add(group.id)` and `context.renderGroups()`, find the
+newly mounted depth input in the rebuilt card and call
+`scrollIntoView({ block: 'nearest', inline: 'nearest' })`.
+Collapsing (removing from `expanded`) does not scroll.
+
+### F22 — Disclosure marker on sidebar section headings (`src/app/style.css`)
+
+Add `▸` as a `::before` pseudo-element to `.sidebar-section > summary`.
+Change the content to `▾` when the section is `[open]`.
+This matches the existing fold-button pattern on group cards.
+
+### F24 — Legend line (`src/core/threemf.ts`, `src/app/export.ts`)
+
+**Body name:** rename the source mesh body from `Source` to `Model` in
+`export.ts`. Applies to raw mode (`{ name: 'Model' }`) and pocketed mode
+(`'Model'` / `'Model N'` for a split source). The 3MF object is now named
+`Model` in the slicer.
+
+**Legend sentence:** omit `(name)` when the slot's name equals the default
+`Filament N`. `Filament 1 (Filament 1): …` becomes `Filament 1: …`.
+A custom name like `Filament 2 (Red & gold): …` is unchanged.
+
+The text stored in the 3MF (spec 0009) is not changed in format; only
+the content (body name, omitted default name) changes.
+
+### F25 — Discard draft red outline (`src/app/style.css`)
+
+Add `border-color: #a05050` to `#recoveryDiscard`, matching the red outline
+the Delete button carries on group cards and face rows.
+
+### F27 — Face list row and colorWarnings (`src/app/main.ts`, `src/core/group-colors.ts`)
+
+**Face span:** replace `${face.triangles.length} tri · ${face.groups.length} group…`
+with `${faceObjs} object…` where `faceObjs` is the total SVG objects across all
+groups on the face.
+
+**Body row:** hide the "Clip to owning body" label when the loaded model has only
+one body (`sourceBodies(source).meshes.length === 1`).
+
+**colorWarnings:** reword the two notices that say "matches the fill" to use
+print-slot language consistent with the slot warning in `renderSlots()`:
+
+| Old | New |
+|---|---|
+| `base layer N matches the fill and may look like a thicker insert.` | `base layer N colour matches the fill slot and will print on the same filament.` |
+| `the outline matches the fill and will not show on the same filament.` | `outline colour matches the fill slot and will not show separately.` |
+| `have matching fills and print as one shape on the same filament.` | `fills match; a slicer may print them on the same filament.` |
+
+## Acceptance criteria
+
+- **AC1:** Clicking the fold button on a closed card opens it and scrolls the
+  depth input into view without moving focus.
+- **AC2:** Every `.sidebar-section > summary` shows a `▸` glyph when closed
+  and `▾` when open.
+- **AC3:** The 3MF object list names the source body `Model` (or `Model N`).
+- **AC4:** The 3MF legend omits `(Filament N)` when the slot name is the
+  default; custom names are still shown in parens.
+- **AC5:** `#recoveryDiscard` has `border-color: #a05050`.
+- **AC6:** The face list count span shows SVG objects, not triangle count.
+- **AC7:** The "Clip to owning body" row is hidden when the model has one body.
+- **AC8:** `colorWarnings()` notices use "slot" and "filament", not "fill".

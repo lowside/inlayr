@@ -165,6 +165,8 @@ The owner also approved the two layout designs on 2026-12-25:
 |---|---|
 | [0041](specs/0041-action-bar-status-centre.md) | **owner-approved v5 with four amendments**: Generate unaccented until artwork, a state line reading No model loaded / No unsaved changes, the stale cue in that line, and the desktop sidebar footer moved into More and Help with the Beta badge, while the phone keeps its links. Increments 1–2 shipped; the amendments have not. |
 | [0042](specs/0042-depth-direction-scope.md) | **owner-approved and implemented** (project version 12) |
+| [0044](specs/0044-apply-artwork-disclosure.md) | **implemented** (findings 12, 13, 14 — apply-artwork disclosure and multi-file guard) |
+| [0045](specs/0045-sidebar-legend-polish.md) | **implemented** (findings 21, 22, 24, 25, 27 — card scroll, section markers, legend, Discard, face count, colorWarnings) |
 
 ### P2 — later
 

@@ -119,17 +119,18 @@ export function colorWarnings(groups: Set<Group>, clusters: Group[][]): string[]
   const warnings: string[] = [];
   for (const group of groups) {
     for (const [i, layer] of group.underprint.entries()) {
-      if (colorsNear(group.color, layer.color)) warnings.push(`${group.name}: base layer ${i + 1} matches the fill and may look like a thicker insert.`);
+      // AC8 (spec 0045): slot/filament language consistent with renderSlots().
+      if (colorsNear(group.color, layer.color)) warnings.push(`${group.name}: base layer ${i + 1} colour matches the fill slot and will print on the same filament.`);
     }
     if (hasOutline(group.outline) && colorsNear(group.color, group.outline.color)) {
-      warnings.push(`${group.name}: the outline matches the fill and will not show on the same filament.`);
+      warnings.push(`${group.name}: outline colour matches the fill slot and will not show separately.`);
     }
   }
   for (const cluster of clusters) {
     for (let i = 0; i < cluster.length; i++) for (let j = i + 1; j < cluster.length; j++) {
       const a = cluster[i], b = cluster[j];
       if ((groups.has(a) || groups.has(b)) && colorsNear(a.color, b.color)) {
-        warnings.push(`${a.name} and ${b.name} have matching fills and print as one shape on the same filament.`);
+        warnings.push(`${a.name} and ${b.name} fills match; a slicer may print them on the same filament.`);
       }
     }
   }

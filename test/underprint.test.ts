@@ -110,7 +110,7 @@ describe('AC1 — an empty stack is today’s geometry', () => {
 
   it('the same bodies write a byte-identical 3MF package', () => {
     const mesh = toMesh(wasm.Manifold.cube([1, 1, 1], true));
-    const bodies = [{ name: 'Source', color: '#aab5c4', mesh }];
+    const bodies = [{ name: 'Model', color: '#aab5c4', mesh }];
     expect(Array.from(write3mf(bodies))).toEqual(Array.from(write3mf(bodies)));
   });
 });
@@ -126,10 +126,10 @@ describe('AC2 — the stack exports and pockets', () => {
     ]);
     const meshes = await Promise.all(flat.map((entry) => clipArtwork(source, frame, face, entry)));
     const three = parse3mf(write3mf([
-      { name: 'Source', color: '#aab5c4', mesh: source },
+      { name: 'Model', color: '#aab5c4', mesh: source },
       ...flat.map((entry, index) => ({ name: bandName({ label: 'Face 1' } as FaceWork, entry), color: entry.color, mesh: meshes[index]! })),
     ]).buffer as ArrayBuffer);
-    expect(three.map((body) => body.name)).toEqual(['Source', 'Face 1: Ruby', 'Face 1: Ruby base 1']);
+    expect(three.map((body) => body.name)).toEqual(['Model', 'Face 1: Ruby', 'Face 1: Ruby base 1']);
   });
 
   it('the pocketed source falls by the insert’s plus the layer’s volume', async () => {
