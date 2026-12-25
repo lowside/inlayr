@@ -162,11 +162,14 @@ root.innerHTML = `
     </div>
     <div class="compact-source svg-source" id="svgSource">
       <span class="source-label" id="svgFaceCount" hidden></span>
-      <span class="loaded reason" id="svgLoaded"></span>
+      <span class="loaded reason inline-notice notice-warning" id="svgLoaded"></span>
       <button type="button" class="source-action" id="addSvgBtn" disabled>Add SVG</button>
       <input id="svg" type="file" accept=".svg" multiple disabled class="hidden-picker" tabindex="-1" aria-hidden="true">
     </div>
-    <div id="artworkList" class="artwork-list"></div>
+    <details id="filesSection" class="sidebar-section" open>
+      <summary>Files <span id="filesCount" class="section-count"></span></summary>
+      <div id="artworkList" class="artwork-list"></div>
+    </details>
     <details id="howToUse">
       <summary>How to use</summary>
       <p>Click a flat face to add it, then load artwork. Drag inside the artwork's bounding box to move it; drag the background outside the box to orbit. Squares scale, the centre dot moves and the ring rotates. Hold Shift to constrain movement or snap rotation to 15°; hold Alt on an edge square to stretch that axis alone. Arrow keys nudge (<span id="howNudge">⇧ = 1 mm</span>), R resets, the number keys 1–9 and 0 toggle groups by their card number, ⌘/Ctrl+Z undoes. Press and hold on overlapping artwork to choose which group you move. Every shortcut is listed in Help.</p>
@@ -178,11 +181,11 @@ root.innerHTML = `
     </div>
     <label>Units <select id="units" aria-label="Units"><option value="metric">Millimetres (mm)</option><option value="imperial">Inches (in)</option></select></label>
     <details id="facesSection" class="sidebar-section">
-      <summary>Faces <span id="facesCount" class="section-count"></span></summary>
+      <summary>Faces <span id="facesCount" class="section-count"></span> <span id="facesHint" class="section-hint inline-notice"></span></summary>
       <div id="faces"></div>
     </details>
-    <details class="text" aria-label="Text">
-      <summary>Add text <span class="loaded" id="textLoaded"></span></summary>
+    <details id="textSection" class="text sidebar-section" aria-label="Text">
+      <summary>Add text <span class="loaded" id="textLoaded"></span> <span id="textHint" class="section-hint inline-notice"></span></summary>
       <label>Text for the active face <textarea id="textValue" rows="2" placeholder="Name or number" disabled></textarea></label>
       <div class="grid">
         <label class="wide">Font <select id="textFont" disabled></select></label>
@@ -197,8 +200,9 @@ root.innerHTML = `
       <label>Load a font (.ttf, .otf) <span class="picker"><input id="fontFile" type="file" accept=".ttf,.otf"></span></label>
       <button id="addText" type="button" disabled>Add text</button>
     </details>
-    <section id="transform" class="transform">
-      <h2>Placement <span id="transformFor"></span></h2>
+    <details id="transform" class="transform sidebar-section">
+      <summary>Placement <span id="transformFor"></span> <span id="placementUnlockHint" class="section-hint inline-notice"></span></summary>
+      <div class="transform-content">
       <div class="scope" role="group" aria-label="Transform scope">
         <label><input type="radio" name="scope" value="all" checked> All groups</label>
         <label><input type="radio" name="scope" value="group"> Active group</label>
@@ -210,20 +214,21 @@ root.innerHTML = `
         <label>Scale X (%) <span class="scopeTag" id="scaleXScope"></span><input id="scaleX" type="number" min="0.1" step="1"></label>
         <label>Scale Y (%) <span class="scopeTag" id="scaleYScope"></span><input id="scaleY" type="number" min="0.1" step="1"></label>
         <div class="placementDepthRow">Depth <span class="scopeTag" id="depthScope"></span><div id="placementDepth"></div></div>
-        <p class="hint">Negative depth cuts inward; positive raises the artwork.</p>
+        <p class="hint inline-notice">Negative depth cuts inward; positive raises the artwork.</p>
       </div>
-      <label class="toggle draft"><input id="draft" type="checkbox" checked> Draft preview (faster; shapes are not trimmed to the part)</label>
+      <label class="toggle draft inline-notice notice-warning"><input id="draft" type="checkbox" checked> Draft preview (faster; shapes are not trimmed to the part)</label>
       <button id="reset" type="button">Reset placement</button>
-    </section>
+      </div>
+    </details>
     <details id="groupsSection" class="sidebar-section">
-      <summary>Groups <span id="groupsCount" class="section-count"></span></summary>
+      <summary>Groups <span id="groupsCount" class="section-count"></span> <span id="groupsHint" class="section-hint inline-notice"></span></summary>
       <div class="toolbar">
         <button id="byColor" type="button">By fill colour</button>
         <button id="byObject" type="button">One per object</button>
         <button id="merge" type="button">From selection</button>
         <div id="bulkColors" hidden></div>
       </div>
-      <p class="hint">Click a row to select; ⇧-click (or ⇧+Enter on a focused row) adds a group to the selection. The active group has a solid outline and a filled disc; also-selected groups are dashed. Drag a row onto another to move its objects there.</p>
+      <p class="hint inline-notice">Click a row to select; ⇧-click (or ⇧+Enter on a focused row) adds a group to the selection. The active group has a solid outline and a filled disc; also-selected groups are dashed. Drag a row onto another to move its objects there.</p>
       <div id="groups"></div>
     </details>
     <details id="settingsSection" class="sidebar-section">
@@ -234,7 +239,7 @@ root.innerHTML = `
       <label><span id="layerHeightLabel">Default layer height (mm)</span><input id="layerHeight" type="number" min="0.001" step="0.01"></label>
       <fieldset class="outlinePreset">
         <legend>Default outline</legend>
-        <p class="hint">These outline settings are a preset. Apply them to a chosen group with <strong>Use default</strong>.</p>
+        <p class="hint inline-notice">These outline settings are a preset. Apply them to a chosen group with <strong>Use default</strong>.</p>
         <label class="toggle"><input id="presetOn" type="checkbox"> Default outline</label>
         <div class="grid presetFields">
           <label title="Distance into the band, measured from the shape's edge"><span id="presetWidthLabel">Width (mm)</span> <input id="presetWidth" type="number" min="0.01" step="0.05"></label>
@@ -245,13 +250,13 @@ root.innerHTML = `
       </fieldset>
       <fieldset id="slotsEditor">
         <legend>Filament slots <span id="slotsCount" class="section-count"></span></legend>
-        <p class="hint">Print colours belong to this project. Change a slot to recolour every body on it, without changing artwork fills.</p>
+        <p class="hint inline-notice">Print colours belong to this project. Change a slot to recolour every body on it, without changing artwork fills.</p>
         <label>Source slot <select id="sourceSlot"></select></label>
         <div id="slotsList"></div>
         <div class="toolbar">
           <button id="addSlot" type="button">+ Add slot</button>
         </div>
-        <p id="slotsWarning" class="hint" hidden></p>
+        <p id="slotsWarning" class="hint inline-notice notice-warning" hidden></p>
       </fieldset>
     </details>
     <nav class="compact-footer-links" aria-label="Quick links">
@@ -878,6 +883,45 @@ let modelName = 'model.stl';
  */
 let projectName: string | null = null;
 
+type GuidedStep = 'empty' | 'model' | 'face' | 'artwork';
+let guidedStep: GuidedStep | undefined;
+const manualSections = new Set<string>();
+for (const section of document.querySelectorAll<HTMLDetailsElement>('#sidebarContent details.sidebar-section')) {
+  const summary = section.querySelector<HTMLElement>(':scope > summary')!;
+  summary.setAttribute('aria-expanded', String(section.open));
+  summary.addEventListener('click', () => manualSections.add(section.id));
+  section.addEventListener('toggle', () => summary.setAttribute('aria-expanded', String(section.open)));
+}
+
+/** View-only workflow defaults; a manual choice and focused controls always win. */
+function syncGuidedSections(): void {
+  const face = current();
+  const step: GuidedStep = !source ? 'empty' : face?.groups.length ? 'artwork' : face ? 'face' : 'model';
+  get('facesHint').textContent = source ? '' : 'Load a model to add faces';
+  get('textHint').textContent = face ? '' : 'Pick a face first';
+  get('placementUnlockHint').textContent = face?.groups.length ? '' : 'Add artwork first';
+  get('groupsHint').textContent = face?.groups.length ? '' : 'Add artwork first';
+  get<HTMLElement>('transform').querySelector<HTMLElement>('.transform-content')!.hidden = !face?.groups.length;
+  get('filesCount').textContent = face?.artworks.length ? `(${face.artworks.length})` : '';
+  if (step === guidedStep) return;
+  guidedStep = step;
+  const defaults: Record<string, boolean> = {
+    filesSection: step !== 'artwork',
+    facesSection: step === 'model' || step === 'face',
+    textSection: false,
+    transform: step === 'artwork',
+    groupsSection: step === 'artwork',
+  };
+  const scroll = get('sidebarContent').scrollTop;
+  for (const [id, desired] of Object.entries(defaults)) {
+    const section = get<HTMLDetailsElement>(id);
+    if (manualSections.has(id) || (!desired && section.contains(document.activeElement))) continue;
+    section.open = desired;
+    section.querySelector('summary')!.setAttribute('aria-expanded', String(desired));
+  }
+  get('sidebarContent').scrollTop = scroll;
+}
+
 /** Why an SVG cannot be added yet; empty once it can. */
 function artworkBlocked(): string {
   if (!source) return 'Load a model first';
@@ -916,6 +960,7 @@ function syncOpenState(): void {
   }
   // The Text block's summary says what it adds to.
   get('textLoaded').textContent = reason ? '' : face ? `onto ${face.label}` : '';
+  get('filesCount').textContent = face?.artworks.length ? `(${face.artworks.length})` : '';
   document.title = projectName ? `${projectName} — inlayr` : 'inlayr';
 }
 
@@ -1623,7 +1668,7 @@ sizeControl = createPlacementSizeControl(readSizeState, {
     queuePreview();
   },
 });
-get('transform').append(sizeControl.element);
+get('transform').querySelector('.transform-content')!.append(sizeControl.element);
 
 function setPanelDepth(depth: number): void {
   const group = activeGroup();
@@ -1816,17 +1861,11 @@ function applyArtwork(targetId: string, mirror?: 'x' | 'y'): void {
 
 function renderFaces(): void {
   const list = get('faces');
-  // Update the faces section count and auto-open/close the section (item 4).
   const count = state.faces.length;
-  const section = get<HTMLDetailsElement>('facesSection');
-  const prevCount = Number(section.dataset.count ?? -1);
   get('facesCount').textContent = count > 0 ? `(${count})` : '';
-  if (count > 0 && prevCount === 0) section.open = true;
-  if (count === 0) section.open = false;
-  section.dataset.count = String(count);
   list.replaceChildren();
   if (!state.faces.length) {
-    list.innerHTML = `<p class="hint">${source ? 'Click a flat face on the model to add it.' : 'Load a model, then click its flat faces.'}</p>`;
+    list.innerHTML = `<p class="hint inline-notice">${source ? 'Click a flat face on the model to add it.' : 'Load a model, then click its flat faces.'}</p>`;
     return;
   }
   // AC6, AC7 (spec 0045): show SVG object count, hide body row for single-body models.
@@ -1988,6 +2027,7 @@ function showActiveFace({ frame = true }: { frame?: boolean } = {}): void {
   syncOpenState();
   renderFaces();
   renderGroups();
+  syncGuidedSections();
   queuePreview();
 }
 
@@ -2089,19 +2129,14 @@ function renderGroups(): void {
   assignSlots(state);
   colors.close();
   syncBulk();
-  // Update the groups section count and auto-open/close the section (item 4).
   const face = current();
   const count = face?.groups.length ?? 0;
-  const section = get<HTMLDetailsElement>('groupsSection');
-  const prevCount = Number(section.dataset.count ?? -1);
   get('groupsCount').textContent = count > 0 ? `(${count})` : '';
-  if (count > 0 && prevCount === 0) section.open = true;
-  if (count === 0) section.open = false;
-  section.dataset.count = String(count);
+  syncGuidedSections();
   // The accent moves between Add SVG and Generate with the first and last group.
   syncExportButtons();
   if (!face) {
-    get('groups').innerHTML = '<p class="hint">Select a face to see its groups.</p>';
+    get('groups').innerHTML = '<p class="hint inline-notice">Select a face to see its groups.</p>';
     renderSlots();
     return;
   }

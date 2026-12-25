@@ -310,7 +310,7 @@ export function renderGroupRows(list: HTMLElement, context: GroupRowContext): vo
   const control = previous && focusedCard && previous !== focusedCard ? focusPath(focusedCard, previous) : '';
   list.replaceChildren();
   if (!face.groups.length) {
-    list.innerHTML = `<p class="hint">No groups on ${escapeHtml(face.label)} yet. Load an SVG or add text.</p>`;
+    list.innerHTML = `<p class="hint inline-notice">No groups on ${escapeHtml(face.label)} yet. Load an SVG or add text.</p>`;
     return;
   }
   // Folded cards die with their group ids; ids are never reused, so the set stays
@@ -375,7 +375,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     <div class="artworkColors" hidden></div>
     <div class="row depthRow">
       <div class="depthControl"></div>
-      <p class="hint">Negative depth or layers cut inward; positive values raise the artwork.</p>
+      <p class="hint inline-notice">Negative depth or layers cut inward; positive values raise the artwork.</p>
     </div>
     <div class="includeEntry" hidden>
       <label>Enter the depth to include <span class="includeUnit"></span><input class="includeDepth" type="number" required></label>
