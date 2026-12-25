@@ -61,14 +61,16 @@ describe('AC9 — Generate and Export fixed and in viewport', () => {
     }
   });
 
-  it('Generate is accented (lime) initially; Export becomes accented after generate', async () => {
+  it('neither Generate nor Export is accented on a fresh page; Load model source action is (spec 0043 AC1)', async () => {
     await reloadAt(1280, 720);
-    const { genPrimary, expPrimary } = await harness.page.evaluate(() => ({
+    const { genPrimary, expPrimary, modelBtnEmpty } = await harness.page.evaluate(() => ({
       genPrimary: document.getElementById('generate')!.classList.contains('action-primary'),
       expPrimary: document.getElementById('export3mf')!.classList.contains('action-primary'),
+      modelBtnEmpty: document.getElementById('replaceModelBtn')!.classList.contains('empty'),
     }));
-    expect(genPrimary, 'Generate has action-primary class initially').toBe(true);
-    expect(expPrimary, 'Export does not have action-primary initially').toBe(false);
+    expect(genPrimary, 'Generate has no action-primary on empty page').toBe(false);
+    expect(expPrimary, 'Export has no action-primary on empty page').toBe(false);
+    expect(modelBtnEmpty, 'Load model source action has empty class').toBe(true);
   });
 });
 
@@ -193,9 +195,9 @@ describe('AC12 — More drawer and state line', () => {
     expect(await harness.page.locator('#moreBtn').getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('state line shows "Project ready" on a fresh page', async () => {
+  it('state line shows "No model loaded" on a fresh page (spec 0043 AC1)', async () => {
     await reloadAt(1280, 720);
-    expect(await harness.page.locator('#stateLine').textContent()).toBe('Project ready');
+    expect(await harness.page.locator('#stateLine').textContent()).toBe('No model loaded');
   });
 
   it('state line shows "Unsaved" after picking a face (first edit)', async () => {
