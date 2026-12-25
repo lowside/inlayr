@@ -155,7 +155,7 @@ root.innerHTML = `
   <div id="sidebarContent">
     <div class="sidebar-header">
       <h1 class="app-logo" aria-label="inlayr">${lockupRaw}</h1>
-      <button type="button" id="sidebarHelp" class="sidebar-help-btn" aria-label="Help" title="Help (?)">?</button>
+      <button type="button" id="sidebarHelp" class="sidebar-help-btn" aria-label="Help" title="Help">?</button>
     </div>
     <div class="compact-source model-source">
       <span class="source-label">Model</span>
@@ -331,7 +331,7 @@ root.innerHTML = `
         <li><strong>Load a model</strong> — click <strong>Load model</strong> at the top of the sidebar and pick an STL or 3MF, drop the file anywhere on the page, or try a bundled example: <button type="button" class="example-btn-inline" id="helpExample">▶ Logo inlay</button> or <button type="button" class="example-btn-inline" id="helpIntro">▶ Simple intro</button></li>
         <li><strong>Click a flat face</strong> on the 3D model to add it. Spin the view by dragging the background.</li>
         <li><strong>Add artwork</strong> — click <strong>Add SVG</strong>, available once you have added a face, or drop the file on the page to add an SVG to the active face (additive; use the Remove button in the artwork list to remove one). Select several SVGs to assign each to a different existing face; those assignments replace the first artwork on each face. You can also type text in the Add text section.</li>
-        <li><strong>Place and size</strong> the artwork using the handles on screen, the arrow keys, or the X/Y/Rotation/Scale/Depth fields. Depth (<span class="helpUnit">mm</span>) controls how deep the inlay cuts or how proud it stands: negative = inward pocket, positive = proud of surface.</li>
+        <li><strong>Place and size</strong> the artwork using the handles on screen, the arrow keys, or the X/Y/Rotation/Scale/Depth fields. Drag inside the bounding box to move the artwork; corner and edge squares scale it, the centre dot moves it, and the ring rotates it. Depth (<span class="helpUnit">mm</span>) controls how deep the inlay cuts or how proud it stands: negative = inward pocket, positive = proud of surface.</li>
         <li><strong>Generate bodies</strong>, then <strong>Export 3MF</strong>. Each colour group becomes a separate body in the file. After generating, the viewport shows the generated bodies. A <strong>Generated result · Edit placement</strong> chip appears in the top-left corner of the view — click it (or press Enter/Space) to return to editing; any depth or placement edit returns automatically. Project files (Save project… / Open project…) and other options are in <strong>More</strong>.</li>
       </ol>
     </section>
