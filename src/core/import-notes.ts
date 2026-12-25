@@ -1,0 +1,176 @@
+/**
+ * What an SVG import left out, changed or added (spec 0039 Part 1).
+ *
+ * SVGLoader reports paths, not what it passed over, and a path does not say
+ * whether the drawing shows it. This walks the loader's own tree in the loader's
+ * own order, so the nth shape met here is its nth path.
+ */
+
+import { Color } from 'three';
+
+/** In the order they are listed: left out, changed, not visible in the file. */
+export const NOTE_CODES = [
+  'text', 'image', 'broken-link', 'stroke-lost', 'no-area', 'stroke-dropped',
+  'stroke-filled', 'paint', 'clip', 'realigned',
+  'hidden', 'unpainted', 'definition',
+] as const;
+export type NoteCode = typeof NOTE_CODES[number];
+
+export interface ImportNote {
+  code: NoteCode;
+  count: number;
+  /** One per element, in document order. */
+  names: string[];
+}
+
+/** The part of SVGLoader's resolved style the import reads. */
+export interface PathStyle {
+  fill?: string;
+  stroke?: string;
+  strokeWidth?: number;
+  fillOpacity?: number;
+  strokeOpacity?: number;
+}
+
+interface Context {
+  /** `display:none` or zero opacity on it or anything around it. */
+  gone: boolean;
+  visibility: string;
+  clipped: boolean;
+  /** Inside a mask, clip path, pattern, marker or symbol nobody asked to draw. */
+  definition: boolean;
+}
+
+interface Shape { node: Element; hidden: boolean; clipped: boolean; definition: boolean }
+
+const SHAPES = new Set(['path', 'rect', 'circle', 'ellipse', 'polygon', 'polyline', 'line']);
+const DEFINITIONS = new Set(['mask', 'clipPath', 'pattern', 'marker', 'symbol']);
+const XLINK = 'http://www.w3.org/1999/xlink';
+
+/** `#id`, the element's own id, or the nearest named ancestor's id, else its tag. */
+function describeElement(node: Element): string {
+  if (node.id) return `#${node.id}`;
+  for (let p = node.parentElement; p && p.localName !== 'svg'; p = p.parentElement) {
+    if (p.id) return `#${p.id}`;
+  }
+  return node.localName;
+}
+
+/** Whether a fill or stroke puts anything on the page. */
+function paints(paint: string | undefined, opacity: number | undefined): boolean {
+  return paint !== undefined && paint !== 'none' && opacity !== 0
+    && !/^(transparent|(rgb|hsl)a\(.*,\s*0(\.0*)?\s*\))$/i.test(paint.trim());
+}
+
+/** three leaves a colour white when it cannot read the value, so ask again from black. */
+const unreadable = (paint: string, color: string): boolean =>
+  color === '#ffffff' && new Color(0).setStyle(paint).getHex() !== 0xffffff;
+
+export class ImportNotes {
+  private readonly found = new Map<NoteCode, Set<Element>>();
+  private readonly shapes: Shape[] = [];
+  /** Single class and id rules, the only ones the loader applies. */
+  private readonly rules = new Map<string, CSSStyleDeclaration[]>();
+
+  constructor(root: Element) {
+    for (const node of root.querySelectorAll('style')) {
+      for (const rule of (node as unknown as HTMLStyleElement).sheet?.cssRules ?? []) {
+        if (rule.type !== 1) continue;
+        const { selectorText, style } = rule as CSSStyleRule;
+        for (const selector of selectorText.split(',')) {
+          const list = this.rules.get(selector.trim());
+          if (list) list.push(style); else this.rules.set(selector.trim(), [style]);
+        }
+      }
+    }
+    this.visit(root, { gone: false, visibility: 'visible', clipped: false, definition: false });
+  }
+
+  get affected(): number {
+    return new Set([...this.found.values()].flatMap((nodes) => [...nodes])).size;
+  }
+
+  list(): ImportNote[] {
+    return NOTE_CODES.flatMap((code) => {
+      const nodes = this.found.get(code);
+      return nodes ? [{ code, count: nodes.size, names: [...nodes].map(describeElement) }] : [];
+    });
+  }
+
+  add(code: NoteCode, node: Element): void {
+    const nodes = this.found.get(code);
+    if (nodes) nodes.add(node); else this.found.set(code, new Set([node]));
+  }
+
+  /** The loader's `index`th path gave no contour. */
+  dropped(index: number, stroked: boolean): void {
+    const { node, hidden, definition } = this.shapes[index];
+    if (!hidden && !definition) this.add(stroked ? 'stroke-lost' : 'no-area', node);
+  }
+
+  /** The loader's `index`th path became an object of `color`, from its stroke or its fill. */
+  imported(index: number, style: PathStyle, outlined: boolean, color: string): void {
+    const { node, hidden, clipped, definition } = this.shapes[index];
+    const { fill = 'none', stroke = 'none' } = style;
+    const strokeShows = style.strokeWidth !== 0 && paints(stroke, style.strokeOpacity);
+    if (!strokeShows && !paints(fill, style.fillOpacity)) {
+      this.add('unpainted', node);
+    } else {
+      const fromStroke = outlined || fill === 'none';
+      if (!outlined && strokeShows) {
+        if (fill === 'none') this.add('stroke-filled', node);
+        else if (!hidden && !definition) this.add('stroke-dropped', node);
+      }
+      if (unreadable(fromStroke ? stroke : fill, color)) this.add('paint', node);
+    }
+    if (clipped) this.add('clip', node);
+    if (hidden) this.add('hidden', node);
+    if (definition) this.add('definition', node);
+  }
+
+  /** Same precedence as the loader: inline style, then id, then class, then attribute. */
+  private property(node: Element, name: string): string {
+    const inline = (node as SVGElement).style?.getPropertyValue(name);
+    if (inline) return inline;
+    if (this.rules.size) {
+      for (const selector of [`#${node.id}`, ...[...node.classList].reverse().map((entry) => `.${entry}`)]) {
+        const value = this.rules.get(selector)?.map((style) => style.getPropertyValue(name)).filter(Boolean).at(-1);
+        if (value) return value;
+      }
+    }
+    return node.getAttribute(name) ?? '';
+  }
+
+  private visit(node: Element, around: Context, used = false): void {
+    const tag = node.nodeName;
+    if (tag === 'defs') {
+      // The loader skips definitions but looks through nested <defs>.
+      for (const child of node.children) if (child.nodeName === 'defs') this.visit(child, around);
+      return;
+    }
+    const applies = (name: string) => !['', 'none'].includes(this.property(node, name));
+    const context: Context = {
+      gone: around.gone || this.property(node, 'display') === 'none' || parseFloat(this.property(node, 'opacity')) === 0,
+      visibility: this.property(node, 'visibility') || around.visibility,
+      clipped: around.clipped || applies('clip-path') || applies('mask') || applies('mask-image'),
+      definition: around.definition || (DEFINITIONS.has(tag) && !(used && tag === 'symbol')),
+    };
+    const hidden = context.gone || context.visibility === 'hidden' || context.visibility === 'collapse';
+    const shown = !hidden && !context.definition;
+    if (SHAPES.has(tag)) {
+      // The loader makes no path of an empty one.
+      if (tag !== 'path' || !['', 'none'].includes(node.getAttribute('d') ?? '')) {
+        this.shapes.push({ node, hidden, clipped: context.clipped, definition: context.definition });
+      }
+    } else if (tag === 'text' || tag === 'image') {
+      if (shown) this.add(tag, node);
+    } else if (tag === 'use') {
+      const href = node.getAttributeNS(XLINK, 'href') || node.getAttribute('href') || '';
+      const target = (node as SVGElement).viewportElement as SVGSVGElement | null;
+      const linked = target?.getElementById(href.substring(1));
+      if (linked) this.visit(linked, context, true);
+      else if (shown) this.add('broken-link', node);
+    }
+    for (const child of node.children) this.visit(child, context);
+  }
+}

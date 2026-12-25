@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import createManifold from 'manifold-3d';
 import { JSDOM } from 'jsdom';
 import { parseArtwork } from '../src/core/svg-artwork';
 import type { ParsedArtwork } from '../src/core/svg-artwork';
@@ -10,13 +11,13 @@ import {
 import type { Group } from '../src/core/groups';
 import { applyColor } from '../src/core/group-colors';
 import { colorsNear } from '../src/core/color';
-
-const svg = (body: string) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${body}</svg>`;
+import baseline from './import-baseline.json';
+import { oneGroupSvg, twoGroupsSvg } from './e2e/fixtures';
+import { noteFixtures, strokeFixtures, svg } from './import-fixtures';
 
 const dom = new JSDOM('<!doctype html><html></html>');
-const parse = (text: string): ParsedArtwork =>
-  parseArtwork(text, { DOMParser: dom.window.DOMParser as unknown as typeof globalThis.DOMParser });
+const options = { DOMParser: dom.window.DOMParser as unknown as typeof globalThis.DOMParser };
+const parse = (text: string): ParsedArtwork => parseArtwork(text, options);
 
 const layered = svg(`
   <g id="layer1">
@@ -54,7 +55,6 @@ describe('SVG group import', () => {
   it('fills a stroke-only silhouette by default so inlays get a real region', () => {
     // A closed square drawn with a stroke and no fill: the inlay is its area.
     const stroked = svg('<path d="M 2 2 H 12 V 12 H 2 Z" fill="none" stroke="#ff0000" stroke-width="1"/>');
-    const options = { DOMParser: dom.window.DOMParser as unknown as typeof globalThis.DOMParser };
     const filled = parseArtwork(stroked, options);
     expect(filled.strokeObjects).toBe(1);
     expect(filled.objects).toHaveLength(1);
@@ -66,15 +66,14 @@ describe('SVG group import', () => {
 
     const outlined = parseArtwork(stroked, { ...options, strokeMode: 'stroke' });
     expect(outlined.objects[0].strokeWidth).toBe(1);
-    expect(outlined.objects[0].contours).toHaveLength(1);
-    // A 1-unit band around a 10-unit square is about 40 square units.
-    expect(ringArea(outlined.objects[0].contours)).toBeLessThan(60);
-    expect(ringArea(outlined.objects[0].contours)).toBeGreaterThan(20);
+    expect(outlined.objects[0].contours).toHaveLength(2);
+    // A 1-unit band around a 10-unit square is 40 square units.
+    expect(ringArea(outlined.objects[0].contours)).toBeCloseTo(40, 6);
   });
 
   it('reports text instead of silently exporting nothing for it', () => {
     const parsed = parse(svg('<text x="5" y="5">hi</text><rect id="box" x="0" y="0" width="4" height="4"/>'));
-    expect(parsed.hasText).toBe(true);
+    expect(parsed.notes).toEqual([{ code: 'text', count: 1, names: ['text'] }]);
     expect(parsed.objects.map((object) => object.name)).toEqual(['box']);
   });
 });
@@ -90,6 +89,257 @@ function ringArea(contours: [number, number][][]): number {
   }
   return Math.abs(area);
 }
+
+/** What c07ac9d recorded for each fixture: names, colours and exact rings. */
+const recorded = ({ objects }: ParsedArtwork) =>
+  // Through JSON like the recording, which has no negative zero.
+  JSON.parse(JSON.stringify(objects.map(({ name, color, contours }) => ({ name, color, contours }))));
+
+describe('import notes (spec 0039 Part 1)', () => {
+  it.each(Object.entries(noteFixtures))('AC1: reports %s once and imports what c07ac9d did', (code, fixture) => {
+    const parsed = parse(fixture.svg);
+    expect(parsed.notes).toEqual([{ code, count: 1, names: fixture.names }]);
+    expect(parsed.affected).toBe(1);
+    expect(recorded(parsed)).toEqual(baseline.notes[code as keyof typeof baseline.notes]);
+  });
+
+  it.each(Object.entries(strokeFixtures))('AC1, AC16: reading 1 keeps the rings a %s stroke already had', (name, text) => {
+    const rings = baseline.strokes[name as keyof typeof baseline.strokes];
+    expect(recorded(parseArtwork(text, { ...options, parser: 1 }))).toEqual(rings.fill);
+    expect(recorded(parseArtwork(text, { ...options, parser: 1, strokeMode: 'stroke' }))).toEqual(rings.stroke);
+    // Reading 2 corrects strokes, never a fill.
+    if (['square', 'triangle', 'filledElbow'].includes(name)) expect(recorded(parse(text))).toEqual(rings.fill);
+  });
+
+  it('AC1: counts an element once however many notes it has', () => {
+    const parsed = parse(svg('<rect id="both" width="10" height="10" fill="url(#fade)" stroke="#000"/>'));
+    expect(parsed.notes).toEqual([
+      { code: 'stroke-dropped', count: 1, names: ['#both'] },
+      { code: 'paint', count: 1, names: ['#both'] },
+    ]);
+    expect(parsed.affected).toBe(1);
+  });
+
+  it('AC2: has nothing to say about artwork that imports as drawn', () => {
+    for (const text of [oneGroupSvg, twoGroupsSvg]) expect(parse(text)).toMatchObject({ notes: [], affected: 0 });
+  });
+
+  it('AC3: keeps every name in document order, and parsing twice agrees', () => {
+    const text = svg(`${'<image/>'.repeat(3)}${'<text>a</text>'.repeat(7)}<rect width="5" height="5"/>`);
+    const parsed = parse(text);
+    expect(parsed.notes).toEqual([
+      { code: 'text', count: 7, names: Array(7).fill('text') },
+      { code: 'image', count: 3, names: Array(3).fill('image') },
+    ]);
+    expect(parsed.affected).toBe(10);
+    expect(parse(text).notes).toEqual(parsed.notes);
+  });
+
+  it('leaves out what the file hides or only defines, unless something uses it', () => {
+    const box = '<rect width="5" height="5"/>';
+    expect(parse(svg(`<g display="none"><text>a</text><use href="#nope"/></g><mask><image/></mask><defs><text>b</text></defs>${box}`)).notes).toEqual([]);
+    const used = parse(svg(`<symbol id="badge"><image/></symbol><use href="#badge"/>${box}`));
+    expect(used.notes).toEqual([{ code: 'image', count: 1, names: ['#badge'] }]);
+  });
+
+  it('follows inherited visibility the way a browser does', () => {
+    const shape = (id: string, over = '') => `<rect id="${id}" width="5" height="5" ${over}/>`;
+    const parsed = parse(svg(`<g visibility="hidden">${shape('a')}${shape('b', 'visibility="visible"')}</g><g opacity="0">${shape('c', 'opacity="1"')}</g><g opacity="0.5">${shape('d')}</g>`));
+    expect(parsed.notes).toEqual([{ code: 'hidden', count: 2, names: ['#a', '#c'] }]);
+  });
+
+  it('calls a transparent shape unpainted, not a colour it could not read', () => {
+    const parsed = parse(svg('<rect id="t" width="5" height="5" fill="transparent"/><rect id="z" width="5" height="5" fill-opacity="0"/><rect id="w" width="5" height="5" fill="white"/><rect id="c" width="5" height="5" fill="currentColor"/>'));
+    expect(parsed.notes).toEqual([
+      { code: 'paint', count: 1, names: ['#c'] },
+      { code: 'unpainted', count: 2, names: ['#t', '#z'] },
+    ]);
+  });
+
+  it('does not claim a move when every group is off the artboard', () => {
+    expect(parse(svg('<g id="far"><rect x="300" width="5" height="5"/></g>')).notes).toEqual([]);
+  });
+});
+
+describe('straight strokes (spec 0039 AC13)', () => {
+  it('imports a straight stroked line as one body in both stroke modes', () => {
+    const straight = svg('<path id="rule" d="M 0 0 H 50" fill="none" stroke="#000000" stroke-width="2"/>');
+    const filled = parseArtwork(straight, options);
+    expect(filled.objects.map(o => o.name)).toEqual(['rule']);
+    expect(filled.objects[0].strokeWidth).toBe(2);
+    expect(ringArea(filled.objects[0].contours)).toBeCloseTo(100, 0);
+    expect(filled.notes.find(n => n.code === 'stroke-lost')).toBeUndefined();
+    const outlined = parseArtwork(straight, { ...options, strokeMode: 'stroke' });
+    expect(outlined.objects[0].strokeWidth).toBe(2);
+    expect(outlined.objects[0].contours).toHaveLength(1);
+    const elbow = svg('<path id="e" d="M 0 0 H 50 V 20" fill="none" stroke="#000000" stroke-width="2"/>');
+    expect(parseArtwork(elbow, options).objects.map(o => o.name)).toEqual(['e']);
+    const line = svg('<line id="ln" x1="0" y1="0" x2="50" y2="0" stroke="#000000" stroke-width="2"/>');
+    expect(parseArtwork(line, options).objects.map(o => o.name)).toEqual(['ln']);
+  });
+
+  it.each([
+    ['M0 0H50', '', 4, 100],
+    ['M50 0H0', '', 4, 100],
+    ['M3 1L33 41', '', 4, 100],
+    ['M0 0H50', 'stroke-linecap="square"', 4, 104],
+    ['M0 0H50V20', '', 6, 140],
+    ['M50 20H0V0', '', 6, 140],
+    ['M0 0H50V20', 'stroke-linecap="square"', 6, 144],
+    ['M0 0L10 0L20 0L30 0', '', 4, 60],
+    ['M3 1L33 41Z', '', 4, 100],
+  ])('builds %s %s as one %i-point ring', (d, attributes, points, area) => {
+    for (const paint of ['fill="none"', '']) for (const strokeMode of ['fill', 'stroke'] as const) {
+      // A filled elbow keeps its triangle, as it did before (`filledElbow` above).
+      if (!paint && points === 6) continue;
+      const parsed = parseArtwork(svg(`<path d="${d}" ${paint} stroke="#ff0000" stroke-width="2" ${attributes}/>`), { ...options, strokeMode });
+      expect(parsed.notes).toEqual([]);
+      expect(parsed.objects).toHaveLength(1);
+      expect(parsed.objects[0]).toMatchObject({ strokeWidth: 2, color: '#ff0000' });
+      expect(parsed.objects[0].contours.map((ring) => ring.length)).toEqual([points]);
+      expect(ringArea(parsed.objects[0].contours)).toBeCloseTo(area, 3);
+    }
+  });
+
+  it('unions the crossing strokes of one path instead of punching a hole', async () => {
+    const wasm = await createManifold();
+    wasm.setup();
+    const parsed = parse(svg('<path d="M12 5v14M5 12h14" fill="none" stroke="#000" stroke-width="2"/>'));
+    const [flat] = flattenGroups(groupsFromSvg(parsed.objects, []));
+    const area = wasm.CrossSection.union(flat.regions.map((region) => wasm.CrossSection.evenOdd(region))).area();
+    expect(area).toBeCloseTo(14 * 2 + 14 * 2 - 4, 4);
+  });
+
+  it('imports every part of a path that mixes closed, bent and straight lines', () => {
+    const parsed = parse(svg('<path d="M2 2H12V12H2ZM20 0L40 0L40 20L60 20M50 0H90" fill="none" stroke="#f00"/>'));
+    expect(parsed.objects[0].regions.map((region) => region.map((ring) => ring.length))).toEqual([[4, 4], [8], [4]]);
+  });
+
+  it('does not build a shape SVG refuses to draw', () => {
+    for (const strokeMode of ['fill', 'stroke'] as const) {
+      const parsed = parseArtwork(svg('<rect id="flat" width="0" height="10" fill="none" stroke="#000"/>'), { ...options, strokeMode });
+      expect(parsed.objects).toEqual([]);
+      expect(parsed.notes).toEqual([{ code: 'no-area', count: 1, names: ['#flat'] }]);
+    }
+  });
+
+  it('reads an older project the old way and says what it lost', () => {
+    const parsed = parseArtwork(svg('<line id="ln" x2="50" stroke="#000"/><rect width="5" height="5"/>'), { ...options, parser: 1 });
+    expect(parsed.objects.map((object) => object.name)).toEqual(['rect 1']);
+    expect(parsed.notes).toEqual([{ code: 'stroke-lost', count: 1, names: ['#ln'] }]);
+  });
+});
+
+/** Whether edges of a region's rings meet anywhere but at the corner two neighbours share. */
+function crossesItself(region: [number, number][][]): boolean {
+  type P = [number, number];
+  const turn = (a: P, b: P, c: P) => Math.sign((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+  const edges = region.flatMap((ring) => ring.map((a, i) => ({ ring, i, a, b: ring[(i + 1) % ring.length] })));
+  return edges.some((e, k) => edges.slice(k + 1).some((f) => {
+    if (e.ring === f.ring && (f.i === e.i + 1 || (e.i === 0 && f.i === e.ring.length - 1))) return false;
+    return turn(e.a, e.b, f.a) !== turn(e.a, e.b, f.b) && turn(f.a, f.b, e.a) !== turn(f.a, f.b, e.b);
+  }));
+}
+
+describe('strokes (spec 0039 AC16)', () => {
+  const draw = async (shape: string, attributes: string, strokeMode: 'fill' | 'stroke' = 'stroke') => {
+    const wasm = await createManifold();
+    wasm.setup();
+    const parsed = parseArtwork(svg(`<${shape} id="s" fill="none" stroke="#000" stroke-width="2" ${attributes}/>`), { ...options, strokeMode });
+    expect(parsed.notes).toEqual([]);
+    expect(parsed.objects).toHaveLength(1);
+    const [{ contours }] = parsed.objects;
+    for (const region of parsed.objects[0].regions) expect(crossesItself(region)).toBe(false);
+    const [flat] = flattenGroups(groupsFromSvg(parsed.objects, []));
+    return { wasm, contours, section: wasm.CrossSection.union(flat.regions.map((region) => wasm.CrossSection.evenOdd(region))) };
+  };
+  /** Length of the measured curve: 2 units wide, it covers 2 square units per unit. */
+  const curveLength = (() => {
+    const at = (t: number) => [30 * (1 - t) ** 2 * t + 120 * (1 - t) * t * t + 50 * t ** 3, 90 * (1 - t) ** 2 * t + 90 * (1 - t) * t * t];
+    let length = 0;
+    for (let i = 0; i < 1000; i++) {
+      const [a, b] = [at(i / 1000), at((i + 1) / 1000)];
+      length += Math.hypot(b[0] - a[0], b[1] - a[1]);
+    }
+    return length;
+  })();
+
+  it.each([
+    ['round caps', 'M0 0H50', 'stroke-linecap="round"', 100 + Math.PI],
+    ['elbow', 'M0 20H50V0', '', 140],
+    ['mirrored elbow', 'M0 0H50V20', '', 140],
+    ['elbow with a round join', 'M0 0H50V20', 'stroke-linejoin="round"', 139 + Math.PI / 4],
+    ['mirrored elbow with a round join', 'M0 20H50V0', 'stroke-linejoin="round"', 139 + Math.PI / 4],
+    ['elbow with a bevel join', 'M0 20H50V0', 'stroke-linejoin="bevel"', 139.5],
+    ['elbow past its miter limit', 'M0 20H50V0', 'stroke-miterlimit="1"', 139.5],
+    ['elbow with square caps', 'M0 20H50V0', 'stroke-linecap="square"', 144],
+    ['two bends', 'M0 0L20 0L20 20L40 20', '', 120],
+    ['two bends, round throughout', 'M0 0L20 0L20 20L40 20', 'stroke-linecap="round" stroke-linejoin="round"', 118 + 1.5 * Math.PI],
+    ['curve', 'M0 0C10 30 40 30 50 0', '', 2 * curveLength],
+    ['curve with round caps', 'M0 0C10 30 40 30 50 0', 'stroke-linecap="round"', 2 * curveLength + Math.PI],
+    ['open square', 'M2 2H12V12H2V4', '', 2 * 38 ],
+  ])('traces the edge of the stroke: %s', async (_name, d, attributes, area) => {
+    for (const mode of ['fill', 'stroke'] as const) {
+      const { contours, section } = await draw(`path d="${d}"`, attributes, mode);
+      expect(contours).toHaveLength(1);
+      // Within a quarter of a percent: arcs and curves are drawn with short lines.
+      expect(Math.abs(section.area() / area - 1)).toBeLessThan(0.0025);
+      expect(ringArea(contours)).toBeCloseTo(section.area(), 3);
+    }
+  });
+
+  it.each([
+    ['square', 'path d="M2 2H12V12H2Z"', '', 80],
+    ['square drawn the other way', 'path d="M2 2V12H12V2Z"', '', 80],
+    ['square with round joins', 'path d="M2 2H12V12H2Z"', 'stroke-linejoin="round"', 76 + Math.PI],
+    ['reversed square with round joins', 'path d="M2 2V12H12V2Z"', 'stroke-linejoin="round"', 76 + Math.PI],
+    ['square with bevel joins', 'path d="M2 2H12V12H2Z"', 'stroke-linejoin="bevel"', 78],
+    ['reversed square with bevel joins', 'path d="M2 2V12H12V2Z"', 'stroke-linejoin="bevel"', 78],
+    ['L shape', 'path d="M0 0H30V10H10V30H0Z"', '', 240],
+    ['L shape drawn the other way', 'path d="M0 0V30H10V10H30V0Z"', '', 240],
+    ['circle', 'circle cx="30" cy="30" r="20"', '', 80 * Math.PI],
+    ['rectangle', 'rect x="5" y="5" width="30" height="20"', '', 200],
+    ['rounded rectangle with round joins', 'rect x="5" y="5" width="30" height="20" rx="4"', 'stroke-linejoin="round"', 2 * (68 + 8 * Math.PI)],
+  ])('traces both edges of a closed stroke: %s', async (_name, shape, attributes, area) => {
+    const { contours, section } = await draw(shape, attributes);
+    expect(contours).toHaveLength(2);
+    // Half a percent: the circle is drawn with lines up to 0.1 inside it.
+    expect(Math.abs(section.area() / area - 1)).toBeLessThan(0.005);
+    expect(section.toPolygons()).toHaveLength(2);
+  });
+
+  it.each([
+    ['a loop over itself', [[0, 0], [40, 0], [40, 30], [20, 30], [20, -10]]],
+    ['a fold tighter than its width', [[0, 0], [30, 0], [30, 1], [0, 1]]],
+    ['a line drawn back over itself', [[0, 0], [50, 0], [20, 0]]],
+    ['steps shorter than its width', [[0, 0], [10, 0], [10.5, 0.8], [10, 1.5], [10.8, 2], [10, 12]]],
+    ['a spike', [[0, 0], [30, 1], [0, 2], [30, 9]]],
+    ['a scribble', [[0, 0], [30, 20], [0, 20], [30, 0], [15, 30], [15, -10], [40, 12], [-10, 12]]],
+    ['a closed bow tie', [[0, 0], [30, 20], [30, 0], [0, 20], [0, 0]]],
+    ['a closed shape too small to have a hole', [[0, 0], [1, 0], [1, 1], [0, 1], [0, 0]]],
+    ['a closed sliver', [[0, 0], [30, 0], [30, 1], [0, 0]]],
+    ['a square drawn twice round', [[0, 0], [10, 0], [10, 10], [0, 10], [0, 0], [10, 0], [10, 10], [0, 10], [0, 0]]],
+  ])('unions %s instead of cutting it out', async (_name, points) => {
+    const { wasm, section } = await draw(`path d="M${points.map((point) => point.join(' ')).join('L')}"`, 'stroke-linecap="round" stroke-linejoin="round"');
+    // Round caps and joins sweep a disc along the line: hulls of its two ends.
+    const disc = (x: number, y: number) => wasm.CrossSection.circle(1, 256).translate([x, -y]);
+    const swept = wasm.CrossSection.union(points.slice(1).map(([x, y], i) => wasm.CrossSection.hull([disc(points[i][0], points[i][1]), disc(x, y)])));
+    expect(section.subtract(swept).area() + swept.subtract(section).area()).toBeLessThan(swept.area() * 0.005);
+    expect(section.toPolygons()).toHaveLength(swept.toPolygons().length);
+  });
+
+  it('draws a line without length as its caps, and reports one without either', async () => {
+    expect((await draw('path d="M5 5h0"', 'stroke-linecap="round"')).section.area()).toBeCloseTo(Math.PI, 1);
+    expect((await draw('path d="M5 5h0"', 'stroke-linecap="square"')).section.area()).toBeCloseTo(4, 4);
+    const butt = parse(svg('<path id="dot" d="M5 5h0" fill="none" stroke="#000"/><rect width="5" height="5"/>'));
+    expect(butt.notes).toEqual([{ code: 'stroke-lost', count: 1, names: ['#dot'] }]);
+  });
+
+  it('keeps a curve whose artboard is one unit wide', async () => {
+    const parsed = parse('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><path d="M0 0C.2 .6 .8 .6 1 0" fill="none" stroke="#000" stroke-width=".04"/></svg>');
+    expect(parsed.objects[0].bounds.max[1] - parsed.objects[0].bounds.min[1]).toBeGreaterThan(0.45);
+  });
+});
 
 describe('group authoring', () => {
   const parsed = parse(layered);

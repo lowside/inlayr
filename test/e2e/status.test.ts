@@ -75,10 +75,30 @@ describe('feedback lifetimes', () => {
     await harness.upload('#svg', 'bad.svg', 'not SVG');
     await error.waitFor();
     const message = await error.innerText();
-    expect(message).toMatch(/svg|xml/i);
+    expect(message).toMatch(/bad\.svg was not added: it is not a readable SVG\./);
     await generate();
     expect(await page.isEnabled('#export3mf')).toBe(true);
     expect(await error.innerText()).toBe(message);
+    // Spec 0039 AC6: a refused file touches nothing, not even the fresh result.
+    const job = () => page.evaluate(() => ({
+      faces: window.inlayr.faces(), undo: window.inlayr.undoDepth(),
+      canExport: !(document.getElementById('export3mf') as HTMLButtonElement).disabled,
+    }));
+    const before = await job();
+    expect(before.canExport).toBe(true);
+    const refused: [string, string, string][] = [
+      ['torn.svg', '<svg', 'it is not a readable SVG. Export it as SVG again from your drawing app.'],
+      ['label.svg', '<svg xmlns="http://www.w3.org/2000/svg"><text>Hi</text></svg>',
+        'it has no shapes to inlay. Text is not imported. Convert it to paths, or type it under Add text.'],
+      ['empty.svg', '<svg xmlns="http://www.w3.org/2000/svg"/>', 'it has no shapes to inlay. Draw a filled or outlined shape, then export it again.'],
+      ['wide.svg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 9 9" width="100%"><rect width="9" height="9"/></svg>',
+        'its page size is not usable. Set the width and height in px or mm, then export it again.'],
+    ];
+    for (const [name, content, reason] of refused) {
+      await page.locator('#svg').setInputFiles({ name, mimeType: 'image/svg+xml', buffer: Buffer.from(content) });
+      await expect.poll(() => error.innerText()).toBe(`${name} was not added: ${reason}`);
+      expect(await job()).toEqual(before);
+    }
     await harness.upload('#svg', 'good.svg', oneGroupSvg);
     await page.locator('.sc-transient').filter({ hasText: 'onto Face 1' }).waitFor();
     expect(await error.count()).toBe(0);
@@ -255,7 +275,7 @@ describe('live wall risks', () => {
     expect(await wall.innerText()).toMatch(/wolf.*mm of material/);
     await page.check('input[name=scope][value=all]');
     await harness.upload('#svg', 'new.svg', twoGroupsSvg);
-    await page.locator('.sc-transient').filter({ hasText: '3 groups' }).waitFor();
+    await page.locator('.sc-transient').filter({ hasText: 'new.svg onto Face 1: 2 shapes in 2 groups' }).waitFor();
     expect(await wall.innerText()).toContain('wolf');
     await fillDepth('-1');
     await wall.waitFor({ state: 'detached' });
