@@ -68,7 +68,7 @@ fixed. These are the ones that are design work rather than bugs.
 | # | Item | Why |
 |---|------|-----|
 | 13 | **Face-pick affordance** — highlight the planar face under the cursor, and say why the artwork picker is disabled · **done** | Walkers could not tell whether any click worked or a specific "flat face" had to be found, and the disabled picker gave no reason |
-| 14 | **Copy in the user's words** — "free edges" → "watertight", "source"/"clipping" → plain terms, status that says what to do next · **done** (the 3MF body is still named `Source`) | Walk steps 14–15: the status described mesh internals and never named the next step |
+| 14 | **Copy in the user's words** — "free edges" → "watertight", "source"/"clipping" → plain terms, status that says what to do next · **done** (the 3MF body, first left as `Source`, is named `Model` since spec 0045; owner, 2026-12-25) | Walk steps 14–15: the status described mesh internals and never named the next step |
 | 15 | **Show what is open** — loaded model and artwork names beside their pickers, project name in the title · **done** (`test/e2e/open-state.test.ts`) | A returning user could not confirm which project was loaded; the name lived only in a status line that scrolled away |
 | 16 | **Export naming** — name the download after the open project or model, not `artwork.3mf` · **done**: `<project or model>-pocketed.3mf` or `-inlay.3mf`; Save proposes the same name | Both walks asked whether the file held the model with the inlay or only the artwork |
 

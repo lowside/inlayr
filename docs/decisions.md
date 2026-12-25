@@ -29,9 +29,12 @@ across slicers, and every consumer has to re-do the boolean.
 ## ADR-0003 — Export includes the source body
 
 The 3MF includes the source before the artwork. A single body or raw export
-uses `Source`; pocketed multi-body export writes `Source 1`, `Source 2`, … in
+uses `Model`; pocketed multi-body export writes `Model 1`, `Model 2`, … in
 component order (ADR-0039). The source carries the part's identity; inserts
 alone are not a file you can slice.
+
+*Amended 2026-12-25 (owner, spec 0045):* the body was named `Source` before. It
+is now `Model` on screen and in the file, so the app and the slicer use one word.
 
 *Reason:* the 3MF must be openable and printable as-is. Pocket export (spec 0002)
 changes the source's geometry, not this decision.
@@ -610,7 +613,7 @@ one array with a cap. Nothing built now blocks any of them.
 
 The viewport's model surface is `getPreferences().sourceColor` — `setSourceColor`
 recolours it in place and `setModel` reads the preference at build time — so
-preview, result view and the exported `Source` body are one colour, and there is
+preview, result view and the exported `Model` body are one colour, and there is
 no second swatch showing a colour the part is not drawn in. `SURFACE` survives
 only as the fallback when the preference is missing. No contrast floor, no
 luminance clamp, no automatic lightening: the face-pick highlight (`0xB8F200`) and

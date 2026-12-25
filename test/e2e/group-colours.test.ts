@@ -141,7 +141,7 @@ describe('group colour editing', () => {
     const before = await depth();
     await rows.last().locator('.colorName').first().click();
     const source = page.locator('.usedColors [data-color="#aab5c4"]');
-    expect(await source.getAttribute('title')).toContain('Source');
+    expect(await source.getAttribute('title')).toContain('Model');
     await source.click();
     expect(await depth()).toBe(before + 1);
     // In-app dialog replaces window.prompt (spec 0042 §4, AC10).

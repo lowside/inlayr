@@ -121,7 +121,7 @@ describe('0029 — colours on real faces', () => {
     const before = write3mf((await generateBodies(box, workspace.faces)).bodies);
     const palette = paletteOf(workspace, '#ff0000');
     expect([...palette.used]).toEqual([
-      ['#ff0000', ['Face 1: red', 'Source']],
+      ['#ff0000', ['Face 1: red', 'Model']],
       ['#ffffff', ['Face 1: red base 1', 'Face 2: wolf']],
       ['#000080', ['Face 2: wolf outline']],
     ]);

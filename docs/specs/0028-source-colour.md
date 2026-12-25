@@ -7,6 +7,10 @@ black opens in the slicer as grey, and the maker re-assigns it by hand on every
 export. The owner wants a colour picker for it, with today's grey staying the
 default.
 
+**Body name (owner, 2026-12-25):** the source body is named `Model` on screen and
+in the 3MF, so the app and the slicer agree. This spec first kept `Source` as a
+non-goal; spec [0045](0045-sidebar-legend-polish.md) replaces that.
+
 **Version 10 contract:** this device setting seeds new projects and older-file
 migration only. The project source slot controls model preview and all source
 objects in both export modes. This supersedes the pre-slot export and preview
@@ -19,7 +23,7 @@ Verified on `staging`:
 | Fact | Where |
 |---|---|
 | The source body is written with a hardcoded `#aab5c4`, once in the raw path and once in the pocketed path | `output()`, `src/app/export.ts` (both `{ name: 'Source', color: '#aab5c4', … }` literals) |
-| The source body is always first in the file and always named `Source` | `output()`; roadmap R14 kept the name |
+| The source body is always first in the file and always named `Source` | `output()`; roadmap item 14 kept the name then; it is `Model` since spec 0045 |
 | The viewport draws the model in the same grey, from its own constant | `SURFACE = 0xaab5c4`, `src/app/viewport.ts`; spec 0018 judged the example's contrast against it |
 | `write3mf` writes **one** `<basematerials id="1">` with one `<base name="color_N" displaycolor="#RRGGBBFF">` per *distinct* normalised hex, in first-seen order, and every `<object>` carries `pid="1" pindex="N"` | `write3mf`, `src/core/threemf.ts` |
 | The source body takes part in that mechanism exactly like a group body: it is the first body, so its colour is always `color_0`, and a group of the same hex **shares** its `<base>` and `pindex` | `write3mf` deduplication by `normalizeColor` |
@@ -54,7 +58,7 @@ One additive field in the preferences document (spec 0022):
 ```ts
 interface Preferences {
   // …existing fields
-  /** `#rrggbb`, lowercase. The colour the Source body exports in. */
+  /** `#rrggbb`, lowercase. The colour the Model body exports in. */
   sourceColor: string;   // default '#aab5c4'
 }
 
@@ -81,16 +85,16 @@ export const DEFAULT_SOURCE_COLOR = '#aab5c4';
 
 `ExportState` gains `sourceColor: string`, read at click time from the
 preferences store like every other export input. `output()` writes
-`{ name: 'Source', color: sourceColor, mesh }` in **both** branches: raw
+`{ name: 'Model', color: sourceColor, mesh }` in **both** branches: raw
 (`-inlay.3mf`, the model uncut) and pocketed (`-pocketed.3mf`, the model with
 its pockets). The pocket cut does not touch colour; the pieces a pocket splits
-the model into (`pocketed.pieces > 1`) are still one `Source` object and share
+the model into (`pocketed.pieces > 1`) are still one `Model` object and share
 the one colour.
 
 **3MF implications.**
 
 - **No new mechanism.** The colour travels as the first `<base>` of the one
-  `<basematerials>` group and the Source object's `pindex="0"`. Nothing is added
+  `<basematerials>` group and the Model object's `pindex="0"`. Nothing is added
   to the archive and `Application` stays `svg-to-3mf` (ADR-0018).
 - **A shared colour is a shared material.** `write3mf` deduplicates by hex, so a
   source colour equal to any group, underprint-layer or outline colour makes
@@ -168,9 +172,9 @@ section holds per-export choices (raw or pocketed).
 
 - **AC1** — Defaults change nothing: with no stored `sourceColor`, the exported
   archive is byte-identical to today's for the same project in both raw and
-  pocketed mode, and the Source object's `<base>` is still
+  pocketed mode, and the Model object's `<base>` is still
   `displaycolor="#AAB5C4FF"`.
-- **AC2** — With `sourceColor = '#1a1a1a'`, the Source object in a **raw** export
+- **AC2** — With `sourceColor = '#1a1a1a'`, the Model object in a **raw** export
   and in a **pocketed** export points at a `<base>` whose `displaycolor` is
   `#1A1A1AFF`; every group body's colour is unchanged.
 - **AC3** — `parsePreferences`: a valid hex is copied and lowercased; `'grey'`,
@@ -193,7 +197,7 @@ section holds per-export choices (raw or pocketed).
 - **AC7** — Preview: changing the control recolours the model surface in the
   preview and the result view without regenerating, and Reset restores
   `0xaab5c4`. No contrast floor is applied at any colour (ADR-0034).
-- **AC8** — Round trip: `parse3mf` of an export returns a `Source` body whose
+- **AC8** — Round trip: `parse3mf` of an export returns a `Model` body whose
   colour is the preference.
 - **AC9 (manual, owner's machine)** — Export a pocketed file with the source set
   to the colour of the filament in AMS slot 1 and open it in the owner's
@@ -223,8 +227,6 @@ manual and recorded, not asserted.
   is one body, one `pindex`.
 - Reading the colour of a loaded 3MF model into the preference **automatically**.
   The colour is offered after load and written only on that click (ADR-0036, AC10).
-- Renaming the `Source` body. Its name stays (roadmap R14), so a slicer's object
-  list is unchanged.
 - Filament slots, names or types for the source. That is spec 0009.
 
 ## Seams touched

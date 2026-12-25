@@ -5,6 +5,9 @@ import { bandName, bodyName } from './workspace.js';
 import type { Workspace } from './workspace.js';
 import { colorsNear, normalizeColor } from './color.js';
 
+/** What the model is called wherever bodies are listed: the exported 3MF, its legend and the palette. */
+export const MODEL_BODY = 'Model';
+
 export const colorTargets = {
   fill: 'Fill', base1: 'Base layer 1', base2: 'Base layer 2', outline: 'Outline',
 };
@@ -104,7 +107,7 @@ export function paletteOf(workspace: Workspace, sourceColor: string): Palette {
       }
     }
   }
-  add(sourceColor, 'Source');
+  add(sourceColor, MODEL_BODY);
   const artwork = new Set<string>();
   const active = workspace.faces.find((face) => face.id === workspace.activeFaceId);
   for (const object of active?.objects ?? []) {

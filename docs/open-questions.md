@@ -110,8 +110,8 @@ leaves an open question.
    format change; C2 uses version 9 after version 8's scope migration. See
    spec [0034](specs/0034-multi-svg-workflow.md).
 25. ~~**Should the pocketed export write one 3MF object per source body, instead
-   of the single `Source` object containing every shell?**~~ **Answered:** yes.
-   Raw export keeps one untouched `Source`. See ADR-0003, ADR-0039 and spec
+   of the single model object containing every shell?**~~ **Answered:** yes.
+   Raw export keeps one untouched `Model`. See ADR-0003, ADR-0039 and spec
    [0032](specs/0032-object-scoped-inlay.md).
 26. ~~**Which mirror axis does apply-artwork offer, and is it chosen per pair?**~~
    **Answered:** explicitly choose plain copy, Mirror X or Mirror Y on each

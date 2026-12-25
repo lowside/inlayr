@@ -24,8 +24,8 @@ insert to the pocket, so the two share a surface exactly. Because the insert is
 already `prism ∩ solid`, subtracting it from the source removes precisely the
 volume the insert fills.
 
-Pocketed 3MF contains one source object per connected body (`Source` for a
-single body, otherwise `Source 1`, `Source 2`, …), then the artwork. All faces
+Pocketed 3MF contains one source object per connected body (`Model` for a
+single body, otherwise `Model 1`, `Model 2`, …), then the artwork. All faces
 targeting the same body contribute to one cut. A split warning counts pieces of
 that body, not the number of bodies present at import (spec 0032).
 
@@ -66,7 +66,7 @@ including base layers and outlines. Check real 3D intersections, not just
 overlapping bounds or paths. Report the first pair found, not an exhaustive
 list. If the check fails, say so without failing the download. Never change
 paint order, trim one colour against another or infer which colour should win.
-The advisory compares artwork with artwork, not with `Source`.
+The advisory compares artwork with artwork, not with `Model`.
 
 The regression checks read the written 3MF back. For the flush example slab,
 each mesh must have zero free or non-manifold edges and positive signed volume.

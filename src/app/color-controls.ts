@@ -1,6 +1,6 @@
 import { artworkAt, nearestColorName } from '../core/groups';
 import type { Group } from '../core/groups';
-import { applyColor, colorTargets, extendOutlines, paletteOf, replaceColor, slotWarnings } from '../core/group-colors';
+import { applyColor, colorTargets, extendOutlines, MODEL_BODY, paletteOf, replaceColor, slotWarnings } from '../core/group-colors';
 import type { ColorTarget, Palette } from '../core/group-colors';
 import { activeFace } from '../core/workspace';
 import type { FaceWork, Workspace } from '../core/workspace';
@@ -129,7 +129,7 @@ export function createColorControls(toolbar: HTMLElement, view: HTMLElement, con
     for (const [hex, names] of colors.used) {
       const pair = document.createElement('span');
       pair.append(colorChip(hex, names.join(', '), pick));
-      const count = names.filter((name) => name !== 'Source').length;
+      const count = names.filter((name) => name !== MODEL_BODY).length;
       if (count) {
         const menu = document.createElement('button');
         menu.type = 'button';

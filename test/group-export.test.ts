@@ -157,9 +157,13 @@ describe('explicit filament materials (spec 0009)', () => {
       { mesh, name: 'Model', slot: 1, color: '#ff0000' },
       { mesh, name: 'A', slot: 2, color: '#0000ff' },
     ];
-    const { legend } = writeFilament3mf(defaultBodies, defaultSlots);
+    const { bytes, legend } = writeFilament3mf(defaultBodies, defaultSlots);
     // Default name: no parens. Custom name: parens retained.
     expect(legend).toBe('Filament 1: Model · #ff0000. Filament 2 (Custom): A · #0000ff.');
+    // The file says the same as the screen: object names and Description.
+    const xml = strFromU8(unzipSync(bytes)['3D/3dmodel.model']);
+    expect([...xml.matchAll(/<object[^>]*name="([^"]*)"/g)].map((match) => match[1])).toEqual(['Model', 'A']);
+    expect(xml).toContain(`<metadata name="Description">${legend}</metadata>`);
   });
 
   it('retains the legacy colour set with default assignments seeded from a custom source colour', () => {

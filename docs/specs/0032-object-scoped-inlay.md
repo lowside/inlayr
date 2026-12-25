@@ -78,10 +78,11 @@ Verified by code reading and the report's six Manifold experiments (no app run):
   status and warning list. Wholly missing bands are named separately.
 - **Wall warnings** filter planar samples and raycast against the same target,
   so stacked or coplanar neighbours cannot supply another body's wall.
-- **Pocketed export** writes `Source` for a single body, or `Source 1`,
-  `Source 2`, … in component order. Each source body remains one object even
+- **Pocketed export** writes `Model` for a single body, or `Model 1`,
+  `Model 2`, … in component order. Each source body remains one object even
   if a cut splits it. Only actual splits are reported, by body. Raw export
-  writes the uncut model as one `Source`.
+  writes the uncut model as one `Model`. The body was named `Source` until
+  spec 0045 (owner, 2026-12-25).
 - **Insert names keep `Label: group`**. The editable face label, not a discarded
   import name, identifies the face in the slicer.
 - **Undo, results, stale preview.** The scope toggle is authoring state, so it
