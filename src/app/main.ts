@@ -46,7 +46,7 @@ import { hasUnsavedChanges } from './dirty-state';
 import { createAutosave, findOffer, jobKey, openRecovery, recoveryExists } from './recovery';
 import type { Autosave, Draft, DraftSource, DraftStore } from './recovery';
 import { getPreferences, onPreferencesChange, setPreference } from './preferences-store';
-import { createDepthEntry } from './depth-entry';
+import { createDepthEntry, type DepthEntryState } from './depth-entry';
 import { depthDisplay, layerText, setDepthForm, setGroupDepth } from './depth-display';
 import { snapToLayers, type DepthForm } from '../core/depth-form';
 import { convertStep, formatField, formatSummary, toMillimetres, unitSuffix } from '../core/units';
@@ -1447,38 +1447,35 @@ function chooseDepthForm(group: Group, form: DepthForm): void {
   refreshWallWarnings();
 }
 
+/**
+ * The group whose depth, form and layer height the Placement panel shows and edits:
+ * the first exported group in All groups, otherwise the active group (finding 7).
+ */
+function panelDepthGroup(): Group | null {
+  const exported = groupScope === 'all' ? current()?.groups.find(exportsGroup) : undefined;
+  return exported ?? activeGroup();
+}
+
 const placementDepthEntry = createDepthEntry(
   () => {
-    const face = current();
-    const group = activeGroup();
-    // Single-group scope: show the active group's depth exactly as before.
-    if (groupScope !== 'all' || !face) {
-      return {
-        display: group ? depthDisplay(group) : { form: 'distance', height: getPreferences().layerHeight },
-        depth: group?.depth ?? 0,
-        distanceText: group ? formatField(group.depth, getPreferences().units) : '',
-      };
-    }
-    // All-groups scope: show the depth shared by all counted (exported) groups,
-    // or empty with placeholder "Mixed" when they differ (finding 7).
-    // The excluded group's depth must never leak into this field.
-    const counted = face.groups.filter(exportsGroup);
-    if (counted.length === 0) {
-      return { display: { form: 'distance', height: getPreferences().layerHeight }, depth: 0, distanceText: '' };
-    }
-    const firstDepth = counted[0].depth;
-    if (counted.every((g) => g.depth === firstDepth)) {
-      return { display: depthDisplay(counted[0]), depth: firstDepth, distanceText: formatField(firstDepth, getPreferences().units) };
-    }
-    return { display: depthDisplay(counted[0]), depth: 0, distanceText: '', placeholder: 'Mixed' };
+    const { layerHeight, units } = getPreferences();
+    const group = panelDepthGroup();
+    const display: DepthEntryState['display'] = group ? depthDisplay(group) : { form: 'distance', height: layerHeight };
+    // All groups shows the depth shared by every exported group, or "Mixed" when they
+    // differ. An excluded group's depth never appears here.
+    const shown = groupScope === 'all' ? current()?.groups.filter(exportsGroup) ?? [] : group ? [group] : [];
+    if (!shown.length) return { display, depth: 0, distanceText: '' };
+    const { depth } = shown[0];
+    if (shown.some((other) => other.depth !== depth)) return { display, depth: 0, distanceText: '', placeholder: 'Mixed' };
+    return { display, depth, distanceText: formatField(depth, units) };
   },
   {
     onForm: (form) => {
-      const group = activeGroup();
+      const group = panelDepthGroup();
       if (group) chooseDepthForm(group, form);
     },
     onHeight: (height) => {
-      const group = activeGroup();
+      const group = panelDepthGroup();
       if (!group || depthDisplay(group).height === height) return;
       checkpoint();
       group.depthForm = 'printer-layers';
@@ -1487,28 +1484,13 @@ const placementDepthEntry = createDepthEntry(
       refreshWallWarnings();
     },
     // Count is signed: negative = inward, positive = outward (spec 0042 §2).
-    // In all-groups scope use the first counted group's layer height for consistency
-    // with the displayed value (which also reads from the first counted group).
     onCount: (count) => {
-      const face = current();
-      if (groupScope === 'all' && face) {
-        const counted = face.groups.filter(exportsGroup);
-        if (counted.length > 0) { setPanelDepth(count * depthDisplay(counted[0]).height); return; }
-      }
-      const group = activeGroup();
+      const group = panelDepthGroup();
       if (group) setPanelDepth(count * depthDisplay(group).height);
     },
     onDistance: (depth) => setPanelDepth(depth),
     onSnap: () => {
-      const face = current();
-      if (groupScope === 'all' && face) {
-        const counted = face.groups.filter(exportsGroup);
-        if (counted.length > 0) {
-          setPanelDepth(snapToLayers(counted[0].depth, depthDisplay(counted[0]).height));
-          return;
-        }
-      }
-      const group = activeGroup();
+      const group = panelDepthGroup();
       if (group) setPanelDepth(snapToLayers(group.depth, depthDisplay(group).height));
     },
   },
@@ -1629,7 +1611,7 @@ function setPanelDepth(depth: number): void {
       status(`Depth unchanged for ${result}.`);
       return;
     }
-    const display = depthDisplay(group);
+    const display = depthDisplay(panelDepthGroup() ?? group);
     const byCount = display.form === 'printer-layers';
     const units = getPreferences().units;
     const layers = byCount ? `${layerText(depth, display.height)} ${unitSuffix(units)} = ` : '';

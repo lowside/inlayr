@@ -219,6 +219,42 @@ describe('placement depth scope (finding 7)', () => {
     expect(v.panelDepth).toBe('-0.50');
     expect(v.panelDepthPlaceholder).toBe('');
   });
+
+  it('edits the group it shows, not the excluded active group', async () => {
+    await setUp();
+    const { page } = harness;
+    const red = page.locator('#groups fieldset').first();
+    const green = page.locator('#groups fieldset').last();
+    await green.locator('.fold').click();
+    await green.locator('.depthControl .formLayers').click();
+    await editNumber(green.locator('.depthControl .height'), '0.3');
+    await red.locator('.fold').click();
+    await red.locator('.depthControl .formLayers').click();
+    await editNumber(red.locator('.depthControl .height'), '0.2');
+    await red.locator('.include').uncheck();
+    expect(await red.getAttribute('class')).toContain('active');
+    const heights = async () => [
+      await page.inputValue('#depthHeight'),
+      await red.locator('.depthControl .height').inputValue(),
+      await green.locator('.depthControl .height').inputValue(),
+    ];
+    expect(await heights()).toEqual(['0.3', '0.2', '0.3']);
+
+    // Four layers of the 0.3 mm shown, not six of red's 0.2 mm.
+    await type('#depthCount', '-4');
+    expect(await page.inputValue('#depthCount')).toBe('-4');
+    expect(await green.locator('.summaryText').innerText()).toContain('-1.2 mm (-4 × 0.3)');
+    expect(await heights()).toEqual(['0.3', '0.2', '0.3']);
+
+    await type('#depthHeight', '0.1');
+    expect(await heights()).toEqual(['0.1', '0.2', '0.1']);
+    expect(await page.inputValue('#depthCount')).toBe('-12');
+
+    await page.click('#placementDepth .formDistance');
+    expect(await page.locator('#depthCount').isVisible()).toBe(false);
+    expect(await green.locator('.depthControl .layers').isVisible()).toBe(false);
+    expect(await red.locator('.depthControl .layers').isVisible()).toBe(true);
+  });
 });
 
 describe('result view (spec 0013)', () => {

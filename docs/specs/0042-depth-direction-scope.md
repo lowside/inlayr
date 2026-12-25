@@ -56,6 +56,10 @@ removed. **Both Placement and group-card editors** present:
 - Bulk All-groups edits apply the signed value to each **included, visible** target and
   update derived direction atomically. Excluded (depth = 0) and hidden (visible = false)
   groups are skipped and named in the result. Active-group edits never rewrite other groups.
+- In All groups, the Placement panel shows the depth its included, visible groups share, or
+  "Mixed" when they differ. Its value, mm/layers and layer-height controls all read and edit
+  through the first of those groups, or the active group when there are none, so the panel
+  never shows one group's layer height while writing another's.
 
 `src/core/depth-form.ts` exports `signedCountText(mm, height)` for display.
 `createDepthEntry` in `src/app/depth-entry.ts` accepts `options.allowNegativeCount`; the
