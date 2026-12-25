@@ -432,6 +432,21 @@ describe('AC17 — ⌘/Ctrl+S/O without opening More drawer', () => {
   });
 });
 
+// ── F16: phone action button minimum height ───────────────────────────────────
+
+describe('phone action button minimum 44 px height (finding 16 / 0041 E)', () => {
+  for (const [w, h] of [[390, 844], [599, 844]] as const) {
+    it(`Generate, Export and More are each ≥44 px high at ${w}×${h}`, async () => {
+      await reloadAt(w, h);
+      for (const id of ['generate', 'export3mf', 'moreBtn']) {
+        const box = await harness.page.locator(`#${id}`).boundingBox();
+        expect(box, `#${id} has a layout box at ${w}×${h}`).not.toBeNull();
+        expect(box!.height, `#${id} height ≥44 px at ${w}×${h}`).toBeGreaterThanOrEqual(44);
+      }
+    });
+  }
+});
+
 // ── Editing heights (AC9 product gate) ────────────────────────────────────────
 
 describe('AC9 product gate — usable editing viewport heights', () => {

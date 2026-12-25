@@ -2,7 +2,7 @@
 declare const __APP_VERSION__: string;
 declare const __GIT_SHA__: string;
 declare const __BUILD_DATE__: string;
-/** When true, a "Source" link to the repo appears in the footer (flip for AGPL compliance when public). */
+/** When true, a "Source" link to the repo appears in the More drawer (AGPL §13, spec 0019). */
 declare const SHOW_SOURCE_LINK: boolean;
 
 import { checkFeatures, readBrowserEnv } from './feature-detect';
@@ -259,17 +259,6 @@ root.innerHTML = `
       <a href="/licenses/" target="_blank" rel="noopener">Licenses</a>
     </nav>
   </div>
-  <footer class="sidebar-footer">
-    <span class="beta-badge">Beta</span>
-    <span class="footer-version" title="${appVersion}">${appVersion}</span>
-    <nav class="footer-links" aria-label="Footer links">
-      <button type="button" id="openHelp">Help</button>
-      <button type="button" id="openFeedback">Feedback</button>
-      <button type="button" id="openPrivacy">Privacy</button>
-      <a href="/licenses/" target="_blank" rel="noopener">Licenses</a>
-      ${sourceLink}
-    </nav>
-  </footer>
 </aside>
 <div id="actionBar">
   <div id="moreDrawer" hidden aria-label="More actions">
@@ -306,9 +295,12 @@ root.innerHTML = `
           <button type="button" id="moreFeedback">Feedback</button>
           <button type="button" id="morePrivacy">Privacy</button>
           <a href="/licenses/" target="_blank" rel="noopener">Licenses</a>
+          ${sourceLink}
         </div>
-        <span class="beta-badge">Beta</span>
-        <span class="footer-version" title="${appVersion}">${appVersion}</span>
+        <div class="drawer-support-meta">
+          <span class="beta-badge">Beta</span>
+          <span class="footer-version" title="${appVersion}">${appVersion}</span>
+        </div>
       </section>
     </div>
   </div>
@@ -2083,7 +2075,7 @@ function cancelLoad(): void {
  * constructing the solid off to the side; ask about the *current* work after
  * the last await, so even an edit during a slow read is protected.
  */
-async function replaceJob(control: string, loading: string, action: string, prepare: () => Promise<PreparedJob>, errorPrefix = ''): Promise<void> {
+async function replaceJob(control: string, loading: string, action: string, prepare: () => Promise<PreparedJob>, errorPrefix = '', afterSuccess?: () => void): Promise<void> {
   pendingLoad?.();
   const request = sc.progress(get(control), loading);
   pendingLoad = request;
@@ -2138,6 +2130,7 @@ async function replaceJob(control: string, loading: string, action: string, prep
     // `invalidate()` queued a comparison that ran before the baseline was set.
     syncDirtyState();
     status(next.message);
+    afterSuccess?.();
   } catch (err) {
     if (request === pendingLoad) statusError(control, errorPrefix + String(err));
   } finally {
@@ -2147,7 +2140,7 @@ async function replaceJob(control: string, loading: string, action: string, prep
 }
 
 /** Replaces the job with a model file, chosen or dropped. */
-function loadModelFile(file: File): void {
+function loadModelFile(file: File, afterSuccess?: () => void): void {
   void replaceJob('model', 'Loading model…', 'load this model', async () => {
     const buffer = await file.arrayBuffer();
     const mesh = file.name.toLowerCase().endsWith('.stl') ? parseStl(buffer) : mergeMeshes(parse3mf(buffer).map((body) => body.mesh));
@@ -2156,7 +2149,7 @@ function loadModelFile(file: File): void {
       mesh, bytes: new Uint8Array(buffer), name: file.name, workspace: newWorkspace(),
       message: `Loaded ${file.name}. Click a flat face to add it.`,
     };
-  });
+  }, '', afterSuccess);
 }
 
 get<HTMLInputElement>('model').addEventListener('change', (event) => {
@@ -2164,7 +2157,7 @@ get<HTMLInputElement>('model').addEventListener('change', (event) => {
   const file = input.files?.[0];
   if (!file) return cancelLoad();
   input.value = '';
-  loadModelFile(file);
+  loadModelFile(file, () => { get<HTMLButtonElement>('replaceModelBtn').focus(); });
 });
 
 /** A click on the model adds that face, or activates it when it is already listed. */
@@ -2502,12 +2495,10 @@ function openDialog(id: string, trigger?: HTMLElement): void {
   dialog.addEventListener('close', () => { trigger?.focus(); }, { once: true });
 }
 
-/** Click handlers for every dialog trigger; the footer, Help body and Privacy body all cross-link. */
+/** Click handlers for compact phone links and Help-body cross-links. */
 const dialogTriggers: [string, string][] = [
-  ['openHelp', 'help'],
-  ['openPrivacy', 'privacy'],
-  ['openFeedback', 'feedback'],
-  // Compact phone-width duplicates (inside sidebarContent, only visible at ≤599 px).
+  // Compact phone-width links (inside sidebarContent, only visible at ≤599 px).
+  // Desktop links live in the More drawer (moreHelp / moreFeedback / morePrivacy).
   ['openHelpCompact', 'help'],
   ['openPrivacyCompact', 'privacy'],
   ['openFeedbackCompact', 'feedback'],
@@ -2611,6 +2602,22 @@ get<HTMLButtonElement>('closePrivacy').addEventListener('click', () => get<HTMLD
 get<HTMLButtonElement>('closeFeedback').addEventListener('click', () => get<HTMLDialogElement>('feedback').close());
 get<HTMLButtonElement>('closeWelcome').addEventListener('click', () => get<HTMLDialogElement>('welcome').close());
 
+/* ---------- skip link ---------- */
+
+let pointerLast = false;
+for (const type of ['pointerdown', 'drop']) window.addEventListener(type, () => { pointerLast = true; }, true);
+window.addEventListener('keydown', () => { pointerLast = false; }, true);
+
+/**
+ * Puts focus on the skip link once a dialog or the draft offer is gone (spec 0041 AC16).
+ * Deferred, because the browser restores focus of its own after a dialog closes. Only the
+ * keyboard draws the link (finding 4): a button that was focused for the user counts as
+ * keyboard focus even when it is clicked, and that would carry over to the link.
+ */
+function focusSkipLink(): void {
+  requestAnimationFrame(() => { get<HTMLElement>('skipToActions').focus(pointerLast ? { focusVisible: false } : undefined); });
+}
+
 /* ---------- welcome dialog (first run) ---------- */
 
 /**
@@ -2621,9 +2628,7 @@ get<HTMLButtonElement>('closeWelcome').addEventListener('click', () => get<HTMLD
  */
 get<HTMLDialogElement>('welcome').addEventListener('close', () => {
   if (get<HTMLInputElement>('welcomeDismiss').checked) setPreference('welcomeDismissed', true);
-  // Browser returns focus after the close event, overriding a synchronous call. Defer so
-  // the browser's post-close focus restoration runs first, then we move to skip (AC16).
-  requestAnimationFrame(() => { get<HTMLElement>('skipToActions').focus(); });
+  focusSkipLink();
 });
 
 get<HTMLButtonElement>('welcomeExample').addEventListener('click', () => {
@@ -2638,8 +2643,9 @@ get<HTMLButtonElement>('welcomeIntro').addEventListener('click', () => {
 
 get<HTMLButtonElement>('welcomeHelp').addEventListener('click', () => {
   get<HTMLDialogElement>('welcome').close();
-  // The welcome button is hidden once closed, so focus returns to the footer Help.
-  openDialog('help', get('openHelp'));
+  // The welcome button is hidden once closed, and so is the drawer's own Help, so
+  // focus returns to the button that opens the drawer.
+  openDialog('help', get('moreBtn'));
 });
 
 /**
@@ -3475,9 +3481,12 @@ get('save').onclick = async () => {
     if (serial !== saveSerial) return;
     download(new TextEncoder().encode(text), name, 'application/json');
     savedState = saving;
+    // The save names the project: the file is now the record (finding 5).
+    projectName = fileStem(name);
     // The file is the record now; a recovery draft would only be a stale duplicate.
     void autosave?.discard(key).catch(() => {});
     syncDirtyState();
+    syncOpenState();
     const count = saving.faces.length;
     finish();
     success('save', `Saved ${name}: ${count} face${count === 1 ? '' : 's'}.`);
@@ -3533,7 +3542,10 @@ get<HTMLInputElement>('projectFile').addEventListener('change', (event) => {
   const file = input.files?.[0];
   if (!file) return cancelLoad();
   input.value = '';
-  void replaceJob('open', 'Opening project…', 'open this project', () => prepareProject(file.name, () => file.text(), fileStem(file.name)));
+  void replaceJob('open', 'Opening project…', 'open this project',
+    () => prepareProject(file.name, () => file.text(), fileStem(file.name)),
+    '', () => { get<HTMLButtonElement>('moreBtn').focus(); },
+  );
 });
 
 /* ---------- recovery drafts (spec 0040) ---------- */
@@ -3589,15 +3601,19 @@ window.addEventListener('pagehide', () => { void autosave?.flush(); });
 let offeredDraft: Draft | null = null;
 
 function hideRecovery(): void {
+  const wasOffered = draftIsOffered;
   offeredDraft = null;
   draftIsOffered = false;
   get('recovery').hidden = true;
   syncStateLine();
-  // Close the More drawer that displayed the recovery callout and return focus
-  // to the skip link (AC16/AC12: Tab after Restore/Discard reaches Generate).
+  // Close the More drawer that displayed the recovery callout.
   closeMoreDrawer();
-  // Defer focus so the browser's post-action UI state settles first.
-  requestAnimationFrame(() => { get<HTMLElement>('skipToActions').focus(); });
+  // Return focus to the skip link only when a draft was on offer (AC16/AC12:
+  // Tab after Restore/Discard reaches Generate). A plain file load must not
+  // capture focus here; it returns focus to the trigger button instead.
+  if (wasOffered) {
+    focusSkipLink();
+  }
 }
 
 /**

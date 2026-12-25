@@ -54,7 +54,8 @@ describe('privacy — no cross-origin requests', () => {
   });
 
   it('makes no cross-origin requests when loading example', async () => {
-    await harness.page.locator('#openHelp').click();
+    await harness.page.click('#moreBtn');
+    await harness.page.locator('#moreHelp').click();
     await harness.page.locator('#helpExample').click();
     await waitStatus('Example loaded');
     await harness.page.waitForLoadState('networkidle');
@@ -75,7 +76,8 @@ describe('privacy — no cross-origin requests', () => {
   });
 
   it('opens the Privacy dialog from the footer link and states the storage facts', async () => {
-    await harness.page.locator('#openPrivacy').click();
+    await harness.page.click('#moreBtn');
+    await harness.page.locator('#morePrivacy').click();
     await harness.page.waitForSelector('#privacy[open]');
     const body = await harness.text('#privacy .dialog-body');
     for (const fact of [
@@ -111,7 +113,8 @@ describe('privacy — no cross-origin requests', () => {
       contentType: 'application/json',
       body: JSON.stringify({ error: 'Feedback is temporarily unavailable' }),
     }));
-    await harness.page.locator('#openFeedback').click();
+    await harness.page.click('#moreBtn');
+    await harness.page.locator('#moreFeedback').click();
     await harness.page.locator('input[name="category"][value="question"]').check();
     await harness.page.locator('#feedbackMessage').fill('Please help');
     await harness.page.locator('#feedbackSubmit').click();

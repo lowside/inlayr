@@ -130,7 +130,13 @@ describe('load controls', () => {
     it(`keeps Replace and Add SVG usable after the example loads at ${width}x${height}`, async () => {
       const { page } = harness;
       await openAt(width, height);
-      await page.locator('#openHelp, #openHelpCompact').filter({ visible: true }).click();
+      if (width <= 599) {
+        await page.evaluate(() => { document.querySelector('aside')!.scrollTop = 1e6; });
+        await page.locator('#openHelpCompact').click();
+      } else {
+        await page.click('#moreBtn');
+        await page.locator('#moreHelp').click();
+      }
       await page.locator('#helpExample').click();
       await waitStatus('Example loaded');
       // On a phone, Help was opened from the bottom of the sidebar, so go back to its top.

@@ -171,7 +171,8 @@ describe('files dropped on the page', () => {
 
   it('wait for an open dialog, except Welcome, which gives way', async () => {
     const { page } = harness;
-    await page.click('#openHelp');
+    await page.click('#moreBtn');
+    await page.click('#moreHelp');
     await drop('#help', { 'box.stl': boxStl() });
     await waitStatus('Close the open dialog');
     expect((await job()).model).toBe('None loaded');
@@ -182,6 +183,9 @@ describe('files dropped on the page', () => {
     await drop('#welcome', { 'box.stl': boxStl() });
     await waitStatus('Loaded box.stl');
     expect(await harness.page.locator('#welcome[open]').count()).toBe(0);
+    // Focus goes to the skip link, which only the keyboard draws.
+    await harness.page.waitForFunction(() => document.activeElement?.id === 'skipToActions');
+    expect((await harness.page.locator('#skipToActions').boundingBox())!.y).toBeLessThan(0);
     expect(escaped).toEqual([]);
   });
 

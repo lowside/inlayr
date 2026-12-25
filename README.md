@@ -12,7 +12,7 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 
 - **Simple intro** and **Logo inlay** — try a two-colour ring and disc or the full logo on a bundled slab
 - **Help dialog** — quick start, keyboard shortcuts, and concept explanations
-- **Footer** — Beta badge, version string, and links to Help · Feedback · Privacy · Licenses
+- **More drawer** — Beta badge, version string, and links to Help · Feedback · Privacy · Licenses
 - **Browser support check** — clear guidance when WebGL 2, WebAssembly, or the Fetch API is unavailable
 - **Privacy dialog** — explains local processing, analytics and feedback
 - **Feedback form** — message + diagnostics → GitHub issue, with optional Turnstile CAPTCHA

@@ -7,18 +7,33 @@ owner amendment 4 (2026-12-25)** — see the amendment below · **Horizon:** Bet
 > Feedback, Privacy, Licenses and the Source link live in the More drawer's Support group, which the
 > Help dialog also cross-links, and the Beta badge and version string appear there and in Help. The
 > phone keeps its own links at the end of the scrolling sidebar (`.compact-footer-links`).
-> AC1 below therefore no longer describes the app once 0041's amendments land. Until then the footer
-> section still matches staging.
+> All of this is in place except in Help, which does not yet show the Beta badge, the version string,
+> Licenses or the Source link.
 
 ## Story
 
 As a beta user, I want quick access to help, feedback, and legal information
 without leaving the app, so I can get oriented and report issues easily.
 
-## Footer
+## Footer (amended — finding 23)
 
-A slim `<footer class="sidebar-footer">` is pinned to the bottom of the sidebar,
-below the export section, always visible at 1280×900. Contains:
+The permanent sidebar footer row has been removed from the desktop layout.
+Help, Feedback, Privacy, Licenses, the BETA badge and the version string all
+live in the **More drawer** (Support section). The phone layout keeps its own
+`<nav class="compact-footer-links">` inside `#sidebarContent` (visible at
+≤599 px) for the same links.
+
+**Before:** `<footer class="sidebar-footer">` pinned to the bottom of the
+sidebar on all sizes; this created visual duplication with the More drawer.
+
+**After:** No `.sidebar-footer` element. Desktop users open **More** to access
+Support links. Phone users scroll to the compact links at the bottom of the
+sidebar.
+
+The BETA badge (`<span class="beta-badge">`) and version string
+(`<span class="footer-version">`) in the More drawer are wrapped in
+`<div class="drawer-support-meta">` with `display:flex` so they render as a
+compact inline row rather than stretching full-width inside the drawer grid.
 
 - **Beta** badge — dark text (`#111215`) on the lime accent (`--accent` =
   `--inlay-top` = `#B8F200`), pinned by `test/branding.test.ts`
@@ -27,10 +42,10 @@ below the export section, always visible at 1280×900. Contains:
   `__BUILD_DATE__`). The short SHA comes from the first of: `WORKERS_CI_COMMIT_SHA`,
   `CF_PAGES_COMMIT_SHA` (the Pages-era equivalent, kept for rollback builds),
   `git rev-parse --short HEAD`, then `'dev'` (`vite.define.ts`).
-- **Links**: Help · Feedback · Privacy · Licenses (`/licenses/`)
 - **SHOW_SOURCE_LINK**: driven by `VITE_SHOW_SOURCE_LINK` env (default `false`);
-  when `true`, a "Source" link to `https://github.com/lowside/inlayr` appears for
-  AGPL-3.0 § 13 network-use compliance.
+  when `true`, a "Source" link to `https://github.com/lowside/inlayr` appears in
+  the More drawer's Support section, on desktop and phone, for AGPL-3.0 § 13
+  network-use compliance.
 
 ## Help dialog
 
@@ -73,9 +88,14 @@ Also contains a "▶ Load example" inline button.
 
 ## Acceptance criteria
 
-- **AC1** — Footer is visible at 1280×900 without scrolling.
+- **AC1** — ~~Footer is visible at 1280×900 without scrolling.~~ **Amended (finding 23):**
+  The desktop sidebar footer row is removed. Help, Feedback, Privacy and
+  Licenses are reachable from the More drawer (Support section) on desktop.
+  Phone users scroll to the compact links in `#sidebarContent`. The BETA badge
+  and version are a compact inline row inside the More drawer.
 - **AC2** — Help button opens the `#help` dialog in modal mode.
-- **AC3** — Esc closes the help dialog; focus returns to the button.
+- **AC3** — Esc closes the help dialog; focus returns to the button. When Help was
+  opened from the welcome dialog, that button is gone, so focus goes to **More**.
 - **AC4** — Help dialog contains a 5-step list, the Saving section, and a
   shortcuts table.
 - **AC5** — Feedback form validates: message required, category required.
@@ -84,10 +104,14 @@ Also contains a "▶ Load example" inline button.
   diagnostics. **Verified manually on 2026-12-14**; the report *text* is unit
   tested, the clipboard write is not.
 - **AC7** — Generate/Export buttons remain visible at 1280×900.
+- **AC8** — A build with `VITE_SHOW_SOURCE_LINK=true` shows a reachable "Source"
+  link in the More drawer at desktop and phone sizes; a build without it shows none.
 
 ## Test mapping
 
-AC1–AC4: `test/e2e/support.test.ts` (footer and buttons in the viewport, Help
-opens modally, Esc returns focus, Help content). AC2/AC3's welcome hand-off also
-runs in `test/e2e/welcome.test.ts`. AC5/AC6 have no browser spec; the feedback
-route's status codes are unit tested in `test/feedback.test.ts`.
+AC1–AC4: `test/e2e/support.test.ts` (desktop footer absent, More drawer has
+links and compact BETA badge; Help opens modally, Esc returns focus, Help
+content). AC2/AC3's welcome hand-off also runs in `test/e2e/welcome.test.ts`.
+AC8: `test/e2e/support.test.ts`, which starts the app with the flag on and off.
+AC5/AC6 have no browser spec; the feedback route's status codes are unit tested
+in `test/feedback.test.ts`.

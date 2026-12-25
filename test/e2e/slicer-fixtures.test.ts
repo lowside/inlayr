@@ -28,7 +28,8 @@ it.skipIf(!output)('captures the example and a four-colour compatibility coupon 
   );
 
   harness = await startHarness();
-  await harness.page.locator('#openHelp').click();
+  await harness.page.click('#moreBtn');
+  await harness.page.locator('#moreHelp').click();
   await harness.page.locator('#helpExample').click();
   await status('Example loaded');
   await capture('example.3mf');

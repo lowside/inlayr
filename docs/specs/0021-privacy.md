@@ -35,7 +35,8 @@ the same way before keeping it if either opt-in's provider changes behaviour.
 
 ## Privacy dialog
 
-`<dialog id="privacy">` linked from the footer. States only what is true:
+`<dialog id="privacy">` linked from the More drawer, and from the compact links on a
+phone. States only what is true:
 
 | Fact | Detail |
 |---|---|
@@ -55,7 +56,7 @@ the same way before keeping it if either opt-in's provider changes behaviour.
 - **AC2** — No cross-origin network requests when loading the example.
 - **AC3** — No cross-origin network requests during the full upload→generate flow.
 - **AC4** — A visitor who never ticks "Do not show this again" ends the session with `localStorage.length === 0`, including one who dismisses the welcome with Esc or ✕. A ticked dismissal writes exactly one key, `inlayr.preferences`, whose object carries `welcomeDismissed: true`, and nothing else.
-- **AC5** — The Privacy dialog opens from the footer link (`#openPrivacy`) and
+- **AC5** — The Privacy dialog opens from the More drawer (`#morePrivacy`) and
   states the storage, analytics, Turnstile and feedback facts in user-facing
   terms, distinguishing tab-lifetime notice dismissal from persistent settings,
   and names the recovery draft: where it is kept, that it never leaves the
