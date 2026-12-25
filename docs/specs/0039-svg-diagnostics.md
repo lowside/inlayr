@@ -14,6 +14,8 @@ version bump. **Part 1 is implemented** (see Implementation notes); Part 2 is no
 - **Shapes the file does not show** (hidden, unpainted, mask and clip definitions) are **reported
   now** and **stop being imported later**, in Part 2, with its own project version bump.
 - **Straight stroked lines are imported before the beta** (Part 1), not merely reported.
+- **Wrong stroke outlines are corrected in Part 1 too**, open and closed, under the same new reading.
+  Projects already saved keep the outlines they were saved with.
 
 No open question remains for this spec; both parts have acceptance criteria a test can fail.
 
@@ -69,7 +71,7 @@ notes ignore elements that are hidden in the file or sit inside a definition.
 | `text` | `<text>` | dropped | Text is not imported. Convert it to paths, or type it under Add text. |
 | `image` | `<image>` | dropped | Pictures are not imported. Trace them to paths. |
 | `broken-link` | `<use>` whose target is not in the file | dropped | Points to something that is not in this file. |
-| `stroke-lost` | shape with a visible stroke that yields no contour, other than the straight case Part 1 fixes | dropped | This line was not imported. Convert its stroke to a path. |
+| `stroke-lost` | shape with a visible stroke that yields no contour, such as zero width | dropped | This line was not imported. Convert its stroke to a path. |
 | `no-area` | shape without a stroke that yields no contour | dropped | Has no area to inlay. |
 | `stroke-dropped` | shape imported from its fill that also has a visible stroke | fill only | The outline of a filled shape is not imported. Convert it to a path to keep it. |
 | **Changed** | | | |
@@ -88,29 +90,42 @@ The last three are reported until Part 2 stops importing them.
 nested `<svg>` positions, `<foreignObject>`, and CSS rules other than a single class or id. The app
 therefore never says a file imported completely.
 
-### How the straight-line fix works
+### How strokes are built
 
-> **Superseded in part (owner, 2026-12-25).** Strokes that import today also have wrong outlines: a
-> 2-unit stroke along `M0 0L20 0L20 20L40 20` covers 120 square units and imports as 79. The new
-> reading (`parser: 2`) corrects them, and projects saved at version 12 or earlier stay on `parser: 1`
-> with their exact contours. The Part 1 code change replaces this section and AC13 with the corrected
-> method and its measured areas. Until then, "keeps its exact contours" below holds for `parser: 1` only.
+An open path takes the outline branch in both stroke modes; a closed one does in Extrude outline.
+Reading 1 (`c07ac9d`) walks three's triangles as a plain quad strip, one edge from vertices
+`0, 3, 6, …` and the other from `1, 4, 7, …`. Joins and caps break that pattern, so most rings cross
+themselves, and a line with fewer than two bends has too few samples and is dropped.
 
-An open path already takes the outline branch in both stroke modes, so the loss is inside
-`strokeOutlines`. It walks the tessellated quad strip taking one edge from triangle vertices
-`0, 3, 6, …` and the other from `1, 4, 7, …`, then drops a ring whose edges have fewer than three
-samples. Measured, a straight 2-unit stroke over `M0 0H50` tessellates to two triangles —
-`(0,1) (0,−1) (50,−1)` and `(0,1) (50,−1) (50,1)` — so the alternating walk collects only
-`(0,1) (50,−1)` on one side and `(0,−1)` on the other, and the ring is discarded.
+**Reading 2 corrects every stroke** (owner, 2026-12-25). `src/core/stroke-outline.ts` offsets the line
+to both sides, with the file's joins, caps and miter limit. An open stroke is one ring, a closed one an
+outer and an inner ring. Where a corner has no room, or the line runs over itself, the line is cut and
+the join there becomes its own region. No region crosses itself, and their union is the stroke.
 
-The fix: when that walk yields fewer than three samples, build the ring from **boundary edges**,
-the triangle edges used by exactly one triangle, joined into loops. Measured on the same geometry,
-it returns one closed loop per stroke with the right area: `M0 0H50` → 4 points, area **100.00**
-(50 × 2); `M0 0H50V20` → 6 points, **140.00**; `M0 0L20 0L20 20L40 20` → 8 points, **120.00**;
-`M0 0C10 30 40 30 50 0` → 26 points, **143.56**. The fallback runs only where today's walk failed,
-so every path that imports today keeps its exact contours and ring count: a closed square still
-gives one ring of area 121 for a 1-unit stroke, measured both ways. A stroke with no area (zero
-width) has no single-use edge and stays out, which is what `stroke-lost` reports.
+Exported area of a 2-unit stroke, in square units:
+
+| Stroke | Reading 1 | Reading 2 | True |
+|---|---|---|---|
+| `M0 0H50`, round caps | 46.0 | 103.1 | 103.1 |
+| Elbow `M0 20H50V0` | 68.0 | 140.0 | 140 |
+| Elbow `M0 0H50V20` | dropped | 140.0 | 140 |
+| Elbow `M0 0H50V20`, round join | 70.7 | 139.8 | 139.8 |
+| Elbow `M0 20H50V0`, round join | 68.7 | 139.8 | 139.8 |
+| Two bends `M0 0L20 0L20 20L40 20` | 79.0 | 120.0 | 120 |
+| Curve `M0 0C10 30 40 30 50 0` | 69.4 | 143.7 | 143.8 |
+| There and back `M0 0H50H20` | dropped | 100.0 | 100 |
+| Square `M2 2H12V12H2Z` | 72.0 | 80.0 | 80 |
+| Square drawn the other way | 24.0 | 80.0 | 80 |
+| Square, round joins, each way | 42.8, 35.1 | 79.1 | 79.1 |
+| Square, bevel joins, each way | 44.5, 36.5 | 78.0 | 78 |
+| L shape, each way | 192.0, 104.0 | 240.0 | 240 |
+| Circle, radius 20 | 245.5 | 250.9 | 251.3 |
+| Rectangle 30 × 20 | 182.0 | 200.0 | 200 |
+| Rounded rectangle, radius 4, round joins | 96.6 | 186.0 | 186.3 |
+
+Arcs and curves are drawn with short lines, which is the difference that remains. **Fills do not
+change**, and neither does a closed stroke in Fill silhouette. A stroke that still has nothing to build,
+such as zero width or a zero-length line with butt caps, is reported as `stroke-lost`.
 
 ### Where it appears
 
@@ -141,8 +156,8 @@ behind it. It will show in the dialog only.
 
 ### Pinning what a saved project imports
 
-Fixing straight strokes changes how many objects an SVG yields, and a stored project finds group
-members by object index. Reading an old file with the new rule would move objects under existing
+Correcting strokes changes their outlines and how many objects an SVG yields, and a stored project
+finds group members by object index. Reading an old file with the new rule would move objects under existing
 groups, or fail to find them.
 
 Each artwork entry gains `parser?: number`, omitted when it equals the current
@@ -165,7 +180,7 @@ same objects.
 
 - **AC1** — For each code, a fixture with that one construct beside a plain rectangle returns
   exactly one note with the expected code, count and names. The imported object names, colours and
-  contours equal those recorded from `c07ac9d`. A gradient-filled shape with a stroke returns two
+  contours equal those recorded from `c07ac9d`; strokes equal them under `parser: 1` only (AC16). A gradient-filled shape with a stroke returns two
   notes and `affected` 1.
 - **AC2** — `oneGroupSvg`, `twoGroupsSvg` and the bundled logo return `[]`, and no disclosure is
   rendered for them.
@@ -214,8 +229,7 @@ same objects.
   ```
 
   It fails today at the first assertion (0 objects for a two-point path, a one-elbow path and
-  `<line>`, in both modes). The area of a stroke with two or more bends must be asserted too, because
-  those import today with the wrong outline.
+  `<line>`, in both modes).
 - **AC14** — A version 12 project whose SVG has a straight line reopens with exactly the objects it
   was saved with, the same group membership and a `stroke-lost` note for that line, then saves at
   version 13 with `parser: 1` and reopens unchanged a second time. A project created after this
@@ -223,14 +237,20 @@ same objects.
   versions 1–12 still open.
 - **AC15** — Saving stores `name`, `text`, `strokeMode` and, only for a pinned file, `parser`. A
   round-trip of a freshly imported project is byte-identical.
+- **AC16 — strokes import as the area they cover.** Every row of the table above exports its true area
+  within 0.5 %, as one ring when open and two when closed, and no region crosses itself. A stroke that
+  loops, folds tighter than its width or retraces itself exports the union, compared with discs swept
+  along the line. Under `parser: 1` all recorded rings stay exact: a version 12 project of these strokes,
+  written by `c07ac9d`, reopens with the rings that build reopened, and saves the same bytes at 13 twice.
 
 ### Implementation notes (Part 1)
 
-- **Straight subpaths of a mixed path import too.** The fallback runs per subpath. A path that has
-  both a bent and a straight subpath keeps its recorded ring exactly and gains the straight one.
-- **Crossing straight strokes union.** `M12 5v14M5 12h14` is one path with two rings, so each straight
-  ring is its own region and `flattenGroups` honours an object's regions. Otherwise the even-odd rule
-  would cut a hole where the lines cross.
+- **Crossing strokes union.** `M12 5v14M5 12h14` is one path with two rings, so each subpath has its own
+  regions and `flattenGroups` honours them. Otherwise the even-odd rule would cut a hole where the
+  lines cross.
+- **Curves are followed to 0.1 unit, or a tenth of the stroke's width** when that is finer.
+- **A path that returns to its start counts as closed**, even without `Z`, as in reading 1. Its ends
+  are joined, where SVG would leave two caps.
 - **A line with SVG's default fill** (`<line stroke=…>` without `fill="none"`) has no area to fill, so
   it imports from its stroke, in the stroke's colour. A zero-size `<rect>`, `<circle>` or `<ellipse>`
   is never drawn, stroke or not, and reports `no-area`.
@@ -240,14 +260,6 @@ same objects.
   is nothing to align to, and the groups import hidden, as before.
 - **Page setup errors** (a `slice` root, a percentage or invalid size) are readable files, so they say
   what to change instead of "not a readable SVG".
-
-**Follow-up, not fixed here: most open strokes import with the wrong outline.** The alternating walk
-described above does not trace the stroke's edge except in simple closed shapes. Filled area as
-exported, against the true stroke, for a 2-unit stroke on `c07ac9d`: `M0 0H50` with round caps 46 of
-103; `M0 20H50V0` 68 of 140 (an elbow turning this way already imported, unlike its mirror image);
-`M0 0H50V20` with round joins 71 of 140; `M0 0L20 0L20 20L40 20` 79 of 120;
-`M0 0C10 30 40 30 50 0` 69 of 144. Part 1 keeps those rings exactly, as AC1 requires, and no note
-reports them. Correcting them changes geometry, so it needs its own parser number.
 
 ## Part 2 — later: stop importing what the file does not show
 
@@ -280,8 +292,8 @@ version 13 omits the number when it is current, and "current" will then mean 3.
 
 ## Test mapping
 
-AC1–AC3 and AC13 go in `test/svg-groups.test.ts`; AC2 also in `test/example-asset.test.ts`. AC14
-and AC15 go in `test/project.test.ts`. The rest are e2e: a new `test/e2e/import-notes.test.ts`, with
+AC1–AC3, AC13 and AC16 go in `test/svg-groups.test.ts`; AC2 also in `test/example-asset.test.ts`. AC14,
+AC15 and AC16's saved project go in `test/project.test.ts`. The rest are e2e: a new `test/e2e/import-notes.test.ts`, with
 AC7 in `test/e2e/multi-face.test.ts` and AC6 beside the SVG failure case in
 `test/e2e/status.test.ts`. AC12 must be e2e: jsdom does not apply the class rule and gives black.
 Part 2's B1–B5 go in `test/svg-groups.test.ts` and `test/project.test.ts`.
@@ -297,6 +309,6 @@ the play findings on visible artwork to settle.
 
 ## Non-goals
 
-Rewriting SVGs, fetching linked files, a new SVG renderer, geometry changes beyond importing strokes
-the parser already builds, and any promise that an SVG without notes is fully supported or
+Rewriting SVGs, fetching linked files, a new SVG renderer, geometry changes beyond correcting strokes,
+and any promise that an SVG without notes is fully supported or
 printable.

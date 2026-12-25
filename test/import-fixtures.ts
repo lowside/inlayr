@@ -28,7 +28,7 @@ export const noteFixtures = {
   definition: { svg: beside('<mask id="fog"><rect width="10" height="10" fill="#fff"/></mask>'), names: ['#fog'] },
 };
 
-/** Strokes that already imported at c07ac9d and must keep their exact rings. */
+/** Strokes c07ac9d imported. Reading 1 keeps these exact rings; reading 2 only the filled ones. */
 export const strokeFixtures = {
   square: svg('<path d="M2 2H12V12H2Z" fill="none" stroke="#f00"/>'),
   triangle: svg('<polygon points="10,10 30,10 20,30" fill="none" stroke="#f00"/>'),
@@ -41,3 +41,17 @@ export const strokeFixtures = {
   zeroWidthBends: svg('<path d="M0 0L20 0L20 20L40 20" fill="none" stroke="#000" stroke-width="0"/>'),
   filledElbow: svg('<path d="M0 0H50V20" stroke="#f00" stroke-width="2"/>'),
 };
+
+const line = (id: string, d: string, attributes = '', y = 0): string =>
+  `<path id="${id}" transform="translate(0 ${y})" d="${d}" fill="none" stroke="#000" stroke-width="2" ${attributes}/>`;
+
+/** One group of strokes c07ac9d built wrongly: every open kind, and squares drawn both ways. */
+export const brokenStrokesSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 200"><g id="lines">${[
+  line('cap', 'M0 0H50', 'stroke-linecap="round"'),
+  line('elbow', 'M0 20H50V0', '', 10),
+  line('join', 'M0 0H50V20', 'stroke-linejoin="round"', 40),
+  line('bends', 'M0 0L20 0L20 20L40 20', '', 70),
+  line('curve', 'M0 0C10 30 40 30 50 0', '', 100),
+  line('frame', 'M2 2H12V12H2Z', '', 130),
+  line('reversed', 'M2 2V12H12V2Z', '', 150),
+].join('')}</g></svg>`;

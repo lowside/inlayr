@@ -14,6 +14,7 @@ import { addFace, importArtwork, prepareArtworkCopy, restoreWorkspace } from '..
 import type { Workspace } from '../src/core/workspace';
 import { boxStl } from './e2e/fixtures';
 import { svg } from './import-fixtures';
+import baseline from './import-baseline.json';
 
 const placement = (over: Partial<Placement> = {}): Placement => ({ x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1, ...over });
 const art = (name: string): Artwork => ({
@@ -429,6 +430,31 @@ describe('the SVG reading a project was saved with (spec 0039 AC14, AC15)', () =
     const again = await open(saved);
     expect(members(again)).toEqual(members(opened));
     expect(await save(again)).toBe(saved);
+  });
+
+  it('AC16: reopens version 12 strokes with the exact rings they were saved with', async () => {
+    // Written by c07ac9d, whose own reopened rings are the baseline.
+    const strokes = readFileSync(new URL('./project-v12-strokes.inlayr', import.meta.url), 'utf8');
+    expect(JSON.parse(strokes).version).toBe(12);
+    const rings = (workspace: Workspace) =>
+      JSON.stringify(workspace.faces[0].objects.map(({ name, color, contours }) => ({ name, color, contours })));
+    const opened = await open(strokes);
+    expect(rings(opened)).toBe(JSON.stringify(baseline.project));
+    const saved = await save(opened);
+    const pinned = JSON.parse(strokes);
+    pinned.version = 13;
+    pinned.faces[0].artworks[0].parser = 1;
+    expect(JSON.parse(saved)).toEqual(pinned);
+    const again = await open(saved);
+    expect(rings(again)).toBe(rings(opened));
+    expect(await save(again)).toBe(saved);
+
+    // The same file imported now takes the corrected reading, object for object.
+    const fresh: Workspace = { faces: [], activeFaceId: null, slots: [], sourceSlot: 1 };
+    const { text, name } = pinned.faces[0].artworks[0];
+    importArtwork(addFace(fresh, selectFace(box, 2)), text, name, 'stroke', options);
+    expect(members(fresh)).toEqual(members(opened));
+    expect(rings(fresh)).not.toBe(rings(opened));
   });
 
   it('AC14: keeps the pin through a stroke mode change and a copy to another face', async () => {
