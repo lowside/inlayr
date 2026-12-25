@@ -14,7 +14,7 @@ beforeEach(async () => { harness = await startHarness(); }, 180_000);
 afterEach(async () => { await harness?.close(); }, 60_000);
 
 const waitStatus = (text: string) =>
-  harness.page.waitForFunction((needle) => document.getElementById('status')!.textContent!.includes(needle), text, { timeout: 60_000 });
+  harness.page.waitForFunction((needle) => document.getElementById('statusItems')!.innerText!.includes(needle), text, { timeout: 60_000 });
 
 const pickerRows = () => harness.page.evaluate(() => window.inlayr.pickerRows());
 const activeGroupId = () => harness.page.evaluate(() => window.inlayr.activeGroupId());
@@ -113,6 +113,7 @@ describe('click-and-hold group picker', () => {
 
     const at = await clientPoint(point![0], point![1]);
     await hold(at);
+    expect(await harness.page.isHidden('#holdHint')).toBe(true);
     expect(await pickerRows()).toEqual(expected);
 
     const names = await harness.page.evaluate(() =>
@@ -135,23 +136,13 @@ describe('click-and-hold group picker', () => {
 
   it('does not open for a quick click, a single group, or a handle press', async () => {
     await setup();
-    // A quick click is a selection, not a menu, even on the stack.
-    const stack = (await overlapPoint(3))!;
-    const centre = await clientPoint(stack[0], stack[1]);
-    await harness.page.mouse.click(centre.x, centre.y);
-    await harness.page.waitForTimeout(500);
-    expect(await pickerRows()).toEqual([]);
-
-    // A point inside exactly one group offers nothing to choose between.
-    const soloId = (await harness.page.evaluate(() => window.inlayr.faces()[0]!.groups))[0]!;
-    const soloName = await harness.page.evaluate((name) => name, soloId);
-    void soloName;
     const soloPoint = await groupPoint(`group-1`);
     expect(soloPoint).not.toBeNull();
     const onlyOne = await groupsAtPoint(soloPoint![0], soloPoint![1]);
     expect(onlyOne.length).toBe(1);
     const solo = await clientPoint(soloPoint![0], soloPoint![1]);
     await hold(solo);
+    expect(await harness.page.isHidden('#holdHint')).toBe(true);
     expect(await pickerRows()).toEqual([]);
     await harness.page.mouse.up();
 
@@ -161,8 +152,38 @@ describe('click-and-hold group picker', () => {
     await hold(corner);
     expect(await pickerRows()).toEqual([]);
     await harness.page.mouse.up();
+    const { page } = harness;
+    expect(await page.isHidden('#holdHint')).toBe(true);
+    const stack = (await overlapPoint(3))!;
+    const point = await clientPoint(...stack);
+    await page.mouse.click(point.x, point.y);
+    expect(await activeGroupId()).toBe((await groupsAtPoint(...stack))[0]);
+    expect(await pickerRows()).toEqual([]);
+    expect(await harness.text('#holdHint')).toContain('350 ms');
+    await page.click('#holdHint button');
+    expect(await page.isHidden('#holdHint')).toBe(true);
+    await page.mouse.click(point.x, point.y);
+    expect(await page.isHidden('#holdHint')).toBe(true);
   }, 240_000);
 
+  for (const action of ['Escape', 'drag', 'timeout']) it(`dismisses the first stack hint on ${action}`, async () => {
+    await setup();
+    const { page } = harness;
+    const at = await clientPoint(...(await overlapPoint(3))!);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    expect(await page.isVisible('#holdHint')).toBe(true);
+    if (action === 'drag') await page.mouse.move(at.x + 20, at.y + 10);
+    await page.mouse.up();
+    if (action === 'Escape') await page.keyboard.press('Escape');
+    if (action === 'timeout') {
+      await page.waitForTimeout(5000);
+      expect(await page.isVisible('#holdHint')).toBe(true);
+      await page.locator('#holdHint').waitFor({ state: 'hidden', timeout: 2000 });
+    }
+    expect(await page.isHidden('#holdHint')).toBe(true);
+    expect(await pickerRows()).toEqual([]);
+  });
   it('does not move the artwork while the picker is held open', async () => {
     await setup();
     const read = () => harness.page.evaluate(() => Object.fromEntries(

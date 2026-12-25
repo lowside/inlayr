@@ -10,7 +10,7 @@ afterEach(async () => { await harness?.close(); }, 60_000);
 const put = (selector: string, name: string, data: string | Uint8Array) =>
   harness.page.setInputFiles(selector, { name, mimeType: 'application/octet-stream', buffer: Buffer.from(data) });
 const waitStatus = (text: string) => harness.page.waitForFunction(
-  (needle) => document.getElementById('status')!.textContent!.includes(needle), text,
+  (needle) => document.getElementById('statusItems')!.innerText!.includes(needle), text,
 );
 const wouldWarn = () => harness.page.evaluate(() =>
   !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
@@ -164,6 +164,7 @@ describe('unsaved project work', () => {
     await waitStatus('Invalid face index');
     await page.route('**/examples/inlayr-lockup.svg', (route) => route.fulfill({ body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }));
     await example();
+    await page.click('#statusToggle');
     await waitStatus('Example:');
     expect(await page.title()).toBe('original — inlayr');
     expect(await harness.text('#modelLoaded')).toBe('box.stl');

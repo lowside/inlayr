@@ -28,7 +28,7 @@ beforeEach(async () => {
 afterEach(async () => { await harness?.close(); }, 60_000);
 
 const waitStatus = (needle: string) =>
-  harness.page.waitForFunction((text) => document.getElementById('status')!.textContent!.includes(text), needle, { timeout: 60_000 });
+  harness.page.waitForFunction((text) => document.getElementById('statusItems')!.innerText!.includes(text), needle, { timeout: 60_000 });
 
 const draftButton = (id: string) => harness.page.locator(`#${id}`);
 
@@ -256,7 +256,7 @@ describe('recovery drafts', () => {
       expect(parse3mf(bytes.buffer).map(({ name, color }) => [name, color])).toEqual([
         ['Source', '#888888'], ['Face 1: wolf', '#888889'], ['Face 1: fox', '#ff0000'],
       ]);
-      const status = await harness.text('#status');
+      const status = await harness.text('.sc-transient');
       expect(status).toContain('Face 1: wolf and Face 1: fox overlap');
       expect(status).toContain('Filament 2 (Silver): Face 1: wolf');
       expect(status).toContain('Filament 2 and Filament 4 are close in colour');
@@ -309,11 +309,11 @@ describe('recovery drafts', () => {
       await second.goto(harness.page.url());
       await second.waitForSelector('#view canvas');
       await second.setInputFiles('#model', { name: 'other.stl', mimeType: 'application/octet-stream', buffer: Buffer.from(boxStl(30)) });
-      await second.waitForFunction(() => document.getElementById('status')!.textContent!.includes('Loaded other.stl'));
+      await second.waitForFunction(() => document.getElementById('statusItems')!.innerText!.includes('Loaded other.stl'));
       await second.mouse.click(900, 450);
-      await second.waitForFunction(() => document.getElementById('status')!.textContent!.includes('Added Face 1'));
+      await second.waitForFunction(() => document.getElementById('statusItems')!.innerText!.includes('Added Face 1'));
       await second.setInputFiles('#svg', { name: 'wolf.svg', mimeType: 'application/octet-stream', buffer: Buffer.from(oneGroupSvg) });
-      await second.waitForFunction(() => document.getElementById('status')!.textContent!.includes('onto Face 1'));
+      await second.waitForFunction(() => document.getElementById('statusItems')!.innerText!.includes('onto Face 1'));
       await second.keyboard.press('ArrowRight');
       // The second tab's own debounced write, waited for by count rather than by clock.
       await waitForDraftCount(2);
@@ -341,7 +341,7 @@ describe('recovery drafts', () => {
     await page.keyboard.press('ArrowRight');
     await page.waitForFunction(() => !document.getElementById('autosaveOff')!.hidden, undefined, { timeout: 30_000 });
     expect(await harness.text('#autosaveOff')).toContain('Autosave is off');
-    expect(await harness.text('#status')).toContain('Autosave is off');
+    expect(await harness.text('.sc-transient')).toContain('Autosave is off');
     // State line also reflects the failure (brief label matches updated syncStateLine).
     expect(await harness.text('#stateLine')).toContain('Recovery off');
     // Autosave stops dead: a further edit arms no write at all, so the last good

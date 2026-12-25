@@ -15,7 +15,7 @@ afterEach(async () => { await harness?.close(); }, 60_000);
 
 const waitStatus = (needle: string) =>
   harness.page.waitForFunction(
-    (n) => document.getElementById('status')!.textContent!.includes(n),
+    (n) => document.getElementById('statusItems')!.innerText!.includes(n),
     needle,
     { timeout: 60_000 },
   );

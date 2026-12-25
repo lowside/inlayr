@@ -294,7 +294,7 @@ export function writeFilament3mf(
     const { name, color } = slots[slot - 1];
     const group = grouped.get(slot)!;
     palette.push({ name: `Filament ${slot} · ${name}`, color: normalizeColor(color) });
-    sentences.push(`Filament ${slot} (${name}): ${group.map((body) => body.name).join(', ')}.`);
+    sentences.push(`Filament ${slot} (${name}): ${group.map((body) => body.name).join(', ')} · ${palette[pindex].color}.`);
     for (const body of group) {
       if (body.source ?? body === bodies[0]) objects.splice(sourceCount++, 0, { body, pindex });
       else objects.push({ body, pindex });

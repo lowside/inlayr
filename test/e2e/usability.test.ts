@@ -3,8 +3,7 @@
  *
  * Covers:
  * - Req 1 (spec 0012): pinned Generate/Export visible at 1280×720 and
- *   1280×900 via bounding-box checks; keyboard focus order; warnings
- *   reachable at top of sidebar scroll.
+ *   1280×900 via bounding-box checks; keyboard focus order; rendered canvas feedback.
  * - Req 2 (spec 0012 AC6): at 390×844 the 3D view gets ≥300 px of width
  *   (not a 117 px sliver) and the welcome dialog is still accessible.
  */
@@ -136,47 +135,19 @@ describe('keyboard focus order (req 1)', () => {
   });
 });
 
-// ── Req 1: warnings reachable ─────────────────────────────────────────────────
-
-describe('warnings positioned at top of sidebar scroll area (req 1)', () => {
-  it('#warnings sits immediately below #status in the sidebarContent DOM order', async () => {
-    // Warnings are hidden by default; we just check their DOM position (top of
-    // the scrollable area), so scrolling to position 0 always reveals them.
-    const result = await harness.page.evaluate(() => {
-      const content = document.getElementById('sidebarContent')!;
-      const status = document.getElementById('status')!;
-      const warnings = document.getElementById('warnings')!;
-      // Relative offset from sidebarContent top (approximate; layout varies).
-      const statusRel = status.getBoundingClientRect().top - content.getBoundingClientRect().top;
-      const warningsRel = warnings.getBoundingClientRect().top - content.getBoundingClientRect().top;
-      return { statusRel, warningsRel };
-    });
-    // Both should be in the first 300 px of content (top of sidebar scroll).
-    expect(result.statusRel, '#status near top of sidebarContent').toBeGreaterThanOrEqual(0);
-    expect(result.statusRel).toBeLessThan(300);
-    expect(result.warningsRel, '#warnings near top of sidebarContent').toBeGreaterThanOrEqual(0);
-    expect(result.warningsRel).toBeLessThan(300);
-    // Warnings are after status.
-    expect(result.warningsRel).toBeGreaterThanOrEqual(result.statusRel);
-  });
-
-  it('scrolling sidebarContent to top always reveals #warnings', async () => {
-    // Scroll the sidebar to the bottom, then back to 0.
-    await harness.page.evaluate(() => {
-      const content = document.getElementById('sidebarContent')!;
-      content.scrollTop = content.scrollHeight;
-    });
-    await harness.page.evaluate(() => { document.getElementById('sidebarContent')!.scrollTop = 0; });
-    // After scroll-to-top, #status is in the visible area.
-    const statusVisible = await harness.page.evaluate(() => {
-      const content = document.getElementById('sidebarContent')!;
-      const status = document.getElementById('status')!;
-      const rect = status.getBoundingClientRect();
-      const contentRect = content.getBoundingClientRect();
-      return rect.top >= contentRect.top && rect.bottom <= contentRect.bottom + 1;
-    });
-    expect(statusVisible, '#status visible after scroll-to-top').toBe(true);
-  });
+it('shows an actionable error inside the lower-right canvas corner', async () => {
+  const { page } = harness;
+  await page.click('#generate');
+  const error = page.locator('#view .sc-error');
+  expect(await error.innerText()).toContain('Load a model');
+  const box = (await error.boundingBox())!;
+  const canvas = (await page.locator('#view canvas').boundingBox())!;
+  expect(box.width).toBeGreaterThan(0);
+  expect(box.height).toBeGreaterThan(0);
+  expect(box.x + box.width).toBeCloseTo(canvas.x + canvas.width - 8, 0);
+  expect(box.y + box.height).toBeCloseTo(canvas.y + canvas.height - 8, 0);
+  await error.getByRole('button', { name: 'Dismiss error' }).click();
+  expect(await page.locator('#statusCentre').isHidden()).toBe(true);
 });
 
 // ── Req 2: mobile layout at 390×844 ──────────────────────────────────────────

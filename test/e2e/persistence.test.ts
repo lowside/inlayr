@@ -21,15 +21,15 @@ async function waitStatus(match: string | RegExp, timeout = 30_000): Promise<str
   const pattern = typeof match === 'string' ? new RegExp(match.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) : match;
   try {
     await harness.page.waitForFunction(
-      (source) => new RegExp(source).test(document.querySelector('#status')?.textContent ?? ''),
+      (source) => new RegExp(source).test(document.getElementById('statusItems')?.innerText ?? ''),
       pattern.source,
       { timeout },
     );
   } catch (error) {
     // A bare timeout hides which message the app actually reached.
-    throw new Error(`Waiting for /${pattern.source}/; status was: ${await harness.text('#status')}`);
+    throw new Error(`Waiting for /${pattern.source}/; status was: ${await harness.text('.sc-transient')}`);
   }
-  return harness.text('#status');
+  return harness.text('.sc-transient');
 }
 
 async function loadProject(): Promise<void> {
@@ -68,7 +68,7 @@ describe('save, reopen and export the same job', () => {
 
     await harness.page.reload();
     await harness.page.waitForSelector('#view canvas');
-    await waitStatus(/Load an STL or 3MF/);
+    await harness.page.locator('#model').waitFor({ state: 'attached' });
 
     await harness.upload('#projectFile', 'job.inlayr', await (await import('node:fs/promises')).readFile(savedPath!));
     await waitStatus(/Opened .*job\.inlayr: 1 face, 2 groups/);

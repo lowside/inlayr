@@ -9,11 +9,11 @@ afterEach(async () => { await harness?.close(); }, 60_000);
 
 async function setup(): Promise<void> {
   await harness.upload('#model', 'box.stl', boxStl());
-  await harness.page.waitForFunction(() => document.querySelector('#status')?.textContent?.includes('Click a flat face'));
+  await harness.page.waitForFunction(() => document.getElementById('statusItems')?.innerText?.includes('Click a flat face'));
   await harness.page.mouse.click(900, 450);
-  await harness.page.waitForFunction(() => document.querySelector('#status')?.textContent?.includes('Added Face 1'));
+  await harness.page.waitForFunction(() => document.getElementById('statusItems')?.innerText?.includes('Added Face 1'));
   await harness.upload('#svg', 'one.svg', oneGroupSvg);
-  await harness.page.waitForFunction(() => document.querySelector('#status')?.textContent?.includes('onto Face 1'));
+  await harness.page.waitForFunction(() => document.getElementById('statusItems')?.innerText?.includes('onto Face 1'));
   await harness.page.click('label:has(input[name=scope][value=group])');
 }
 
@@ -68,7 +68,7 @@ describe('printer layer depth entry', () => {
     await change(`${card} .layer .layers`, '3');
     expect(await harness.page.locator(`${card} .underprintLine`).innerText()).toContain('total 1.10 mm (5.5 × 0.2)');
     await change(`${card} .depthControl .layers`, '5');
-    expect(await harness.page.locator('#status').innerText()).toContain('5 × 0.2 mm insert + 3 × 0.2 mm base = 1.60 mm');
+    expect(await harness.page.locator('.sc-transient').innerText()).toContain('5 × 0.2 mm insert + 3 × 0.2 mm base = 1.60 mm');
   }, 240_000);
 
   it('shows the ruler in inches while count edits still store millimetres', async () => {
@@ -107,7 +107,7 @@ describe('printer layer depth entry', () => {
     ]);
     expect(prompt.type()).toBe('confirm');
     expect(prompt.message()).toMatch(/discard unsaved changes and open this project/i);
-    await harness.page.waitForFunction(() => document.querySelector('#status')?.textContent?.includes('Opened'));
+    await harness.page.waitForFunction(() => document.getElementById('statusItems')?.innerText?.includes('Opened'));
     await harness.page.click(`${card} .depthControl .formLayers`);
     expect(await harness.page.locator(`${card} .depthControl .height`).inputValue()).toBe('0.1');
     expect(await harness.page.locator(`${card} .depthControl .layers`).inputValue()).toBe('5');

@@ -20,7 +20,7 @@ afterEach(async () => { await harness?.close(); }, 60_000);
 
 const faces = () => harness.page.evaluate(() => window.inlayr.faces());
 const waitStatus = (text: string) =>
-  harness.page.waitForFunction((needle) => document.getElementById('status')!.textContent!.includes(needle), text, { timeout: 60_000 });
+  harness.page.locator('.sc-transient').filter({ hasText: text }).waitFor();
 
 /** Waits until the active group's handles exist, i.e. the preview has rendered. */
 async function waitHandles() {
@@ -77,17 +77,18 @@ describe('multi-face authoring', () => {
     };
 
     expect((await generate()).min[0]).toBeCloseTo(20);
-    expect(await harness.text('#warnings')).toContain('Trimmed to owning body: Face 1: stripe');
+    expect(await harness.text('.sc-other')).toContain('Trimmed to owning body: Face 1: stripe');
     const scoped = await download();
     expect(scoped.map(({ name }) => name)).toEqual(['Source 1', 'Source 2', 'Face 1: stripe']);
     expect(scoped.slice(0, 2).map(({ color }) => color)).toEqual(['#888888', '#888888']);
     expect(scoped.map(({ mesh }) => Math.round(signedVolume(mesh)))).toEqual([4000, 3840, 160]);
-    expect(await harness.text('#status')).not.toMatch(/split|share colour|overlap/);
+    await page.click('.sc-export summary');
+    expect(await harness.text('.sc-export')).not.toMatch(/split|share colour|overlap/);
 
     await scope.uncheck();
     expect(await page.evaluate(() => window.inlayr.viewMode())).toBe('placement');
     expect(await page.isDisabled('#export3mf')).toBe(true);
-    expect(await page.locator('#warnings li').filter({ hasText: 'Trimmed' }).count()).toBe(0);
+    expect(await harness.text('.sc-other')).toContain('Previous generate: Trimmed to owning body: Face 1: stripe');
     await page.click('#undo');
     expect(await scope.isChecked()).toBe(true);
     await page.click('#redo');
@@ -95,7 +96,7 @@ describe('multi-face authoring', () => {
     expect((await generate()).min[0]).toBeCloseTo(-10);
     const whole = await download();
     expect(whole.map(({ mesh }) => Math.round(signedVolume(mesh)))).toEqual([3840, 3840, 320]);
-    expect(await page.locator('#warnings li').filter({ hasText: 'Trimmed' }).count()).toBe(0);
+    expect(await page.locator('.sc-other').filter({ hasText: 'Trimmed' }).count()).toBe(0);
 
     await page.evaluate(() => window.inlayr.setRawExport(true));
     const raw = await download();
@@ -107,7 +108,8 @@ describe('multi-face authoring', () => {
     await page.fill('#depth', '-11');
     await generate();
     await download();
-    expect(await harness.text('#status')).toContain('split Body 2 into 2 pieces');
+    if (await page.isVisible('#statusToggle[aria-expanded="false"]')) await page.click('#statusToggle');
+    expect(await harness.text('.sc-export')).toContain('split Body 2 into 2 pieces');
     expect(harness.failures).toEqual([]);
   }, 240_000);
 

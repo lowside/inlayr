@@ -8,9 +8,7 @@ let harness: Harness;
 beforeEach(async () => { harness = await startHarness(); });
 afterEach(async () => { await harness?.close(); });
 
-const waitStatus = (text: string) => harness.page.waitForFunction(
-  (needle) => document.getElementById('status')!.textContent!.includes(needle), text,
-);
+const waitStatus = (text: string) => harness.page.locator('.sc-transient').filter({ hasText: text }).waitFor();
 
 async function generate(svg: string) {
   await harness.upload('#model', 'box.stl', boxStl());
@@ -25,11 +23,18 @@ async function generate(svg: string) {
 
 async function exportFile() {
   const [file] = await Promise.all([harness.page.waitForEvent('download'), harness.page.click('#export3mf')]);
-  await waitStatus('Exported');
+  const details = harness.page.locator('.sc-export-details');
+  if (!await details.evaluate(el => el.hasAttribute('open'))) await details.locator('summary').click();
+  await details.locator('p').waitFor();
   const bytes = await readFile(await file.path());
   const bodies = parse3mf(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength));
   expect(harness.failures).toEqual([]);
-  return { name: file.suggestedFilename(), status: await harness.text('#status'), bodies };
+  const status = await details.innerText();
+  for (const body of bodies) {
+    expect(status).toContain(body.color);
+    expect(status).toContain(body.name);
+  }
+  return { name: file.suggestedFilename(), status, bodies };
 }
 
 it('names overlapping colours only at export and still downloads both bodies', async () => {
@@ -37,14 +42,21 @@ it('names overlapping colours only at export and still downloads both bodies', a
     <g id="Ruby"><rect width="8" height="6" fill="#ff0000"/></g>
     <g id="Jade"><rect x="4" width="8" height="6" fill="#00ff00"/></g>
   </svg>`);
-  expect(await harness.text('#status')).not.toMatch(/overlap/i);
+  expect(await harness.text('#statusItems')).not.toMatch(/overlap/i);
   const pocketed = await exportFile();
   expect(pocketed.name).toMatch(/-pocketed\.3mf$/);
   expect(pocketed.bodies.map((body) => body.name)).toEqual(['Source', 'Face 1: Ruby', 'Face 1: Jade']);
   expect(pocketed.status).toContain('Face 1: Ruby and Face 1: Jade overlap');
+  expect(await harness.page.isVisible('#holdHint')).toBe(false);
+  await harness.page.mouse.move(20, 20);
+  await harness.page.locator('#generate').focus();
+  await harness.page.locator('.sc-transient').waitFor({ state: 'detached', timeout: 10_000 });
+  expect(await harness.text('.sc-export-details')).toBe(pocketed.status);
+  await harness.page.check('#rawExport');
   await harness.page.evaluate(() => window.inlayr.setRawExport(true));
   const raw = await exportFile();
   expect(raw.name).toMatch(/-inlay\.3mf$/);
+  expect(raw.status).not.toContain(pocketed.name);
   expect(raw.bodies.slice(1)).toEqual(pocketed.bodies.slice(1));
   expect(raw.status).toContain('Face 1: Ruby and Face 1: Jade overlap');
 });

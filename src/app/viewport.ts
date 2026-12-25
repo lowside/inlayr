@@ -22,6 +22,7 @@ import { effectivePlacement, placeContour } from '../core/groups.js';
 import type { MeshData } from '../core/mesh.js';
 import { PlanarRegions } from './planar-regions.js';
 import { ViewCube, type CubeArrow, type CubeDirection, type CubeHit } from './view-cube.js';
+import type { Obstacle } from './status-centre';
 import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
 import { formatSummary, unitSuffix } from '../core/units';
 import { getPreferences } from './preferences-store';
@@ -70,6 +71,7 @@ export interface DragDelta {
 }
 
 export interface ViewportCallbacks {
+  onObstacles(boxes: readonly Obstacle[]): void;
   onFacePicked(faceIndex: number): void;
   onDrag(delta: DragDelta): void;
   onDragEnd(): void;
@@ -95,6 +97,12 @@ export interface ViewportCallbacks {
    * not move while a menu is open, so no drag was started.
    */
   onHold?(groups: string[], anchor: { x: number; y: number }): void;
+  /**
+   * First press that finds more than one group under the pointer (spec 0041 D).
+   * Fires immediately on pointerdown — before the hold timer — so the hold-hint
+   * can appear without delaying the press. `anchor` is page coordinates.
+   */
+  onMultiHit?(groups: string[], anchor: { x: number; y: number }): void;
   /** A click (not a drag) landed on artwork; `additive` carries the modifier keys. */
   onSelectGroup?(id: string, additive: boolean): void;
   /**
@@ -544,7 +552,11 @@ export class Viewport {
     this.activeOutline.addTo(this.scene);
     this.scene.add(this.previewGroup, this.gizmo, this.handleGroup, this.hoverFace);
 
-    new ResizeObserver(() => this.resize()).observe(host);
+    const resize = new ResizeObserver(() => this.resize());
+    resize.observe(host);
+    const notice = document.getElementById('viewport-notice');
+    if (notice) resize.observe(notice);
+    this.renderer.domElement.tabIndex = -1;
     this.resize();
     const canvas = this.renderer.domElement;
     // Capture on the ancestor: OrbitControls registers on the canvas itself first,
@@ -563,6 +575,9 @@ export class Viewport {
   private resize(): void {
     const { clientWidth: width, clientHeight: height } = this.host;
     if (!width || !height) return;
+    const bar = document.getElementById('viewport-notice');
+    const inset = bar ? Math.max(0, bar.offsetHeight - this.host.getBoundingClientRect().top) : 0;
+    this.cube.resize(width, height, inset);
     this.renderer.setSize(width, height, false);
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
@@ -579,7 +594,9 @@ export class Viewport {
     // that resolved to "nothing changed" costs no redraw.
     if (!this.dirty && !moved) return;
     this.dirty = false;
-    this.sizeHandles();
+    const layout = this.layoutHandles();
+    this.sizeHandles(layout);
+    this.updateObstacles(layout);
     this.renderer.render(this.scene, this.camera);
     if (this.model) {
       this.cube.sync(this.camera);
@@ -686,9 +703,28 @@ export class Viewport {
     };
   }
 
+  /** Use the pushed corners and retained edges from this draw, not the untransformed bounds. */
+  private updateObstacles(layout: HandleLayout | null): void {
+    const boxes: Obstacle[] = [];
+    if (this.model) {
+      const { x, y, size } = this.cube.rect(this.host.clientWidth);
+      boxes.push({ left: x, right: x + size, top: y, bottom: y + size });
+    }
+    if (layout) {
+      const protect = (target: HandleTarget, radius: number) => {
+        const at = this.facePointToScreen(...target.at);
+        if (!at) return;
+        boxes.push({ left: at.x - radius, right: at.x + radius, top: at.y - radius, bottom: at.y + radius });
+      };
+      protect(layout.centre, CENTRE_HIT_PIXELS);
+      for (const corner of layout.corners) protect(corner, HANDLE_HIT_PIXELS);
+      for (const edge of layout.edges) protect(edge, HANDLE_HIT_PIXELS);
+    }
+    this.callbacks.onObstacles(boxes);
+  }
+
   /** Places the handle graphics for the current camera, so they keep a constant pixel size. */
-  private sizeHandles(): void {
-    const layout = this.layoutHandles();
+  private sizeHandles(layout: HandleLayout | null): void {
     if (!layout || !this.handles) return;
     this.handleGroup.matrix.copy(this.planeBasis);
     this.handleGroup.matrixWorldNeedsUpdate = true;
@@ -1584,6 +1620,9 @@ export class Viewport {
       const under = this.groupsUnderPoint(point.u, point.v);
       if (under.length > 1) {
         const rect = this.renderer.domElement.getBoundingClientRect();
+        // Notify the app immediately (before the hold timer) so a hold-hint can
+        // appear on the first multi-group press without delaying the interaction.
+        this.callbacks.onMultiHit?.(under, { x: rect.left + this.canvasPoint(event).x, y: rect.top + this.canvasPoint(event).y });
         this.hold = {
           groups: under,
           pointerId: event.pointerId,
