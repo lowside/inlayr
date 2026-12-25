@@ -158,9 +158,16 @@ root.innerHTML = `
     <div class="compact-source model-source">
       <span class="source-label">Model</span>
       <span class="loaded" id="modelLoaded">None loaded</span>
-      <button type="button" class="source-action" id="replaceModelBtn">Replace</button>
-      <input id="model" type="file" accept=".stl,.3mf" class="hidden-picker" tabindex="-1" aria-label="Replace model">
+      <button type="button" class="source-action empty" id="replaceModelBtn" aria-label="Load model (STL or 3MF)">Load model</button>
+      <input id="model" type="file" accept=".stl,.3mf" class="hidden-picker" tabindex="-1" aria-hidden="true">
     </div>
+    <div class="compact-source svg-source" id="svgSource">
+      <span class="source-label" id="svgFaceCount" hidden></span>
+      <span class="loaded reason" id="svgLoaded"></span>
+      <button type="button" class="source-action" id="addSvgBtn" disabled>Add SVG</button>
+      <input id="svg" type="file" accept=".svg" multiple disabled class="hidden-picker" tabindex="-1" aria-hidden="true">
+    </div>
+    <div id="artworkList" class="artwork-list"></div>
     <details id="howToUse">
       <summary>How to use</summary>
       <p>Click a flat face to add it, then load artwork. Drag inside the artwork's bounding box to move it; drag the background outside the box to orbit. Squares scale, the centre dot moves and the ring rotates. Hold Shift to constrain movement or snap rotation to 15°; hold Alt on an edge square to stretch that axis alone. Arrow keys nudge (<span id="howNudge">⇧ = 1 mm</span>), R resets, the number keys 1–9 and 0 toggle groups by their card number, ⌘/Ctrl+Z undoes. Press and hold on overlapping artwork to choose which group you move. Every shortcut is listed in Help.</p>
@@ -175,13 +182,6 @@ root.innerHTML = `
       <summary>Faces <span id="facesCount" class="section-count"></span></summary>
       <div id="faces"></div>
     </details>
-    <div class="compact-source svg-source" id="svgSource" hidden>
-      <span class="source-label" id="svgFaceCount"></span>
-      <button type="button" class="source-action" id="addSvgBtn" disabled>Add SVG</button>
-    </div>
-    <span class="loaded reason" id="svgLoaded" aria-hidden="true"></span>
-    <input id="svg" type="file" accept=".svg" multiple disabled class="hidden-picker" tabindex="-1" aria-label="Add SVG artwork">
-    <div id="artworkList" class="artwork-list"></div>
     <details class="text" aria-label="Text">
       <summary>Add text <span class="loaded" id="textLoaded"></span></summary>
       <label>Text for the active face <textarea id="textValue" rows="2" placeholder="Name or number" disabled></textarea></label>
@@ -340,9 +340,9 @@ root.innerHTML = `
     <section>
       <h3>Quick start</h3>
       <ol>
-        <li><strong>Load a model</strong> — click <strong>Replace</strong> next to Model and pick an STL or 3MF, or try a bundled example: <button type="button" class="example-btn-inline" id="helpExample">▶ Logo inlay</button> or <button type="button" class="example-btn-inline" id="helpIntro">▶ Simple intro</button></li>
+        <li><strong>Load a model</strong> — click <strong>Load model</strong> at the top of the sidebar and pick an STL or 3MF, or try a bundled example: <button type="button" class="example-btn-inline" id="helpExample">▶ Logo inlay</button> or <button type="button" class="example-btn-inline" id="helpIntro">▶ Simple intro</button></li>
         <li><strong>Click a flat face</strong> on the 3D model to add it. Spin the view by dragging the background.</li>
-        <li><strong>Add artwork</strong> — click <strong>Add SVG</strong> to add an SVG to the active face (additive; use the Remove button in the artwork list to remove one). Select several SVGs to assign each to a different existing face; those assignments replace the first artwork on each face. You can also type text in the Add text section.</li>
+        <li><strong>Add artwork</strong> — click <strong>Add SVG</strong>, available once you have added a face, to add an SVG to the active face (additive; use the Remove button in the artwork list to remove one). Select several SVGs to assign each to a different existing face; those assignments replace the first artwork on each face. You can also type text in the Add text section.</li>
         <li><strong>Place and size</strong> the artwork using the handles on screen, the arrow keys, or the X/Y/Rotation/Scale/Depth fields. Depth (<span class="helpUnit">mm</span>) controls how deep the inlay cuts or how proud it stands: negative = inward pocket, positive = proud of surface.</li>
         <li><strong>Generate bodies</strong>, then <strong>Export 3MF</strong>. Each colour group becomes a separate body in the file. After generating, the viewport shows the generated bodies; <strong>← Edit placement</strong> switches back to editing, and any edit returns to it automatically. Project files (Save project… / Open project…) and other options are in <strong>More</strong>.</li>
       </ol>
@@ -875,32 +875,29 @@ let projectName: string | null = null;
  */
 function syncOpenState(): void {
   // Model source: compact label shows just the filename; "None loaded" before a file.
-  get('modelLoaded').textContent = source ? modelName : 'None loaded';
+  const modelLoaded = get('modelLoaded');
+  modelLoaded.textContent = source ? modelName : 'None loaded';
+  modelLoaded.title = source ? modelName : '';
+  const modelBtn = get<HTMLButtonElement>('replaceModelBtn');
+  modelBtn.textContent = source ? 'Replace' : 'Load model';
+  modelBtn.setAttribute('aria-label', source ? 'Replace model' : 'Load model (STL or 3MF)');
+  modelBtn.classList.toggle('empty', !source);
   const face = current();
   const reason = !source ? 'Load a model first' : !face ? 'Click a flat face on the model first' : '';
-  // SVG source: compact header shows "Artwork on Face N · M SVGs + Add SVG" when a face
-  // exists; falls back to a reason message otherwise.
-  const svgSource = get('svgSource');
+  // Add SVG stays visible in every state. Beside it is either the active face's
+  // artwork count or the reason the button is disabled.
   const artCount = face?.artworks.length ?? 0;
-  if (face && !reason) {
-    svgSource.hidden = false;
-    // Face number is 1-based for readability.
-    get('svgFaceCount').textContent = `Artwork on ${face.label}: ${artCount === 0 ? 'none' : `${artCount} SVG${artCount === 1 ? '' : 's'}`}`;
-    const addBtn = get<HTMLButtonElement>('addSvgBtn');
-    addBtn.disabled = false;
-    addBtn.title = '';
-    get<HTMLInputElement>('svg').disabled = false;
-  } else {
-    svgSource.hidden = true;
-    get('svgFaceCount').textContent = '';
-    get<HTMLButtonElement>('addSvgBtn').disabled = true;
-    get<HTMLInputElement>('svg').disabled = true;
-  }
-  // Keep #svgLoaded text and #svg title for backward compatibility with tests.
+  const faceCount = get('svgFaceCount');
+  faceCount.textContent = reason ? '' : `Artwork on ${face!.label}: ${artCount === 0 ? 'none' : `${artCount} SVG${artCount === 1 ? '' : 's'}`}`;
+  faceCount.hidden = Boolean(reason);
+  // Without a reason the count and the artwork list already say what is loaded.
   const svgLoaded = get('svgLoaded');
   svgLoaded.textContent = reason || (artCount === 0 ? 'None loaded' : artCount === 1 ? face!.artworks[0].name : `${artCount} artworks`);
-  svgLoaded.classList.toggle('reason', Boolean(reason));
-  get<HTMLInputElement>('svg').title = reason;
+  svgLoaded.hidden = !reason;
+  for (const control of [get<HTMLButtonElement>('addSvgBtn'), get<HTMLInputElement>('svg')]) {
+    control.disabled = Boolean(reason);
+    control.title = reason;
+  }
   // The Text block's summary says what it adds to.
   get('textLoaded').textContent = reason ? '' : face ? `onto ${face.label}` : '';
   document.title = projectName ? `${projectName} — inlayr` : 'inlayr';
@@ -2469,7 +2466,7 @@ wireDialogOpener('moreHelp', 'help', undefined);
 wireDialogOpener('moreFeedback', 'feedback', resetFeedbackForm);
 wireDialogOpener('morePrivacy', 'privacy', undefined);
 
-// Compact model source: Replace button triggers the hidden file input.
+// Compact model source: Load model / Replace triggers the hidden file input.
 get<HTMLButtonElement>('replaceModelBtn').addEventListener('click', () => {
   get<HTMLInputElement>('model').click();
 });

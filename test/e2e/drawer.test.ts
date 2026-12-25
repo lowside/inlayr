@@ -302,7 +302,7 @@ describe('AC14 — Compact source summaries', () => {
     expect(await harness.page.locator('#svgLoaded').textContent()).toBe('wolf.svg');
   });
 
-  it('replacing model clears stale SVG source; Add SVG is hidden and disabled (P1 regression)', async () => {
+  it('replacing model clears stale SVG source; Add SVG is visible but disabled with the reason (P1 regression)', async () => {
     await reloadAt(1280, 720);
     await harness.page.setInputFiles('#model', {
       name: 'box.stl', mimeType: 'application/octet-stream', buffer: Buffer.from(boxStl()),
@@ -321,12 +321,24 @@ describe('AC14 — Compact source summaries', () => {
     });
     await dialog;
     await waitStatus('Loaded other.stl');
-    // svgSource must be hidden — not stale with old face/count.
-    expect(await harness.page.locator('#svgSource').isVisible()).toBe(false);
-    // svgFaceCount must be cleared.
+    // The row stays, without the old face/count.
+    expect(await harness.page.locator('#svgSource').isVisible()).toBe(true);
+    expect(await harness.page.locator('#svgFaceCount').isVisible()).toBe(false);
     expect(await harness.page.locator('#svgFaceCount').textContent()).toBe('');
-    // addSvgBtn click must not open a chooser (the button is hidden; this guards against focus bypass).
-    expect(await harness.page.locator('#addSvgBtn').isVisible()).toBe(false);
+    // Add SVG stays discoverable, but disabled with the reason beside it.
+    const addSvg = harness.page.locator('#addSvgBtn');
+    expect(await addSvg.isVisible()).toBe(true);
+    expect(await addSvg.isDisabled()).toBe(true);
+    expect(await harness.page.locator('#svg').isDisabled()).toBe(true);
+    expect(await harness.page.locator('#svgLoaded').isVisible()).toBe(true);
+    expect(await harness.page.locator('#svgLoaded').innerText()).toBe('Click a flat face on the model first');
+    // Without a face, a real click must not open a chooser.
+    let choosers = 0;
+    harness.page.on('filechooser', () => { choosers++; });
+    const box = (await addSvg.boundingBox())!;
+    await harness.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await harness.page.waitForTimeout(300);
+    expect(choosers, 'no chooser without a face').toBe(0);
   });
 
   it('single-file Add SVG is additive; count increments', async () => {

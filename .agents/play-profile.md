@@ -17,6 +17,10 @@ groups (`red`, `green`); `oneGroupSvg` has one (`wolf`).
 
 Deterministic: the same files always produce the same scene.
 
+`#model` and `#svg` are hidden inputs. A walker acting as a user clicks the visible
+buttons and answers the file chooser; setting files on the inputs is seeding only and
+proves nothing about whether a user can load a file.
+
 ## Scenarios
 
 | Id | Persona | Phase | Viewport | Step limit | What it is testing |
@@ -55,6 +59,8 @@ Deliberate behaviour. Out of scope for a play review.
 |---|---|---|
 | model file picker | `#model` | `grep -q 'id="model"' src/app/main.ts` |
 | artwork file picker | `#svg` | `grep -q 'id="svg"' src/app/main.ts` |
+| visible Load model / Replace button | `#replaceModelBtn` | `grep -q 'id="replaceModelBtn"' src/app/main.ts` |
+| visible Add SVG button (disabled until a face exists) | `#addSvgBtn` | `grep -q 'id="addSvgBtn"' src/app/main.ts` |
 | 3D canvas host | `#view` | `grep -q 'id="view"' src/app/main.ts` |
 | face list | `#faces` | `grep -q 'id="faces"' src/app/main.ts` |
 | group list | `#groups` | `grep -q 'id="groups"' src/app/main.ts` |
