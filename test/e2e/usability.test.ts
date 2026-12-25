@@ -108,7 +108,9 @@ describe('keyboard focus order (req 1)', () => {
 
     for (let i = 0; i < 80; i++) {
       await page.keyboard.press('Tab');
-      if (await page.evaluate(() => document.activeElement?.id === 'sidebarToggle')) break;
+      const focusedId = await page.evaluate(() => document.activeElement?.id);
+      if (focusedId === 'generate') continue;
+      if (focusedId === 'sidebarToggle') break;
     }
 
     const visited = (await page.evaluate(() => window.focusOrderHook?.visited)) ?? [];

@@ -39,6 +39,7 @@ describe('guided sidebar sections', () => {
       expect(await open('#transform')).toBe(false);
       expect(await page.locator('#x').isVisible()).toBe(false);
       expect(await page.locator('#svgLoaded').innerText()).toContain('Load a model first');
+      expect(await page.locator('#faces').innerText()).toBe('');
       expect(await page.locator('#addSvgBtn').isVisible()).toBe(true);
       expect(await page.locator('#facesSection > summary').evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
       await model();
@@ -119,6 +120,17 @@ describe('guided sidebar sections', () => {
     expect(await open('#filesSection')).toBe(false);
   }, 180_000);
 
+  it('keeps the header Help trigger working at desktop and phone sizes', async () => {
+    const { page } = harness;
+    for (const [width, height] of [[1280, 720], [390, 844]] as const) {
+      await page.setViewportSize({ width, height });
+      await page.locator('#sidebarHelp').click();
+      expect(await page.locator('#help').evaluate((element: HTMLDialogElement) => element.open)).toBe(true);
+      await page.keyboard.press('Escape');
+      expect(await page.locator('#sidebarHelp').evaluate(element => document.activeElement === element)).toBe(true);
+    }
+  });
+
   it('preserves a manual fold through a later step and keeps keyboard focus', async () => {
     const { page } = harness;
     const summary = page.locator('#groupsSection > summary');
@@ -132,6 +144,9 @@ describe('guided sidebar sections', () => {
     await face();
     await artwork();
     expect(await open('#groupsSection')).toBe(false);
+    const text = page.locator('#textSection > summary');
+    await text.click();
+    expect(await open('#textSection')).toBe(true);
     await summary.focus();
     await page.keyboard.press('Space');
     expect(await open('#groupsSection')).toBe(true);
@@ -143,5 +158,6 @@ describe('guided sidebar sections', () => {
     await page.keyboard.press('Enter');
     expect(await open('#transform')).toBe(true);
     expect(await placement.evaluate(el => document.activeElement === el)).toBe(true);
+    expect(await open('#textSection')).toBe(true);
   }, 180_000);
 });

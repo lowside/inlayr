@@ -201,22 +201,24 @@ root.innerHTML = `
     <details id="transform" class="transform sidebar-section">
       <summary>Placement <span id="transformFor"></span> <span id="placementUnlockHint" class="section-hint"></span></summary>
       <div class="transform-content">
-      <div class="scope" role="group" aria-label="Transform scope">
-        <label><input type="radio" name="scope" value="all" checked> All groups</label>
-        <label><input type="radio" name="scope" value="group"> Active group</label>
-      </div>
-      <div class="grid">
-        <label><span id="xLabel">X (mm)</span> <span class="scopeTag" id="xScope"></span><input id="x" type="number" step="0.1"></label>
-        <label><span id="yLabel">Y (mm)</span> <span class="scopeTag" id="yScope"></span><input id="y" type="number" step="0.1"></label>
-        <label>Rotation (°) <span class="scopeTag" id="rotationScope"></span><input id="rotation" type="number" step="1"></label>
-        <label>Scale X (%) <span class="scopeTag" id="scaleXScope"></span><input id="scaleX" type="number" min="0.1" step="1"></label>
-        <label>Scale Y (%) <span class="scopeTag" id="scaleYScope"></span><input id="scaleY" type="number" min="0.1" step="1"></label>
-        <div class="placementDepthRow">Depth <span class="scopeTag" id="depthScope"></span><div id="placementDepth"></div></div>
-        <p class="hint inline-notice">Negative depth cuts inward; positive raises the artwork.</p>
-      </div>
-      <label class="toggle draft inline-notice notice-warning"><input id="draft" type="checkbox" checked> Draft preview (faster; shapes are not trimmed to the part)</label>
-      <button id="reset" type="button">Reset placement</button>
-      </div>
+        <div class="scope" role="group" aria-label="Transform scope">
+          <label><input type="radio" name="scope" value="all" checked> All groups</label>
+          <label><input type="radio" name="scope" value="group"> Active group</label>
+        </div>
+        <p id="placementHint" class="hint" hidden>Select a group to edit.</p>
+        <div id="placementControls">
+          <div class="grid">
+            <label><span id="xLabel">X (mm)</span> <span class="scopeTag" id="xScope"></span><input id="x" type="number" step="0.1"></label>
+            <label><span id="yLabel">Y (mm)</span> <span class="scopeTag" id="yScope"></span><input id="y" type="number" step="0.1"></label>
+            <label>Rotation (°) <span class="scopeTag" id="rotationScope"></span><input id="rotation" type="number" step="1"></label>
+            <label>Scale X (%) <span class="scopeTag" id="scaleXScope"></span><input id="scaleX" type="number" min="0.1" step="1"></label>
+            <label>Scale Y (%) <span class="scopeTag" id="scaleYScope"></span><input id="scaleY" type="number" min="0.1" step="1"></label>
+            <div class="placementDepthRow">Depth <span class="scopeTag" id="depthScope"></span><div id="placementDepth"></div></div>
+            <p class="hint inline-notice">Negative depth cuts inward; positive raises the artwork.</p>
+          </div>
+          <label class="toggle draft inline-notice notice-warning"><input id="draft" type="checkbox" checked> Draft preview (faster; shapes are not trimmed to the part)</label>
+          <button id="reset" type="button">Reset placement</button>
+        </div>
     </details>
     <details id="groupsSection" class="sidebar-section">
       <summary>Groups <span id="groupsCount" class="section-count"></span> <span id="groupsHint" class="section-hint"></span></summary>
@@ -224,6 +226,7 @@ root.innerHTML = `
         <button id="byColor" type="button">By fill colour</button>
         <button id="byObject" type="button">One per object</button>
         <button id="merge" type="button">From selection</button>
+        <span id="selectionHint" class="hint" hidden>Select a group to edit.</span>
         <div id="bulkColors" hidden></div>
       </div>
       <p class="hint inline-notice">Click a row to select; ⇧-click (or ⇧+Enter on a focused row) adds a group to the selection. The active group has a solid outline and a filled disc; also-selected groups are dashed. Drag a row onto another to move its objects there.</p>
@@ -418,6 +421,7 @@ root.innerHTML = `
           <tr><td>⌘/Ctrl+⇧+Y</td><td>Apply artwork + Mirror Y to the chosen face in open Layout actions</td></tr>
           <tr><td>⇧ (while dragging)</td><td>Constrain the move, or snap rotation to 15°</td></tr>
           <tr><td>Alt (edge square)</td><td>Stretch that axis alone</td></tr>
+          <tr><td>Esc</td><td>Clear the group selection (when no dialog, drawer or text field has focus)</td></tr>
           <tr><td>Esc / ↑ / ↓ / Enter</td><td>Close the group picker / previous / next / choose</td></tr>
           <tr><td>Esc (on status centre)</td><td>Collapse the feedback area if it is expanded</td></tr>
         </tbody>
@@ -1171,14 +1175,14 @@ function placementDelta(from: Placement, to: Placement): THREE.Matrix4 | null {
 function activeGroup(): Group | null {
   const face = current();
   if (!face) return null;
-  return face.groups.find((group) => group.id === face.selectedGroupIds[0]) ?? face.groups[0] ?? null;
+  return face.groups.find((group) => group.id === face.selectedGroupIds[0]) ?? null;
 }
 
 /** The placement the handles and numeric inputs currently edit; null without artwork. */
 function activePlacement(): Placement | null {
-  const group = activeGroup();
-  if (!group) return null;
-  return groupScope === 'all' ? current()!.shared : group.placement;
+  const face = current();
+  if (!face) return null;
+  return groupScope === 'all' ? (face.groups.length ? face.shared : null) : activeGroup()?.placement ?? null;
 }
 
 /**
@@ -1204,10 +1208,10 @@ function scopeObjects(): Artwork[] {
 function readSizeState(): PlacementSizeState {
   const face = current();
   const group = activeGroup();
-  if (!face || !group) return { dimensions: { width: 0, height: 0 }, locked: aspectLocked };
+  if (!face || (groupScope === 'group' && !group)) return { dimensions: { width: 0, height: 0 }, locked: aspectLocked };
   const placement = groupScope === 'all'
     ? face.shared
-    : effectivePlacement(group.placement, face.shared);
+    : effectivePlacement(group!.placement, face.shared);
   return { dimensions: artworkDimensions(placement, scopeObjects()), locked: aspectLocked };
 }
 
@@ -1273,6 +1277,7 @@ const viewport = new Viewport(get('view'), {
     );
   },
   onFacePicked: (faceIndex) => pickFace(faceIndex),
+  onClickEmptyFace: () => clearSelection(),
   onDrag: (delta) => {
     hideHoldHint();  // drag starts: dismiss hint (spec 0041 D).
     const placement = activePlacement();
@@ -1411,7 +1416,7 @@ function renderPreview(exact: boolean): void {
 function handlesFor(group: Group | null): TransformHandles | null {
   if (viewMode === 'result') return null;
   const face = current();
-  if (!group || !face) return null;
+  if (!face) return null;
   if (groupScope === 'all') {
     const exported = face.groups.filter(exportsGroup);
     if (!exported.length) return null;
@@ -1419,9 +1424,9 @@ function handlesFor(group: Group | null): TransformHandles | null {
     if (!Number.isFinite(min[0])) return null;
     const corners: [number, number][] = [min, [max[0], min[1]], max, [min[0], max[1]]];
     const center: [number, number] = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2];
-    return { id: 'all', color: group.color, center, corners };
+    return { id: 'all', color: group?.color ?? exported[0].color, center, corners };
   }
-  if (!exportsGroup(group)) return null;
+  if (!group || !exportsGroup(group)) return null;
   const { min, max } = localBounds(group);
   if (!Number.isFinite(min[0])) return null;
   const placement = effectivePlacement(group.placement, face.shared);
@@ -1450,22 +1455,28 @@ function depthScopeText(groups: Group[], result = false): string {
 }
 
 function syncTransformInputs(): void {
+  const label = get('transformFor');
+  const face = current();
+  const noSelection = face !== null && face.groups.length > 0 && face.selectedGroupIds.length === 0;
+  const needsSelection = noSelection && groupScope === 'group';
+  get('placementHint').hidden = !needsSelection;
+  get('placementControls').hidden = needsSelection;
+  get('selectionHint').hidden = !noSelection;
   const group = activeGroup();
   const placement = activePlacement();
-  const label = get('transformFor');
-  if (!group || !placement) {
+  if (!placement || (groupScope === 'group' && !group)) {
     label.textContent = '';
     for (const id of ['x', 'y', 'rotation', 'scaleX', 'scaleY', 'depth']) get<HTMLInputElement>(id).value = '';
     for (const id of ['xScope', 'yScope', 'rotationScope', 'scaleXScope', 'scaleYScope', 'depthScope']) get(id).textContent = '';
     sizeControl?.sync(readSizeState());
     return;
   }
-  label.textContent = groupScope === 'all' ? '· all groups' : `· ${group.name}`;
+  label.textContent = groupScope === 'all' ? '· all groups' : `· ${group!.name}`;
   const groups = current()!.groups;
   const totalGroups = groups.length;
-  get('depthScope').textContent = groupScope === 'all' ? depthScopeText(groups) : group.name;
+  get('depthScope').textContent = groupScope === 'all' ? depthScopeText(groups) : group!.name;
   // Transform fields show the same scope tag (all vs single-group).
-  const xyScopeTag = groupScope === 'all' && totalGroups > 1 ? `all ${totalGroups}` : group.name;
+  const xyScopeTag = groupScope === 'all' ? `all ${totalGroups}` : group!.name;
   for (const id of ['xScope', 'yScope', 'rotationScope', 'scaleXScope', 'scaleYScope']) get(id).textContent = xyScopeTag;
   get<HTMLInputElement>('x').value = formatField(placement.x, getPreferences().units);
   get<HTMLInputElement>('y').value = formatField(placement.y, getPreferences().units);
@@ -1490,9 +1501,8 @@ function numberField(id: string, { positive = false, min }: { positive?: boolean
 }
 
 function applyTransformInputs(field: string): void {
-  const group = activeGroup();
   const placement = activePlacement();
-  if (!group || !placement) return;
+  if (!placement) return;
   const value = numberField(field, { positive: field === 'scaleX' || field === 'scaleY' });
   if (value === null) return;
   const next = field === 'x' || field === 'y' ? toMillimetres(value, getPreferences().units)
@@ -1575,8 +1585,8 @@ sizeControl = createPlacementSizeControl(readSizeState, {
   onWidth(mm: number): void {
     const face = current();
     const group = activeGroup();
-    if (!face || !group) return;
-    const placement = groupScope === 'all' ? face.shared : effectivePlacement(group.placement, face.shared);
+    if (!face || (groupScope === 'group' && !group)) return;
+    const placement = groupScope === 'all' ? face.shared : effectivePlacement(group!.placement, face.shared);
     const objects = scopeObjects();
     const r = widthToScale(objects, mm, placement.scaleX, placement.scaleY, aspectLocked);
     if (!r || (r.scaleX === placement.scaleX && r.scaleY === placement.scaleY)) return;
@@ -1586,8 +1596,8 @@ sizeControl = createPlacementSizeControl(readSizeState, {
       face.shared.scaleY = r.scaleY;
     } else {
       const eff = relativePlacement({ ...placement, scaleX: r.scaleX, scaleY: r.scaleY }, face.shared);
-      group.placement.scaleX = eff.scaleX;
-      group.placement.scaleY = eff.scaleY;
+      group!.placement.scaleX = eff.scaleX;
+      group!.placement.scaleY = eff.scaleY;
     }
     syncTransformInputs();
     updateHandleSummary();
@@ -1597,8 +1607,8 @@ sizeControl = createPlacementSizeControl(readSizeState, {
   onHeight(mm: number): void {
     const face = current();
     const group = activeGroup();
-    if (!face || !group) return;
-    const placement = groupScope === 'all' ? face.shared : effectivePlacement(group.placement, face.shared);
+    if (!face || (groupScope === 'group' && !group)) return;
+    const placement = groupScope === 'all' ? face.shared : effectivePlacement(group!.placement, face.shared);
     const objects = scopeObjects();
     const r = heightToScale(objects, mm, placement.scaleX, placement.scaleY, aspectLocked);
     if (!r || (r.scaleX === placement.scaleX && r.scaleY === placement.scaleY)) return;
@@ -1608,8 +1618,8 @@ sizeControl = createPlacementSizeControl(readSizeState, {
       face.shared.scaleY = r.scaleY;
     } else {
       const eff = relativePlacement({ ...placement, scaleX: r.scaleX, scaleY: r.scaleY }, face.shared);
-      group.placement.scaleX = eff.scaleX;
-      group.placement.scaleY = eff.scaleY;
+      group!.placement.scaleX = eff.scaleX;
+      group!.placement.scaleY = eff.scaleY;
     }
     syncTransformInputs();
     updateHandleSummary();
@@ -1622,7 +1632,7 @@ sizeControl = createPlacementSizeControl(readSizeState, {
   onFit(): void {
     const face = current();
     const group = activeGroup();
-    if (!face || !group) return;
+    if (!face || (groupScope === 'group' && !group)) return;
     const faceContours = contoursBounds(face.contours);
     const fb = { width: faceContours.max[0] - faceContours.min[0], height: faceContours.max[1] - faceContours.min[1] };
     if (groupScope === 'all') {
@@ -1632,13 +1642,13 @@ sizeControl = createPlacementSizeControl(readSizeState, {
       face.shared.scaleX = next.scaleX; face.shared.scaleY = next.scaleY;
       face.shared.x = next.x; face.shared.y = next.y;
     } else {
-      const effective = effectivePlacement(group.placement, face.shared);
+      const effective = effectivePlacement(group!.placement, face.shared);
       const next = fitAndCenter(effective, scopeObjects(), fb);
       if (next === effective) return;
       checkpoint('fit');
       const rel = relativePlacement(next, face.shared);
-      group.placement.x = rel.x; group.placement.y = rel.y;
-      group.placement.scaleX = rel.scaleX; group.placement.scaleY = rel.scaleY;
+      group!.placement.x = rel.x; group!.placement.y = rel.y;
+      group!.placement.scaleX = rel.scaleX; group!.placement.scaleY = rel.scaleY;
     }
     syncTransformInputs();
     updateHandleSummary();
@@ -1648,17 +1658,17 @@ sizeControl = createPlacementSizeControl(readSizeState, {
   onCenter(): void {
     const face = current();
     const group = activeGroup();
-    if (!face || !group) return;
+    if (!face || (groupScope === 'group' && !group)) return;
     if (groupScope === 'all') {
       if (face.shared.x === 0 && face.shared.y === 0) return;
       checkpoint('centre');
       face.shared.x = 0; face.shared.y = 0;
     } else {
-      const effective = effectivePlacement(group.placement, face.shared);
+      const effective = effectivePlacement(group!.placement, face.shared);
       if (effective.x === 0 && effective.y === 0) return;
       checkpoint('centre');
       const rel = relativePlacement(centerPlacement(effective), face.shared);
-      group.placement.x = rel.x; group.placement.y = rel.y;
+      group!.placement.x = rel.x; group!.placement.y = rel.y;
     }
     syncTransformInputs();
     updateHandleSummary();
@@ -1666,12 +1676,12 @@ sizeControl = createPlacementSizeControl(readSizeState, {
     queuePreview();
   },
 });
-get('transform').querySelector('.transform-content')!.append(sizeControl.element);
+get('placementControls').append(sizeControl.element);
 
 function setPanelDepth(depth: number): void {
   const group = activeGroup();
   const face = current();
-  if (!group || !face || Math.abs(depth) > 100) return;
+  if (!face || Math.abs(depth) > 100) return;
   if (groupScope === 'all') {
     // Describe eligibility before zeroing; repaint the live tag afterwards.
     const targets = face.groups.filter(exportsGroup);
@@ -1680,7 +1690,7 @@ function setPanelDepth(depth: number): void {
       status(`Depth unchanged for ${result}.`);
       return;
     }
-    const display = depthDisplay(panelDepthGroup() ?? group);
+    const display = depthDisplay(targets[0]);
     const byCount = display.form === 'printer-layers';
     const units = getPreferences().units;
     const layers = byCount ? `${layerText(depth, display.height)} ${unitSuffix(units)} = ` : '';
@@ -1692,7 +1702,7 @@ function setPanelDepth(depth: number): void {
     for (const target of targets) setGroupDepth(target, depth, byCount ? display : undefined);
     status(`Depth ${layers}${formatField(depth, units)} ${unitSuffix(units)} for ${result}.`);
   } else {
-    if (group.depth === depth) return;
+    if (!group || group.depth === depth) return;
     checkpoint();
     setGroupDepth(group, depth);
     status(`${group.name}: ${depth === 0 ? 'excluded from export' : depthStatus(group)}.`);
@@ -1741,13 +1751,26 @@ function applySelection(ids: string[]): void {
   renderGroups();
   syncTransformInputs();
   updateHandleSummary();
-  viewport.setHandles(handlesFor(activeGroup()));
-  viewport.setGhost(activeGroup()?.id ?? null);
+  const explicit = activeGroup();
+  viewport.setHandles(handlesFor(explicit));
+  viewport.setGhost(explicit?.id ?? null);
   // A selection from a row click or the picker ends that UI's hover; the canvas
   // pointer re-resolves on its next move. Selection is not a geometry change, so
   // nothing is re-clipped here (spec 0011 AC3).
   if (!picker.isOpen()) viewport.setHoverOutline(null);
   syncHoverGroups();
+}
+
+/**
+ * Clears the group selection on the active face without recording an undo step or
+ * marking the project unsaved (Escape or click-on-empty-canvas pattern).
+ *
+ * The active face remains selected. Project content and generated geometry are unchanged.
+ */
+function clearSelection(): void {
+  const face = current();
+  if (!face || !face.selectedGroupIds.length) return;
+  applySelection([]);
 }
 
 /**
@@ -1766,14 +1789,11 @@ function syncHoverGroups(): void {
 /**
  * Hands the viewport the current selection in the two ranks it draws.
  *
- * The active id comes from `activeGroup()`, the same function the handles and the
- * Placement panel use, so the solid outline is always around the group those
- * controls edit — including before the first row click, when the first group is
- * active by fallback.
+ * When nothing is selected no active outline is drawn.
  */
 function syncSelection(): void {
   const face = current();
-  const active = activeGroup();
+  const active = face && face.selectedGroupIds.length ? activeGroup() : null;
   viewport.setSelection(active?.id ?? null, face ? face.selectedGroupIds.filter((id) => id !== active?.id) : []);
 }
 
@@ -1863,7 +1883,8 @@ function renderFaces(): void {
   get('facesCount').textContent = count > 0 ? `(${count})` : '';
   list.replaceChildren();
   if (!state.faces.length) {
-    list.innerHTML = `<p class="hint inline-notice">${source ? 'Click a flat face on the model to add it.' : 'Load a model, then click its flat faces.'}</p>`;
+    // The picker already names the missing model; do not repeat it in a closed Faces section.
+    list.innerHTML = source ? '<p class="hint inline-notice">Click a flat face on the model to add it.</p>' : '';
     return;
   }
   // AC6, AC7 (spec 0045): show SVG object count, hide body row for single-body models.
@@ -2266,6 +2287,9 @@ function pickFace(triangle: number): void {
   if (!source) return;
   const existing = faceAt(state, triangle);
   if (existing) {
+    // Clicking the already-active face outside artwork clears the group selection;
+    // activateFace shows a "already active" status which is noise here.
+    if (existing.id === state.activeFaceId) { clearSelection(); return; }
     activateFace(existing.id);
     return;
   }
@@ -3288,16 +3312,15 @@ for (const input of document.querySelectorAll<HTMLInputElement>('input[name=scop
 
 /** Resets the placement being edited; one undo step. */
 function resetPlacement(): void {
-  const group = activeGroup();
   const placement = activePlacement();
-  if (!group || !placement) return;
+  if (!placement) return;
   checkpoint();
   Object.assign(placement, defaultPlacement());
   syncTransformInputs();
   updateHandleSummary();
   renderGroups();
   queuePreview();
-  status(groupScope === 'all' ? 'Placement reset for all groups.' : `Placement reset for ${group.name}.`);
+  status(groupScope === 'all' ? 'Placement reset for all groups.' : `Placement reset for ${activeGroup()!.name}.`);
 }
 
 get('reset').onclick = resetPlacement;
@@ -3367,6 +3390,14 @@ window.addEventListener('keydown', (event) => {
       return;
     }
     if (event.key === 'Enter') { event.preventDefault(); picker.commit(); return; }
+  }
+  // Escape with no other UI open clears the group selection (Bambu Studio / Fusion
+  // pattern). An input field's native Escape (blur/revert) is not suppressed: the
+  // handler returns early when focus is inside any form control.
+  if (event.key === 'Escape') {
+    const inInput = (event.target as HTMLElement).closest('input,select,textarea') !== null;
+    if (!event.defaultPrevented && !inInput && !(event.target as HTMLElement).isContentEditable && !document.querySelector('dialog[open]')) clearSelection();
+    return;
   }
   const key = event.key.toLowerCase();
   if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && (key === 's' || key === 'o')) {
@@ -3868,6 +3899,8 @@ declare global {
       pickerRows(): string[];
       /** The first group selected on the active face, or null. */
       activeGroupId(): string | null;
+      /** The explicit selectedGroupIds of the active face (empty when nothing is selected). */
+      selectionIds(): string[];
       /** The group currently outlined for hover, from the canvas or a group row; null when none. */
       hoveredGroupId(): string | null;
       /** Whether the hover outline's line segments are drawn on the canvas; false when no group is hovered. */
@@ -3951,6 +3984,7 @@ window.inlayr = {
   previewBounds: () => viewport.previewBounds(),
   pickerRows: () => picker.rows(),
   activeGroupId: () => activeGroup()?.id ?? null,
+  selectionIds: () => current()?.selectedGroupIds ?? [],
   hoveredGroupId: () => viewport.hoveredGroupId(),
   hoverOutlineDrawn: () => viewport.hoverOutlineVisible(),
   activeOutlineDrawn: () => viewport.activeOutlineVisible(),

@@ -652,9 +652,8 @@ describe('AC15 — the card carries the right rank and keeps the exact control',
       scope: 'group',
       summaryOnly: false,
       status: () => {},
-      // Mirrors main.ts: the first selected id, or the first group when nothing is
-      // selected, so the Placement fields always edit something.
-      activeGroup: () => groups.find((entry) => entry.id === face_.selectedGroupIds[0]) ?? groups[0] ?? null,
+      // Only the first explicitly selected group carries the active rank.
+      activeGroup: () => groups.find((entry) => entry.id === face_.selectedGroupIds[0]) ?? null,
       applySelection: (ids: string[]) => { face_.selectedGroupIds = ids; },
       onHoverGroup: () => {},
       deleteGroup: (entries: Group[], id: string) => entries.filter((entry) => entry.id !== id),
@@ -670,14 +669,11 @@ describe('AC15 — the card carries the right rank and keeps the exact control',
     return { list, groups, card, select };
   }
 
-  it('keeps the active card solid and labelled when the selection is empty', () => {
+  it('all cards are idle when the selection is empty (clear-selection Dec 2026)', () => {
     const { groups, card } = twoGroups([]);
-    // `activeGroup()` still names group 0, so the card whose numbers the Placement
-    // fields edit must carry the solid rank even with nothing in `selectedGroupIds`.
-    expect(card(groups[0]!.id).classList.contains('active')).toBe(true);
-    expect(card(groups[0]!.id).classList.contains('selected')).toBe(false);
-    expect(card(groups[0]!.id).dataset.rank).toBe('active');
-    expect(card(groups[0]!.id).querySelector('.activeTag')?.textContent).toContain('Active group');
+    // All-groups Placement remains editable; no card carries the active rank.
+    expect(card(groups[0]!.id).classList.contains('active')).toBe(false);
+    expect(card(groups[0]!.id).dataset.rank).toBe('idle');
     expect(card(groups[1]!.id).dataset.rank).toBe('idle');
   });
 
@@ -690,12 +686,12 @@ describe('AC15 — the card carries the right rank and keeps the exact control',
     expect(card(groups[1]!.id).querySelector('.activeTag')?.textContent).toContain('Also selected');
   });
 
-  it('restores the active card\'s solid rank when the selection empties again', () => {
+  it('all cards return to idle when the selection empties again', () => {
     const { groups, card, select } = twoGroups([]);
     select([groups[0]!.id, groups[1]!.id]);
     select([]);
-    expect(card(groups[0]!.id).dataset.rank).toBe('active');
-    expect(card(groups[0]!.id).classList.contains('active')).toBe(true);
+    expect(card(groups[0]!.id).dataset.rank).toBe('idle');
+    expect(card(groups[1]!.id).dataset.rank).toBe('idle');
   });
 
   it('restores focus to the exact underprint control, not a sibling layer\'s', () => {
