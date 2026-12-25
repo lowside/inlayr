@@ -26,7 +26,9 @@ thickest one.
 **Judgement.** `groupRisk(source, frame, contours, depth, direction)` returns
 `{ wall }` when an **inward** group's absolute depth reaches or exceeds the
 measured wall (`depth >= wall`), and `null` for outward groups at any depth —
-outward artwork cannot punch through.
+outward artwork cannot punch through. Mesh coordinates are 32-bit floats, so a
+10.1 mm part can measure 10.1000001 mm. The comparison therefore treats a
+difference within 1 µm, the raycast's own epsilon, as equal.
 
 **Reporting (`src/app/main.ts`).** `wallWarnings()` walks every face's exported
 groups (`exportsGroup`: visible, non-zero depth), flattens each group with its
@@ -58,7 +60,8 @@ pockets split the source (spec 0002 AC5). The warning is advice, not a gate.
 - **AC1** — A 10 mm thick box with a 3 mm inward group reports no risk
   (`test/wall.test.ts`).
 - **AC2** — An 11 mm inward group on the same box reports the risk with the wall
-  measured as 10 mm within 0.1 mm.
+  measured as 10 mm within 0.1 mm. A 10.1 mm group on a 10.1 mm box whose
+  coordinates are not exact in float32 reports it too; 10.09 mm does not.
 - **AC3** — On a tapered solid (one half 10 mm, the other 2 mm thick), a contour
   spanning both sides reports the **thin** side's thickness, and depth 3 is risky
   while depth 1 is not — a bounding-box estimate would pass both.

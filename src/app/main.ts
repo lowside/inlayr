@@ -336,9 +336,9 @@ root.innerHTML = `
     <section>
       <h3>Quick start</h3>
       <ol>
-        <li><strong>Load a model</strong> — click <strong>Load model</strong> at the top of the sidebar and pick an STL or 3MF, or try a bundled example: <button type="button" class="example-btn-inline" id="helpExample">▶ Logo inlay</button> or <button type="button" class="example-btn-inline" id="helpIntro">▶ Simple intro</button></li>
+        <li><strong>Load a model</strong> — click <strong>Load model</strong> at the top of the sidebar and pick an STL or 3MF, drop the file anywhere on the page, or try a bundled example: <button type="button" class="example-btn-inline" id="helpExample">▶ Logo inlay</button> or <button type="button" class="example-btn-inline" id="helpIntro">▶ Simple intro</button></li>
         <li><strong>Click a flat face</strong> on the 3D model to add it. Spin the view by dragging the background.</li>
-        <li><strong>Add artwork</strong> — click <strong>Add SVG</strong>, available once you have added a face, to add an SVG to the active face (additive; use the Remove button in the artwork list to remove one). Select several SVGs to assign each to a different existing face; those assignments replace the first artwork on each face. You can also type text in the Add text section.</li>
+        <li><strong>Add artwork</strong> — click <strong>Add SVG</strong>, available once you have added a face, or drop the file on the page to add an SVG to the active face (additive; use the Remove button in the artwork list to remove one). Select several SVGs to assign each to a different existing face; those assignments replace the first artwork on each face. You can also type text in the Add text section.</li>
         <li><strong>Place and size</strong> the artwork using the handles on screen, the arrow keys, or the X/Y/Rotation/Scale/Depth fields. Depth (<span class="helpUnit">mm</span>) controls how deep the inlay cuts or how proud it stands: negative = inward pocket, positive = proud of surface.</li>
         <li><strong>Generate bodies</strong>, then <strong>Export 3MF</strong>. Each colour group becomes a separate body in the file. After generating, the viewport shows the generated bodies. A <strong>Generated result · Edit placement</strong> chip appears in the top-left corner of the view — click it (or press Enter/Space) to return to editing; any depth or placement edit returns automatically. Project files (Save project… / Open project…) and other options are in <strong>More</strong>.</li>
       </ol>
@@ -862,6 +862,13 @@ let modelName = 'model.stl';
  * not come from a project file. Loading a model on its own closes the project.
  */
 let projectName: string | null = null;
+
+/** Why an SVG cannot be added yet; empty once it can. */
+function artworkBlocked(): string {
+  if (!source) return 'Load a model first';
+  return current() ? '' : 'Click a flat face on the model first';
+}
+
 /**
  * Names beside the pickers and in the page title, so a returning user can see what
  * is open: a native file input says "No file chosen" after a project open, and the
@@ -877,7 +884,7 @@ function syncOpenState(): void {
   modelBtn.setAttribute('aria-label', source ? 'Replace model' : 'Load model (STL or 3MF)');
   modelBtn.classList.toggle('empty', !source);
   const face = current();
-  const reason = !source ? 'Load a model first' : !face ? 'Click a flat face on the model first' : '';
+  const reason = artworkBlocked();
   // Add SVG stays visible in every state. Beside it is either the active face's
   // artwork count or the reason the button is disabled.
   const artCount = face?.artworks.length ?? 0;
@@ -2140,11 +2147,8 @@ async function replaceJob(control: string, loading: string, action: string, prep
   }
 }
 
-get<HTMLInputElement>('model').addEventListener('change', (event) => {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  if (!file) return cancelLoad();
-  input.value = '';
+/** Replaces the job with a model file, chosen or dropped. */
+function loadModelFile(file: File): void {
   void replaceJob('model', 'Loading model…', 'load this model', async () => {
     const buffer = await file.arrayBuffer();
     const mesh = file.name.toLowerCase().endsWith('.stl') ? parseStl(buffer) : mergeMeshes(parse3mf(buffer).map((body) => body.mesh));
@@ -2154,6 +2158,14 @@ get<HTMLInputElement>('model').addEventListener('change', (event) => {
       message: `Loaded ${file.name}. Click a flat face to add it.`,
     };
   });
+}
+
+get<HTMLInputElement>('model').addEventListener('change', (event) => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  if (!file) return cancelLoad();
+  input.value = '';
+  loadModelFile(file);
 });
 
 /** A click on the model adds that face, or activates it when it is already listed. */
@@ -2179,18 +2191,23 @@ function pickFace(triangle: number): void {
 let artworkIntent = 0;
 let assignmentDialog: HTMLDialogElement | null = null;
 
-get<HTMLInputElement>('svg').addEventListener('change', async (event) => {
+get<HTMLInputElement>('svg').addEventListener('change', (event) => {
   const input = event.target as HTMLInputElement;
   const files = Array.from(input.files ?? []);
-  const face = current();
   input.value = '';
+  void addSvgFiles(files);
+});
+
+/** Adds one SVG to the active face, or asks which face each of several goes on. */
+async function addSvgFiles(files: File[]): Promise<void> {
+  const face = current();
   if (!files.length || !face) return;
   const intent = ++artworkIntent;
   assignmentDialog?.close();
   if (files.length === 1) {
     const serial = editSerial;
     const isCurrent = () => intent === artworkIntent && serial === editSerial && current() === face;
-    const finish = sc.progress(input, 'Loading artwork…');
+    const finish = sc.progress(get('svg'), 'Loading artwork…');
     try {
       const text = await files[0].text();
       finish();
@@ -2203,7 +2220,7 @@ get<HTMLInputElement>('svg').addEventListener('change', async (event) => {
     return;
   }
   assignArtwork(files, face.id, intent);
-});
+}
 
 /** Stage every import on a snapshot so a failed file cannot partially replace artwork. */
 function assignArtwork(files: File[], activeId: string, intent: number): void {
@@ -2533,6 +2550,49 @@ get<HTMLButtonElement>('replaceModelBtn').addEventListener('click', () => {
 // Add SVG button triggers the hidden file input (only when a face exists).
 get<HTMLButtonElement>('addSvgBtn').addEventListener('click', () => {
   if (!get<HTMLInputElement>('svg').disabled) get<HTMLInputElement>('svg').click();
+});
+
+/* ---------- files dropped on the page (spec 0012 AC9) ---------- */
+
+/**
+ * Whether the browser would open or download this drag if it were dropped here.
+ * The font picker and text fields take drops of their own, and a group card being
+ * reordered carries plain text only.
+ */
+function wouldLeaveApp(event: DragEvent): boolean {
+  const types = event.dataTransfer?.types ?? [];
+  const target = event.target instanceof Element ? event.target : null;
+  if (types.includes('Files')) return !target?.matches('input[type=file]:enabled');
+  return types.includes('text/uri-list') && !target?.matches(':read-write');
+}
+
+/** Opens dropped files the way Load model and Add SVG do, or says why it cannot. */
+function openDropped(files: File[]): void {
+  get<HTMLDialogElement>('welcome').close();
+  if (document.querySelector('dialog[open]')) {
+    statusError('drop', 'Close the open dialog, then drop the file again.');
+    return;
+  }
+  sc.clearError('drop');
+  const names = files.map((file) => file.name.toLowerCase());
+  if (names.length === 1 && /\.(stl|3mf)$/.test(names[0])) {
+    loadModelFile(files[0]);
+  } else if (names.length && names.every((name) => name.endsWith('.svg'))) {
+    const reason = artworkBlocked();
+    // Filed under the face pick, so adding a face or loading a model clears it.
+    if (reason) statusError('face', `${reason}, then drop the SVG again.`);
+    else void addSvgFiles(files);
+  } else {
+    const what = files.length > 1 ? 'those files together' : `${files[0]?.name ?? 'that'} here`;
+    statusError('drop', `Cannot open ${what}. Drop one STL or 3MF model, or SVG artwork only. Open projects from More.`);
+  }
+}
+
+window.addEventListener('dragover', (event) => { if (wouldLeaveApp(event)) event.preventDefault(); });
+window.addEventListener('drop', (event) => {
+  if (!wouldLeaveApp(event)) return;
+  event.preventDefault();
+  openDropped(Array.from(event.dataTransfer!.files));
 });
 
 // Cross-links: close the open dialog, then open the linked one.
