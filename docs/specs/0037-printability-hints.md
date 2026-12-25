@@ -1,41 +1,127 @@
-# 0037 — Advisory printability hints: width and printer layers
+# 0037 — Print hints: thin floors and narrow pieces
 
-**Status:** proposed; product decisions and implementation deferred · **Horizon:** follow-on, not a launch gate
+**Status:** decided by the owner on 2026-12-25 and not implemented on staging `c07ac9d`; not a
+launch gate ·
+**Horizon:** third of 0037–0039; Part A ships without Part B ·
+**Extends:** [0016](0016-wall-thickness-warnings.md)
 
-## Story and baseline
+Owner decisions, 2026-12-25: **Part A is on by default below 0.4 mm and adjustable**; **Part B is a
+later opt-in**; **the layer-alignment check is dropped**. No open question remains for this spec.
 
-A maker needs to find fine features and depths that may not print as intended before exporting. Staging at `77368a135cf619a6959a29c2249c3852a271fd0b` has sampled wall-thickness warnings (0016), underprint stacks (0025), and layer-based depth entry (0027); none proves a feature printable. The separate protected source `3aa6bcbaf9` implements body scope, copied artwork, multiple SVGs, colours and slots; it is not staging, and its vendor slot mapping is not guaranteed. Integration must respect whichever baseline is actually landed, rather than importing that work here.
+## Story
 
-## Two independent checks
+As a maker, I want to know when an inlay leaves almost no material under it, or has pieces too thin
+to print, so I can change it before I spend the filament.
 
-### Minimum width
+## What already ships
 
-Propose an opt-in advisory for printable insert, base and outline cross-sections after placement, clearance and outline operations, measured in the face plane in **mm**. A user explicitly enters a positive minimum width in mm; no nozzle, line width, printer profile or material is inferred. A feature narrower than the entered threshold is reported with face, artwork/group and band where identifiable, measured width and threshold, and a suggested action to widen it or lower the threshold. Equality does not warn. The algorithm, treatment of taper and holes, resolution and uncertainty are owner decisions: until approved, never claim complete detection or that an unflagged feature is safe. Unsupported or unmeasurable sections report **not checked**, not a pass. With body-scoped clipping, measure the actual scoped output, not a neighbouring body or an untrimmed preview; label unavailable exact geometry accordingly.
+- **Cut-through:** 0016 warns when the whole stack is as deep as the measured material, or deeper.
+  On a 10 mm box, −10 and −12 mm warn; −9.7 and −9.9 mm do not. That is the specified rule, and it
+  answers play finding 29.
+- **Layers:** in layer form, a depth off the grid shows its fraction and offers Snap (0027, 0042).
 
-### Layer alignment
+**The first draft's layer-alignment check is removed.** The group card already covers it. A separate
+check would also need to know which way up the part prints: a pocket's depth follows the printer's
+layers only when its face lies flat to the bed, and the app does not know that.
 
-Separately propose checking each exported insert depth and underprint band thickness against an **explicitly confirmed** positive layer height in mm. An existing 0027 height (including its 0.2 mm default) is an authoring ruler, not evidence of a printer setting; ask for confirmation before presenting it as a print check. Compare distance to the nearest integer multiple of height, in mm, with `1e-6 mm` tolerance (0027); values further away are advisory, with actual mm, fractional layer count and the chosen height. Check band boundaries relative to the stated reference, not merely whether total stack depth is aligned. First-layer height, variable layers and slicer placement can invalidate this simple grid; state these limits, and report unknown rather than pass if the reference plane is not established. No automatic snapping, geometry changes, export blocking or printer configuration inference.
+Neither part below proves that a job will print. The text never says "safe" or "printable".
 
-Both warnings are distinct from 0016's sampled wall warning, which checks inward **total** stack depth against material behind the artwork. Hide/zero-depth exclusions follow actual export. Warnings update on relevant edits, never modify authoring state, undo, colour, paint order, pockets or output; Generate and export remain available. Existing warnings must not be replaced or called a guarantee.
+## Part A — Thin floor
 
-## Failing cases first and acceptance
+For each exported inward group, `left = wall − total`, using the wall and stack total that 0016
+already measures.
 
-1. With a confirmed threshold of 0.4 mm, a synthetic 0.3 mm bar is named as narrow; a 0.4 mm bar is not. An unsupported shape is explicitly not checked. A 2× scaled bar uses its placed width; holes and clipped-away sections are not treated as printable material.
-2. At confirmed 0.2 mm height, a 0.5 mm insert reports 2.5 layers; a 0.4 mm band reports two, while an off-grid intermediate band is named even if total depth is on-grid. Floating noise within `1e-6 mm` is on-grid.
-3. Without explicit confirmation, or with an unknown reference, no printer-alignment pass is asserted. Changing the ruler or geometry refreshes hints without snapping; hidden and zero-depth groups are not reported as exported.
-4. The existing wall warning still reports a 1.3 mm inward stack against a 1 mm wall; dismissing or resolving one hint does not erase the other. Generate/export remain possible and unchanged.
-5. With scoped multi-body output, an off-body feature is not reported as though printed; copies and separate SVGs identify the correct face and artwork without modifying either.
+| `left` | Result |
+|---|---|
+| 0 or less | The 0016 cut-through warning only |
+| Above 0, and more than 0.001 mm under the minimum | Thin-floor hint |
+| Otherwise, or no wall measured | Nothing |
 
-## Test and evidence plan
+- **Text:** "Face 1: green leaves 0.30 mm of material under it." Use field precision, not the
+  one-decimal summary: finding 10 shows how two rounded numbers can look equal. Below 0.01 mm, say
+  "less than 0.01 mm".
+- **Setting:** in the sidebar's Settings, "Warn when less than [0.40] mm is left under an inlay",
+  **on by default at 0.40 mm** (owner, 2026-12-25). Zero turns it off. It is a device preference in
+  millimetres, shown in the chosen unit, and adds no project field. The 0.4 mm number is a starting
+  point, not read from a printer.
+- **Limits:** the wall is sampled as in 0016, against the loaded model. Pockets cut from opposite
+  faces are not added together, for cut-through or for this hint.
 
-Implement only after decisions below. Write deterministic unit tests for width boundaries, transformations, clipping, holes, uncheckable input and threshold units; layer-grid tolerance, intermediate boundaries, unknown reference, invalid height and independent wall warnings. Add Playwright e2e with a local box and synthetic SVG: explicitly enter/confirm thresholds, observe named hints, change dimensions to resolve each, generate and export, and assert unchanged geometry/state and a separately visible wall warning. Exercise scoped bodies, copies and multiple SVGs only on a baseline that implements them. Capture the warning state and resolved state in the running app. No hardware or vendor slicer is needed for these tests.
+## Part B — Narrow pieces
 
-## Owner decisions before implementation
+Opt-in and off by default (owner, 2026-12-25), until the maker enters a width: "Warn about pieces
+narrower than [ ] mm". Not part of Part A's change.
 
-- Which width definition, approximation/error bound, feasible cost and unsupported-geometry policy give a useful honest signal? A fixed nozzle-derived threshold is not approved.
-- Is a confirmed user-entered height and a declared planar reference sufficient, and which insert/band boundaries should be checked? Variable-layer and first-layer profiles remain outside this proposal.
-- Where do thresholds live and how are they shared or persisted? A new project field requires its own format version, migration and round-trip tests; none is chosen here.
+Generate checks each exported band after placement, clearance, outline and face trimming. A
+separate piece is narrow if it disappears when its edge is moved inward by half the width, less
+0.001 mm. Measured with a 0.4 mm width: a 0.3 mm bar and a 0.3 mm ring disappear; 0.4 mm and 0.5 mm
+bars do not.
 
-## Exclusions
+- **What it misses:** a thin neck joining two wide areas, or a thin web beside a hole, because the
+  piece as a whole survives. The setting says "Checks separate pieces, not thin parts of a larger
+  shape."
+- **Why not check those too:** the usual method, shrinking and regrowing the shape, also flags
+  every corner. It left residue on a plain square and a large one on a sharp triangle.
+- **Text:** one notice for the job: "Narrower than 0.40 mm: Face 1: red (2 pieces), Face 2: rule
+  (1 piece)." If a band cannot be measured: "Width not checked for Face 1: red."
 
-Not slicer simulation, structural certification, exact wall analysis, automatic repairs, geometry or paint-order changes, device discovery, vendor-specific export, templates, batch work, exploded views or full wrap. None is a launch gate.
+## Where it appears
+
+| Place | Part A | Part B |
+|---|---|---|
+| Canvas feedback | One notice per group, with **Go to group**. Listed after cut-through warnings and before other risks, and counted as a risk. | One notice for the job, with the other Generate results |
+| Updates | Live, with the wall warnings | On Generate; "Previous generate:" once stale; replaced by the next Generate |
+| Settings | Minimum floor | Minimum width |
+| More drawer | Nothing | Nothing |
+
+A group gets a cut-through warning or a thin-floor hint, never both. Neither blocks Generate or
+Export, or changes any value. The folded list shows two notices, so cut-through warnings must sort
+first even when a thin-floor hint appeared earlier.
+
+## Acceptance criteria
+
+### Part A
+- **A1** — On the 10 mm box with the minimum at 0.4: −9.5 and −9.6 mm give no notice. −9.7 gives
+  "leaves 0.30 mm" and −9.9 gives "leaves 0.10 mm". −10 and −12 give only the cut-through warning.
+- **A2** — A −9 mm insert with two 0.4 mm base layers gives "leaves 0.20 mm".
+- **A3** — −9.996 mm gives "less than 0.01 mm", never "0.00 mm".
+- **A4** — The hint appears after the depth edit, without Generate, and goes when the depth becomes
+  −5. After Generate and a nudge it remains without "Previous generate:", and Export is enabled
+  whenever the result is current.
+- **A5** — With a thin floor on the first group and then a cut-through on the second, the
+  cut-through is listed first. After adding a failed SVG import, the folded count includes
+  "1 error" and "2 risks".
+- **A6** — Minimum 0 removes the hint, and 0.2 removes it at −9.7. The value survives a reload.
+  Negative, empty and non-numeric entries change nothing, and a saved project does not contain it.
+- **A7** — Hidden, excluded and outward groups give no hint. **Go to group** focuses the group's
+  depth without changing the selection, values or undo depth.
+- **A8** — In inches the hint for −9.7 mm reads "0.012 in", with the same groups listed.
+- **A9** — With no preference ever written, the setting shows 0.40 mm and a −9.7 mm insert on the
+  10 mm box gives the hint without the maker changing anything. Clearing storage restores 0.40 mm.
+
+### Part B
+- **B1** — With no width set, Generate gives no width notice for any fixture.
+- **B2** — At 0.4 mm, a placed 0.3 mm bar is named, and 0.4 mm and 0.5 mm bars are not. Scaling the
+  0.3 mm bar to 200% clears it on the next Generate.
+- **B3** — A square and a sharp triangle, both wider than the minimum, give no notice.
+- **B4** — A 1 mm bar trimmed by the face edge to 0.3 mm is named. A 0.3 mm bar wholly off the face
+  is not named as narrow.
+- **B5** — Two narrow pieces in one group and one in another give one notice with counts 2 and 1.
+- **B6** — After a nudge the notice begins "Previous generate:". Fixing the width and generating
+  again removes it. The 3MF is byte-identical with the check on and off.
+
+## Test mapping
+
+A1–A3 go in `test/wall.test.ts`, A6 also in `test/preferences.test.ts`, and the rest of Part A in
+`test/e2e/status.test.ts`. B2–B5 are unit tests on a pure function in `test/geometry.test.ts`; B1
+and B6 are e2e in `test/e2e/generate.test.ts`.
+
+## Build order
+
+The play review rewrites the cut-through sentence (finding 10) and fixes the notice count (finding
+9). Land both first: A5 depends on the count.
+
+## Non-goals
+
+Slicer simulation, structural advice, reading printer profiles, automatic repair, layer alignment,
+and combined pockets from opposite faces.

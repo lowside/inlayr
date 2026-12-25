@@ -1,7 +1,12 @@
 # Open questions
 
 Questions that block or shape a spec. Answered ones move into
-`docs/decisions.md` and are struck here.
+`docs/decisions.md` and are struck here. Product-scope decisions that change no
+architecture are recorded in the spec's Status line and in `docs/roadmap.md`
+instead; the owner's decisions of 2026-12-25 on specs [0037](specs/0037-printability-hints.md),
+[0038](specs/0038-colour-consolidation.md), [0039](specs/0039-svg-diagnostics.md) and
+[0041](specs/0041-action-bar-status-centre.md) are recorded that way, and none of them
+leaves an open question.
 
 1. ~~**Pocket export shape.**~~ **Answered:** pocketed is the default, with a raw
    toggle for slicers that prefer negative parts. See ADR-0010.

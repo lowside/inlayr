@@ -139,12 +139,19 @@ and group order, then auxiliary bands. Later changes to the device default do
 not change the saved palette (spec 0009).
 
 **Version 11** adds `restoredDepth` and `restoredForm` for excluded groups.
+
 **Version 12** stores `depthForm` (`distance` or `printer-layers`) and freezes
 `restoredLayerHeight` separately from the active `layerHeight`. Insert depth
 and both rulers retain full precision. A v11 exclusion uses its recorded form
 and explicit ruler; an absent layer ruler cannot be guessed. A missing or
 invalid restoration (including zero or a depth beyond ±100 mm) requires explicit
 re-entry. Pre-v11 zeros have no saved depth. Recovery uses this same format.
+
+**Version 13** (planned, [0039](0039-svg-diagnostics.md) Part 1, not yet written) adds an optional
+`artworks[].parser` integer and pins every older file to `parser: 1`, so an SVG the parser now reads
+differently reopens with the objects it was saved with. It is omitted when it equals the current
+`ARTWORK_PARSER`. **Version 14** (planned, 0039 Part 2) adds no field: it raises `ARTWORK_PARSER`
+only.
 
 ## Acceptance criteria
 
