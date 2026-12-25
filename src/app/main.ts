@@ -556,18 +556,15 @@ function closeMoreDrawer(): void {
 let savedSidebarScroll = 0;
 
 function setSidebarCollapsed(collapsed: boolean): void {
-  if (collapsed) {
-    savedSidebarScroll = get('sidebarContent').scrollTop;
-  }
+  closeMoreDrawer();
+  if (root.classList.contains('sidebar-collapsed') === collapsed) return;
+  if (collapsed) savedSidebarScroll = get('sidebarContent').scrollTop;
   root.classList.toggle('sidebar-collapsed', collapsed);
   get('sidebar').inert = collapsed;
   sidebarToggle.setAttribute('aria-expanded', String(!collapsed));
   sidebarToggle.textContent = collapsed ? 'Show sidebar' : 'Hide sidebar';
-  if (!collapsed) {
-    // Restore sidebar scroll after the layout has applied the new grid column.
-    requestAnimationFrame(() => { get('sidebarContent').scrollTop = savedSidebarScroll; });
-  }
-  closeMoreDrawer();
+  // Restore before any explicit navigation (Go to group) scrolls to its target.
+  if (!collapsed) get('sidebarContent').scrollTop = savedSidebarScroll;
 }
 sidebarToggle.onclick = () => setSidebarCollapsed(!root.classList.contains('sidebar-collapsed'));
 // The stacked phone layout hides the toggle, so it cannot inherit an inert sidebar.
@@ -1736,6 +1733,9 @@ function renderFaces(): void {
     const row = document.createElement('div');
     row.className = `face${active ? ' active' : ''}`;
     row.dataset.id = face.id;
+    row.tabIndex = -1;
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', face.label);
     const hasGroups = face.groups.length > 0;
     const canPaste = layoutClipboard !== null;
     row.innerHTML = `
@@ -1797,7 +1797,12 @@ function renderFaces(): void {
       renderFaces();
       syncOpenState(); // update svgFaceCount with new face label
     };
-    row.querySelector<HTMLButtonElement>('.activate')!.onclick = () => activateFace(face.id);
+    row.querySelector<HTMLButtonElement>('.activate')!.onclick = () => {
+      activateFace(face.id);
+      // Edit was replaced by a disabled button. Keep focus on its row rather
+      // than entering rename mode and swallowing Undo or layout shortcuts.
+      list.querySelector<HTMLElement>('.face.active')?.focus({ preventScroll: true });
+    };
     row.querySelector<HTMLButtonElement>('.copy-layout')!.onclick = () => copyLayout(face.id);
     row.querySelector<HTMLButtonElement>('.paste-layout')!.onclick = () => applyLayout(face.id);
     row.querySelector<HTMLButtonElement>('.paste-mirror')!.onclick = () => applyLayout(face.id, 'x');
@@ -1825,11 +1830,6 @@ function activateFace(id: string): void {
   state.activeFaceId = id;
   invalidate();
   showActiveFace();
-  // renderFaces() destroys the trigger button; focus a stable target.
-  requestAnimationFrame(() => {
-    const lbl = get('faces').querySelector<HTMLInputElement>('.face.active .label');
-    lbl?.focus();
-  });
 
   const face = current()!;
   status(`${face.label} active (${bodyLabel(face)}): ${face.groups.length ? `${face.groups.length} groups from ${face.artworks.map((a) => a.name).join(', ') || 'artwork'}` : 'load artwork for it'}.`);

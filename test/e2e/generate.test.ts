@@ -135,7 +135,7 @@ describe('result view (spec 0013)', () => {
   it('round-trips with mouse, Enter and Space and exports the same saved result from placement', async () => {
     await setUp();
     const { page } = harness;
-    await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+    await Promise.all([page.waitForEvent('download'), page.evaluate(() => window.inlayr.save())]);
     await generate();
     const chip = page.locator('#viewResult');
     const undo = await page.evaluate(() => window.inlayr.undoDepth());
