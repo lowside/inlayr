@@ -40,7 +40,7 @@ async function generate() {
 }
 
 describe('group colour editing', () => {
-  it('skips absent second layers, then warns on all matching bands and touching fills in one edit', async () => {
+  it('skips absent second layers, then warns by print slot, not by artwork colour', async () => {
     const rows = await setup();
     const { page } = harness;
     await rows.first().locator('.addLayer').click();
@@ -59,14 +59,20 @@ describe('group colour editing', () => {
     await page.click('#applyColor');
     expect(await values('.color')).toEqual(['#ffffff', '#ffffff']);
     const status = await harness.text('.sc-transient');
-    expect(status).toContain('left: base layer 1 colour matches the fill slot');
-    expect(status).toContain('left: outline colour matches the fill slot');
-    expect(status).toContain('right: outline colour matches the fill slot');
-    // AC8 (spec 0045): slot/filament language.
-    expect(status).toContain('left and right fills match; a slicer may print them on the same filament');
+    // Every artwork colour is white now, but the slots, and so the filaments, still differ.
+    expect(status).toBe('Applied to left, right.');
     expect(await depth()).toBe(before + 1);
     await page.click('#undo');
     expect(await values('.color')).toEqual(['#ff0000', '#123456']);
+
+    // Different artwork colours on one slot do print alike.
+    const slot = await rows.first().locator('.slotSelect').inputValue();
+    await rows.last().locator('.slotSelect').selectOption(slot);
+    expect(await harness.text('.sc-transient')).toBe(`left and right share slot ${slot} and will print on the same filament.`);
+    await rows.first().locator('.layerSlot').first().selectOption(slot);
+    expect(await harness.text('.sc-transient')).toContain(`left: the fill and base layer 1 share slot ${slot} and will print on the same filament.`);
+    await rows.last().locator('.outlineSlot').selectOption(slot);
+    expect(await harness.text('.sc-transient')).toBe(`right: the fill and the outline share slot ${slot} and will print on the same filament.`);
   });
 
   it('declining a cluster extension preserves the named refusal; accepting repairs one band and undoes both', async () => {

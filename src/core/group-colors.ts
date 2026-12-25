@@ -1,5 +1,5 @@
 import { bandsOf, colorName, exportsGroup, flattenGroups, hasOutline } from './groups.js';
-import type { Group } from './groups.js';
+import type { FilamentSlot, Group } from './groups.js';
 import { planOutlines } from './geometry.js';
 import { bandName, bodyName } from './workspace.js';
 import type { Workspace } from './workspace.js';
@@ -114,24 +114,28 @@ export function paletteOf(workspace: Workspace, sourceColor: string): Palette {
   return { used, artwork };
 }
 
-/** A near match is a print warning, never a reason to refuse a colour. */
-export function colorWarnings(groups: Set<Group>, clusters: Group[][]): string[] {
+/**
+ * Says when bodies that should look different end up on one filament. Never a reason to
+ * refuse an edit. The export assigns filaments by print slot, so artwork colours don't
+ * count: recolouring leaves the slot alone, and different colours can share one.
+ */
+export function slotWarnings(groups: Set<Group>, clusters: Group[][], slots: readonly FilamentSlot[]): string[] {
   const warnings: string[] = [];
+  const compare = (a: { slot?: number }, b: { slot?: number }, names: string) => {
+    if (!a.slot || !b.slot) return;
+    if (a.slot === b.slot) warnings.push(`${names} share slot ${a.slot} and will print on the same filament.`);
+    else if (colorsNear(slots[a.slot - 1].color, slots[b.slot - 1].color)) {
+      warnings.push(`${names} use slots with similar colours; a slicer may print them on the same filament.`);
+    }
+  };
   for (const group of groups) {
-    for (const [i, layer] of group.underprint.entries()) {
-      // AC8 (spec 0045): slot/filament language consistent with renderSlots().
-      if (colorsNear(group.color, layer.color)) warnings.push(`${group.name}: base layer ${i + 1} colour matches the fill slot and will print on the same filament.`);
-    }
-    if (hasOutline(group.outline) && colorsNear(group.color, group.outline.color)) {
-      warnings.push(`${group.name}: outline colour matches the fill slot and will not show separately.`);
-    }
+    if (!exportsGroup(group)) continue;
+    for (const [i, layer] of group.underprint.entries()) compare(group, layer, `${group.name}: the fill and base layer ${i + 1}`);
+    if (hasOutline(group.outline)) compare(group, group.outline, `${group.name}: the fill and the outline`);
   }
   for (const cluster of clusters) {
-    for (let i = 0; i < cluster.length; i++) for (let j = i + 1; j < cluster.length; j++) {
-      const a = cluster[i], b = cluster[j];
-      if ((groups.has(a) || groups.has(b)) && colorsNear(a.color, b.color)) {
-        warnings.push(`${a.name} and ${b.name} fills match; a slicer may print them on the same filament.`);
-      }
+    for (const [i, a] of cluster.entries()) for (const b of cluster.slice(i + 1)) {
+      if (groups.has(a) || groups.has(b)) compare(a, b, `${a.name} and ${b.name}`);
     }
   }
   return warnings;
