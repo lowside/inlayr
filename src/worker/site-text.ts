@@ -2,7 +2,7 @@
  * The curated site text served in the Markdown variant of `/`.
  *
  * The rendered app is client-side, so the served HTML carries no product copy
- * — it lives in `src/app/main.ts` (the Welcome, Help, How to use and Privacy
+ * — it lives in `src/app/main.ts` (the Welcome, Help and Privacy
  * dialogs). This module is the agent-facing rendering of that same copy: the
  * paragraphs below are drawn from those user-facing strings, and
  * `test/markdown-negotiation.test.ts` pins each substantive sentence against

@@ -38,6 +38,7 @@ check 'spec 0007 exists'               "test -f docs/specs/0007-view-cube.md"
 check 'spec 0008 exists'               "test -f docs/specs/0008-handles.md"
 # Dialog and welcome ids the play profile names. `#helpExample` was documented in
 # the profile for a while before it was probed here.
+check 'id sidebarHelp'                 "grep -q 'id=\"sidebarHelp\"' src/app/main.ts"
 check 'id helpExample'                 "grep -q 'id=\"helpExample\"' src/app/main.ts"
 check 'id welcomeExample'              "grep -q 'id=\"welcomeExample\"' src/app/main.ts"
 check 'id welcomeHelp'                 "grep -q 'id=\"welcomeHelp\"' src/app/main.ts"

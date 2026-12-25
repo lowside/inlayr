@@ -247,7 +247,7 @@ describe('skip link keyboard-only visibility (finding 4 / 0041 C)', () => {
       expect(await page.evaluate(() => document.activeElement?.id)).toBe('skipToActions');
     }
     await page.keyboard.press('Tab');
-    expect(await page.evaluate(() => document.activeElement?.id)).toBe('replaceModelBtn');
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe('sidebarHelp');
   });
 
   it('focus returns to Load model button after a model is loaded via its button', async () => {
