@@ -7,8 +7,6 @@ owner amendment 4 (2026-12-25)** — see the amendment below · **Horizon:** Bet
 > Feedback, Privacy, Licenses and the Source link live in the More drawer's Support group, which the
 > Help dialog also cross-links, and the Beta badge and version string appear there and in Help. The
 > phone keeps its own links at the end of the scrolling sidebar (`.compact-footer-links`).
-> All of this is in place except in Help, which does not yet show the Beta badge, the version string,
-> Licenses or the Source link.
 
 ## Story
 

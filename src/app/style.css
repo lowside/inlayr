@@ -261,7 +261,7 @@ fieldset.group .underprintLine{font-size:.75rem;color:#8fa0b6;font-variant-numer
 fieldset.group .underprint .layer{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:end;padding-top:6px;border-top:1px solid var(--cube-right)}
 fieldset.group .underprint .layer label{min-width:0}
 fieldset.group .underprint .layer input{width:100%;min-width:0}
-.transform .placementDepthRow{grid-column:1 / -1}
+.transform .placementDepthRow,.transform .grid>.hint{grid-column:1 / -1}
 fieldset.group .depthRow{grid-template-columns:minmax(0,1fr)}
 fieldset.group .underprint .layerDepth{grid-column:1 / -1}
 .depthEntry{display:grid;gap:4px;min-width:0}
@@ -405,7 +405,7 @@ button:disabled:hover{background:var(--cube-left)}
 .beta-badge{font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#111215;background:var(--accent);border-radius:3px;padding:2px 6px;flex-shrink:0}
 .footer-version{font-size:.7rem;color:#6a7a8e;white-space:nowrap;cursor:default}
 /* In the grid context (.drawer-section) the badge and version must not stretch full-width. */
-.drawer-support-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.drawer-support-meta,.dialog-support-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 
 /* ---- Small-viewport notice (Commit 4) ---- */
 #viewport-notice{position:fixed;top:0;left:0;right:0;z-index:100;background:#231f0e;color:#ffd479;font-size:.82rem;padding:7px 14px;display:flex;align-items:center;gap:10px;border-bottom:1px solid #7a6520}
@@ -443,8 +443,8 @@ dialog::backdrop{background:#0009}
 .strokeKey.dashed{border-top-style:dashed;border-top-width:2px}
 .strokeKey.dotted{border-top-style:dotted;border-top-width:2px;border-top-color:#e9eef6}
 .dialog-footer-links{flex-direction:row;gap:8px;flex-wrap:wrap}
-.dialog-footer-links button{font:inherit;padding:6px 12px;border-radius:4px;border:1px solid var(--cube-top);background:var(--cube-right);color:#e9eef6;cursor:pointer;font-size:.82rem}
-.dialog-footer-links button:hover{background:var(--cube-left)}
+.dialog-footer-links :is(button,a){font:inherit;text-align:center;text-decoration:none;padding:6px 12px;border-radius:4px;border:1px solid var(--cube-top);background:var(--cube-right);color:#e9eef6;cursor:pointer;font-size:.82rem}
+.dialog-footer-links :is(button,a):hover{background:var(--cube-left)}
 /* Welcome dialog (first run): mark + heading, one-line what-it-does, three numbered
    steps, the example as the one action, then the dismissal row. Narrower than the
    other dialogs so it reads as a short card rather than a documentation page. */

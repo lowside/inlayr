@@ -364,7 +364,8 @@ width. The checks on `.compact-footer-links` stay. README's "What's new" footer 
   changes**. After a nudge it reads `Unsaved`, and after Generate plus a further nudge it contains
   both `Unsaved` and `Changed — generate again to export`; a successful Generate removes the latter
   and leaves the rest. The centre's stale notice keeps its existing sentence at the same time.
-  The line keeps one row at 390×844 with all four segments present and no horizontal overflow.
+  The cue follows `Unsaved` directly and is never cut. The line keeps one row at every width, so the
+  segments after the cue may be cut; the title holds the whole line.
 
 ## Non-goals
 

@@ -928,18 +928,21 @@ let draftIsOffered = false;
 
 /**
  * Updates the thin state line below the action row with brief project cues.
- * Segments in display order: Unsaved, Recovery off, Draft available,
- * Changed — generate again to export.
+ * Segments in display order: Unsaved, Changed — generate again to export,
+ * Recovery off, Draft available. The row clips its end, so the cue comes before the
+ * two that are also explained elsewhere, and the title holds the whole line.
  * Neutral fallback: "No model loaded" before a model; "No unsaved changes" once clean.
  */
 function syncStateLine(): void {
   const parts: string[] = [];
   const dirty = !savedState || hasUnsavedChanges(state, savedState);
   if (dirty) parts.push('Unsaved');
+  if (resultIsStale) parts.push('Changed — generate again to export');
   if (autosaveIsOff) parts.push('Recovery off');
   if (draftIsOffered) parts.push('Draft available');
-  if (resultIsStale) parts.push('Changed — generate again to export');
-  get('stateLine').textContent = parts.length ? parts.join(' · ') : (source ? 'No unsaved changes' : 'No model loaded');
+  const line = get('stateLine');
+  line.textContent = parts.length ? parts.join(' · ') : (source ? 'No unsaved changes' : 'No model loaded');
+  line.title = line.textContent;
 }
 
 /** Keep clean jobs eligible for browser back/forward caching. */
@@ -1977,9 +1980,6 @@ function showActiveFace({ frame = true }: { frame?: boolean } = {}): void {
   syncOpenState();
   renderFaces();
   renderGroups();
-  // Accent and state line depend on source + current face + group count; all
-  // three are correct at this point (source was set before showActiveFace).
-  syncExportButtons();
   queuePreview();
 }
 
@@ -2090,6 +2090,8 @@ function renderGroups(): void {
   if (count > 0 && prevCount === 0) section.open = true;
   if (count === 0) section.open = false;
   section.dataset.count = String(count);
+  // The accent moves between Add SVG and Generate with the first and last group.
+  syncExportButtons();
   if (!face) {
     get('groups').innerHTML = '<p class="hint">Select a face to see its groups.</p>';
     renderSlots();

@@ -10,6 +10,7 @@
  * - AC7  — Example messages end with the new wording
  * - AC8  — Placement Depth sign helper present
  * - AC9  — Help dialog has Beta badge, version, Licenses link
+ * - AC10 — The stale cue is never cut from the state line
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -93,7 +94,7 @@ describe('AC4 — artwork loaded', () => {
     await harness.page.setInputFiles('#svg', {
       name: 'one.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(oneGroupSvg),
     });
-    await waitStatus('groups');
+    await waitStatus('onto Face 1');
 
     const { genPrimary, expPrimary, addSvgEmpty } = await harness.page.evaluate(() => ({
       genPrimary: document.getElementById('generate')!.classList.contains('action-primary'),
@@ -103,6 +104,14 @@ describe('AC4 — artwork loaded', () => {
     expect(genPrimary, 'Generate has action-primary once artwork exists').toBe(true);
     expect(expPrimary, 'Export: no accent before generate').toBe(false);
     expect(addSvgEmpty, 'Add SVG: no accent once artwork exists').toBe(false);
+
+    // Deleting the last group makes Add SVG the next step again (AC3).
+    const card = harness.page.locator('#groups fieldset');
+    if (await card.locator('.fold').count()) await card.locator('.fold').click();
+    await card.getByRole('button', { name: 'Delete' }).click();
+    await card.waitFor({ state: 'detached' });
+    expect(await harness.page.getAttribute('#generate', 'class') ?? '').not.toContain('action-primary');
+    expect(await harness.page.getAttribute('#addSvgBtn', 'class')).toContain('empty');
   });
 });
 
@@ -120,7 +129,7 @@ describe('AC5 & AC6 — stale state line', () => {
     await harness.page.setInputFiles('#svg', {
       name: 'one.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(oneGroupSvg),
     });
-    await waitStatus('groups');
+    await waitStatus('onto Face 1');
     // Set a non-zero depth so generate can proceed.
     await harness.page.fill('#x', '-0.5');
     await harness.page.keyboard.press('Enter');
@@ -172,6 +181,52 @@ describe('AC5 & AC6 — stale state line', () => {
 
     const stateLine = await harness.page.locator('#stateLine').textContent();
     expect(stateLine, 'stale segment gone after second generate').not.toContain('Changed');
+  });
+});
+
+// ── AC10: the stale cue stays readable ───────────────────────────────────────
+
+describe('AC10 — the longest state line', () => {
+  it.each([[1280, 720], [390, 844]])('shows the whole stale cue and leaves the buttons in place at %i×%i', async (width, height) => {
+    await reloadAt(width, height);
+    const { page } = harness;
+    await page.setInputFiles('#model', { name: 'box.stl', mimeType: 'application/octet-stream', buffer: Buffer.from(boxStl()) });
+    await waitStatus('Loaded box.stl');
+    const buttons = () => page.evaluate(() => ['generate', 'export3mf', 'moreBtn'].map((id) => {
+      const { x, y } = document.getElementById(id)!.getBoundingClientRect();
+      return [x, y];
+    }));
+    const before = await buttons();
+    const box = (await page.evaluate(() => window.inlayr.modelScreenBox()))!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await waitStatus('Added Face 1');
+    await page.setInputFiles('#svg', { name: 'one.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(oneGroupSvg) });
+    await waitStatus('onto Face 1');
+    await page.click('#generate');
+    await waitStatus('Generated 1');
+    // Drafts stop being stored, the way they do on a full disk.
+    await page.evaluate(() => {
+      IDBObjectStore.prototype.put = () => { throw new DOMException('The quota has been exceeded.', 'QuotaExceededError'); };
+    });
+    await page.locator('#depth').fill('-0.7');
+    await page.locator('#depth').press('Enter');
+    await page.locator('#autosaveOff').waitFor({ state: 'visible' });
+
+    const line = 'Unsaved · Changed — generate again to export · Recovery off';
+    const shown = await page.evaluate(() => {
+      const element = document.getElementById('stateLine')!;
+      const text = element.firstChild as Text;
+      const cue = 'Changed — generate again to export';
+      const range = document.createRange();
+      range.setStart(text, text.data.indexOf(cue));
+      range.setEnd(text, text.data.indexOf(cue) + cue.length);
+      const outer = element.getBoundingClientRect();
+      const inner = range.getBoundingClientRect();
+      return { text: text.data, title: element.title, cueFits: inner.left >= outer.left && inner.right <= outer.right && range.getClientRects().length === 1 };
+    });
+    expect(shown).toEqual({ text: line, title: line, cueFits: true });
+    expect(await page.locator('#autosaveOff').innerText()).toContain('Autosave is off');
+    expect(await buttons()).toEqual(before);
   });
 });
 
