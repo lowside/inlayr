@@ -79,6 +79,41 @@ describe('footer and export buttons at 1280×900 (spec 0019 AC1, AC7)', () => {
   });
 });
 
+describe('AGPL source link (spec 0019 AC8)', () => {
+  /** Restarts the app as a build made with the given VITE_SHOW_SOURCE_LINK. */
+  async function buildWith(value: string | undefined): Promise<void> {
+    await harness.close();
+    const before = process.env['VITE_SHOW_SOURCE_LINK'];
+    if (value === undefined) delete process.env['VITE_SHOW_SOURCE_LINK'];
+    else process.env['VITE_SHOW_SOURCE_LINK'] = value;
+    try {
+      harness = await startHarness();
+    } finally {
+      if (before === undefined) delete process.env['VITE_SHOW_SOURCE_LINK'];
+      else process.env['VITE_SHOW_SOURCE_LINK'] = before;
+    }
+  }
+  const source = () => harness.page.locator('a[href="https://github.com/lowside/inlayr"]');
+
+  it('is reachable from More on desktop and phone when the build sets the flag', async () => {
+    await buildWith('true');
+    for (const [width, height] of [[1280, 900], [390, 844]] as const) {
+      await reloadAt(width, height);
+      await harness.page.click('#moreBtn');
+      await source().scrollIntoViewIfNeeded();
+      expect(await source().isVisible(), `Source link at ${width}×${height}`).toBe(true);
+      expect(await source().innerText()).toBe('Source');
+      // A trial click fails if the drawer clips the link or anything covers it.
+      await source().click({ trial: true });
+    }
+  });
+
+  it('is absent when the build does not set the flag', async () => {
+    await buildWith(undefined);
+    expect(await source().count()).toBe(0);
+  });
+});
+
 describe('Help dialog focus and content (spec 0019 AC2–AC4)', () => {
   it('shows a five-step quick start, the Saving section and a shortcuts table', async () => {
     await harness.page.click('#moreBtn');

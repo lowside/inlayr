@@ -27,6 +27,18 @@ The BETA badge (`<span class="beta-badge">`) and version string
 `<div class="drawer-support-meta">` with `display:flex` so they render as a
 compact inline row rather than stretching full-width inside the drawer grid.
 
+- **Beta** badge — dark text (`#111215`) on the lime accent (`--accent` =
+  `--inlay-top` = `#B8F200`), pinned by `test/branding.test.ts`
+- **Version string**: `v<package.version> (<git-short-sha>, <build-date>)`,
+  injected at build time via Vite `define` (`__APP_VERSION__`, `__GIT_SHA__`,
+  `__BUILD_DATE__`). The short SHA comes from the first of: `WORKERS_CI_COMMIT_SHA`,
+  `CF_PAGES_COMMIT_SHA` (the Pages-era equivalent, kept for rollback builds),
+  `git rev-parse --short HEAD`, then `'dev'` (`vite.define.ts`).
+- **SHOW_SOURCE_LINK**: driven by `VITE_SHOW_SOURCE_LINK` env (default `false`);
+  when `true`, a "Source" link to `https://github.com/lowside/inlayr` appears in
+  the More drawer's Support section, on desktop and phone, for AGPL-3.0 § 13
+  network-use compliance.
+
 ## Help dialog
 
 Native `<dialog id="help">` opened with `showModal()`. Keyboard Esc closes it
@@ -74,7 +86,8 @@ Also contains a "▶ Load example" inline button.
   Phone users scroll to the compact links in `#sidebarContent`. The BETA badge
   and version are a compact inline row inside the More drawer.
 - **AC2** — Help button opens the `#help` dialog in modal mode.
-- **AC3** — Esc closes the help dialog; focus returns to the button.
+- **AC3** — Esc closes the help dialog; focus returns to the button. When Help was
+  opened from the welcome dialog, that button is gone, so focus goes to **More**.
 - **AC4** — Help dialog contains a 5-step list, the Saving section, and a
   shortcuts table.
 - **AC5** — Feedback form validates: message required, category required.
@@ -83,11 +96,14 @@ Also contains a "▶ Load example" inline button.
   diagnostics. **Verified manually on 2026-12-14**; the report *text* is unit
   tested, the clipboard write is not.
 - **AC7** — Generate/Export buttons remain visible at 1280×900.
+- **AC8** — A build with `VITE_SHOW_SOURCE_LINK=true` shows a reachable "Source"
+  link in the More drawer at desktop and phone sizes; a build without it shows none.
 
 ## Test mapping
 
 AC1–AC4: `test/e2e/support.test.ts` (desktop footer absent, More drawer has
 links and compact BETA badge; Help opens modally, Esc returns focus, Help
 content). AC2/AC3's welcome hand-off also runs in `test/e2e/welcome.test.ts`.
+AC8: `test/e2e/support.test.ts`, which starts the app with the flag on and off.
 AC5/AC6 have no browser spec; the feedback route's status codes are unit tested
 in `test/feedback.test.ts`.

@@ -271,8 +271,8 @@ Enable **Preview builds** so push-to-branch gives a Preview URL. Leave
 > `wrangler.jsonc` points `assets.directory` at `dist`, so the deploy step uploads
 > exactly what the build produced.
 
-`WORKERS_CI_COMMIT_SHA` is injected by Workers Builds; the footer's version
-string uses it for the short SHA (falling back to `git rev-parse` locally).
+`WORKERS_CI_COMMIT_SHA` is injected by Workers Builds; the version string in the
+More drawer uses it for the short SHA (falling back to `git rev-parse` locally).
 
 ## Build variables and Worker secrets
 
@@ -288,7 +288,7 @@ bundle at build time.
 | `VITE_SITE_URL` | Optional | Build | Absolute site URL without a trailing slash. Defaults to `https://inlayr3d.com` (set in `.env`). Override for Preview builds. |
 | `VITE_CF_ANALYTICS_TOKEN` | Optional | Build | Cloudflare Web Analytics token. When set, the cookieless beacon is injected into `index.html` and the beacon hosts are added to the Content-Security-Policy. Leave unset to disable analytics entirely. |
 | `VITE_TURNSTILE_SITE_KEY` | Optional | Build | Turnstile **site** key. Public by design; enables the widget and adds `challenges.cloudflare.com` to the policy. |
-| `VITE_SHOW_SOURCE_LINK` | Optional | Build | `true` reveals the AGPL §13 source link in the footer. Set in production: the repository is public and the link is part of the licence obligation. |
+| `VITE_SHOW_SOURCE_LINK` | Optional | Build | `true` reveals the AGPL §13 source link in the More drawer. Set in production: the repository is public and the link is part of the licence obligation. |
 
 **Worker secrets** (Settings → Variables and Secrets, or `npx wrangler secret
 put NAME`) are read at request time via `env` in `src/worker/index.ts`. They are
@@ -496,8 +496,8 @@ GITHUB_TOKEN=...
 
 The repository is **public** since 2026-12-14 and the AGPL §13 source link is
 live: `VITE_SHOW_SOURCE_LINK=true` is set in the Workers Builds build variables,
-and the deployed bundle carries the footer's "Source" link to
-`https://github.com/lowside/inlayr`.
+and the deployed bundle carries a "Source" link to
+`https://github.com/lowside/inlayr` in the More drawer.
 
 Already done, recorded so nobody repeats it:
 

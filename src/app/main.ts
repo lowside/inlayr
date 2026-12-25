@@ -2,7 +2,7 @@
 declare const __APP_VERSION__: string;
 declare const __GIT_SHA__: string;
 declare const __BUILD_DATE__: string;
-/** When true, a "Source" link to the repo appears in the footer (flip for AGPL compliance when public). */
+/** When true, a "Source" link to the repo appears in the More drawer (AGPL §13, spec 0019). */
 declare const SHOW_SOURCE_LINK: boolean;
 
 import { checkFeatures, readBrowserEnv } from './feature-detect';
@@ -141,6 +141,10 @@ function getById(id: string): HTMLElement {
 
 /* ---- version string (Commit 2) ---- */
 const appVersion = `v${__APP_VERSION__} (${__GIT_SHA__}, ${__BUILD_DATE__})`;
+const REPO_URL = 'https://github.com/lowside/inlayr';
+const sourceLink = SHOW_SOURCE_LINK
+  ? `<a href="${REPO_URL}" target="_blank" rel="noopener">Source</a>`
+  : '';
 
 const root = document.querySelector<HTMLDivElement>('#app')!;
 root.innerHTML = `
@@ -291,6 +295,7 @@ root.innerHTML = `
           <button type="button" id="moreFeedback">Feedback</button>
           <button type="button" id="morePrivacy">Privacy</button>
           <a href="/licenses/" target="_blank" rel="noopener">Licenses</a>
+          ${sourceLink}
         </div>
         <div class="drawer-support-meta">
           <span class="beta-badge">Beta</span>
@@ -2553,8 +2558,9 @@ get<HTMLButtonElement>('welcomeIntro').addEventListener('click', () => {
 
 get<HTMLButtonElement>('welcomeHelp').addEventListener('click', () => {
   get<HTMLDialogElement>('welcome').close();
-  // The welcome button is hidden once closed, so focus returns to the More drawer Help.
-  openDialog('help', get('moreHelp'));
+  // The welcome button is hidden once closed, and so is the drawer's own Help, so
+  // focus returns to the button that opens the drawer.
+  openDialog('help', get('moreBtn'));
 });
 
 /**
