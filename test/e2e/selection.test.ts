@@ -6,7 +6,7 @@
  */
 
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
-import { startHarness, type Harness } from './harness';
+import { editNumber, startHarness, type Harness } from './harness';
 import { boxStl, overlappingGroupsSvg } from './fixtures';
 
 let harness: Harness;
@@ -432,21 +432,16 @@ describe('active, also-selected and hover read as three ranks', () => {
     // Zero depth excludes the group; the card must say so immediately, not only
     // after the next selection rebuild, and the fading alone must not be the only
     // signal.
-    await card(ids[2]!).locator('.depth').fill('0');
-    await harness.page.waitForFunction((id) =>
-      document.querySelector(`#groups fieldset[data-id="${id}"] .stateBadge`)?.textContent === 'No body (depth 0 mm)',
-    ids[2], { timeout: 10_000 });
+    await editNumber(card(ids[2]!).locator('.depth'), '0');
+    expect(await card(ids[2]!).locator('.stateBadge').innerText()).toBe('Excluded · saved -0.50 mm inward');
     expect(await card(ids[2]!).evaluate((row) => row.classList.contains('excluded'))).toBe(true);
 
-    // Hiding it changes the reason rather than clearing the line.
     await card(ids[2]!).locator('.visible').uncheck();
-    await harness.page.waitForFunction((id) =>
-      document.querySelector(`#groups fieldset[data-id="${id}"] .stateBadge`)?.textContent === 'Hidden',
-    ids[2], { timeout: 10_000 });
+    expect(await card(ids[2]!).locator('.stateBadge').innerText()).toBe('Hidden · excluded · saved -0.50 mm inward');
 
     // Reviving the depth and visibility clears it again.
     await card(ids[2]!).locator('.visible').check();
-    await card(ids[2]!).locator('.depth').fill('-0.5');
+    await editNumber(card(ids[2]!).locator('.depth'), '-0.5');
     await harness.page.waitForFunction((id) =>
       !document.querySelector(`#groups fieldset[data-id="${id}"]`)!.classList.contains('excluded'),
     ids[2], { timeout: 10_000 });

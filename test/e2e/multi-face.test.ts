@@ -603,6 +603,7 @@ describe('multi-face authoring', () => {
         const depth = row.querySelector<HTMLInputElement>('.depth')!;
         depth.value = '-1';
         depth.dispatchEvent(new Event('input', { bubbles: true }));
+        depth.dispatchEvent(new Event('change', { bubbles: true }));
       }
       return document.querySelectorAll('#groups fieldset').length;
     });

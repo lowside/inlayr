@@ -206,7 +206,7 @@ two-face box (separate SVGs per face, face-prefixed 3MF body names, project
 round-trip, undo of drags, field edits, group and face deletes).
 
 Clearance (0005) is done — project files gained `clearance` at version 4, and the
-current writer emits **version 6** (signed depth at 5, per-axis scale at 6);
+current writer emits **version 12** (depth form and exact restoration ruler at 12; restoration fields at 11; material mapping at 10; signed depth at 5; per-axis scale at 6);
 per-group clearance survives save/open. The P1.5 UI work (0007, 0008) and the
 P1.5b fixes from the play review (R13-R16) have since shipped.
 
@@ -241,6 +241,8 @@ each overlay draws a dark halo so its pattern reads over a saturated group colou
 group cards gained focus, Enter/⇧+Enter selection and `aria-current`, and the
 picker gained `aria-activedescendant` plus an "active" badge. A group that exports
 nothing now says why ("No body (depth 0 mm)" / "Hidden") instead of only fading.
+**Updated by spec 0042:** badge text is now "Excluded · saved <depth>", "Excluded · no saved depth",
+or "Hidden · excluded" with the same saved-depth detail; "No body (depth 0 mm)" is superseded.
 Behaviour is unchanged: hover still selects nothing, Escape still leaves the
 selection alone, and no path re-clips geometry.
 
@@ -249,12 +251,13 @@ selection alone, and no path re-clips geometry.
 Findings from the 2026-12-13 UI/UX review:
 
 - **B1, R2, B2, B3, C3** — canvas feedback keeps live wall risks separate from previous trims, stale output, errors and progress. Latest export retains filament colours and body names · **done** ([warnings](specs/0016-wall-thickness-warnings.md), [legend](specs/0009-material-mapping.md)).
-- **R4** — depth and direction grouped and explained on each group card · **done**.
+- **R3** — scope decoupling, folds preserved across scope switches, scope radio above fields · **done** (spec 0042 §1).
+- **R4** — depth and direction grouped and explained on each group card · **done**. Direction dropdown removed; signed layer counts in both editors (spec 0042 §2).
 - **R6** — viewport chip (two-way "Generated result · Edit placement" / "View result") at canvas top-left; hold-to-pick hint near pointer on first multi-group press · **done** (Increment 1, spec 0041 A, D).
 - **R8** — Go to group reveals the owning face and card and focuses distance or layer count without changing values · **done** ([warnings](specs/0016-wall-thickness-warnings.md)).
 - **R7** — exact reclip on release remains manual. A warm local synthetic measurement took 8–36 ms for 6–30 simple groups but 187 ms for one 200-ring group; automatically blocking after every release is not safe for complex artwork. The Draft preview toggle remains available.
 - **R9** — face layout actions folded into a disclosure; Mirror Y exposed alongside X · **done**.
-- **R10** — in-app group naming dialog · **done**.
+- **R10** — in-app group naming dialog · **done** (both naming paths share the same in-app dialog, spec 0042 §5). Include in export checkbox, exclusion restoration, project version 12 (spec 0042 §3).
 - **C1** — export wording explains the uncut model and overlapping inserts · **done**.
 - **C2** — sidebar shrinks on narrow windows and can be collapsed · **done**.
 

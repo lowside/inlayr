@@ -39,7 +39,7 @@ import type { MeshData } from '../core/mesh';
 import type { Manifold as Solid, Vec2 } from 'manifold-3d';
 import * as THREE from 'three';
 import { Viewport } from './viewport';
-import { depthStatus, focusGroupDepth, renderGroupRows, transformSummary, wallWarning } from './group-rows';
+import { depthStatus, focusGroupDepth, nameGroup, renderGroupRows, transformSummary, wallWarning } from './group-rows';
 import type { GroupRowContext } from './group-rows';
 import { download, wireExportButtons } from './export';
 import { hasUnsavedChanges } from './dirty-state';
@@ -47,8 +47,8 @@ import { createAutosave, findOffer, jobKey, openRecovery, recoveryExists } from 
 import type { Autosave, Draft, DraftSource, DraftStore } from './recovery';
 import { getPreferences, onPreferencesChange, setPreference } from './preferences-store';
 import { createDepthEntry } from './depth-entry';
-import { clearDepthForms, depthDisplay, setDepthForm } from './depth-display';
-import { snapToLayers } from '../core/depth-form';
+import { depthDisplay, layerText, setDepthForm, setGroupDepth } from './depth-display';
+import { snapToLayers, type DepthForm } from '../core/depth-form';
 import { convertStep, formatField, formatSummary, toMillimetres, unitSuffix } from '../core/units';
 import { artworkDimensions, centerPlacement, fitAndCenter, heightToScale, widthToScale } from '../core/dimensions';
 import { createPlacementSizeControl } from './placement-size';
@@ -153,8 +153,6 @@ root.innerHTML = `
 <aside id="sidebar">
   <div id="sidebarContent">
     <h1 class="app-logo" aria-label="inlayr">${lockupRaw}</h1>
-    <p id="status" role="status">Load an STL or 3MF to start.</p>
-    <ul id="warnings" role="list" aria-label="Warnings" hidden></ul>
     <div class="compact-source model-source">
       <span class="source-label">Model</span>
       <span class="loaded" id="modelLoaded">None loaded</span>
@@ -200,6 +198,10 @@ root.innerHTML = `
     </details>
     <section id="transform" class="transform">
       <h2>Placement <span id="transformFor"></span></h2>
+      <div class="scope" role="group" aria-label="Transform scope">
+        <label><input type="radio" name="scope" value="all" checked> All groups</label>
+        <label><input type="radio" name="scope" value="group"> Active group</label>
+      </div>
       <div class="grid">
         <label><span id="xLabel">X (mm)</span> <span class="scopeTag" id="xScope"></span><input id="x" type="number" step="0.1"></label>
         <label><span id="yLabel">Y (mm)</span> <span class="scopeTag" id="yScope"></span><input id="y" type="number" step="0.1"></label>
@@ -209,11 +211,6 @@ root.innerHTML = `
         <div class="placementDepthRow">Depth <span class="scopeTag" id="depthScope"></span><div id="placementDepth"></div></div>
       </div>
       <label class="toggle draft"><input id="draft" type="checkbox" checked> Draft preview (faster; shapes are not trimmed to the part)</label>
-      <p class="hint">Scope: Placement and drag edits affect all groups or only the active one.</p>
-      <div class="scope" role="group" aria-label="Transform scope">
-        <label><input type="radio" name="scope" value="all" checked> All groups</label>
-        <label><input type="radio" name="scope" value="group"> Active group</label>
-      </div>
       <button id="reset" type="button">Reset placement</button>
     </section>
     <details id="groupsSection" class="sidebar-section">
@@ -343,7 +340,7 @@ root.innerHTML = `
         <li><strong>Click a flat face</strong> on the 3D model to add it. Spin the view by dragging the background.</li>
         <li><strong>Add artwork</strong> — click <strong>Add SVG</strong>, available once you have added a face, to add an SVG to the active face (additive; use the Remove button in the artwork list to remove one). Select several SVGs to assign each to a different existing face; those assignments replace the first artwork on each face. You can also type text in the Add text section.</li>
         <li><strong>Place and size</strong> the artwork using the handles on screen, the arrow keys, or the X/Y/Rotation/Scale/Depth fields. Depth (<span class="helpUnit">mm</span>) controls how deep the inlay cuts or how proud it stands: negative = inward pocket, positive = proud of surface.</li>
-        <li><strong>Generate bodies</strong>, then <strong>Export 3MF</strong>. Each colour group becomes a separate body in the file. After generating, the viewport shows the generated bodies; <strong>← Edit placement</strong> switches back to editing, and any edit returns to it automatically. Project files (Save project… / Open project…) and other options are in <strong>More</strong>.</li>
+        <li><strong>Generate bodies</strong>, then <strong>Export 3MF</strong>. Each colour group becomes a separate body in the file. After generating, the viewport shows the generated bodies. A <strong>Generated result · Edit placement</strong> chip appears in the top-left corner of the view — click it (or press Enter/Space) to return to editing; any depth or placement edit returns automatically. Project files (Save project… / Open project…) and other options are in <strong>More</strong>.</li>
       </ol>
     </section>
     <section>
@@ -362,7 +359,8 @@ root.innerHTML = `
         <dt>Print slots</dt><dd>Artwork colours seed filament slots. Edit fills independently, or choose a print slot on each group, base and outline. Change slot names, colours and the source slot in Settings. Model colour seeds new projects only. Preview and 3MF use the assigned slots. Standard 3MF carries names, colours and a legend, not guaranteed slicer or AMS assignments. Check similar colours in your slicer.</dd>
         <dt>Apply to selection</dt><dd>⇧-click groups, choose a fill, base layer or outline, then Apply. Missing layers and outlines are skipped. For outlines you can include the other groups in the shape; conflicting settings leave the border out.</dd>
         <dt>Pick and replace</dt><dd><strong>Pick from artwork</strong> takes the exact original colour of the next object you click. Escape cancels. Where available, <strong>Pick from screen</strong> samples a pixel, so lighting can change the colour. Use … beside a palette chip to replace that exact colour on every face in one undo step. The model colour stays in Settings.</dd>
-        <dt>Depth — inward / outward</dt><dd>Negative depth (e.g. −<span class="helpHalf">0.5</span> <span class="helpUnit">mm</span>) carves a pocket into the part. Positive depth (e.g. +<span class="helpHalf">0.5</span> <span class="helpUnit">mm</span>) stands the artwork proud of the surface. Zero excludes the group from export. The app knows the depth you type, not your slicer's layer height: set it in Settings and per group for variable layers. Printer layers are distinct from underprint base bands.</dd>
+        <dt>Depth — inward / outward</dt><dd>Negative depth (e.g. −<span class="helpHalf">0.5</span> <span class="helpUnit">mm</span>) carves a pocket. Positive depth stands proud of the surface. In layers, enter a signed whole count: −5 cuts inward, 5 raises the artwork. Underprint base counts must be positive. Set the printer layer height in Settings or per group; inlayr cannot read your slicer's settings. Enter or Tab commits a depth edit; Escape cancels.</dd>
+        <dt>New group</dt><dd>Choose New group… under Move objects to…, or select several groups and use From selection. Name the destination and choose Create group. Cancel or Escape leaves the groups unchanged.</dd>
         <dt>Clearance</dt><dd>An optional per-group offset in <span class="helpUnit">mm</span>. Positive grows the insert for a looser fit; negative shrinks it for a tighter one.</dd>
         <dt>Outline</dt><dd>A solid border of a width you choose, in the chosen units, around the <strong>whole shape</strong> a group belongs to: groups whose regions touch or overlap are one shape and get one border, so the seam between two adjacent colours stays a seam and never grows a second band. Groups in one shape must agree on width, colour, edges and depth, or the border is left out and the message says so. The width does not scale with the artwork.</dd>
         <dt>One body per group</dt><dd>All objects inside a group are unioned into one body. Use separate groups for separate colours in the slicer. All model bodies use the project’s source slot.</dd>
@@ -376,7 +374,7 @@ root.innerHTML = `
         <dt><span class="strokeKey solid"></span>Solid outline</dt><dd>The <strong>active group</strong>: the one the handles, the Placement fields and <strong>Active group</strong> scope edit. Its card carries a filled disc and the words "Active group".</dd>
         <dt><span class="strokeKey dashed"></span>Dashed outline</dt><dd><strong>Also selected</strong>: extra groups you added with ⇧-click or ⇧+Enter, which "From selection" merges. They never take the handles.</dd>
         <dt><span class="strokeKey dotted"></span>Fine dotted outline</dt><dd>The <strong>group under the pointer</strong> or the <strong>picker row the arrow keys are on</strong>. It is a preview of what a press or Enter would act on, not a selection, so it never changes what the fields edit.</dd>
-        <dt>Faint card, "No body" or "Hidden"</dt><dd>The group exports nothing: its depth is 0 mm, or it is not visible. It stays editable, and reviving its depth brings it back.</dd>
+        <dt>Hidden or excluded</dt><dd>Visible off hides the artwork without changing depth. Turn off Include in export or enter zero distance to exclude it. All groups depth edits skip both hidden and excluded groups. Include restores the saved signed depth, form and layer height without changing visibility. With no saved depth, enter a nonzero distance or signed layer count and choose Include, or press Escape to cancel.</dd>
       </dl>
       <p class="hint">The same three ranks appear in the group list, so the model and the list never disagree. Cards are reachable with Tab; Enter selects a card and ⇧+Enter adds it to the selection.</p>
     </section>
@@ -552,8 +550,8 @@ function closeMoreDrawer(): void {
   get<HTMLButtonElement>('moreBtn').setAttribute('aria-expanded', 'false');
 }
 
+/** Saved sidebar scrollTop so Hide/Show restores it (spec 0041 C, AC11). */
 let savedSidebarScroll = 0;
-
 function setSidebarCollapsed(collapsed: boolean): void {
   closeMoreDrawer();
   if (root.classList.contains('sidebar-collapsed') === collapsed) return;
@@ -1359,6 +1357,22 @@ function handlesFor(group: Group | null): TransformHandles | null {
 
 /* ---------- numeric transform inputs ---------- */
 
+/** Exclusion takes precedence: a hidden zero is one skipped target, not two. */
+function depthScopeText(groups: Group[], result = false): string {
+  let excluded = 0, hidden = 0;
+  const skipped: string[] = [];
+  for (const group of groups) {
+    if (group.depth === 0) excluded++;
+    else if (!group.visible) hidden++;
+    else continue;
+    if (result) skipped.push(`${group.name} (${group.depth === 0 ? 'excluded' : 'hidden'})`);
+  }
+  const breakdown = [excluded && `${excluded} excluded`, hidden && `${hidden} hidden`].filter(Boolean).join(', ');
+  const targets = `${groups.length - excluded - hidden} of ${groups.length}`;
+  return targets + (result ? ` group${groups.length === 1 ? '' : 's'}` : '')
+    + (breakdown ? ` · ${breakdown}` : '') + (skipped.length ? `. Skipped: ${skipped.join(', ')}` : '');
+}
+
 function syncTransformInputs(): void {
   const group = activeGroup();
   const placement = activePlacement();
@@ -1366,21 +1380,17 @@ function syncTransformInputs(): void {
   if (!group || !placement) {
     label.textContent = '';
     for (const id of ['x', 'y', 'rotation', 'scaleX', 'scaleY', 'depth']) get<HTMLInputElement>(id).value = '';
-    for (const id of ['xScope', 'yScope', 'rotationScope', 'scaleXScope', 'scaleYScope']) get(id).textContent = '';
+    for (const id of ['xScope', 'yScope', 'rotationScope', 'scaleXScope', 'scaleYScope', 'depthScope']) get(id).textContent = '';
     sizeControl?.sync(readSizeState());
     return;
   }
   label.textContent = groupScope === 'all' ? '· all groups' : `· ${group.name}`;
-  // Say which groups the Depth field will change, since it is a group field in a
-  // panel that otherwise edits the placement layer.
-  const depthScope = get('depthScope');
-  // Every group, not just the exported ones: depth 0 is what excludes a group, so
-  // naming only the exported count would hide the group the field needs to revive.
-  const targets = groupScope === 'all' ? (current()?.groups.length ?? 0) : 1;
-  const scopeTag = groupScope === 'all' && targets > 1 ? `all ${targets}` : group.name;
-  depthScope.textContent = scopeTag;
-  // Tag every Placement field with which groups it will edit, matching the depth label.
-  for (const id of ['xScope', 'yScope', 'rotationScope', 'scaleXScope', 'scaleYScope']) get(id).textContent = scopeTag;
+  const groups = current()!.groups;
+  const totalGroups = groups.length;
+  get('depthScope').textContent = groupScope === 'all' ? depthScopeText(groups) : group.name;
+  // Transform fields show the same scope tag (all vs single-group).
+  const xyScopeTag = groupScope === 'all' && totalGroups > 1 ? `all ${totalGroups}` : group.name;
+  for (const id of ['xScope', 'yScope', 'rotationScope', 'scaleXScope', 'scaleYScope']) get(id).textContent = xyScopeTag;
   get<HTMLInputElement>('x').value = formatField(placement.x, getPreferences().units);
   get<HTMLInputElement>('y').value = formatField(placement.y, getPreferences().units);
   get<HTMLInputElement>('rotation').value = placement.rotation.toFixed(1);
@@ -1420,6 +1430,17 @@ function applyTransformInputs(field: string): void {
   queuePreview();
 }
 
+/** Form changes persist with the group but don't change meshes or consume a
+ * geometry undo step. A snapshot restores the form in effect at that edit. */
+function chooseDepthForm(group: Group, form: DepthForm): void {
+  if (depthDisplay(group).form === form) return;
+  setDepthForm(group, form);
+  syncDirtyState();
+  syncTransformInputs();
+  renderGroups();
+  refreshWallWarnings();
+}
+
 const placementDepthEntry = createDepthEntry(
   () => {
     const group = activeGroup();
@@ -1428,36 +1449,32 @@ const placementDepthEntry = createDepthEntry(
   {
     onForm: (form) => {
       const group = activeGroup();
-      if (!group) return;
-      setDepthForm(group, form);
-      refreshWallWarnings();
-      renderGroups();
+      if (group) chooseDepthForm(group, form);
     },
     onHeight: (height) => {
       const group = activeGroup();
-      if (!group || group.layerHeight === height) return;
-      checkpoint(`layerHeight:${group.id}`);
+      if (!group || depthDisplay(group).height === height) return;
+      checkpoint();
+      group.depthForm = 'printer-layers';
       group.layerHeight = height;
       renderGroups();
       refreshWallWarnings();
     },
+    // Count is signed: negative = inward, positive = outward (spec 0042 §2).
     onCount: (count) => {
       const group = activeGroup();
-      if (group) setPanelDepth((group.direction === 'inward' ? -1 : 1) * count * depthDisplay(group).height);
+      if (group) setPanelDepth(count * depthDisplay(group).height);
     },
     onDistance: (depth) => setPanelDepth(depth),
     onSnap: () => {
       const group = activeGroup();
-      if (group) setPanelDepth(snapToLayers(group.depth, depthDisplay(group).height), true);
+      if (group) setPanelDepth(snapToLayers(group.depth, depthDisplay(group).height));
     },
   },
   { depth: 'depth', height: 'depthHeight', count: 'depthCount' },
+  { allowNegativeCount: true },
 );
 get('placementDepth').append(placementDepthEntry.element);
-placementDepthEntry.element.addEventListener('change', () => seal());
-get('groups').addEventListener('change', (event) => {
-  if ((event.target as HTMLElement).closest('.depthEntry')) seal();
-}, true);
 placementDepthEntry.sync();
 
 /* ---------- physical size control (spec 0036) ---------- */
@@ -1559,18 +1576,37 @@ sizeControl = createPlacementSizeControl(readSizeState, {
 });
 get('transform').append(sizeControl.element);
 
-function setPanelDepth(depth: number, discrete = false): void {
+function setPanelDepth(depth: number): void {
   const group = activeGroup();
   const face = current();
   if (!group || !face || Math.abs(depth) > 100) return;
-  const targets = groupScope === 'all' ? face.groups : [group];
-  if (targets.every((entry) => entry.depth === depth)) return;
-  checkpoint(discrete ? null : 'field:depth');
-  for (const entry of targets) { entry.depth = depth; entry.direction = directionOf(depth); }
-  status(targets.length > 1
-    ? `Depth ${formatField(depth, getPreferences().units)} ${unitSuffix(getPreferences().units)} for ${targets.length} groups.`
-    : `${group.name}: ${depth === 0 ? 'excluded from export' : `${depthStatus(group, depth)}.`}`);
-  updateHandleSummary();
+  if (groupScope === 'all') {
+    // Describe eligibility before zeroing; repaint the live tag afterwards.
+    const targets = face.groups.filter(exportsGroup);
+    const result = depthScopeText(face.groups, true);
+    if (!targets.length) {
+      status(`Depth unchanged for ${result}.`);
+      return;
+    }
+    const display = depthDisplay(group);
+    const byCount = display.form === 'printer-layers';
+    const units = getPreferences().units;
+    const layers = byCount ? `${layerText(depth, display.height)} ${unitSuffix(units)} = ` : '';
+    // A count authors the same ruler on each target. A distance doesn't
+    // replace their rulers, and zero snapshots each target's own form.
+    if (targets.every((target) => target.depth === depth && (!byCount
+      || (target.depthForm === display.form && target.layerHeight === display.height)))) return;
+    checkpoint();
+    for (const target of targets) setGroupDepth(target, depth, byCount ? display : undefined);
+    status(`Depth ${layers}${formatField(depth, units)} ${unitSuffix(units)} for ${result}.`);
+  } else {
+    if (group.depth === depth) return;
+    checkpoint();
+    setGroupDepth(group, depth);
+    status(`${group.name}: ${depth === 0 ? 'excluded from export' : depthStatus(group)}.`);
+  }
+  refreshWallWarnings();
+  syncTransformInputs();
   renderGroups();
   queuePreview();
 }
@@ -1590,7 +1626,7 @@ for (const id of ['x', 'y', 'rotation', 'scaleX', 'scaleY']) {
 function updateHandleSummary(): void {
   const group = activeGroup();
   if (!group) return;
-  const row = get('groups').querySelector<HTMLElement>(`[data-id="${group.id}"] .transform`);
+  const row = get('groups').querySelector<HTMLElement>(`[data-id="${group.id}"] .summaryText`);
   if (row) row.textContent = transformSummary(group, current()!.shared);
 }
 
@@ -1920,11 +1956,14 @@ function groupRowContext(): GroupRowContext {
     renderGroups,
     queuePreview: () => queuePreview(),
     syncTransformInputs,
+    chooseDepthForm,
     updateHandleSummary,
     scope: groupScope,
     // In All groups scope the list is an overview: cards fold to a summary line and
     // open on demand, so the export block stays in view (spec 0012).
-    summaryOnly: groupScope === 'all' && face.groups.length > 1,
+    // Folds are preserved in both scope directions (spec 0042 §1, AC1):
+    // cards stay foldable regardless of scope when there is more than one group.
+    summaryOnly: face.groups.length > 1,
     status,
     outlineStatus: (id, message, failed) => {
       const operation = `outline:${id}`;
@@ -2056,7 +2095,6 @@ async function replaceJob(control: string, loading: string, action: string, prep
     lastError = '';
     hideHoldHint();
     history.clear();
-    clearDepthForms();
     if (next.embeddedFonts?.size) {
       for (const [id, font] of next.embeddedFonts) fonts.set(id, font);
       renderFontOptions();
@@ -3034,9 +3072,14 @@ function setDraft(next: boolean): void {
 
 for (const input of document.querySelectorAll<HTMLInputElement>('input[name=scope]')) {
   input.onchange = () => {
+    // Preserve sidebar scroll and group fold state across scope switches (spec 0042 §1, AC1).
+    const content = get('sidebarContent');
+    const sidebar = getComputedStyle(content).overflowY === 'visible' ? get('sidebar') : content;
+    const savedScroll = sidebar.scrollTop;
     groupScope = input.value === 'group' ? 'group' : 'all';
     syncTransformInputs();
     renderGroups();
+    sidebar.scrollTop = savedScroll;
     viewport.setHandles(handlesFor(activeGroup()));
     queuePreview();
   };
@@ -3094,10 +3137,11 @@ get('merge').onclick = () => {
     status('Select two or more group rows (⇧ or ⌘/Ctrl-click), then create a group.');
     return;
   }
-  const name = window.prompt('Group name', activeGroup()!.name);
-  if (name === null) return;
-  const merged = mergeGroups(face.groups, face.selectedGroupIds, name.trim() || 'Group');
-  regroup(merged, [merged[0].id]);
+  nameGroup(get('merge'), activeGroup()?.name ?? 'Group', (name) => {
+    const merged = mergeGroups(face.groups, face.selectedGroupIds, name);
+    regroup(merged, [merged[0].id]);
+    return merged[0].id;
+  });
 };
 
 // The picker owns the keyboard only while it is open, so the global shortcuts

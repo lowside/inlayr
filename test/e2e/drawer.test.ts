@@ -148,8 +148,6 @@ describe('AC11 — Collapsed sidebar', () => {
     await harness.page.click('#sidebarToggle');
     // Show.
     await harness.page.click('#sidebarToggle');
-    // Give requestAnimationFrame time to restore.
-    await harness.page.waitForTimeout(100);
     const afterScroll = await harness.page.evaluate(() => document.getElementById('sidebarContent')!.scrollTop);
     expect(afterScroll, 'scroll position restored after Show').toBeGreaterThanOrEqual(beforeScroll - 2);
   });
@@ -222,6 +220,12 @@ describe('AC12 — More drawer and state line', () => {
     await harness.page.click('#rawExport');
     await harness.page.keyboard.press('Escape');
     expect(await harness.page.locator('#uncutBadge').isVisible()).toBe(true);
+    for (const width of [320, 390, 600, 1280]) {
+      await harness.page.setViewportSize({ width, height: 720 });
+      expect(await harness.page.locator('#moreBtn').evaluate(button =>
+        button.getBoundingClientRect().right <= button.parentElement!.getBoundingClientRect().right,
+      ), `More fits alongside Uncut at ${width}px`).toBe(true);
+    }
     // Open More again, uncheck — badge disappears.
     await harness.page.click('#moreBtn');
     await harness.page.click('#rawExport');

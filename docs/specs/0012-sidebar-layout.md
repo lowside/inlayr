@@ -62,7 +62,10 @@ moves the objects into a named group; Cancel or Escape moves nothing.
   class and no visible Clearance label; clicking one card's fold button leaves
   exactly one unfolded card with its full form; folding it again restores the
   overview.
-- **AC3** — In Active group scope no card is folded.
+- **AC3** — ~~In Active group scope no card is folded.~~ **Amended by spec 0042 §1:** Fold
+  buttons appear for both scope modes when there are multiple groups. Switching scope in
+  either direction preserves every card's fold state; Active-group scope does not force
+  cards open. The sidebar's `scrollTop` is preserved across scope switches.
 - **AC4** — The sidebar has GROUPS and EXPORT section headings, and the export
   block (Generate bodies) appears without scrolling the full card forms.
 - **AC5** — Existing behaviour is unchanged: depth typed into a folded row's

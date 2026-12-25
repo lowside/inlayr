@@ -393,6 +393,7 @@ export function restoreWorkspace(project: Project, mesh: MeshData, options: Rest
         // The sign of the stored depth is the authority; `direction` is derived, so
         // a file where the two disagree cannot make the row a liar.
         depth: stored.depth, direction: directionOf(stored.depth), visible: stored.visible,
+        depthForm: stored.depthForm,
         ...(typeof stored.layerHeight === 'number' && Number.isFinite(stored.layerHeight) && stored.layerHeight > 0
           ? { layerHeight: stored.layerHeight } : {}),
         fillRule: stored.fillRule, placement: { ...stored.placement },
@@ -402,6 +403,7 @@ export function restoreWorkspace(project: Project, mesh: MeshData, options: Rest
         underprint: (stored.underprint ?? []).map((layer) => ({ ...layer })),
         outline: stored.outline ? { ...stored.outline } : null,
         slot: stored.slot,
+        restoredDepth: stored.restoredDepth, restoredForm: stored.restoredForm, restoredLayerHeight: stored.restoredLayerHeight,
       };
     });
     face.shared = { ...saved.shared };

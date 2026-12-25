@@ -68,12 +68,6 @@ describe('privacy — no cross-origin requests', () => {
     await waitStatus('Added Face 1');
     await put('#svg', 'blocks.svg', twoGroupsSvg);
     await waitStatus('onto Face 1');
-    // Set a non-zero depth so there is something to generate.
-    await harness.page.evaluate(() => {
-      for (const d of document.querySelectorAll<HTMLInputElement>('#groups fieldset .depth')) {
-        d.value = '-0.5'; d.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-    });
     await harness.page.locator('#generate').click();
     await waitStatus('Ready to export');
     await harness.page.waitForLoadState('networkidle');

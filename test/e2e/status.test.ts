@@ -98,7 +98,16 @@ describe('feedback lifetimes', () => {
     expect(await harness.text('.sc-error')).toContain('Generated no bodies');
     expect(await page.locator('.sc-progress').count()).toBe(0);
     expect(await stale.isVisible()).toBe(true);
-    await fillDepth('-1');
+    // All-groups depth skips excluded groups. Include restores each saved depth.
+    const rows = page.locator('#groups fieldset.group');
+    expect(await rows.count()).toBe(2);
+    for (const row of await rows.all()) {
+      await row.locator('.fold').click();
+      expect(await row.locator('.include').isChecked()).toBe(false);
+      await row.locator('.include').check();
+      expect(await row.locator('.depthControl .depth').inputValue()).toBe('-1');
+    }
+    expect(await stale.isVisible()).toBe(true);
     await generate();
     expect(await page.locator('.sc-error,.sc-stale').count()).toBe(0);
     await page.keyboard.press('ArrowUp');

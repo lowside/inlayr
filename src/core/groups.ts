@@ -7,6 +7,7 @@
 
 import type { Vec2 } from 'manifold-3d';
 import type { Artwork, Bounds2 } from './svg-artwork.js';
+import type { DepthForm } from './depth-form.js';
 import { colorDistance } from './color.js';
 
 /**
@@ -87,6 +88,8 @@ export interface Group {
    * is the direction, so the two can never disagree.
    */
   depth: number;
+  /** Unset groups follow the device until the user chooses or edits a depth. */
+  depthForm?: DepthForm;
   /** Optional printer-layer ruler in millimetres; absent uses device preferences. */
   layerHeight?: number;
   /** Derived from the sign of `depth`; kept in step so rows and geometry agree. */
@@ -115,6 +118,16 @@ export interface Group {
   outline: Outline | null;
   /** Assigned when attached to a project's one-based filament table. */
   slot?: number;
+  /**
+   * The signed depth from before this group was excluded (depth 0). Absent when
+   * Include has never been turned off or no prior depth was known. Used by Include
+   * restoration without substituting a default (spec 0042 §3, AC8).
+   */
+  restoredDepth?: number;
+  /** The depth-entry form that was active when the group was excluded. */
+  restoredForm?: DepthForm;
+  /** Frozen separately so editing the ruler while excluded cannot change Include. */
+  restoredLayerHeight?: number;
 }
 
 export interface Placement {
@@ -742,7 +755,7 @@ const insideBox = (box: Box2, u: number, v: number): boolean =>
  *
  * Used as the clipboard payload for copy / paste / paste+mirror (spec 0014).
  */
-export interface FaceLayoutGroup {
+export interface FaceLayoutGroup extends Pick<Group, 'depthForm' | 'layerHeight' | 'restoredDepth' | 'restoredForm' | 'restoredLayerHeight'> {
   name: string;
   placement: Placement;
   /** Signed mm; the sign is the direction. */
@@ -786,7 +799,8 @@ export function copyFaceLayout(face: { groups: Group[]; shared: Placement }): Fa
     groups: face.groups.map((group) => ({
       name: group.name,
       placement: { ...group.placement },
-      depth: group.depth,
+      depth: group.depth, depthForm: group.depthForm, layerHeight: group.layerHeight,
+      restoredDepth: group.restoredDepth, restoredForm: group.restoredForm, restoredLayerHeight: group.restoredLayerHeight,
       clearance: group.clearance,
       visible: group.visible,
       fillRule: group.fillRule,
@@ -818,6 +832,11 @@ export function pasteFaceLayout(
     if (!source) continue;
     group.placement = { ...source.placement };
     group.depth = source.depth;
+    group.depthForm = source.depthForm;
+    group.layerHeight = source.layerHeight;
+    group.restoredDepth = source.restoredDepth;
+    group.restoredForm = source.restoredForm;
+    group.restoredLayerHeight = source.restoredLayerHeight;
     group.direction = directionOf(source.depth);
     group.clearance = source.clearance;
     group.visible = source.visible;

@@ -151,6 +151,7 @@ describe('apply artwork (0033)', () => {
     await page.waitForFunction(() => window.inlayr.previewBounds().some((mesh) => mesh.id === window.inlayr.activeGroupId()));
     expect(await page.evaluate(() => window.inlayr.previewBounds())).toHaveLength(2);
     expect(await harness.text('#svgLoaded')).toBe(sourceName);
+    expect(await page.isVisible('#faces .face.active:focus')).toBe(true);
     await page.keyboard.press('Control+Z');
     expect(await page.evaluate(() => window.inlayr.faces()[1].groups)).toEqual(['wolf']);
     expect(await page.evaluate(() => window.inlayr.layoutClipboard())).toEqual(clipboard);
@@ -203,6 +204,7 @@ describe('copy / paste layout', () => {
       const depth = document.querySelector<HTMLInputElement>('#groups fieldset:first-child .depth')!;
       depth.value = '-0.8';
       depth.dispatchEvent(new Event('input', { bubbles: true }));
+      depth.dispatchEvent(new Event('change', { bubbles: true }));
     });
 
     // Copy layout from Face 1.
@@ -252,6 +254,7 @@ describe('copy / paste layout', () => {
       const depth = document.querySelector<HTMLInputElement>('#groups fieldset:first-child .depth')!;
       depth.value = '-0.75';
       depth.dispatchEvent(new Event('input', { bubbles: true }));
+      depth.dispatchEvent(new Event('change', { bubbles: true }));
     });
 
     await clickFaceButton(topId, 'copy-layout');
@@ -308,6 +311,7 @@ describe('copy / paste layout', () => {
       const depth = document.querySelectorAll<HTMLInputElement>('#groups fieldset .depth')[1]!;
       depth.value = '-1.5';
       depth.dispatchEvent(new Event('input', { bubbles: true }));
+      depth.dispatchEvent(new Event('change', { bubbles: true }));
     });
 
     // Copy from Face 1.

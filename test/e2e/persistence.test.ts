@@ -52,6 +52,7 @@ describe('save, reopen and export the same job', () => {
       const depth = document.querySelector<HTMLInputElement>('#groups fieldset .depth')!;
       depth.value = '3';
       depth.dispatchEvent(new Event('input', { bubbles: true }));
+      depth.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await waitStatus(/3\.00 mm/);
 

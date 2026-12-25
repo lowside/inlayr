@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { startHarness, type Harness } from './harness';
+import { editNumber, startHarness, type Harness } from './harness';
 import { boxStl, oneGroupSvg, twoGroupsSvg } from './fixtures';
 import { parse3mf } from '../../src/core/threemf';
 
@@ -40,11 +40,8 @@ describe('device units and model colour', () => {
     expect(await harness.page.locator('#x').inputValue()).toBe('0.043');
     const undo = await harness.page.evaluate(() => window.inlayr.undoDepth());
     for (const invalid of ['0.5in', '0,5', '-', '.', 'e5', '']) {
-      await harness.page.evaluate((value) => {
-        const input = document.querySelector<HTMLInputElement>('#depth')!;
-        input.value = value;
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-      }, invalid);
+      await editNumber(harness.page.locator('#depth'), invalid, 'Tab');
+      expect(await harness.page.locator('#depth').inputValue()).toBe('0.500');
     }
     expect(await harness.page.evaluate(() => window.inlayr.undoDepth())).toBe(undo);
     const [saved] = await Promise.all([harness.page.waitForEvent('download'), harness.page.evaluate(() => window.inlayr.save())]);
@@ -98,9 +95,13 @@ describe('device units and model colour', () => {
     await page.locator('#svg').setInputFiles({ name: 'second.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(twoGroupsSvg) });
     await page.waitForFunction(() => window.inlayr.faces()[0].groups.length === 3);
     await page.check('input[name=scope][value=group]');
+    // Cards are folded in both scopes; open them before accessing .slotSelect (spec 0042 §1).
+    for (const foldBtn of await page.locator('#groups fieldset.group .fold').all()) await foldBtn.click();
     await page.locator('.slotSelect').nth(1).selectOption('2');
     await page.click('#byObject');
     await page.click('#byColor');
+    // After regroup, cards are folded; open them before interacting (spec 0042 §1).
+    for (const foldBtn of await page.locator('#groups fieldset.group .fold').all()) await foldBtn.click();
     expect(await page.locator('.slotSelect').evaluateAll((items) => items.map((el) => (el as HTMLSelectElement).value))).toEqual(['2', '2', '5']);
     await page.locator('.color').first().fill('#abcdef');
     await page.locator('.addLayer').first().click();

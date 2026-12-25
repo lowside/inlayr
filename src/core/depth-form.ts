@@ -31,3 +31,13 @@ export function layerText(mm: number, height: number): string {
 
 export const heightText = (height: number): string => String(Number(height.toFixed(4)));
 export const maxCountFor = (height: number): number => Math.floor(100 / height);
+
+/**
+ * Signed layer count for display: negative for inward depths, positive for outward.
+ * Off-grid values show the fractional ratio with its sign.
+ */
+export function signedCountText(mm: number, height: number): string {
+  const { count, exact } = layersOf(mm, height);
+  const sign = mm < 0 ? -1 : 1;
+  return exact ? String(sign * count) : String(Number((mm / height).toFixed(6)));
+}
