@@ -28,10 +28,12 @@ const waitStatus = (match: RegExp) =>
 /** Reads the workflow state the specs assert on, in one round trip. */
 const view = () => harness.page.evaluate(() => {
   const status = document.getElementById('statusItems')!;
+  const depthInput = document.querySelector<HTMLInputElement>('#depth')!;
   return {
     status: status.innerText,
     error: !!status.querySelector('.sc-error:not([hidden])'),
-    panelDepth: document.querySelector<HTMLInputElement>('#depth')!.value,
+    panelDepth: depthInput.value,
+    panelDepthPlaceholder: depthInput.placeholder,
     rowDepths: [...document.querySelectorAll<HTMLInputElement>('#groups fieldset .depth')].map((input) => input.value),
     excluded: [...document.querySelectorAll('#groups fieldset')].map((row) => row.classList.contains('excluded')),
     exportDisabled: (document.getElementById('export3mf') as HTMLButtonElement).disabled,
@@ -132,16 +134,21 @@ describe('the depth field', () => {
     await row.locator('.fold').click();
     const field = row.locator('.depth');
     await editNumber(field, '-1');
-    expect((await view()).panelDepth).toBe('-1.00');
+    // After this edit red=-1 and green=-0.5 (different depths); all-groups scope
+    // shows the shared value or 'Mixed' — not the active group's raw depth (finding 7).
+    expect((await view()).panelDepth).toBe('');
+    expect((await view()).panelDepthPlaceholder).toBe('Mixed');
     await row.locator('.include').uncheck();
     await editNumber(field, '2');
     await editNumber(field, '0', 'Escape');
-    expect((await view()).panelDepth).toBe('2.00');
+    // red=2, green=-0.5 → different depths → Mixed (finding 7).
+    expect((await view()).panelDepth).toBe('');
     await editNumber(field, '0');
     expect(await row.locator('.stateBadge').innerText()).toContain('saved 2.00 mm outward');
     await row.locator('.include').check();
     expect((await view()).rowDepths).toEqual(['2', '-0.5']);
-    expect((await view()).panelDepth).toBe('2.00');
+    // red=2, green=-0.5 → different depths → Mixed (finding 7).
+    expect((await view()).panelDepth).toBe('');
   });
 
   it('updates the scope immediately, names skipped groups and exports only the two targets', async () => {
@@ -178,6 +185,105 @@ describe('the depth field', () => {
     await page.click('label:has(input[name=scope][value=group])');
     await type('#depth', '-0.75');
     expect((await view()).rowDepths).toEqual(['-0.75', '1.5', '-1.25', '-0.5']);
+  });
+});
+
+// Finding 7: Placement Depth scope (bug — field showed active group's depth,
+// not the shared value of counted groups).
+describe('placement depth scope (finding 7)', () => {
+  it('shows Mixed placeholder when counted groups differ; typing applies to all counted', async () => {
+    await setUp(); // red=-0.5, green=-0.5 in all-groups scope
+    const rows = harness.page.locator('#groups fieldset');
+
+    // Open green (last) card and change its depth to -1.5; red stays at -0.5.
+    await rows.last().locator('.fold').click();
+    await editNumber(rows.last().locator('.depth'), '-1.5');
+
+    // Different depths → panel must be empty with placeholder 'Mixed', not green's -1.50.
+    const v = await view();
+    expect(v.panelDepth).toBe('');
+    expect(v.panelDepthPlaceholder).toBe('Mixed');
+
+    // Typing -2 in the panel applies to all counted (exported) groups.
+    await type('#depth', '-2');
+    expect((await view()).rowDepths).toEqual(['-2', '-2']);
+  });
+
+  it('shows the counted group value when one group is excluded, never the excluded depth', async () => {
+    await setUp(); // red=-0.5, green=-0.5 in all-groups scope
+    const rows = harness.page.locator('#groups fieldset');
+
+    // Open red (first) card and exclude it; green remains counted at -0.5.
+    await rows.first().locator('.fold').click();
+    await rows.first().locator('.include').uncheck();
+    expect(await harness.text('#depthScope')).toBe('1 of 2 · 1 excluded');
+
+    // Panel must show green's depth (-0.5), not red's depth (0 from exclude).
+    const v = await view();
+    expect(v.panelDepth).toBe('-0.50');
+    expect(v.panelDepthPlaceholder).toBe('');
+  });
+
+  it('shows depths that differ only by float rounding as one value', async () => {
+    await setUp();
+    const { page } = harness;
+    const red = page.locator('#groups fieldset').first();
+    const green = page.locator('#groups fieldset').last();
+    await red.locator('.fold').click();
+    await editNumber(red.locator('.depth'), '-0.6');
+    await green.locator('.fold').click();
+    await green.locator('.depthControl .formLayers').click();
+    // Stored as 3 × 0.2 = 0.6000000000000001.
+    await editNumber(green.locator('.depthControl .layers'), '-3');
+    expect(await view()).toMatchObject({ panelDepth: '-0.60', panelDepthPlaceholder: '' });
+  });
+
+  it('shows the active group when no group is exported', async () => {
+    await setUp(); // red=-0.5, green=-0.5 in all-groups scope
+    const { page } = harness;
+    for (const row of await page.locator('#groups fieldset').all()) {
+      await row.locator('.fold').click();
+      await row.locator('.visible').uncheck();
+    }
+    expect((await view()).panelDepth).toBe('-0.50');
+    await page.click('#placementDepth .formLayers');
+    expect(await page.locator('#placementDepth .layerOutput').innerText()).toBe('= -0.50 mm inward');
+  });
+
+  it('edits the group it shows, not the excluded active group', async () => {
+    await setUp();
+    const { page } = harness;
+    const red = page.locator('#groups fieldset').first();
+    const green = page.locator('#groups fieldset').last();
+    await green.locator('.fold').click();
+    await green.locator('.depthControl .formLayers').click();
+    await editNumber(green.locator('.depthControl .height'), '0.3');
+    await red.locator('.fold').click();
+    await red.locator('.depthControl .formLayers').click();
+    await editNumber(red.locator('.depthControl .height'), '0.2');
+    await red.locator('.include').uncheck();
+    expect(await red.getAttribute('class')).toContain('active');
+    const heights = async () => [
+      await page.inputValue('#depthHeight'),
+      await red.locator('.depthControl .height').inputValue(),
+      await green.locator('.depthControl .height').inputValue(),
+    ];
+    expect(await heights()).toEqual(['0.3', '0.2', '0.3']);
+
+    // Four layers of the 0.3 mm shown, not six of red's 0.2 mm.
+    await type('#depthCount', '-4');
+    expect(await page.inputValue('#depthCount')).toBe('-4');
+    expect(await green.locator('.summaryText').innerText()).toContain('-1.2 mm (-4 × 0.3)');
+    expect(await heights()).toEqual(['0.3', '0.2', '0.3']);
+
+    await type('#depthHeight', '0.1');
+    expect(await heights()).toEqual(['0.1', '0.2', '0.1']);
+    expect(await page.inputValue('#depthCount')).toBe('-12');
+
+    await page.click('#placementDepth .formDistance');
+    expect(await page.locator('#depthCount').isVisible()).toBe(false);
+    expect(await green.locator('.depthControl .layers').isVisible()).toBe(false);
+    expect(await red.locator('.depthControl .layers').isVisible()).toBe(true);
   });
 });
 
