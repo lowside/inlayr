@@ -465,10 +465,11 @@ describe('footer links at 390×844', () => {
     await harness.page.waitForSelector('#view canvas');
   }
 
-  it('.sidebar-footer is hidden, compact-footer-links is in the DOM', async () => {
+  it('.sidebar-footer does not exist on phone; compact-footer-links is in the DOM', async () => {
     await mobileSetup();
-    expect(await harness.page.locator('.sidebar-footer').isVisible()).toBe(false);
-    // The compact nav exists in sidebarContent
+    // Desktop footer removed (finding 23); no .sidebar-footer element anywhere.
+    expect(await harness.page.locator('.sidebar-footer').count()).toBe(0);
+    // The compact nav exists in sidebarContent and is the phone's link surface.
     expect(await harness.page.locator('.compact-footer-links').count()).toBe(1);
   }, 120_000);
 

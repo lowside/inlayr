@@ -2,9 +2,9 @@
  * End-to-end: the shell — viewport-dependent chrome and Help focus handling.
  *
  * Covers spec 0020 AC5/AC6 (the small-viewport notice and its session flag) and
- * spec 0019 AC1/AC3/AC7 (the footer and the Generate/Export buttons stay visible
- * at 1280×900; Help opens modally and Esc returns focus to its button), none of
- * which any other spec asserted.
+ * spec 0019 AC1/AC3/AC7 (desktop footer removed, links in More drawer, Generate/Export
+ * stay visible at 1280×900; Help opens modally and Esc returns focus to its button),
+ * none of which any other spec asserted.
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -46,16 +46,32 @@ describe('small-viewport notice (spec 0020 AC5, AC6)', () => {
 });
 
 describe('footer and export buttons at 1280×900 (spec 0019 AC1, AC7)', () => {
-  it('keeps the footer, Generate and Export visible without scrolling', async () => {
+  it('desktop sidebar-footer is gone; Help/Feedback/Privacy/Licenses live in More drawer', async () => {
+    // AC1 amended: desktop footer row removed; links now live in the More drawer.
+    expect(await harness.page.locator('.sidebar-footer').count()).toBe(0);
+    await harness.page.click('#moreBtn');
+    await harness.page.waitForSelector('#moreDrawer:not([hidden])');
+    for (const id of ['moreHelp', 'moreFeedback', 'morePrivacy']) {
+      expect(await harness.page.locator(`#${id}`).isVisible()).toBe(true);
+    }
+    expect(await harness.page.locator('#moreDrawer a[href="/licenses/"]').isVisible()).toBe(true);
+    // BETA is a small inline badge, not a full-width bar.
+    const badge = harness.page.locator('#moreDrawer .beta-badge');
+    expect(await badge.isVisible()).toBe(true);
+    const badgeBox = await badge.boundingBox();
+    const drawerBox = await harness.page.locator('#moreDrawer').boundingBox();
+    expect(badgeBox!.width, 'BETA badge narrower than the drawer').toBeLessThan(drawerBox!.width - 20);
+    await harness.page.keyboard.press('Escape');
+  });
+
+  it('keeps Generate and Export visible without scrolling', async () => {
     const size = harness.page.viewportSize()!;
-    for (const selector of ['.sidebar-footer', '#generate', '#export3mf']) {
+    for (const selector of ['#generate', '#export3mf']) {
       const box = await harness.page.locator(selector).boundingBox();
       expect(box, `${selector} has a layout box`).not.toBeNull();
       expect(box!.y + box!.height, `${selector} sits inside the viewport height`).toBeLessThanOrEqual(size.height + 1);
       expect(box!.x + box!.width, `${selector} sits inside the viewport width`).toBeLessThanOrEqual(size.width + 1);
     }
-    // The aside must not overflow: sidebarContent scrolls inside it, but the aside
-    // itself (including pinned footer) fits the available column height.
     expect(await harness.page.evaluate(() => {
       const aside = document.querySelector('aside')!;
       return aside.scrollHeight <= aside.clientHeight + 1;
@@ -65,7 +81,8 @@ describe('footer and export buttons at 1280×900 (spec 0019 AC1, AC7)', () => {
 
 describe('Help dialog focus and content (spec 0019 AC2–AC4)', () => {
   it('shows a five-step quick start, the Saving section and a shortcuts table', async () => {
-    await harness.page.locator('#openHelp').click();
+    await harness.page.click('#moreBtn');
+    await harness.page.locator('#moreHelp').click();
     await harness.page.waitForSelector('#help[open]');
     expect(await harness.page.locator('#help .dialog-body ol > li').count()).toBe(5);
     // Section headings are uppercased by CSS, so read the DOM text, not innerText.
@@ -77,14 +94,15 @@ describe('Help dialog focus and content (spec 0019 AC2–AC4)', () => {
     expect(body).toContain('Shortcuts are ignored while you are typing in a field');
   });
 
-  it('opens modally and returns focus to the Help button when Esc closes it', async () => {
-    await harness.page.locator('#openHelp').click();
+  it('opens modally and returns focus to the More Help button when Esc closes it', async () => {
+    await harness.page.click('#moreBtn');
+    await harness.page.locator('#moreHelp').click();
     await harness.page.waitForSelector('#help[open]');
     expect(await harness.page.evaluate(() => document.getElementById('help')!.matches(':modal'))).toBe(true);
     expect(await harness.page.evaluate(() => Boolean(document.activeElement?.closest('#help')))).toBe(true);
 
     await harness.page.keyboard.press('Escape');
     await harness.page.waitForFunction(() => !(document.getElementById('help') as HTMLDialogElement).open);
-    expect(await harness.page.evaluate(() => document.activeElement?.id)).toBe('openHelp');
+    expect(await harness.page.evaluate(() => document.activeElement?.id)).toBe('moreHelp');
   });
 });

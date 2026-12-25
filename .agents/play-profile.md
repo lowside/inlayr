@@ -78,14 +78,16 @@ Deliberate behaviour. Out of scope for a play review.
 | load example button (Welcome) | `#welcomeExample` | `grep -q 'id="welcomeExample"' src/app/main.ts` |
 | welcome → Help hand-off | `#welcomeHelp` | `grep -q 'id="welcomeHelp"' src/app/main.ts` |
 | welcome opt-out checkbox | `#welcomeDismiss` | `grep -q 'id="welcomeDismiss"' src/app/main.ts` |
-| privacy open button | `#openPrivacy` | `grep -q 'id="openPrivacy"' src/app/main.ts` |
+| privacy open button (desktop) | `#morePrivacy` (open `#moreBtn` first) | `grep -q 'id="morePrivacy"' src/app/main.ts` |
+| privacy open button (phone) | `#openPrivacyCompact` | `grep -q 'id="openPrivacyCompact"' src/app/main.ts` |
 | result chip / view-result toggle | `#viewResult` | `grep -q 'id="viewResult"' src/app/main.ts` |
-| footer | `.sidebar-footer` | `grep -q 'sidebar-footer' src/app/main.ts` |
 | help dialog | `#help` | `grep -q 'id="help"' src/app/main.ts` |
-| help open button | `#openHelp` | `grep -q 'id="openHelp"' src/app/main.ts` |
+| help open button (desktop) | `#moreHelp` (open `#moreBtn` first) | `grep -q 'id="moreHelp"' src/app/main.ts` |
+| help open button (phone) | `#openHelpCompact` | `grep -q 'id="openHelpCompact"' src/app/main.ts` |
 | privacy dialog | `#privacy` | `grep -q 'id="privacy"' src/app/main.ts` |
 | feedback dialog | `#feedback` | `grep -q 'id="feedback"' src/app/main.ts` |
-| feedback open button | `#openFeedback` | `grep -q 'id="openFeedback"' src/app/main.ts` |
+| feedback open button (desktop) | `#moreFeedback` (open `#moreBtn` first) | `grep -q 'id="moreFeedback"' src/app/main.ts` |
+| feedback open button (phone) | `#openFeedbackCompact` | `grep -q 'id="openFeedbackCompact"' src/app/main.ts` |
 
 Inspect **visible** feedback, expanding and scrolling as needed. Use Edit placement then
 View result before editing; Export should survive inspection, not a nudge. On a fresh

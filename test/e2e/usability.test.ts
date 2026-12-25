@@ -10,6 +10,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { startHarness, type Harness } from './harness';
+import { boxStl } from './fixtures';
 
 declare global {
   interface Window {
@@ -196,5 +197,68 @@ describe('mobile layout at 390×844 (req 2 / spec 0012 AC6)', () => {
     await reloadAt(390, 844);
     await harness.page.waitForTimeout(300);
     expect(harness.failures).toHaveLength(0);
+  });
+});
+
+// ── F4: skip link keyboard-only (finding 4) ───────────────────────────────────
+
+describe('skip link keyboard-only visibility (finding 4 / 0041 C)', () => {
+  it('skip link stays off-screen after mouse close of welcome', async () => {
+    await reloadAt(1280, 720);
+    await harness.page.evaluate(() => {
+      (document.getElementById('welcome') as HTMLDialogElement).showModal();
+    });
+    await harness.page.waitForSelector('#welcome[open]');
+    // Close via mouse click — non-keyboard interaction.
+    await harness.page.locator('#closeWelcome').click();
+    await harness.page.waitForFunction(
+      () => !(document.getElementById('welcome') as HTMLDialogElement).open,
+    );
+    // rAF-deferred focus has been scheduled; wait for it to settle.
+    await harness.page.waitForTimeout(100);
+    // With :focus-visible the link must stay off-screen (y < 0) after a mouse action.
+    const box = await harness.page.locator('#skipToActions').boundingBox();
+    expect(box, 'skip link has layout').not.toBeNull();
+    expect(box!.y, 'skip link y is negative (off-screen top) after mouse close').toBeLessThan(0);
+  });
+
+  it('focus returns to Load model button after a model is loaded via its button', async () => {
+    await reloadAt(1280, 720);
+    await harness.page.locator('#replaceModelBtn').focus();
+    await harness.page.setInputFiles('#model', {
+      name: 'box.stl', mimeType: 'application/octet-stream', buffer: Buffer.from(boxStl()),
+    });
+    await harness.page.waitForFunction(
+      (n) => document.getElementById('statusItems')!.innerText!.includes(n),
+      'Loaded box.stl',
+      { timeout: 60_000 },
+    );
+    expect(
+      await harness.page.evaluate(() => document.activeElement?.id),
+      'focus returns to replaceModelBtn after model load',
+    ).toBe('replaceModelBtn');
+  });
+});
+
+// ── F5: project name in drawer after save (finding 5) ────────────────────────
+
+describe('project name in drawer after save (finding 5)', () => {
+  it('shows "Project: box" in the drawer after saving, not "No project open"', async () => {
+    await reloadAt(1280, 720);
+    await harness.page.setInputFiles('#model', {
+      name: 'box.stl', mimeType: 'application/octet-stream', buffer: Buffer.from(boxStl()),
+    });
+    await harness.page.waitForFunction(
+      (n) => document.getElementById('statusItems')!.innerText!.includes(n),
+      'Loaded box.stl',
+      { timeout: 60_000 },
+    );
+    const [dl] = await Promise.all([
+      harness.page.waitForEvent('download'),
+      harness.page.evaluate(() => window.inlayr.save()),
+    ]);
+    expect(dl.suggestedFilename()).toBe('box.inlayr');
+    expect(await harness.page.locator('#projectLoaded').textContent()).toBe('Project: box');
+    expect(await harness.page.title()).toBe('box — inlayr');
   });
 });

@@ -41,7 +41,8 @@ async function discard(action: () => Promise<unknown>, accept: boolean): Promise
 }
 
 const example = async () => {
-  await harness.page.click('#openHelp');
+  await harness.page.click('#moreBtn');
+  await harness.page.click('#moreHelp');
   await harness.page.click('#helpExample');
 };
 

@@ -97,9 +97,11 @@ describe('open state and export names', () => {
     expect((await download('#export3mf')).name).toBe('box-pocketed.3mf');
     await waitStatus('the model with 2 pockets cut for its inward artwork');
 
-    // Without a project, Save proposes the model's name.
+    // Without a project, Save proposes the model's name and sets projectName (finding 5).
     const saved = await download('#save');
     expect(saved.name).toBe('box.inlayr');
+    expect(await text('projectLoaded')).toBe('Project: box');
+    expect(await page.title()).toBe('box — inlayr');
 
     // Open it under a name no filesystem accepts as-is.
     await put('#projectFile', 'Ruby: v2.inlayr', await readFile(saved.path));

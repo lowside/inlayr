@@ -347,7 +347,8 @@ describe('recovery drafts', () => {
     expect(await waitForDraft()).toBeTruthy();
     const [saved] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => window.inlayr.save())]);
     expect(saved.suggestedFilename()).toBe('box.inlayr');
-    await page.waitForFunction(() => document.getElementById('projectLoaded')!.textContent === 'No project open');
+    // After save, projectName is set → drawer shows "Project: box" (finding 5 fix).
+    await page.waitForFunction(() => document.getElementById('projectLoaded')!.textContent === 'Project: box');
     await waitForDraftCount(0);
     expect(await drafts()).toEqual([]);
     await cleanReload();

@@ -23,7 +23,8 @@ const waitStatus = (needle: string) =>
 /** Opens Help and clicks its inline example trigger. */
 async function loadFromHelp(): Promise<void> {
   const { page } = harness;
-  await page.locator('#openHelp').click();
+  await page.click('#moreBtn');
+  await page.locator('#moreHelp').click();
   await page.waitForSelector('#help[open]', { timeout: 5_000 });
   await page.locator('#helpExample').click();
   await waitStatus('Example loaded');
@@ -36,7 +37,8 @@ describe('example loader', () => {
     // and not an inline link in the How-to-use block.
     expect(await page.locator('aside .example-btn, aside .example-btn-inline, #loadExample').count()).toBe(0);
 
-    await page.locator('#openHelp').click();
+    await page.click('#moreBtn');
+    await page.locator('#moreHelp').click();
     await page.waitForSelector('#help[open]', { timeout: 5_000 });
     expect(await page.locator('#helpExample').isVisible()).toBe(true);
   });

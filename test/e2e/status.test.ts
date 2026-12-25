@@ -42,7 +42,8 @@ describe('feedback lifetimes', () => {
     const gate = new Promise<void>(resolve => { release = resolve; });
     await page.route('**/examples/slab.stl', async route => { await gate; await route.continue(); });
     await page.clock.install();
-    await page.click('#openHelp');
+    await page.click('#moreBtn');
+    await page.click('#moreHelp');
     await page.click('#helpExample');
     await page.clock.fastForward(7000);
     expect(await harness.text('.sc-progress')).toBe('Loading example…');

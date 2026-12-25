@@ -42,7 +42,7 @@ check 'id helpExample'                 "grep -q 'id=\"helpExample\"' src/app/mai
 check 'id welcomeExample'              "grep -q 'id=\"welcomeExample\"' src/app/main.ts"
 check 'id welcomeHelp'                 "grep -q 'id=\"welcomeHelp\"' src/app/main.ts"
 check 'id welcomeDismiss'              "grep -q 'id=\"welcomeDismiss\"' src/app/main.ts"
-check 'id openPrivacy'                 "grep -q 'id=\"openPrivacy\"' src/app/main.ts"
+check 'id morePrivacy'                 "grep -q 'id=\"morePrivacy\"' src/app/main.ts"
 check 'id viewResult'                  "grep -q 'id=\"viewResult\"' src/app/main.ts"
 check 'result-view toggle text'        "grep -q 'Edit placement' src/app/main.ts"
 check 'Help documents saving'          "grep -q 'Save project…</strong> writes one' src/app/main.ts"

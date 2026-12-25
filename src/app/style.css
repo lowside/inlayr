@@ -145,7 +145,7 @@ body:has(#viewport-notice) #app.sidebar-collapsed #moreDrawer{max-height:min(400
 .source-action:disabled{opacity:.45;cursor:default}
 /* Skip-to-actions link: visible only on focus (screen reader / keyboard navigation). */
 .skip-link{position:absolute;top:-100%;left:0;z-index:200;padding:7px 14px;background:var(--accent);color:#111215;font-size:.82rem;font-weight:600;border-radius:0 0 4px 0;text-decoration:none}
-.skip-link:focus{top:0}
+.skip-link:focus-visible{top:0}
 /* Autosave-off notice: overlay above the action bar without growing it. */
 #autosaveOff:not([hidden]){position:absolute;bottom:100%;left:0;right:0;margin:0;padding:4px 10px;font-size:.72rem;background:var(--cube-left);border-top:1px solid var(--cube-top);z-index:2}
 /* Folded card: the legend's summary (name, count, transform) stays; the form rows
@@ -400,14 +400,12 @@ button:disabled:hover{background:var(--cube-left)}
 .example-btn-inline{all:unset;cursor:pointer;color:var(--accent);font-size:.82rem;text-decoration:underline;display:inline}
 .example-btn-inline:hover{color:#d4ff33}
 
-/* ---- Footer (Commit 2) ---- */
-.sidebar-footer{display:flex;align-items:center;gap:8px;padding:8px 14px;border-top:1px solid var(--cube-right);background:var(--cube-right);flex-shrink:0;flex-wrap:wrap}
+/* ---- More drawer support meta row (BETA badge + version, finding 23) ---- */
+/* sidebar-footer removed; badge and version now live in the More drawer.    */
 .beta-badge{font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:#111215;background:var(--accent);border-radius:3px;padding:2px 6px;flex-shrink:0}
-.footer-version{font-size:.7rem;color:#6a7a8e;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1;min-width:0;cursor:default}
-.footer-links{display:flex;gap:6px;align-items:center;flex-shrink:0;flex-wrap:wrap}
-.footer-links button,.footer-links a{all:unset;cursor:pointer;font-size:.75rem;color:#9fb0c6;padding:2px 4px;border-radius:3px}
-.footer-links button:hover,.footer-links a:hover{color:var(--accent)}
-.footer-links a{text-decoration:none}
+.footer-version{font-size:.7rem;color:#6a7a8e;white-space:nowrap;cursor:default}
+/* In the grid context (.drawer-section) the badge and version must not stretch full-width. */
+.drawer-support-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 
 /* ---- Small-viewport notice (Commit 4) ---- */
 #viewport-notice{position:fixed;top:0;left:0;right:0;z-index:100;background:#231f0e;color:#ffd479;font-size:.82rem;padding:7px 14px;display:flex;align-items:center;gap:10px;border-bottom:1px solid #7a6520}
@@ -527,10 +525,11 @@ ol.welcome-steps li::before{
   #pane{max-height:42vh;height:auto}
   aside{flex:1;min-height:0;overflow:hidden}
   #sidebarContent{overflow:auto;min-height:0}
-  .sidebar-footer{display:none}
   #sidebarToggle{display:none}
   /* Drawer height bounded inside 42 vh pane: leave room for the action bar (≈89 px). */
   #moreDrawer{max-height:calc(42vh - 94px)}
+  /* Phone tap targets: at least 44 px high to match the design spec (finding 16, 0041 E). */
+  #generate,#export3mf,#moreBtn{min-height:44px}
   /* Phone-width compact footer links: appear at the bottom of the scrollable sidebar. */
   .compact-footer-links{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 0 2px}
   .compact-footer-links button,.compact-footer-links a{all:unset;cursor:pointer;font-size:.75rem;color:#9fb0c6;padding:2px 4px;border-radius:3px}

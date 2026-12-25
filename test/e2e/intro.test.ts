@@ -36,7 +36,8 @@ async function loadFromWelcome(): Promise<void> {
 /** Loads the intro from the Help dialog. */
 async function loadFromHelp(): Promise<void> {
   const { page } = harness;
-  await page.locator('#openHelp').click();
+  await page.click('#moreBtn');
+  await page.locator('#moreHelp').click();
   await page.waitForSelector('#help[open]', { timeout: 5_000 });
   await page.locator('#helpIntro').click();
   await waitStatus('Intro example loaded');
@@ -69,7 +70,8 @@ describe('intro example buttons', () => {
 
   it('help dialog shows #helpIntro alongside #helpExample', async () => {
     const { page } = harness;
-    await page.locator('#openHelp').click();
+    await page.click('#moreBtn');
+    await page.locator('#moreHelp').click();
     await page.waitForSelector('#help[open]', { timeout: 5_000 });
     expect(await page.locator('#helpIntro').isVisible()).toBe(true);
     expect(await page.locator('#helpExample').isVisible()).toBe(true);
@@ -147,7 +149,8 @@ describe('intro discard guard (spec 0018 req 4)', () => {
       return d.message();
     });
 
-    await page.locator('#openHelp').click();
+    await page.click('#moreBtn');
+    await page.locator('#moreHelp').click();
     await page.waitForSelector('#help[open]', { timeout: 5_000 });
     await page.locator('#helpIntro').click();
     await dialog;
@@ -163,7 +166,8 @@ describe('intro discard guard (spec 0018 req 4)', () => {
     await dirtySeed();
 
     const dialog = page.waitForEvent('dialog').then(async (d) => { await d.accept(); });
-    await page.locator('#openHelp').click();
+    await page.click('#moreBtn');
+    await page.locator('#moreHelp').click();
     await page.waitForSelector('#help[open]', { timeout: 5_000 });
     await page.locator('#helpIntro').click();
     await dialog;
@@ -179,7 +183,8 @@ describe('intro discard guard (spec 0018 req 4)', () => {
     // No prior job loaded → hasUnsavedChanges returns false → replaceJob
     // skips the confirm call entirely. If a dialog did appear it would
     // block JS, causing waitStatus to time out rather than settle.
-    await page.locator('#openHelp').click();
+    await page.click('#moreBtn');
+    await page.locator('#moreHelp').click();
     await page.waitForSelector('#help[open]', { timeout: 5_000 });
     await page.locator('#helpIntro').click();
     await waitStatus('Intro example loaded');
