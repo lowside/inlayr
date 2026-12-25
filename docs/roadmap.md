@@ -26,10 +26,10 @@ A first-time maker should be able to try the demo, save a recoverable job and ch
 | R2 | Offer local restore or discard, not automatic replacement. Debounce drafts in IndexedDB using the existing reader/writer; isolate tabs, preserve manual save on quota or corrupt data, migrate old files, explain retention and deletion, and test that no work leaves the browser. | [Privacy](specs/0021-privacy.md), [preferences](specs/0022-preferences-store.md) |
 | U | At 1280×720 and 1280×900 keep the primary action, scope and scrollable warnings reachable by keyboard, with Generate unaccented until a face holds artwork and a state line that names the project state including a stale result (spec 0041 amendments). At 390×844 show the demo and desktop guidance. Retain the full demo alongside an introduction using at most four colours including the part. | [Sidebar](specs/0012-sidebar-layout.md), [support](specs/0020-browser-support.md), [welcome](specs/0024-welcome-dialog.md) |
 | D | Set width or height before rotation and clipping, aspect locked initially. Measure a 25 mm result in exported local coordinates. Cover inches, both mirrors, rotation, scope, undo and reopening. Compare demo and import; fit with a margin or centre on request, never reposition old jobs on open. | [Handles](specs/0008-handles.md), [units](specs/0023-unit-preference.md), [layout](specs/0014-copy-paste-mirror-layout.md) |
-| I | Tell the maker what an SVG import left out, changed or added, beside the artwork it came from, and import straight stroked lines. Notes survive Generate, a nudge and a failed import, name the file, and never push a wall warning out of the folded list. Older projects reopen exactly as saved. | [0039](specs/0039-svg-diagnostics.md) Part 1, [0034](specs/0034-multi-svg-workflow.md) |
+| I | Tell the maker what an SVG import left out, changed or added, beside the artwork it came from, import straight stroked lines and give every stroke its true outline. Notes survive Generate, a nudge and a failed import, name the file, and never push a wall warning out of the folded list. Older projects reopen exactly as saved. | [0039](specs/0039-svg-diagnostics.md) Part 1, [0034](specs/0034-multi-svg-workflow.md) |
 | V | Rehearse first use and editing a saved job; independently review geometry and data loss, reproduce findings and retest corrections. Separate app checks, slicing, physical prints and maker feedback before choosing invited or wider access. | [Play scenarios](../.agents/play-profile.md) |
 
-Material slots, group colours, per-body clipping, independent artwork copies and multiple SVGs have shipped ([0009](specs/0009-material-mapping.md), [0029](specs/0029-group-colour-editing.md), [0032](specs/0032-object-scoped-inlay.md), [0033](specs/0033-apply-artwork-to-face.md), [0034](specs/0034-multi-svg-workflow.md)). Recheck exports and project recovery after a format change. **[0039](specs/0039-svg-diagnostics.md) Part 1 is a release gate** (owner, 2026-12-25): a maker must be told what an SVG import left out, changed or added, and straight stroked lines must import. Filament-slot merging (0038) and print hints (0037) are not gates. Templates, batch jobs, exploded views, full wrap and vendor-specific export are outside this launch.
+Material slots, group colours, per-body clipping, independent artwork copies and multiple SVGs have shipped ([0009](specs/0009-material-mapping.md), [0029](specs/0029-group-colour-editing.md), [0032](specs/0032-object-scoped-inlay.md), [0033](specs/0033-apply-artwork-to-face.md), [0034](specs/0034-multi-svg-workflow.md)). Recheck exports and project recovery after a format change. **[0039](specs/0039-svg-diagnostics.md) Part 1 is a release gate** (owner, 2026-12-25; implemented): a maker must be told what an SVG import left out, changed or added, and straight stroked lines must import. Filament-slot merging (0038) and print hints (0037) are not gates. Templates, batch jobs, exploded views, full wrap and vendor-specific export are outside this launch.
 
 ## Horizons
 
@@ -150,9 +150,9 @@ object name. STL position welding can join touching parts.
 All six recommendations were accepted on 2026-12-25, so none of these carries an open question. Order:
 
 1. [0039](specs/0039-svg-diagnostics.md) — say what an SVG import left out, changed or added.
-   **Part 1 is a public-beta release gate**, and it also imports straight stroked lines, which are
-   dropped today. **Part 2**, which stops importing shapes the file does not show, is a later
-   change with its own project version bump.
+   **Part 1, the public-beta release gate, is implemented** (project version 13), including straight
+   stroked lines and correct outlines for every other stroke. **Part 2**, which stops importing shapes
+   the file does not show, is a later change with its own project version bump.
 2. [0038](specs/0038-colour-consolidation.md) — **"Merge slot into…" only.** Print slots, slot
    colours, bulk Apply and Replace everywhere already cover the rest of the first draft.
 3. [0037](specs/0037-printability-hints.md) — thin-floor hint **on by default below 0.4 mm,
@@ -230,7 +230,7 @@ two-face box (separate SVGs per face, face-prefixed 3MF body names, project
 round-trip, undo of drags, field edits, group and face deletes).
 
 Clearance (0005) is done — project files gained `clearance` at version 4, and the
-current writer emits **version 12** (depth form and exact restoration ruler at 12; restoration fields at 11; material mapping at 10; signed depth at 5; per-axis scale at 6);
+current writer emits **version 13** (pinned SVG reading at 13; depth form and exact restoration ruler at 12; restoration fields at 11; material mapping at 10; signed depth at 5; per-axis scale at 6);
 per-group clearance survives save/open. The P1.5 UI work (0007, 0008) and the
 P1.5b fixes from the play review (R13-R16) have since shipped.
 

@@ -57,6 +57,7 @@ import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
 import { colorsNear } from '../core/color';
 import type { TransformHandles } from './viewport';
 import { createStatusCentre } from './status-centre';
+import { importError, notesPointer, plural, renderImportNotes } from './import-notes';
 import './style.css';
 
 /**
@@ -387,7 +388,9 @@ root.innerHTML = `
     <section>
       <h3>Limitations</h3>
       <ul>
-        <li>SVG features not supported: &lt;text&gt; elements, filters, masks, gradients, clipping paths, an SVG whose root uses <code>slice</code>, percentage viewport dimensions. Strokes are supported as outline extrusion or filled silhouette; dash patterns and markers are ignored.</li>
+        <li><strong>What an SVG import changes:</strong> open the amber list under the SVG’s name. It says what was left out (text, pictures, links to other files, the outline of a filled shape), what changed (outlines made solid, gradients and patterns turned white, clips and masks ignored) and which shapes your file does not show but that were imported.</li>
+        <li><strong>Not in that list:</strong> partial opacity, filters, dash patterns, markers, percentage sizes, nested &lt;svg&gt; positions, embedded HTML, and CSS rules other than a single class or id. An SVG with no list can still differ from your drawing.</li>
+        <li>An SVG whose root uses <code>slice</code> or a percentage width or height is not added. Straight and curved strokes import as outlines; a closed stroke imports as a solid unless you choose Extrude outline.</li>
         <li><strong>vectorizer.ai "Fill gaps":</strong> disable this option before exporting from vectorizer.ai. It produces overlapping regions between adjacent colour groups, causing incorrect blending and wrong bodies on export.</li>
         <li>Text layout: horizontal left-to-right only; one font per text block.</li>
         <li>One colour per group — mixed fills use the group's dominant fill unless you change it.</li>
@@ -2264,8 +2267,8 @@ async function addSvgFiles(files: File[]): Promise<void> {
       const text = await files[0].text();
       finish();
       if (isCurrent()) addArtworkToFace(face, text, files[0].name);
-    } catch (err) {
-      if (isCurrent()) statusError('svg', String(err));
+    } catch {
+      if (isCurrent()) statusError('svg', `${files[0].name} was not added: it could not be opened. Choose the file again.`);
     } finally {
       finish();
     }
@@ -2355,12 +2358,11 @@ function assignArtwork(files: File[], activeId: string, intent: number): void {
         const target = staged.faces.find((face) => face.id === ids[index])!;
         try {
           const strokeMode = target.artworks[0]?.strokeMode ?? 'fill';
-          const parsed = importArtwork(target, texts[index], file.name, strokeMode);
-          if (parsed.hasText) warnings.push(`${file.name}: SVG text was skipped.`);
-          if (parsed.strokeObjects && strokeMode === 'fill') warnings.push(`${file.name}: strokes were filled to their silhouette.`);
-          if (parsed.offCanvasGroups.length) warnings.push(`${file.name}: off-artboard groups were aligned.`);
+          importArtwork(target, texts[index], file.name, strokeMode);
+          const pointer = notesPointer(target.artworks[0]);
+          if (pointer) warnings.push(`${file.name} on ${target.label}: ${pointer}`);
         } catch (err) {
-          throw new Error(`${file.name}: ${String(err)}`);
+          throw new Error(importError(file.name, err));
         }
       });
       history.record(() => original);
@@ -2372,10 +2374,7 @@ function assignArtwork(files: File[], activeId: string, intent: number): void {
       finish();
       success('svg', `Loaded ${files.length} SVG files onto ${files.length} faces.${warnings.length ? ` ${warnings.join(' ')}` : ''}`);
     } catch (err) {
-      if (dialog.open) {
-        error.textContent = String(err);
-        statusError('svg', String(err));
-      }
+      if (dialog.open) error.textContent = err instanceof Error ? err.message : String(err);
     } finally {
       finish();
       dialog.removeEventListener('close', finish);
@@ -2391,22 +2390,22 @@ function assignArtwork(files: File[], activeId: string, intent: number): void {
  * Used by the single-file picker (C2: additive import).
  */
 function addArtworkToFace(face: FaceWork, text: string, name: string): void {
+  const before = snapshot(state);
+  const groupsBefore = face.groups.length;
+  let parsed;
   try {
-    const before = snapshot(state);
-    const parsed = addArtwork(face, text, name, 'fill');
-    history.record(() => before);
-    invalidate();
-    syncHistoryButtons();
-    showActiveFace({ frame: false });
-    const textWarning = parsed.hasText ? ' SVG <text> is skipped; convert it to paths, or type it in the Text section.' : '';
-    const strokeWarning = parsed.strokeObjects ? ' Stroked artwork filled to its silhouette.' : '';
-    const offCanvasWarning = parsed.offCanvasGroups.length
-      ? ` ${parsed.offCanvasGroups.length} group(s) were parked outside the artboard (${parsed.offCanvasGroups.join(', ')}); aligned them onto it.`
-      : '';
-    success('svg', `Loaded ${parsed.objects.length} SVG objects in ${face.groups.length} groups onto ${face.label}. Place the artwork, then Generate bodies.${strokeWarning}${offCanvasWarning}${textWarning}`);
+    parsed = addArtwork(face, text, name, 'fill');
   } catch (err) {
-    statusError('svg', String(err));
+    statusError('svg', importError(name, err));
+    return;
   }
+  history.record(() => before);
+  invalidate();
+  syncHistoryButtons();
+  showActiveFace({ frame: false });
+  const added = `${plural(parsed.objects.length, 'shape')} in ${plural(face.groups.length - groupsBefore, 'group')}`;
+  const next = notesPointer({ name, affected: parsed.affected }) || 'Place the artwork, then Generate bodies.';
+  success('svg', `Loaded ${name} onto ${face.label}: ${added}. ${next}`);
 }
 
 /**
@@ -2417,7 +2416,7 @@ function reloadArtworkStrokeMode(face: FaceWork, artworkIndex: number, strokeMod
   const artwork = face.artworks[artworkIndex];
   try {
     const before = snapshot(state);
-    importArtwork(face, artwork.text, artwork.name, strokeMode, {}, artworkIndex);
+    importArtwork(face, artwork.text, artwork.name, strokeMode, { parser: artwork.parser }, artworkIndex);
     history.record(() => before);
     invalidate();
     syncHistoryButtons();
@@ -2432,7 +2431,7 @@ function reloadArtworkStrokeMode(face: FaceWork, artworkIndex: number, strokeMod
 /**
  * Renders the artwork list for the active face into `#artworkList`.
  * Each entry shows the artwork name, object count, stroke-mode selector (when
- * the artwork has stroke paths), and a Remove button.
+ * the artwork has stroke paths), a Remove button, and what the import changed.
  */
 function renderArtworkList(): void {
   const list = get('artworkList');
@@ -2456,6 +2455,8 @@ function renderArtworkList(): void {
       select.onchange = () => reloadArtworkStrokeMode(face, index, select.value as StrokeMode);
       row.append(select);
     }
+    const notes = renderImportNotes(artwork);
+    if (notes) row.append(notes);
     row.querySelector('button')!.onclick = () => {
       checkpoint();
       removeArtwork(face, index);

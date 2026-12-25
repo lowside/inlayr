@@ -13,7 +13,20 @@ import { Color, Vector2 } from 'three';
 import type { ShapePath, Shape } from 'three';
 import type { StrokeStyle } from 'three/examples/jsm/loaders/SVGLoader.js';
 import type { Vec2 } from 'manifold-3d';
+import { ImportNotes } from './import-notes.js';
+import type { ImportNote, PathStyle } from './import-notes.js';
+import { strokeRegions } from './stroke-outline.js';
+import type { Point } from './stroke-outline.js';
 import { viewBoxTransform } from './svg-viewport.js';
+
+/**
+ * How an SVG is read. A project finds group members by object index, so a change
+ * in which objects an SVG yields needs a new number, and older files keep theirs.
+ *
+ * 2: a stroke imports as the area it covers (spec 0039 Part 1).
+ * 1: straight and single-elbow strokes were dropped, and most others malformed.
+ */
+export const ARTWORK_PARSER = 2;
 
 export interface Bounds2 { min: Vec2; max: Vec2 }
 
@@ -53,10 +66,10 @@ export interface ParsedArtwork {
   objects: Artwork[];
   /** Groups from `<g>` elements with drawable content, document order. */
   groups: ImportedGroup[];
-  /** Elements without a drawable fill that were skipped (text, images, ...). */
-  skipped: string[];
-  /** The document uses <text>, which only renders after converting to paths. */
-  hasText: boolean;
+  /** What came in differently from the drawing, one note per code (spec 0039). */
+  notes: ImportNote[];
+  /** Distinct elements that have a note. */
+  affected: number;
   /** Paths drawn only with a stroke, whose mode the UI can switch. */
   strokeObjects: number;
   /** Groups whose artwork lies wholly outside the viewport: invisible when rendered. */
@@ -80,21 +93,17 @@ export interface ParseOptions {
   DOMParser?: typeof globalThis.DOMParser;
   /** Stroke-only paths: fill their silhouette (default) or extrude the outline. */
   strokeMode?: StrokeMode;
+  /** Reading to use; defaults to `ARTWORK_PARSER`. Saved projects pin theirs. */
+  parser?: number;
 }
 
 /** Tags SVGLoader can turn into filled shapes. */
 const DRAWABLE = ['path', 'rect', 'circle', 'ellipse', 'polygon', 'polyline', 'line', 'use'];
 
-const tagOf = (node: Element): string => node.localName.toLowerCase();
+/** Tags a line without area can come from; a flat rect or circle is not drawn at all. */
+const LINES = ['path', 'line', 'polyline', 'polygon'];
 
-/** `#id`, the element's own id, or the nearest named ancestor's id. */
-function describeElement(node: Element): string {
-  if (node.id) return `#${node.id}`;
-  for (let p = node.parentElement; p && tagOf(p) !== 'svg'; p = p.parentElement) {
-    if (p.id) return `#${p.id}`;
-  }
-  return tagOf(node);
-}
+const tagOf = (node: Element): string => node.localName.toLowerCase();
 
 /**
  * Douglas-Peucker simplification of a polyline.
@@ -103,45 +112,50 @@ function describeElement(node: Element): string {
  * line drawing produces hundreds of thousands of them. Dropping points that stay
  * within `tolerance` of the chord is invisible at artwork scale and keeps the
  * outline cheap enough to extrude per drag frame.
+ *
+ * With `ends`, a point beyond either end of the chord counts from that end, so a
+ * line that runs back over itself keeps its full length. Reading 1 lost it.
  */
-function simplify(points: Vector2[], tolerance: number): Vector2[] {
+function simplify(points: Vector2[], tolerance: number, ends = false): Vector2[] {
   if (points.length < 3 || tolerance <= 0) return points;
   const first = points[0], last = points[points.length - 1];
   const dx = last.x - first.x, dy = last.y - first.y;
   const length = Math.hypot(dx, dy);
   let index = 0, max = 0;
   for (let i = 1; i < points.length - 1; i++) {
-    const distance = length
+    const along = (points[i].x - first.x) * dx + (points[i].y - first.y) * dy;
+    const beyond = ends && (along < 0 || along > length * length);
+    const distance = beyond ? points[i].distanceTo(along < 0 ? first : last) : length
       ? Math.abs(dy * points[i].x - dx * points[i].y + last.x * first.y - last.y * first.x) / length
       : Math.hypot(points[i].x - first.x, points[i].y - first.y);
     if (distance > max) { max = distance; index = i; }
   }
   if (max <= tolerance) return [first, last];
-  return [...simplify(points.slice(0, index + 1), tolerance).slice(0, -1), ...simplify(points.slice(index), tolerance)];
+  return [...simplify(points.slice(0, index + 1), tolerance, ends).slice(0, -1), ...simplify(points.slice(index), tolerance, ends)];
 }
 
 /** Tolerance in SVG units for stroke outlines: far below one printed millimetre. */
 const STROKE_TOLERANCE = 0.1;
 
+const isClosed = (points: Vector2[]): boolean =>
+  points.length >= 2 && points[0].distanceTo(points[points.length - 1]) < 1e-6;
+
+/** Regions covering a path's stroke; a line drawing has no other area to extrude. */
+function strokeOutlines(path: ShapePath, style: StrokeStyle): Point[][][] {
+  const tolerance = Math.min(STROKE_TOLERANCE, style.strokeWidth / 10);
+  return path.subPaths.flatMap((subPath) => strokeRegions(simplify(subPath.getPoints(48), tolerance, true), {
+    width: style.strokeWidth, join: style.strokeLineJoin, cap: style.strokeLineCap, miterLimit: style.strokeMiterLimit,
+  }));
+}
+
 /**
- * Outline of one stroked path, so stroke-only artwork (a line drawing with
- * `fill="none"`) becomes a real region instead of a hairline extrusion.
+ * The rings reading 1 made of a stroke, for projects saved with it.
  *
- * three's tessellator emits the stroke as a quad strip: vertices 0, 3, 6, ... walk
- * one edge of the outline and 1, 4, 7, ... walk the other. Walking both edges and
- * joining them gives a single closed ring per subpath, which keeps the ring count
- * equal to the number of strokes instead of the number of triangles. Joins, caps
- * and miter limits still match the way the SVG renders.
+ * It walks three's triangles as if they were a plain quad strip: vertices 0, 3, 6, ...
+ * for one edge and 1, 4, 7, ... for the other. Joins and caps break that pattern, so
+ * most of these rings cross themselves, and a line with fewer than two bends has none.
  */
-function strokeOutlines(path: ShapePath, strokeWidth: number): Vector2[][] {
-  const pathStyle = (path.userData?.style ?? {}) as Partial<StrokeStyle> & { stroke?: string };
-  const style: StrokeStyle = {
-    strokeColor: pathStyle.strokeColor ?? pathStyle.stroke ?? '#000000',
-    strokeWidth,
-    strokeLineJoin: pathStyle.strokeLineJoin ?? 'miter',
-    strokeLineCap: pathStyle.strokeLineCap ?? 'butt',
-    strokeMiterLimit: pathStyle.strokeMiterLimit ?? 4,
-  };
+function walkedOutlines(path: ShapePath, style: StrokeStyle): Point[][] {
   const outlines: Vector2[][] = [];
   const same = (a: Vector2, x: number, y: number) => Math.abs(a.x - x) < 1e-6 && Math.abs(a.y - y) < 1e-6;
   for (const subPath of path.subPaths) {
@@ -162,6 +176,19 @@ function strokeOutlines(path: ShapePath, strokeWidth: number): Vector2[][] {
     outlines.push([...left, ...right.reverse()]);
   }
   return outlines;
+}
+
+/** False for a line's own path, whose fill encloses nothing beyond rounding. */
+function enclosesArea(contours: Vec2[][]): boolean {
+  const { min, max } = contourBounds(contours);
+  const extent = Math.max(max[0] - min[0], max[1] - min[1]);
+  return contours.some((ring) => {
+    let area = 0;
+    for (let i = 1; i + 1 < ring.length; i++) {
+      area += (ring[i][0] - ring[0][0]) * (ring[i + 1][1] - ring[0][1]) - (ring[i + 1][0] - ring[0][0]) * (ring[i][1] - ring[0][1]);
+    }
+    return Math.abs(area) > extent * extent * 1e-9;
+  });
 }
 
 /** Axis-aligned bounds of every point in a set of contours. */
@@ -220,6 +247,7 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
   // (`g[1]/rect[2]`), and a drawable inherits the key of its innermost <g>.
   const groups: ImportedGroup[] = [];
   const groupsByKey = new Map<string, ImportedGroup>();
+  const groupNodes = new Map<ImportedGroup, Element>();
   const keyOf = (node: Element): string => {
     const steps: string[] = [];
     for (let n: Element | null = node; n && n !== root; n = n.parentElement) {
@@ -238,6 +266,7 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
         inner = { name: child.id || `Group ${++unnamed}`, elements: [], offCanvas: false };
         groups.push(inner);
         groupsByKey.set(keyOf(child), inner);
+        groupNodes.set(inner, child);
       }
       if (DRAWABLE.includes(tag) && inner) inner.elements.push(child.id || tag);
       walk(child, inner);
@@ -246,7 +275,6 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
   walk(root, null);
 
   const objects: Artwork[] = [];
-  const skipped: string[] = [];
   const usedNames = new Map<string, number>();
   // Unnamed drawables are labelled by tag, numbered per tag so rows stay distinct.
   const uniqueName = (tag: string): string => {
@@ -256,29 +284,43 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
   };
 
   const strokeMode = options.strokeMode ?? 'fill';
+  const parser = options.parser ?? ARTWORK_PARSER;
   let strokeObjects = 0;
 
-  for (const path of new SVGLoader().parse(text).paths as ShapePath[]) {
+  const loaded = new SVGLoader().parse(text);
+  const notes = new ImportNotes(loaded.xml as unknown as Element);
+  for (const [index, path] of (loaded.paths as ShapePath[]).entries()) {
     const node = path.userData?.node as Element | undefined;
     if (!node) continue;
-    const style = path.userData?.style as { fill?: string; stroke?: string; strokeWidth?: number } | undefined;
+    const style = path.userData?.style as (PathStyle & Partial<StrokeStyle>) | undefined;
     const stroked = style?.stroke !== undefined && style.stroke !== 'none';
     const filled = (style?.fill ?? 'none') !== 'none';
     const strokeWidth = typeof style?.strokeWidth === 'number' && style.strokeWidth > 0 ? style.strokeWidth : 1;
     const contours: Vec2[][] = [];
     // Filling an open path is meaningless: the fill rule closes it with a chord,
     // which turns a line drawing into a solid slab. Those always become outlines.
-    const closed = path.subPaths.every((subPath) => {
-      const points = subPath.getPoints();
-      if (points.length < 2) return false;
-      const first = points[0], last = points[points.length - 1];
-      return Math.hypot(first.x - last.x, first.y - last.y) < 1e-6;
-    });
-    const outlines = !filled && stroked && (strokeMode === 'stroke' || !closed);
+    const closed = path.subPaths.every((subPath) => isClosed(subPath.getPoints()));
+    let outlines = !filled && stroked && (strokeMode === 'stroke' || !closed);
+    const drawnLine = stroked && style.strokeWidth !== 0 && LINES.includes(tagOf(node));
+    const regions: Vec2[][][] = [];
+    const outline = () => {
+      const strokeStyle: StrokeStyle = {
+        strokeColor: style?.stroke ?? '#000000',
+        strokeWidth,
+        strokeLineJoin: style?.strokeLineJoin ?? 'miter',
+        strokeLineCap: style?.strokeLineCap ?? 'butt',
+        strokeMiterLimit: style?.strokeMiterLimit ?? 4,
+      };
+      const walked = parser >= 2 && drawnLine ? [] : walkedOutlines(path, strokeStyle);
+      // Strokes the drawing does not show gain no body reading 1 did not give them.
+      const built = parser < 2 ? [walked] : drawnLine || walked.length ? strokeOutlines(path, strokeStyle) : [];
+      for (const region of built) if (region.length) regions.push(region.map((ring) => ring.map(map)));
+      return regions.flat();
+    };
     if (outlines) {
       // Faithful outline: bake the stroke width in, since extruding the bare
       // path would only give hairlines.
-      for (const outline of strokeOutlines(path, strokeWidth)) contours.push(outline.map(map));
+      contours.push(...outline());
     } else {
       // Region geometry. A stroke-only path yields its silhouette, which is what
       // an inlay needs; the stroke itself contributes no area.
@@ -287,16 +329,24 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
         contours.push(points.shape.map(map));
         for (const hole of points.holes) contours.push(hole.map(map));
       }
+      // A line has nothing to fill, so what the drawing shows is its stroke.
+      if (parser >= 2 && drawnLine && !enclosesArea(contours)) {
+        const rings = outline();
+        if (rings.length) { contours.splice(0, Infinity, ...rings); outlines = true; }
+      }
+      if (!outlines) regions.push(contours);
     }
     if (!filled && stroked) strokeObjects++;
     if (!contours.length) {
-      skipped.push(describeElement(node));
+      notes.dropped(index, stroked && LINES.includes(tagOf(node)));
       continue;
     }
     const name = node.id || uniqueName(tagOf(node));
     // A stroke-only path has no fill colour; SVGLoader reports white. Use the
     // stroke's own colour so the outline keeps the artist's palette.
-    const strokeColor = !filled && stroked && style?.stroke ? colorOf(style.stroke) : null;
+    const strokeColor = (!filled || outlines) && stroked && style.stroke ? colorOf(style.stroke) : null;
+    const color = strokeColor ?? `#${path.color.getHexString()}`;
+    notes.imported(index, style ?? {}, outlines, color);
     const bounds = contourBounds(contours);
     // Innermost <g> ancestor of the drawable, matched by structural key.
     let scope: string | null = null;
@@ -306,10 +356,10 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
     }
     objects.push({
       name,
-      color: strokeColor ?? `#${path.color.getHexString()}`,
+      color,
       strokeWidth: outlines ? strokeWidth : undefined,
       contours,
-      regions: [contours],
+      regions,
       fillRule: 'evenodd',
       direction: 'outward',
       depth: -0.5,
@@ -348,14 +398,20 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
   }
 
   for (const group of groups) group.bounds = groupBounds.get(group.name);
+  const parked = groups.filter((g) => g.offCanvas && g.elements.length > 0);
+  const offCanvasGroups = parked.map((g) => g.name);
+  // Groups are aligned onto the artwork on the artboard; without any, nothing moves.
+  if (objects.some((object) => !object.group || !offCanvasGroups.includes(object.group))) {
+    for (const group of parked) notes.add('realigned', groupNodes.get(group)!);
+  }
 
   return {
     objects,
     groups: groups.filter((g) => g.elements.length > 0),
-    skipped,
-    hasText: root.querySelector('text') !== null,
+    notes: notes.list(),
+    affected: notes.affected,
     strokeObjects,
-    offCanvasGroups: groups.filter((g) => g.offCanvas && g.elements.length > 0).map((g) => g.name),
+    offCanvasGroups,
     viewport: viewportBox,
   };
 }

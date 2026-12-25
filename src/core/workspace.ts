@@ -22,7 +22,8 @@ import { sourceBodies } from './mesh.js';
 import { printSlot } from './filaments.js';
 import type { MeshData } from './mesh.js';
 import type { ClipScope, Project } from './project.js';
-import { parseArtwork } from './svg-artwork.js';
+import type { ImportNote } from './import-notes.js';
+import { ARTWORK_PARSER, parseArtwork } from './svg-artwork.js';
 import type { Artwork, ParseOptions, ParsedArtwork, StrokeMode } from './svg-artwork.js';
 import { renderText, TEXT_COLOR, textName } from './text.js';
 import type { TextFont, TextParams } from './text.js';
@@ -49,6 +50,17 @@ export interface FaceArtwork {
   objectCount: number;
   /** Count of stroke-only paths; drives the stroke-mode selector visibility. */
   strokeObjects: number;
+  /** Reading an older project pins; absent for the current one. */
+  parser?: number;
+  /** How the import differs from the drawing; recomputed on every parse, never saved. */
+  notes: ImportNote[];
+  /** Distinct elements `notes` covers. */
+  affected: number;
+}
+
+/** An SVG that parsed but has nothing to inlay; its notes say why. */
+export class NoShapesError extends Error {
+  constructor(readonly notes: ImportNote[]) { super('SVG contains no supported shapes'); }
 }
 
 export interface FaceWork {
@@ -150,7 +162,7 @@ export function removeFace(workspace: Workspace, id: string): void {
 /** Fit only the first SVG. Later entries share that placement without moving it. */
 export function importArtwork(face: FaceWork, text: string, name: string, strokeMode: StrokeMode, options: ParseOptions = {}, artworkIndex = 0): ParsedArtwork {
   const parsed = parseArtwork(text, { ...options, strokeMode });
-  if (!parsed.objects.length) throw new Error('SVG contains no supported shapes');
+  if (!parsed.objects.length) throw new NoShapesError(parsed.notes);
   // Group first: that aligns layers parked outside the artboard, so centring
   // measures the artwork that actually composes the image.
   const svgGroups = groupsFromSvg(parsed.objects, parsed.groups.map((g) => g.name), parsed.offCanvasGroups, parsed.viewport);
@@ -161,7 +173,9 @@ export function importArtwork(face: FaceWork, text: string, name: string, stroke
   const start = face.artworks.slice(0, artworkIndex).reduce((sum, a) => sum + a.objectCount, 0);
   const old = face.artworks[artworkIndex];
   const end = start + (old?.objectCount ?? 0);
-  const entry = { name, text, strokeMode, objectCount: parsed.objects.length, strokeObjects: parsed.strokeObjects };
+  const { notes, affected, strokeObjects } = parsed;
+  const entry: FaceArtwork = { name, text, strokeMode, objectCount: parsed.objects.length, strokeObjects, notes, affected };
+  if (options.parser !== undefined && options.parser !== ARTWORK_PARSER) entry.parser = options.parser;
   const objects = [...face.objects.slice(0, start), ...parsed.objects, ...face.objects.slice(end)];
 
   if (old && old.text === text && old.name === name && old.strokeMode !== strokeMode) {
@@ -225,7 +239,7 @@ export function prepareArtworkCopy(
   // Import first, without the target glyphs: rebase those only once, against
   // the final shared transform, not the intermediate import fit.
   const replacement: FaceWork = { ...target, objects: [], artworks: [], groups: [], texts: [] };
-  for (const entry of source.artworks) addArtwork(replacement, entry.text, entry.name, entry.strokeMode, options);
+  for (const entry of source.artworks) addArtwork(replacement, entry.text, entry.name, entry.strokeMode, { ...options, parser: entry.parser });
   const copies = new Map<Artwork, Artwork>();
   replacement.objects.forEach((object, i) => copies.set(source.objects[i], object));
   const glyphs = new Set(target.texts.flatMap((text) => text.objects));
@@ -382,7 +396,7 @@ export function restoreWorkspace(project: Project, mesh: MeshData, options: Rest
     const face = createFace(selectFace(mesh, saved.triangle), saved.label, saved.id);
     face.scope = saved.scope;
     ids.set(saved.id, face.id);
-    for (const artwork of saved.artworks) addArtwork(face, artwork.text, artwork.name, artwork.strokeMode, options);
+    for (const artwork of saved.artworks) addArtwork(face, artwork.text, artwork.name, artwork.strokeMode, { ...options, parser: artwork.parser });
     for (const text of saved.texts) {
       const font = options.fonts?.(text.fontId);
       if (!font) throw new Error(`${saved.label}: the font needed for text "${textName(text.text)}" is unavailable. Load the font and reopen the project.`);

@@ -1,0 +1,96 @@
+{
+  "version": 12,
+  "model": {
+    "name": "box.stl",
+    "data": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAAAADwQQAAcEEAAEDAAABIQgAADEIAAEDAAABIQgAAcEEAAEDAAAAAAAAAAAAAAAAAAAAAAPBBAABwQQAAQMAAAPBBAAAMQgAAQMAAAEhCAAAMQgAAQMAAAAAAAAAAAAAAAAAAAAAA8EEAAHBBAADgQAAASEIAAHBBAADgQAAASEIAAAxCAADgQAAAAAAAAAAAAAAAAAAAAADwQQAAcEEAAOBAAABIQgAADEIAAOBAAADwQQAADEIAAOBAAAAAAAAAAAAAAAAAAAAAAPBBAABwQQAAQMAAAEhCAABwQQAAQMAAAEhCAABwQQAA4EAAAAAAAAAAAAAAAAAAAAAA8EEAAHBBAABAwAAASEIAAHBBAADgQAAA8EEAAHBBAADgQAAAAAAAAAAAAAAAAAAAAABIQgAAcEEAAEDAAABIQgAADEIAAEDAAABIQgAADEIAAOBAAAAAAAAAAAAAAAAAAAAAAEhCAABwQQAAQMAAAEhCAAAMQgAA4EAAAEhCAABwQQAA4EAAAAAAAAAAAAAAAAAAAAAASEIAAAxCAABAwAAA8EEAAAxCAABAwAAA8EEAAAxCAADgQAAAAAAAAAAAAAAAAAAAAABIQgAADEIAAEDAAADwQQAADEIAAOBAAABIQgAADEIAAOBAAAAAAAAAAAAAAAAAAAAAAPBBAAAMQgAAQMAAAPBBAABwQQAAQMAAAPBBAABwQQAA4EAAAAAAAAAAAAAAAAAAAAAA8EEAAAxCAABAwAAA8EEAAHBBAADgQAAA8EEAAAxCAADgQAAA",
+    "sha256": "a1635a8901341943b83044bad0faf2a122c00b3fa57e6c0a1f25c1aa77776d19"
+  },
+  "faces": [
+    {
+      "id": "face-1",
+      "label": "Face 1",
+      "triangle": 2,
+      "scope": "owning-body",
+      "artworks": [
+        {
+          "name": "ruled.svg",
+          "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\"0 0 100 100\"><g id=\"left\"><rect id=\"a\" x=\"10\" y=\"10\" width=\"20\" height=\"20\" fill=\"#f00\"/></g><path id=\"rule\" d=\"M10 50H90\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\"/><g id=\"right\"><rect id=\"b\" x=\"60\" y=\"60\" width=\"20\" height=\"20\" fill=\"#0f0\"/></g></svg>",
+          "strokeMode": "fill"
+        }
+      ],
+      "shared": {
+        "x": 0,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 0.128571,
+        "scaleY": 0.128571
+      },
+      "groups": [
+        {
+          "id": "group-1",
+          "name": "left",
+          "color": "#ff0000",
+          "depth": -0.5,
+          "direction": "inward",
+          "visible": true,
+          "fillRule": "evenodd",
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "objectIndexes": [
+            0
+          ],
+          "clearance": 0,
+          "underprint": [],
+          "outline": null,
+          "slot": 2
+        },
+        {
+          "id": "group-2",
+          "name": "right",
+          "color": "#00ff00",
+          "depth": -0.5,
+          "direction": "inward",
+          "visible": true,
+          "fillRule": "evenodd",
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "objectIndexes": [
+            1
+          ],
+          "clearance": 0,
+          "underprint": [],
+          "outline": null,
+          "slot": 3
+        }
+      ],
+      "texts": []
+    }
+  ],
+  "activeFaceId": "face-1",
+  "fonts": [],
+  "slots": [
+    {
+      "color": "#808080",
+      "name": "Filament 1"
+    },
+    {
+      "color": "#ff0000",
+      "name": "Filament 2"
+    },
+    {
+      "color": "#00ff00",
+      "name": "Filament 3"
+    }
+  ],
+  "sourceSlot": 1
+}
