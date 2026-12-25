@@ -109,7 +109,7 @@ describe('keyboard focus order (req 1)', () => {
     for (let i = 0; i < 80; i++) {
       await page.keyboard.press('Tab');
       const focusedId = await page.evaluate(() => document.activeElement?.id);
-      if (focusedId === 'generate') continue;
+      // Generate precedes the sidebar toggle in DOM order; finish the walk at the toggle.
       if (focusedId === 'sidebarToggle') break;
     }
 

@@ -204,10 +204,7 @@ fieldset.group{cursor:pointer}
    and plain cards take neither. Pattern and glyph carry it, so a greyscale or
    colour-blind reading still separates active from merely selected. */
 fieldset.group.selected{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
-/* The active card keeps the solid accent on its own account. `activeGroup()` falls
-   back to the first group when the selection is empty, so a card can be active
-   without being in `selectedGroupIds`; without this rule the group the Placement
-   fields edit lost every mark after a deselect. */
+/* The active card is explicitly selected; All-groups editing needs no active card. */
 fieldset.group.active{border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
 fieldset.group.selected:not(.active){border-style:dashed;box-shadow:none}
 /* The rank glyph leads each rank line: a filled accent disc for the active group, a
