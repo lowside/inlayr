@@ -28,7 +28,7 @@ A first-time maker should be able to try the demo, save a recoverable job and ch
 | D | Set width or height before rotation and clipping, aspect locked initially. Measure a 25 mm result in exported local coordinates. Cover inches, both mirrors, rotation, scope, undo and reopening. Compare demo and import; fit with a margin or centre on request, never reposition old jobs on open. | [Handles](specs/0008-handles.md), [units](specs/0023-unit-preference.md), [layout](specs/0014-copy-paste-mirror-layout.md) |
 | V | Rehearse first use and editing a saved job; independently review geometry and data loss, reproduce findings and retest corrections. Separate app checks, slicing, physical prints and maker feedback before choosing invited or wider access. | [Play scenarios](../.agents/play-profile.md) |
 
-Review material slots, group colours, per-body clipping, independent artwork copies and multiple SVGs as a separate change ([0009](specs/0009-material-mapping.md), [0029](specs/0029-group-colour-editing.md), [0032](specs/0032-object-scoped-inlay.md), [0033](specs/0033-apply-artwork-to-face.md), [0034](specs/0034-multi-svg-workflow.md)). Do not assume these are available in staging. Recheck exports and project recovery after a format change. Advisory width/layer checks, colour consolidation without merging bodies, and SVG import guidance are separate proposals, not release gates. Templates, batch jobs, exploded views, full wrap and vendor-specific export are outside this launch.
+Material slots, group colours, per-body clipping, independent artwork copies and multiple SVGs have shipped ([0009](specs/0009-material-mapping.md), [0029](specs/0029-group-colour-editing.md), [0032](specs/0032-object-scoped-inlay.md), [0033](specs/0033-apply-artwork-to-face.md), [0034](specs/0034-multi-svg-workflow.md)). Recheck exports and project recovery after a format change. SVG import notes, filament-slot merging and print hints are separate proposals, not release gates unless the owner makes them so. Templates, batch jobs, exploded views, full wrap and vendor-specific export are outside this launch.
 
 ## Horizons
 
@@ -137,11 +137,15 @@ object name. STL position welding can join touching parts.
 
 ### Follow-on proposals (not launch gates)
 
-Three proposals were written during beta readiness and need owner decisions before implementation:
-[0037](specs/0037-printability-hints.md) advisory width and layer checks,
-[0038](specs/0038-colour-consolidation.md) colour consolidation without merging bodies, and
-[0039](specs/0039-svg-diagnostics.md) actionable SVG import diagnostics. Each is
-proposed, not a launch gate, and none changes shipping behaviour yet.
+Three proposals, revised against the merged feedback list, More drawer, file summaries and filament
+slots. None is implemented, and each needs an owner decision first. Recommended order:
+
+1. [0039](specs/0039-svg-diagnostics.md) — say what an SVG import left out, changed or added.
+   Recommended before the public beta; today those differences go unreported.
+2. [0038](specs/0038-colour-consolidation.md) — merge one filament slot into another. Print slots
+   already cover the rest of the first draft.
+3. [0037](specs/0037-printability-hints.md) — thin-floor hint, then an opt-in check for narrow
+   pieces. The layer-alignment check is dropped: group cards already show it.
 
 ### P2 — later
 
