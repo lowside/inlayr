@@ -163,8 +163,14 @@ describe('apply artwork (0033)', () => {
       await page.locator('.face:not(.active) .activate').click();
       await waitStatus(`${label} active`);
     };
-    // Face 2 holds typed text only.
+    // Face 2 is empty.
     await page.locator('.remove-artwork').click();
+    await activate('Face 1');
+    await chooseTarget(bottomId);
+    expect(await hint.textContent()).toBe('Face 2 is empty. Add artwork or text to it before you apply.');
+
+    // Typed text only.
+    await activate('Face 2');
     await page.locator('details.text summary').click();
     await page.locator('#textValue').fill('B');
     await page.locator('#addText').click();

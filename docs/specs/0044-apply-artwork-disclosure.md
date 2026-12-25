@@ -2,8 +2,7 @@
 
 **Status:** implemented · **Horizon:** P2.1 ·
 **Amends:** spec [0033](0033-apply-artwork-to-face.md) AC7; spec [0034](0034-multi-svg-workflow.md) C1 ·
-**Source:** play-review batch 6, findings 12, 13, 14 ·
-**Owner decisions:** supersede packet 0041 E and spec 0036 where they conflict (see task).
+**Source:** play-review batch 6, findings 12, 13, 14
 
 ## Problem
 
@@ -37,8 +36,10 @@ groups. Keeps its colours and typed text."
   `Replaces {artworkNames} on {faceLabel}. Keeps {faceLabel} colours.`
   When the target also has typed text, the last sentence is
   `Keeps {faceLabel} colours and typed text.`
-- If the target has no artwork, it holds only typed text, which Apply keeps:
+- If the target has typed text and no artwork, Apply keeps the text:
   `Adds this artwork to {faceLabel}. Keeps {faceLabel} typed text.`
+- If the target is empty, Apply refuses it (spec 0033 AC5), so the hint says what to do first:
+  `{faceLabel} is empty. Add artwork or text to it before you apply.`
 
 `{artworkNames}` lists the names in order: `wolf.svg`, `wolf.svg and badge.svg`,
 `wolf.svg, badge.svg and logo.svg`.
@@ -56,8 +57,9 @@ Where:
   when the active face has more than one artwork (`2 SVGs`).
 - `{mirrorNote}` is `, layout mirrored on X` / `, layout mirrored on Y` (unchanged).
 - `{recolourNote}` is ` "{groupName}" keeps {faceLabel}'s colour.` for each group
-  whose name exists in the source but whose resulting colour differs from the
-  source group's colour (i.e. it inherited the target's colour).
+  that took a colour from the target, by name or by order, when it differs from the
+  source group's colour. A group that falls back to its SVG fill is not named, and
+  neither is typed text that stays on the target.
 
 The recolour note is repeated for each recoloured group. If no group was
 recoloured, the note is omitted.
@@ -82,14 +84,15 @@ only in the normal (not too-few-faces) path.
   that face has at least one artwork, the hint names every SVG on it:
   `Replaces {artworkNames} on {face}. Keeps {face} colours.` It ends `colours and
   typed text.` when the face has typed text.
-- **AC2** — When a target is selected and that face has no artwork, the hint
-  reads `Adds this artwork to {face}. Keeps {face} typed text.`
+- **AC2** — When a target is selected and that face has only typed text, the hint
+  reads `Adds this artwork to {face}. Keeps {face} typed text.` For an empty face it
+  reads `{face} is empty. Add artwork or text to it before you apply.`
 - **AC3** — After applying artwork where the target had an artwork, the
   transient notice begins `Replaced {replacedArtwork} on {targetLabel}`, naming
   every replaced SVG, and ends `Undo to restore.`
-- **AC4** — After applying, the notice names every group whose resulting colour
-  differs from the same-named source group's colour, using the pattern `"{name}"
-  keeps {faceLabel}'s colour.`
+- **AC4** — After applying, the notice names every group that took a colour from the
+  target different from its source group's colour, using the pattern `"{name}"
+  keeps {faceLabel}'s colour.` A group that uses its SVG fill is not named.
 - **AC5** — After applying where no group was recoloured, the recolour clause is
   absent.
 - **AC6** — When more files are selected than faces exist, the assignment dialog

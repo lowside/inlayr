@@ -1752,16 +1752,11 @@ function applyArtwork(targetId: string, mirror?: 'x' | 'y'): void {
     statusError('apply', error instanceof Error ? error.message : String(error));
     return;
   }
-  const { target, replacement, count } = copy;
+  const { target, replacement, count, recoloured } = copy;
   // Capture what will be replaced before mutating the target (0044 F12/F13).
   const replacedArtwork = artworkNames(target);
   const src = current()!;
   const sourceArtwork = src.artworks.length === 1 ? src.artworks[0].name : `${src.artworks.length} SVGs`;
-  // Detect groups whose colour was inherited from the target rather than the source (0044 F13).
-  const sourceColors = new Map(src.groups.map((g) => [g.name, g.color]));
-  const recoloured = replacement.groups.filter(
-    (g) => sourceColors.has(g.name) && g.color !== sourceColors.get(g.name),
-  );
   checkpoint();
   Object.assign(target, replacement);
   showActiveFace({ frame: false });
@@ -1769,7 +1764,7 @@ function applyArtwork(targetId: string, mirror?: 'x' | 'y'): void {
   let msg: string;
   if (replacedArtwork) {
     msg = `Replaced ${replacedArtwork} on ${target.label} with ${sourceArtwork}${mirrorNote}.`;
-    for (const g of recoloured) msg += ` "${g.name}" keeps ${target.label}'s colour.`;
+    for (const name of recoloured) msg += ` "${name}" keeps ${target.label}'s colour.`;
     msg += ' Undo to restore.';
   } else {
     msg = `Applied artwork to ${target.label}: ${count} group${count === 1 ? '' : 's'}${mirrorNote}. Undo to restore.`;
@@ -1854,8 +1849,10 @@ function renderFaces(): void {
           applyHint.textContent = "Replaces the other face's SVGs and groups. Keeps its colours and typed text.";
         } else {
           const targetFace = state.faces.find((f) => f.id === artTarget.value)!;
-          // Without an SVG the target holds only typed text, which Apply keeps.
-          applyHint.textContent = targetFace.artworks.length > 0
+          // Apply refuses an empty face. Any other face without an SVG holds only typed text, which Apply keeps.
+          applyHint.textContent = !targetFace.groups.length
+            ? `${targetFace.label} is empty. Add artwork or text to it before you apply.`
+            : targetFace.artworks.length > 0
             ? `Replaces ${artworkNames(targetFace)} on ${targetFace.label}. Keeps ${targetFace.label} colours${targetFace.texts.length > 0 ? ' and typed text' : ''}.`
             : `Adds this artwork to ${targetFace.label}. Keeps ${targetFace.label} typed text.`;
         }

@@ -285,6 +285,23 @@ describe('apply artwork to another face (0033)', () => {
     expect(replacement.groups[0].objects[0]).toBe(replacement.objects[1]);
   });
 
+  it('reports only the groups that took a colour from the target', () => {
+    const workspace = twoFaces();
+    const [target, source] = workspace.faces;
+    importArtwork(source, blocks, 'blocks.svg', 'fill', options);
+    importArtwork(target, wolf, 'wolf.svg', 'fill', options);
+    // Both source groups share a name, and the second was recoloured away from its SVG fill.
+    for (const group of source.groups) group.name = 'Badge';
+    source.groups[1].color = '#0000ff';
+    const spare = target.groups[0].color;
+    const { replacement, recoloured } = prepareArtworkCopy(workspace, target.id, undefined, options);
+    expect(replacement.groups.map((group) => group.color)).toEqual([spare, source.groups[1].objects[0].color]);
+    expect(recoloured).toEqual(['Badge']);
+
+    source.groups[0].color = spare;
+    expect(prepareArtworkCopy(workspace, target.id, undefined, options).recoloured).toEqual([]);
+  });
+
   it('refuses missing, same and empty targets without changing the workspace', () => {
     const workspace = twoFaces();
     const [target, source] = workspace.faces;
