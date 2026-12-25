@@ -1,6 +1,6 @@
 # 0042 — Scope, signed depth/layers, exclusion and shared naming
 
-**Status:** implemented (`src/app/main.ts`, `src/app/group-rows.ts`, `src/app/depth-entry.ts`,
+**Status:** **owner-approved 2026-12-25**; implemented (`src/app/main.ts`, `src/app/group-rows.ts`, `src/app/depth-entry.ts`,
 `src/core/groups.ts`, `src/core/project.ts`, `src/core/workspace.ts`, `src/core/depth-form.ts`,
 project version 12) · **Horizon:** Beta polish · **Depends on / amends:**
 [0012](0012-sidebar-layout.md), [0016](0016-wall-thickness-warnings.md),
