@@ -29,7 +29,7 @@ A first-time maker should be able to try the demo, save a recoverable job and ch
 | I | Tell the maker what an SVG import left out, changed or added, beside the artwork it came from, and import straight stroked lines. Notes survive Generate, a nudge and a failed import, name the file, and never push a wall warning out of the folded list. Older projects reopen exactly as saved. | [0039](specs/0039-svg-diagnostics.md) Part 1, [0034](specs/0034-multi-svg-workflow.md) |
 | V | Rehearse first use and editing a saved job; independently review geometry and data loss, reproduce findings and retest corrections. Separate app checks, slicing, physical prints and maker feedback before choosing invited or wider access. | [Play scenarios](../.agents/play-profile.md) |
 
-Material slots, group colours, per-body clipping, independent artwork copies and multiple SVGs have shipped ([0009](specs/0009-material-mapping.md), [0029](specs/0029-group-colour-editing.md), [0032](specs/0032-object-scoped-inlay.md), [0033](specs/0033-apply-artwork-to-face.md), [0034](specs/0034-multi-svg-workflow.md)). Recheck exports and project recovery after a format change. **[0039](specs/0039-svg-diagnostics.md) Part 1 is a release gate** (owner, 2026-12-25): a maker must be told what an SVG import left out, changed or added, and straight stroked lines must import. Filament-slot merging (0038) and print hints (0037) are not gates. Templates, batch jobs, exploded views, full wrap and vendor-specific export are outside this launch.
+Material slots, group colours, per-body clipping, independent artwork copies and multiple SVGs have shipped ([0009](specs/0009-material-mapping.md), [0029](specs/0029-group-colour-editing.md), [0032](specs/0032-object-scoped-inlay.md), [0033](specs/0033-apply-artwork-to-face.md), [0034](specs/0034-multi-svg-workflow.md)). Recheck exports and project recovery after a format change. **[0039](specs/0039-svg-diagnostics.md) Part 1 is a release gate** (owner, 2026-12-25; implemented): a maker must be told what an SVG import left out, changed or added, and straight stroked lines must import. Filament-slot merging (0038) and print hints (0037) are not gates. Templates, batch jobs, exploded views, full wrap and vendor-specific export are outside this launch.
 
 ## Horizons
 
@@ -150,8 +150,9 @@ object name. STL position welding can join touching parts.
 All six recommendations were accepted on 2026-12-25, so none of these carries an open question. Order:
 
 1. [0039](specs/0039-svg-diagnostics.md) — say what an SVG import left out, changed or added.
-   **Part 1 is a public-beta release gate**, and it also imports straight stroked lines, which are
-   dropped today. **Part 2**, which stops importing shapes the file does not show, is a later
+   **Part 1, the public-beta release gate, is implemented** (project version 13), including the import
+   of straight stroked lines. Open strokes with bends, round caps or round joins still import with a
+   malformed outline, as before; that needs an owner decision and its own parser number. **Part 2**, which stops importing shapes the file does not show, is a later
    change with its own project version bump.
 2. [0038](specs/0038-colour-consolidation.md) — **"Merge slot into…" only.** Print slots, slot
    colours, bulk Apply and Replace everywhere already cover the rest of the first draft.
@@ -229,7 +230,7 @@ two-face box (separate SVGs per face, face-prefixed 3MF body names, project
 round-trip, undo of drags, field edits, group and face deletes).
 
 Clearance (0005) is done — project files gained `clearance` at version 4, and the
-current writer emits **version 12** (depth form and exact restoration ruler at 12; restoration fields at 11; material mapping at 10; signed depth at 5; per-axis scale at 6);
+current writer emits **version 13** (pinned SVG reading at 13; depth form and exact restoration ruler at 12; restoration fields at 11; material mapping at 10; signed depth at 5; per-axis scale at 6);
 per-group clearance survives save/open. The P1.5 UI work (0007, 0008) and the
 P1.5b fixes from the play review (R13-R16) have since shipped.
 

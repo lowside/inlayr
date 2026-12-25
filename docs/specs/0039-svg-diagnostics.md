@@ -2,7 +2,7 @@
 
 **Status:** decided by the owner on 2026-12-25 and split in two:
 **Part 1 is a public-beta release gate**; **Part 2 is a later, separate change** with its own project
-version bump. Neither part is implemented on staging `c07ac9d` ·
+version bump. **Part 1 is implemented** (see Implementation notes); Part 2 is not ·
 **Extends:** [0034](0034-multi-svg-workflow.md) · **Touches:**
 [0016](0016-wall-thickness-warnings.md) feedback list, [0033](0033-apply-artwork-to-face.md),
 [0003](0003-project-file.md), ADR-0005
@@ -224,6 +224,31 @@ same objects.
 - **AC15** — Saving stores `name`, `text`, `strokeMode` and, only for a pinned file, `parser`. A
   round-trip of a freshly imported project is byte-identical.
 
+### Implementation notes (Part 1)
+
+- **Straight subpaths of a mixed path import too.** The fallback runs per subpath. A path that has
+  both a bent and a straight subpath keeps its recorded ring exactly and gains the straight one.
+- **Crossing straight strokes union.** `M12 5v14M5 12h14` is one path with two rings, so each straight
+  ring is its own region and `flattenGroups` honours an object's regions. Otherwise the even-odd rule
+  would cut a hole where the lines cross.
+- **A line with SVG's default fill** (`<line stroke=…>` without `fill="none"`) has no area to fill, so
+  it imports from its stroke, in the stroke's colour. A zero-size `<rect>`, `<circle>` or `<ellipse>`
+  is never drawn, stroke or not, and reports `no-area`.
+- **Zero opacity and `transparent` paint count as no paint** for `unpainted`, `stroke-dropped` and
+  `stroke-filled`. `opacity: 0` reports `hidden`.
+- **`realigned` is reported only when something moved.** If every group is outside the artboard there
+  is nothing to align to, and the groups import hidden, as before.
+- **Page setup errors** (a `slice` root, a percentage or invalid size) are readable files, so they say
+  what to change instead of "not a readable SVG".
+
+**Follow-up, not fixed here: most open strokes import with the wrong outline.** The alternating walk
+described above does not trace the stroke's edge except in simple closed shapes. Filled area as
+exported, against the true stroke, for a 2-unit stroke on `c07ac9d`: `M0 0H50` with round caps 46 of
+103; `M0 20H50V0` 68 of 140 (an elbow turning this way already imported, unlike its mirror image);
+`M0 0H50V20` with round joins 71 of 140; `M0 0L20 0L20 20L40 20` 79 of 120;
+`M0 0C10 30 40 30 50 0` 69 of 144. Part 1 keeps those rings exactly, as AC1 requires, and no note
+reports them. Correcting them changes geometry, so it needs its own parser number.
+
 ## Part 2 — later: stop importing what the file does not show
 
 Decided as a separate change with its own project version bump; not a release gate.
@@ -237,7 +262,8 @@ Decided as a separate change with its own project version bump; not a release ga
 The `hidden`, `unpainted` and `definition` notes then no longer appear, since those elements never
 reach the artwork. Projects saved with `parser` 1 or 2 keep their reading, so an old file reopens
 unchanged and its invisible solids stay in its export until the maker re-imports that SVG. The
-project version becomes **14**; the migration writes nothing, because `parser` already carries it.
+project version becomes **14**. The migration must write `parser: 2` on every version 13 entry that has none:
+version 13 omits the number when it is current, and "current" will then mean 3.
 
 ### Acceptance criteria (Part 2)
 

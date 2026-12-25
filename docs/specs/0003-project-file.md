@@ -16,12 +16,12 @@ never zipped**, which is what makes AC5's byte-identical second save possible
 compression dependency at all: `serialize()` returns
 `JSON.stringify(project, null, 2) + '\n'` and `parse()` is `JSON.parse`.
 
-The current writer emits **version 12** (`PROJECT_VERSION`, `src/core/project.ts`).
+The current writer emits **version 13** (`PROJECT_VERSION`, `src/core/project.ts`).
 This is a real `serialize()` output, elided only in the two base64 blobs:
 
 ```jsonc
 {
-  "version": 12,
+  "version": 13,
   "model": {
     "name": "scales.stl",
     "data": "…base64 of the model file…",
@@ -147,11 +147,11 @@ and explicit ruler; an absent layer ruler cannot be guessed. A missing or
 invalid restoration (including zero or a depth beyond ±100 mm) requires explicit
 re-entry. Pre-v11 zeros have no saved depth. Recovery uses this same format.
 
-**Version 13** (planned, [0039](0039-svg-diagnostics.md) Part 1, not yet written) adds an optional
-`artworks[].parser` integer and pins every older file to `parser: 1`, so an SVG the parser now reads
-differently reopens with the objects it was saved with. It is omitted when it equals the current
-`ARTWORK_PARSER`. **Version 14** (planned, 0039 Part 2) adds no field: it raises `ARTWORK_PARSER`
-only.
+**Version 13** ([0039](0039-svg-diagnostics.md) Part 1) adds an optional `artworks[].parser` integer
+and pins every older file to `parser: 1`, so an SVG the parser now reads differently reopens with the
+objects it was saved with. It is omitted when it equals the current `ARTWORK_PARSER` (2); a value the
+app does not know is refused. **Version 14** (planned, 0039 Part 2) adds no field: it raises
+`ARTWORK_PARSER` to 3 and writes `parser: 2` on version 13 entries that omitted it.
 
 ## Acceptance criteria
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import createManifold from 'manifold-3d';
 import { JSDOM } from 'jsdom';
 import { parseArtwork } from '../src/core/svg-artwork';
 import type { ParsedArtwork } from '../src/core/svg-artwork';
@@ -10,13 +11,13 @@ import {
 import type { Group } from '../src/core/groups';
 import { applyColor } from '../src/core/group-colors';
 import { colorsNear } from '../src/core/color';
-
-const svg = (body: string) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${body}</svg>`;
+import baseline from './import-baseline.json';
+import { oneGroupSvg, twoGroupsSvg } from './e2e/fixtures';
+import { noteFixtures, strokeFixtures, svg } from './import-fixtures';
 
 const dom = new JSDOM('<!doctype html><html></html>');
-const parse = (text: string): ParsedArtwork =>
-  parseArtwork(text, { DOMParser: dom.window.DOMParser as unknown as typeof globalThis.DOMParser });
+const options = { DOMParser: dom.window.DOMParser as unknown as typeof globalThis.DOMParser };
+const parse = (text: string): ParsedArtwork => parseArtwork(text, options);
 
 const layered = svg(`
   <g id="layer1">
@@ -54,7 +55,6 @@ describe('SVG group import', () => {
   it('fills a stroke-only silhouette by default so inlays get a real region', () => {
     // A closed square drawn with a stroke and no fill: the inlay is its area.
     const stroked = svg('<path d="M 2 2 H 12 V 12 H 2 Z" fill="none" stroke="#ff0000" stroke-width="1"/>');
-    const options = { DOMParser: dom.window.DOMParser as unknown as typeof globalThis.DOMParser };
     const filled = parseArtwork(stroked, options);
     expect(filled.strokeObjects).toBe(1);
     expect(filled.objects).toHaveLength(1);
@@ -74,7 +74,7 @@ describe('SVG group import', () => {
 
   it('reports text instead of silently exporting nothing for it', () => {
     const parsed = parse(svg('<text x="5" y="5">hi</text><rect id="box" x="0" y="0" width="4" height="4"/>'));
-    expect(parsed.hasText).toBe(true);
+    expect(parsed.notes).toEqual([{ code: 'text', count: 1, names: ['text'] }]);
     expect(parsed.objects.map((object) => object.name)).toEqual(['box']);
   });
 });
@@ -90,6 +90,145 @@ function ringArea(contours: [number, number][][]): number {
   }
   return Math.abs(area);
 }
+
+/** What c07ac9d recorded for each fixture: names, colours and exact rings. */
+const recorded = ({ objects }: ParsedArtwork) =>
+  // Through JSON like the recording, which has no negative zero.
+  JSON.parse(JSON.stringify(objects.map(({ name, color, contours }) => ({ name, color, contours }))));
+
+describe('import notes (spec 0039 Part 1)', () => {
+  it.each(Object.entries(noteFixtures))('AC1: reports %s once and imports what c07ac9d did', (code, fixture) => {
+    const parsed = parse(fixture.svg);
+    expect(parsed.notes).toEqual([{ code, count: 1, names: fixture.names }]);
+    expect(parsed.affected).toBe(1);
+    expect(recorded(parsed)).toEqual(baseline.notes[code as keyof typeof baseline.notes]);
+  });
+
+  it.each(Object.entries(strokeFixtures))('AC1: keeps the rings a %s stroke already had', (name, text) => {
+    const rings = baseline.strokes[name as keyof typeof baseline.strokes];
+    expect(recorded(parse(text))).toEqual(rings.fill);
+    expect(recorded(parseArtwork(text, { ...options, strokeMode: 'stroke' }))).toEqual(rings.stroke);
+  });
+
+  it('AC1: counts an element once however many notes it has', () => {
+    const parsed = parse(svg('<rect id="both" width="10" height="10" fill="url(#fade)" stroke="#000"/>'));
+    expect(parsed.notes).toEqual([
+      { code: 'stroke-dropped', count: 1, names: ['#both'] },
+      { code: 'paint', count: 1, names: ['#both'] },
+    ]);
+    expect(parsed.affected).toBe(1);
+  });
+
+  it('AC2: has nothing to say about artwork that imports as drawn', () => {
+    for (const text of [oneGroupSvg, twoGroupsSvg]) expect(parse(text)).toMatchObject({ notes: [], affected: 0 });
+  });
+
+  it('AC3: keeps every name in document order, and parsing twice agrees', () => {
+    const text = svg(`${'<image/>'.repeat(3)}${'<text>a</text>'.repeat(7)}<rect width="5" height="5"/>`);
+    const parsed = parse(text);
+    expect(parsed.notes).toEqual([
+      { code: 'text', count: 7, names: Array(7).fill('text') },
+      { code: 'image', count: 3, names: Array(3).fill('image') },
+    ]);
+    expect(parsed.affected).toBe(10);
+    expect(parse(text).notes).toEqual(parsed.notes);
+  });
+
+  it('leaves out what the file hides or only defines, unless something uses it', () => {
+    const box = '<rect width="5" height="5"/>';
+    expect(parse(svg(`<g display="none"><text>a</text><use href="#nope"/></g><mask><image/></mask><defs><text>b</text></defs>${box}`)).notes).toEqual([]);
+    const used = parse(svg(`<symbol id="badge"><image/></symbol><use href="#badge"/>${box}`));
+    expect(used.notes).toEqual([{ code: 'image', count: 1, names: ['#badge'] }]);
+  });
+
+  it('follows inherited visibility the way a browser does', () => {
+    const shape = (id: string, over = '') => `<rect id="${id}" width="5" height="5" ${over}/>`;
+    const parsed = parse(svg(`<g visibility="hidden">${shape('a')}${shape('b', 'visibility="visible"')}</g><g opacity="0">${shape('c', 'opacity="1"')}</g><g opacity="0.5">${shape('d')}</g>`));
+    expect(parsed.notes).toEqual([{ code: 'hidden', count: 2, names: ['#a', '#c'] }]);
+  });
+
+  it('calls a transparent shape unpainted, not a colour it could not read', () => {
+    const parsed = parse(svg('<rect id="t" width="5" height="5" fill="transparent"/><rect id="z" width="5" height="5" fill-opacity="0"/><rect id="w" width="5" height="5" fill="white"/><rect id="c" width="5" height="5" fill="currentColor"/>'));
+    expect(parsed.notes).toEqual([
+      { code: 'paint', count: 1, names: ['#c'] },
+      { code: 'unpainted', count: 2, names: ['#t', '#z'] },
+    ]);
+  });
+
+  it('does not claim a move when every group is off the artboard', () => {
+    expect(parse(svg('<g id="far"><rect x="300" width="5" height="5"/></g>')).notes).toEqual([]);
+  });
+});
+
+describe('straight strokes (spec 0039 AC13)', () => {
+  it('imports a straight stroked line as one body in both stroke modes', () => {
+    const straight = svg('<path id="rule" d="M 0 0 H 50" fill="none" stroke="#000000" stroke-width="2"/>');
+    const filled = parseArtwork(straight, options);
+    expect(filled.objects.map(o => o.name)).toEqual(['rule']);
+    expect(filled.objects[0].strokeWidth).toBe(2);
+    expect(ringArea(filled.objects[0].contours)).toBeCloseTo(100, 0);
+    expect(filled.notes.find(n => n.code === 'stroke-lost')).toBeUndefined();
+    const outlined = parseArtwork(straight, { ...options, strokeMode: 'stroke' });
+    expect(outlined.objects[0].strokeWidth).toBe(2);
+    expect(outlined.objects[0].contours).toHaveLength(1);
+    const elbow = svg('<path id="e" d="M 0 0 H 50 V 20" fill="none" stroke="#000000" stroke-width="2"/>');
+    expect(parseArtwork(elbow, options).objects.map(o => o.name)).toEqual(['e']);
+    const line = svg('<line id="ln" x1="0" y1="0" x2="50" y2="0" stroke="#000000" stroke-width="2"/>');
+    expect(parseArtwork(line, options).objects.map(o => o.name)).toEqual(['ln']);
+  });
+
+  it.each([
+    ['M0 0H50', '', 4, 100],
+    ['M50 0H0', '', 4, 100],
+    ['M3 1L33 41', '', 4, 100],
+    ['M0 0H50', 'stroke-linecap="square"', 4, 104],
+    ['M0 0H50V20', '', 6, 140],
+    ['M50 20H0V0', '', 6, 140],
+    ['M0 0H50V20', 'stroke-linecap="square"', 6, 144],
+    ['M0 0L10 0L20 0L30 0', '', 4, 60],
+    ['M3 1L33 41Z', '', 4, 100],
+  ])('builds %s %s as one %i-point ring', (d, attributes, points, area) => {
+    for (const paint of ['fill="none"', '']) for (const strokeMode of ['fill', 'stroke'] as const) {
+      // A filled elbow keeps its triangle, as it did before (`filledElbow` above).
+      if (!paint && points === 6) continue;
+      const parsed = parseArtwork(svg(`<path d="${d}" ${paint} stroke="#ff0000" stroke-width="2" ${attributes}/>`), { ...options, strokeMode });
+      expect(parsed.notes).toEqual([]);
+      expect(parsed.objects).toHaveLength(1);
+      expect(parsed.objects[0]).toMatchObject({ strokeWidth: 2, color: '#ff0000' });
+      expect(parsed.objects[0].contours.map((ring) => ring.length)).toEqual([points]);
+      expect(ringArea(parsed.objects[0].contours)).toBeCloseTo(area, 3);
+    }
+  });
+
+  it('unions the crossing strokes of one path instead of punching a hole', async () => {
+    const wasm = await createManifold();
+    wasm.setup();
+    const parsed = parse(svg('<path d="M12 5v14M5 12h14" fill="none" stroke="#000" stroke-width="2"/>'));
+    const [flat] = flattenGroups(groupsFromSvg(parsed.objects, []));
+    const area = wasm.CrossSection.union(flat.regions.map((region) => wasm.CrossSection.evenOdd(region))).area();
+    expect(area).toBeCloseTo(14 * 2 + 14 * 2 - 4, 4);
+  });
+
+  it('adds the straight part of a mixed path beside the ring it already had', () => {
+    const parsed = parse(svg('<path d="M0 0L20 0L20 20L40 20M50 0H90" fill="none" stroke="#000" stroke-width="2"/>'));
+    expect(parsed.objects[0].contours[0]).toEqual(baseline.strokes.bends.fill[0].contours[0]);
+    expect(parsed.objects[0].contours.map((ring) => ring.length)).toEqual([8, 4]);
+  });
+
+  it('does not build a shape SVG refuses to draw', () => {
+    for (const strokeMode of ['fill', 'stroke'] as const) {
+      const parsed = parseArtwork(svg('<rect id="flat" width="0" height="10" fill="none" stroke="#000"/>'), { ...options, strokeMode });
+      expect(parsed.objects).toEqual([]);
+      expect(parsed.notes).toEqual([{ code: 'no-area', count: 1, names: ['#flat'] }]);
+    }
+  });
+
+  it('reads an older project the old way and says what it lost', () => {
+    const parsed = parseArtwork(svg('<line id="ln" x2="50" stroke="#000"/><rect width="5" height="5"/>'), { ...options, parser: 1 });
+    expect(parsed.objects.map((object) => object.name)).toEqual(['rect 1']);
+    expect(parsed.notes).toEqual([{ code: 'stroke-lost', count: 1, names: ['#ln'] }]);
+  });
+});
 
 describe('group authoring', () => {
   const parsed = parse(layered);

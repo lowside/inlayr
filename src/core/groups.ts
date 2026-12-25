@@ -493,9 +493,11 @@ export function flattenGroups(groups: Group[], shared: Placement = defaultPlacem
     const contours: Vec2[][] = [];
     const regions: Vec2[][][] = [];
     for (const object of group.objects) {
-      const placed = object.contours.map((contour) => placeContour(contour, placement));
-      contours.push(...placed);
-      regions.push(placed);
+      for (const region of object.regions) {
+        const placed = region.map((contour) => placeContour(contour, placement));
+        contours.push(...placed);
+        regions.push(placed);
+      }
     }
     // Geometry takes a positive distance plus a direction; the sign is translated
     // here, once, so every caller cannot interpret a negative depth differently.

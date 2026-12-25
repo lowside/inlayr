@@ -358,6 +358,13 @@ describe('multi-face authoring', () => {
     await dialog.getByRole('alert').waitFor();
     await harness.page.waitForFunction(() => document.querySelector('.assignment-error')?.textContent?.includes('b.svg'));
     expect((await faces()).map((face) => face.groups)).toEqual([[], []]);
+    // Spec 0039 AC7: the dialog says it once, and nothing is left behind it.
+    const alert = dialog.getByRole('alert');
+    expect(await alert.textContent()).toMatch(/^b\.svg was not added: /);
+    const errors = harness.page.locator('.sc-error');
+    expect(await errors.count()).toBe(0);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    expect(await errors.count()).toBe(0);
   }, 240_000);
   it('adds a second face with its own artwork and switches between them', async () => {
     await loadModel();

@@ -30,6 +30,7 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 - **Faces list**: editable label, triangle/group counts, Edit/Delete; click a face already listed to activate it.
 - **Clip to owning body** is on for new faces. A face marked `Body 2 of 3` clips and pockets only the second connected shell. Uncheck it to let inward artwork span bodies. Older projects keep whole-source clipping until you opt in. Touching STL parts can weld into a single body.
 - Add one SVG at a time to build a list on the active face. The first fits the face; later SVGs share that placement. Change stroke mode or remove one SVG without losing the others or typed text.
+- **Import notes**: when an SVG comes in differently from the drawing, an amber list under its name says what was left out, changed or added, and names the parts. It stays through Generate and edits. Straight stroked lines import as outlines; projects saved before that keep the artwork they were saved with.
 - Select several SVGs together to **assign each to a different face**. Review or change the filename-ordered assignments before importing. This replaces the first SVG on each chosen face as one undoable edit.
 - **Apply artwork to**: open **Layout actions** on the active face, choose another face with at least one group, then apply as-is, with **Mirror X** (left/right) or **Mirror Y** (top/bottom). This replaces the other SVG list and copies your grouping and placement without refitting. The target keeps its colours, print assignments and typed text. Edit either face independently, or undo the whole apply in one step.
 - To transfer only placement and group settings, use **Copy layout** and **Paste layout** instead. Groups match by name.
@@ -217,7 +218,9 @@ The bundled font Atkinson Hyperlegible Bold is © Braille Institute under SIL OF
 
 ## Limitations
 
-- **SVG features not supported:** `<text>` elements (convert to paths or use the Text section), filters, masks, gradients, clipping paths (`clipPath`), `slice` root viewBox, percentage viewport dimensions. Strokes supported as outline extrusion or filled silhouette; dash and markers ignored.
+- **SVG import differences** are listed under that SVG in the sidebar. Left out: `<text>` (convert to paths or use the Text section), pictures, links to anything outside the file, shapes with no area and the outline of a filled shape. Changed: a closed outline becomes solid unless you choose **Extrude outline**, gradients, patterns and unreadable colours turn white, clips and masks are ignored, and groups parked outside the artboard move onto it. Imported although the file does not show them: hidden and unpainted shapes, and the contents of a mask, clip or pattern outside `<defs>`.
+- **Not listed there:** partial opacity, filters, dash patterns, markers, percentage sizes, nested `<svg>` positions, `<foreignObject>`, and CSS rules other than a single class or id. An SVG without a list can still differ from the drawing.
+- **SVGs that are refused:** a `slice` root viewBox, or a percentage width or height on the root.
 - **Text:** one font per text block, horizontal left-to-right only (no RTL, vertical text, or text on a path). Size is cap height.
 - **One colour per group:** mixed fills start with the most common artwork colour. Moving objects preserves the destination colour; merging preserves the first selected colour. **Use artwork colour** restores the most common original fill. The SVG stays unchanged.
 - **Nested groups:** a drawable object belongs to its innermost `<g>`; a parent group exports only its directly owned objects.

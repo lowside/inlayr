@@ -59,3 +59,14 @@ export const overlappingGroupsSvg = `<svg xmlns="http://www.w3.org/2000/svg" vie
 export const oneGroupSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-10 -10 20 20">
   <g id="wolf"><circle cx="0" cy="0" r="5" fill="#808080"/></g>
 </svg>`;
+
+/**
+ * Imports as three shapes in one group with two differences (spec 0039): the
+ * picture is left out and the unpainted background comes in as a solid.
+ */
+export const mixedSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><g id="art">
+  <rect id="background" width="100" height="100" fill="none"/>
+  <rect id="square" x="20" y="20" width="30" height="30" fill="#ff0000"/>
+  <line id="rule" x1="10" y1="80" x2="90" y2="80" stroke="#0000ff" stroke-width="4"/>
+  <image id="photo" x="60" y="20" width="20" height="20" href="data:image/gif;base64,R0lGODlhAQABAAAAACw="/>
+</g></svg>`;
