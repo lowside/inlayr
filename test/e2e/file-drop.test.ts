@@ -183,6 +183,9 @@ describe('files dropped on the page', () => {
     await drop('#welcome', { 'box.stl': boxStl() });
     await waitStatus('Loaded box.stl');
     expect(await harness.page.locator('#welcome[open]').count()).toBe(0);
+    // Focus goes to the skip link, which only the keyboard draws.
+    await harness.page.waitForFunction(() => document.activeElement?.id === 'skipToActions');
+    expect((await harness.page.locator('#skipToActions').boundingBox())!.y).toBeLessThan(0);
     expect(escaped).toEqual([]);
   });
 

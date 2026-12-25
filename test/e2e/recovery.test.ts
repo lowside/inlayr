@@ -170,6 +170,9 @@ describe('recovery offer with the welcome still due', () => {
     // Reachable by keyboard alone, with nothing dismissed first.
     await page.keyboard.press('Enter');
     await waitStatus('Opened your unsaved draft');
+    // Focus moves to the skip link, drawn because the keyboard got there.
+    await page.waitForFunction(() => document.activeElement?.id === 'skipToActions');
+    expect((await page.locator('#skipToActions').boundingBox())!.y).toBeGreaterThanOrEqual(0);
     expect(await harness.text('#modelLoaded')).toBe('example-slab.stl');
     expect(await page.locator('#recovery').isVisible()).toBe(false);
     expect(await harness.text('#projectLoaded')).toContain('Unsaved changes');
@@ -229,6 +232,9 @@ describe('recovery drafts', () => {
     expect(await page.locator('#layerHeight').inputValue()).toBe('0.25');
     await draftButton('recoveryRestore').click();
     await waitStatus('Opened your unsaved draft');
+    // Restore already had focus, but a click must not draw the skip link.
+    await page.waitForFunction(() => document.activeElement?.id === 'skipToActions');
+    expect((await page.locator('#skipToActions').boundingBox())!.y).toBeLessThan(0);
     expect(await red.locator('.fold').getAttribute('aria-expanded')).toBe('false');
     expect(await red.locator('.stateBadge').innerText()).toContain('Hidden · excluded · saved -5 × 0.2 mm = -1.00 mm');
     expect(await green.locator('.summaryText').innerText()).toContain('5 × 0.125');

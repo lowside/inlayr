@@ -2580,6 +2580,22 @@ get<HTMLButtonElement>('closePrivacy').addEventListener('click', () => get<HTMLD
 get<HTMLButtonElement>('closeFeedback').addEventListener('click', () => get<HTMLDialogElement>('feedback').close());
 get<HTMLButtonElement>('closeWelcome').addEventListener('click', () => get<HTMLDialogElement>('welcome').close());
 
+/* ---------- skip link ---------- */
+
+let pointerLast = false;
+for (const type of ['pointerdown', 'drop']) window.addEventListener(type, () => { pointerLast = true; }, true);
+window.addEventListener('keydown', () => { pointerLast = false; }, true);
+
+/**
+ * Puts focus on the skip link once a dialog or the draft offer is gone (spec 0041 AC16).
+ * Deferred, because the browser restores focus of its own after a dialog closes. Only the
+ * keyboard draws the link (finding 4): a button that was focused for the user counts as
+ * keyboard focus even when it is clicked, and that would carry over to the link.
+ */
+function focusSkipLink(): void {
+  requestAnimationFrame(() => { get<HTMLElement>('skipToActions').focus(pointerLast ? { focusVisible: false } : undefined); });
+}
+
 /* ---------- welcome dialog (first run) ---------- */
 
 /**
@@ -2588,17 +2604,9 @@ get<HTMLButtonElement>('closeWelcome').addEventListener('click', () => get<HTMLD
  * decides persistence; reading never writes, so a visitor who ticks nothing
  * leaves localStorage empty (spec 0021 AC4).
  */
-let welcomeByPointer = false;
-get<HTMLDialogElement>('welcome').addEventListener('pointerdown', () => { welcomeByPointer = true; });
-get<HTMLDialogElement>('welcome').addEventListener('keydown', () => { welcomeByPointer = false; });
 get<HTMLDialogElement>('welcome').addEventListener('close', () => {
   if (get<HTMLInputElement>('welcomeDismiss').checked) setPreference('welcomeDismissed', true);
-  // The browser restores focus after the close event; defer so ours lands last. Every way
-  // of closing leaves focus on the skip link (spec 0041 AC16), but only the keyboard draws
-  // it (finding 4): the dialog focuses its ✕ on opening, which would otherwise count as
-  // keyboard focus and carry over to the link after a click.
-  const options = welcomeByPointer ? { focusVisible: false } : undefined;
-  requestAnimationFrame(() => { get<HTMLElement>('skipToActions').focus(options); });
+  focusSkipLink();
 });
 
 get<HTMLButtonElement>('welcomeExample').addEventListener('click', () => {
@@ -3580,7 +3588,7 @@ function hideRecovery(): void {
   // Tab after Restore/Discard reaches Generate). A plain file load must not
   // capture focus here; it returns focus to the trigger button instead.
   if (wasOffered) {
-    requestAnimationFrame(() => { get<HTMLElement>('skipToActions').focus(); });
+    focusSkipLink();
   }
 }
 
