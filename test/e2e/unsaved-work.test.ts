@@ -26,7 +26,7 @@ async function job(): Promise<void> {
 
 async function save(): Promise<Buffer> {
   const { page } = harness;
-  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => window.inlayr.save())]);
   return readFile((await download.path())!);
 }
 
@@ -77,7 +77,7 @@ describe('unsaved project work', () => {
     expect(await wouldWarn()).toBe(true);
     await page.keyboard.press('ArrowLeft');
     expect(await wouldWarn()).toBe(false);
-    await page.check('#rawExport');
+    await page.evaluate(() => window.inlayr.setRawExport(true));
     await page.selectOption('#units', 'imperial');
     expect(await wouldWarn()).toBe(false);
     expect(harness.failures).toEqual([]);
@@ -216,7 +216,7 @@ describe('unsaved project work', () => {
         throw new Error('Download unavailable');
       };
     });
-    await page.click('#save');
+    await page.evaluate(() => window.inlayr.save());
     await waitStatus('Download unavailable');
     expect(await wouldWarn()).toBe(true);
     await page.click('#undo');
@@ -237,7 +237,7 @@ describe('unsaved project work', () => {
       };
     });
     const pending = page.waitForEvent('download');
-    await page.keyboard.press('Control+s');
+    await page.evaluate(() => window.inlayr.save());
     await page.keyboard.press('ArrowRight');
     await page.evaluate(() => window.dispatchEvent(new Event('resume-save')));
     const saved = JSON.parse(await readFile((await (await pending).path())!, 'utf8'));

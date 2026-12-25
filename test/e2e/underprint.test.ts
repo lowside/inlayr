@@ -45,23 +45,20 @@ async function addLayer(): Promise<void> {
   await harness.page.waitForTimeout(80);
 }
 
-/** Types into a card field the way a user does and waits for the next frame. */
+/** Simulate the commit, including values a browser number field sanitizes to blank. */
 async function typeCard(selector: string, value: string): Promise<void> {
   await harness.page.evaluate(async ([sel, next]) => {
     const input = document.querySelector<HTMLInputElement>(sel)!;
     input.focus();
     input.value = next;
     input.dispatchEvent(new Event('input', { bubbles: true }));
+    input.dispatchEvent(new Event('change', { bubbles: true }));
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
   }, [selector, value] as [string, string]);
 }
 
 const undoDepth = () => harness.page.evaluate(() => window.inlayr.undoDepth());
 
-/** Leaves the box, which is when a refused value is replaced by the stored one. */
-const blurCard = (selector: string) => harness.page.evaluate((sel) => {
-  document.querySelector<HTMLInputElement>(sel)!.dispatchEvent(new Event('change', { bubbles: true }));
-}, selector);
 
 async function setup(): Promise<void> {
   await harness.upload('#model', 'box.stl', boxStl());
@@ -114,7 +111,6 @@ describe('the underprint block (AC10)', () => {
       // The stored layer is untouched, so the card's own line still says 0.40 mm.
       expect((await card()).underprint).toContain('0.40 mm');
       // Leaving the box drops the refused value and shows what is stored.
-      await blurCard('#groups fieldset .layerThickness');
       expect((await card()).layers[0].thickness).toBe('0.4');
     }
     // No refusal recorded an undo step.

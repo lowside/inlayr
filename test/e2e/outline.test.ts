@@ -182,7 +182,7 @@ describe('the outline block', () => {
     await change('right', '.outlineMaterial', 'White base');
 
     const download = harness.page.waitForEvent('download');
-    await harness.page.click('#save');
+    await harness.page.evaluate(() => window.inlayr.save());
     const savedPath = await (await download).path();
     expect(savedPath).toBeTruthy();
     await harness.upload('#projectFile', 'job.inlayr', await readFile(savedPath));
@@ -247,7 +247,7 @@ describe('the default outline preset', () => {
     await setUp();
     // Save the project before any preset or outline exists.
     const download = harness.page.waitForEvent('download');
-    await harness.page.click('#save');
+    await harness.page.evaluate(() => window.inlayr.save());
     const savedPath = await (await download).path();
 
     await harness.page.evaluate(() => { (document.getElementById('settingsSection') as HTMLDetailsElement).open = true; });

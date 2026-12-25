@@ -14,8 +14,9 @@ export function hasUnsavedChanges(current: Workspace, saved: Workspace): boolean
 function sameContent(a: unknown, b: unknown, field?: string): boolean {
   if (a === b) return true;
   if (typeof a === 'number' && typeof b === 'number') {
-    // Project dimensions are written to six decimals, except the exact layer ruler.
-    return field !== 'layerHeight' && Math.round(a * 1e6) === Math.round(b * 1e6);
+    // Insert depths and their rulers are exact; other dimensions use six decimals.
+    if (field === 'depth' || field === 'restoredDepth' || field === 'layerHeight' || field === 'restoredLayerHeight') return false;
+    return Math.round(a * 1e6) === Math.round(b * 1e6);
   }
   if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
   if (Array.isArray(a)) {

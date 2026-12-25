@@ -14,12 +14,13 @@ interface Notice {
 export interface Obstacle { left: number; right: number; top: number; bottom: number }
 
 /** Find a clear bottom edge, preferring full-sized right, then left, then a shorter scroller. */
-function placement(width: number, height: number, w: number, h: number, obstacles: readonly Obstacle[]) {
+function placement(width: number, height: number, w: number, h: number, obstacles: readonly Obstacle[], bar: Obstacle | null, drawer: Obstacle | null) {
   const bottom = height - 8;
   const right = width - 8;
   let best = { right, bottom, width: 0, height: 0 };
   function consider(x: number, y: number) {
-    const available = Math.min(w, x - 8);
+    const left = Math.max(0, bar && y > bar.top ? bar.right : 0, drawer && y > drawer.top ? drawer.right : 0);
+    const available = Math.min(w, x - left - 8);
     if (available < Math.min(130, w) || y < height * 0.5) return;
     let space = Math.min(h, y - 8);
     for (const box of obstacles) {
@@ -28,6 +29,9 @@ function placement(width: number, height: number, w: number, h: number, obstacle
     if (space > 0 && available * space > best.width * best.height) best = { right: x, bottom: y, width: available, height: space };
   }
   consider(right, bottom);
+  // A collapsed sidebar leaves its actions on the canvas. Stack above them
+  // when the full list won't fit beside them, keeping the drawer lane clear.
+  if (bar && best.width < w) consider(right, bar.top - 8);
   const collision = best.height < h;
   if (collision) {
     consider(8 + w, bottom);
@@ -44,7 +48,7 @@ function placement(width: number, height: number, w: number, h: number, obstacle
   return { ...best, collision };
 }
 
-export function createStatusCentre(view: HTMLElement, goToGroup: (id: string) => void) {
+export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more: HTMLElement, goToGroup: (id: string) => void) {
   const centre = document.createElement('section');
   centre.id = 'statusCentre';
   centre.setAttribute('aria-label', 'Feedback');
@@ -66,6 +70,8 @@ export function createStatusCentre(view: HTMLElement, goToGroup: (id: string) =>
   const notices = new Map<string, Notice>();
   let expanded = false;
   let obstacles: readonly Obstacle[] = [];
+  let bar: Obstacle | null = null;
+  let drawer: Obstacle | null = null;
   let timer: number | undefined;
   let remaining = lifetime;
   let started = 0;
@@ -132,9 +138,9 @@ export function createStatusCentre(view: HTMLElement, goToGroup: (id: string) =>
     const width = view.clientWidth, height = view.clientHeight;
     const w = Math.min(320, width - 16);
     const h = Math.min(192, height * 0.4, naturalHeight);
-    let area = placement(width, height, w, h, obstacles);
+    let area = placement(width, height, w, h, obstacles, bar, drawer);
     const compact = !expanded && area.collision;
-    if (compact) area = placement(width, height, w, 28, obstacles);
+    if (compact) area = placement(width, height, w, 28, obstacles, bar, drawer);
     const label = compact ? `${notices.size} notice${notices.size === 1 ? '' : 's'} — Show all` : summary;
     if (toggle.textContent !== label) toggle.textContent = label;
     toggle.hidden = !compact && !summary;
@@ -191,7 +197,18 @@ export function createStatusCentre(view: HTMLElement, goToGroup: (id: string) =>
     if (event.key.startsWith('Arrow')) event.stopPropagation();
   });
   items.addEventListener('toggle', render, true);
-  new ResizeObserver(render).observe(view);
+  // Only collapsed desktop actions overlap the canvas. Measure on layout
+  // changes, not on every camera frame.
+  const resize = new ResizeObserver(() => {
+    const canvas = view.getBoundingClientRect();
+    const row = actions.getBoundingClientRect();
+    bar = row.right > canvas.left && row.bottom > canvas.top ? row : null;
+    drawer = bar && !more.hidden ? more.getBoundingClientRect() : null;
+    render();
+  });
+  resize.observe(view);
+  resize.observe(actions);
+  resize.observe(more);
 
   function stopTimer() {
     clearTimeout(timer);

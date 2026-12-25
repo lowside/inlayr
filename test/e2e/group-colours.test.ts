@@ -20,7 +20,13 @@ async function setup(svg = adjacent) {
   await harness.upload('#svg', 'art.svg', svg);
   await page.waitForFunction(() => window.inlayr.handles() !== null);
   await page.locator('input[name=scope][value=group]').check();
-  return page.locator('#groups fieldset.group');
+  // Fold buttons now appear in both scopes (spec 0042 §1); open all cards before interacting.
+  const rows = page.locator('#groups fieldset.group');
+  for (const row of await rows.all()) {
+    const foldBtn = row.locator('.fold');
+    if (await foldBtn.count() > 0) await foldBtn.click();
+  }
+  return rows;
 }
 
 const depth = () => harness.page.evaluate(() => window.inlayr.undoDepth());
@@ -131,9 +137,18 @@ describe('group colour editing', () => {
     expect(await source.getAttribute('title')).toContain('Source');
     await source.click();
     expect(await depth()).toBe(before + 1);
-    page.once('dialog', (dialog) => dialog.accept('Badge'));
+    // In-app dialog replaces window.prompt (spec 0042 §4, AC10).
     await page.click('#merge');
-    expect(await rows.locator('.slotSelect').inputValue()).toBe('1');
+    const nameDialog = page.getByRole('dialog', { name: 'New group' });
+    await nameDialog.getByLabel('Group name').fill('Badge');
+    await nameDialog.getByRole('button', { name: 'Create group' }).click();
+    // Wait for merge to complete: 2 groups collapse to 1.
+    await page.waitForFunction(() => document.querySelectorAll('#groups fieldset.group').length === 1);
+    // Open the merged card to read its contents.
+    const mergedCard = rows.first();
+    const foldBtn = mergedCard.locator('.fold');
+    if (await foldBtn.count() > 0) await foldBtn.click();
+    expect(await mergedCard.locator('.slotSelect').inputValue()).toBe('1');
     expect(await values('.color')).toEqual(['#aab5c4']);
     expect(await harness.text('.artworkColors')).toContain('Artwork: 2 colours');
     await page.click('.useArtwork');
@@ -181,6 +196,8 @@ describe('group colour editing', () => {
     await page.waitForFunction(() => document.getElementById('statusItems')?.innerText?.includes('Added Face 2'), undefined, { timeout: 60_000 });
     await harness.upload('#svg', 'second.svg', adjacent);
     await page.waitForFunction(() => window.inlayr.faces()[1].groups.length === 2);
+    // Open all cards on the new face (fold buttons appear in both scopes, spec 0042 §1).
+    for (const foldBtn of await rows.locator('.fold').all()) await foldBtn.click();
     await rows.last().locator('.addLayer').click();
     await rows.last().locator('.layerColor').fill('#ff0000');
     const before = await depth();

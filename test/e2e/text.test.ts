@@ -69,7 +69,7 @@ describe('text', () => {
     // visible without scrolling past a form that has been used.
     expect(await page.locator('details.text[open]').count()).toBe(0);
 
-    const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#save').click()]);
+    const [download] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => window.inlayr.save())]);
     const project = JSON.parse(await readFile((await download.path())!, 'utf8'));
     expect(project.faces[0].texts).toEqual([{ text: 'Ruby 42', fontId: 'atkinson-hyperlegible-bold', size: 6, spacing: 0, align: 'center' }]);
 

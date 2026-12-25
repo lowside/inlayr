@@ -52,7 +52,7 @@ it('names overlapping colours only at export and still downloads both bodies', a
   await harness.page.locator('#generate').focus();
   await harness.page.locator('.sc-transient').waitFor({ state: 'detached', timeout: 10_000 });
   expect(await harness.text('.sc-export-details')).toBe(pocketed.status);
-  await harness.page.check('#rawExport');
+  await harness.page.evaluate(() => window.inlayr.setRawExport(true));
   const raw = await exportFile();
   expect(raw.name).toMatch(/-inlay\.3mf$/);
   expect(raw.status).not.toContain(pocketed.name);
@@ -62,7 +62,7 @@ it('names overlapping colours only at export and still downloads both bodies', a
 
 it('does not warn about the intentional intersection with the uncut raw model', async () => {
   await generate(twoGroupsSvg);
-  await harness.page.check('#rawExport');
+  await harness.page.evaluate(() => window.inlayr.setRawExport(true));
   const raw = await exportFile();
   expect(raw.status).toContain('no pockets cut');
   expect(raw.status).not.toMatch(/overlap/i);

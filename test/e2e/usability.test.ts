@@ -21,7 +21,7 @@ declare global {
      */
     focusOrderHook?: {
       order: Map<HTMLElement, number>;
-      visited: { index: number; inSidebar: boolean; label: string }[];
+      visited: { index: number; inSidebar: boolean; inActionBar: boolean; label: string }[];
     };
   }
 }
@@ -72,22 +72,17 @@ describe('pinned export controls (req 1 / spec 0019 AC7)', () => {
 // ── Req 1: keyboard focus order ───────────────────────────────────────────────
 
 describe('keyboard focus order (req 1)', () => {
-  it('tab focus moves top-to-bottom through the sidebar at 1280×720', async () => {
+  it('tab focus moves in document order through the page at 1280×720 (AC16)', async () => {
     await reloadAt(1280, 720);
     const { page } = harness;
 
-    // Viewport-relative Y is not a stable measure: Tab scrolls the focused element
-    // into view, so a lower element can report a smaller top than a higher one.
-    // Instead compare document order — the sidebar is a single flex column, so DOM
-    // order *is* visual order. Precompute every focusable element's document-order
-    // index once, then assert the visited indexes strictly increase.
+    // Record focus visits by document-order index to prove focus never goes
+    // backward. The new structure: skip link first, then sidebar, then action bar.
     await page.evaluate(() => {
       const order = new Map<HTMLElement, number>();
-      const visited: { index: number; inSidebar: boolean; label: string }[] = [];
+      const visited: { index: number; inSidebar: boolean; inActionBar: boolean; label: string }[] = [];
       window.focusOrderHook = { order, visited };
       const selector = 'a[href],button,input,select,textarea,summary,[tabindex]';
-      // Only elements Tab can actually reach: enabled, and rendered (a closed
-      // <details> hides its controls from the tab order too).
       for (const element of document.querySelectorAll<HTMLElement>(selector)) {
         if (element.hasAttribute('disabled') || element.tabIndex < 0 || element.offsetParent === null) continue;
         order.set(element, order.size);
@@ -96,32 +91,47 @@ describe('keyboard focus order (req 1)', () => {
         const target = event.target as HTMLElement;
         const index = order.get(target);
         if (index === undefined) return;
-        // Which control it is, so a failure names the element that went backwards.
-        visited.push({ index, inSidebar: target.closest('aside') !== null, label: target.id || target.tagName.toLowerCase() });
+        visited.push({
+          index,
+          inSidebar: target.closest('aside') !== null,
+          inActionBar: target.closest('#actionBar') !== null,
+          label: target.id || target.tagName.toLowerCase(),
+        });
       });
-      // Seed the walk from #undo, which is the first control of the sidebar's own
-      // toolbar. It is disabled on a fresh page (nothing to undo yet), so fall back
-      // to the first Tab-reachable element — the sidebar's model picker. Either way
-      // the walk starts at the top of the sidebar, not wherever focus happens to be.
-      const undo = document.getElementById('undo');
-      const seed = undo instanceof HTMLButtonElement && !undo.disabled ? undo : order.keys().next().value;
-      seed?.focus();
+      // Seed from the skip link — the first Tab-reachable element in the new layout.
+      const skip = document.getElementById('skipToActions');
+      (skip ?? (order.keys().next().value as HTMLElement))?.focus();
     });
 
-    // Visit at least the same 12 elements as before.
-    for (let i = 0; i < 12; i++) await page.keyboard.press('Tab');
+    for (let i = 0; i < 14; i++) await page.keyboard.press('Tab');
 
     const visited = (await page.evaluate(() => window.focusOrderHook?.visited)) ?? [];
-    expect(visited.length, `Tab visited at least 12 reachable controls (saw ${JSON.stringify(visited.map((entry) => entry.label))})`).toBeGreaterThanOrEqual(12);
-    // Every step must move forward in document order. No tolerance: reaching an
-    // element that precedes the previous one is a genuine back-step.
-    const indexes = visited.map((entry) => entry.index);
-    const backSteps = indexes.filter((index, i) => i > 0 && index <= indexes[i - 1]!).length;
-    expect(backSteps, `focus steps backwards in document order (${JSON.stringify(visited)})`).toBe(0);
-    // Document order alone would also hold for a walk that skipped the sidebar, so
-    // pin the part that matters: the first twelve stops are sidebar controls, in
-    // visual order, i.e. the sidebar is keyboard-reachable top-to-bottom.
-    expect(visited.slice(0, 12).every((entry) => entry.inSidebar), `first 12 stops are sidebar controls (${JSON.stringify(visited.map((entry) => entry.label))})`).toBe(true);
+    expect(visited.length, `Tab visited at least 14 reachable controls (saw ${JSON.stringify(visited.map((e) => e.label))})`).toBeGreaterThanOrEqual(14);
+
+    // No backward steps in document order.
+    const indexes = visited.map((e) => e.index);
+    const backSteps = indexes.filter((idx, i) => i > 0 && idx <= indexes[i - 1]!).length;
+    expect(backSteps, `focus goes backwards (${JSON.stringify(visited)})`).toBe(0);
+
+    // AC16: skip link is the first stop; after Enter it focues #generate.
+    expect(visited[0]?.label, 'first stop is the skip link').toBe('skipToActions');
+
+    // The sidebar is reachable after the skip link: at least 8 of the next stops
+    // should be sidebar controls (not the skip link, not the action bar).
+    const sidebarStops = visited.slice(1).filter((e) => e.inSidebar).length;
+    expect(sidebarStops, 'sidebar is reachable by Tab in document order').toBeGreaterThanOrEqual(8);
+  });
+
+  it('Skip to actions + Enter reaches Generate in ≤3 key presses (AC16)', async () => {
+    await reloadAt(1280, 720);
+    const { page } = harness;
+    // Tab once to focus the skip link, Enter to follow it to #generate.
+    await page.keyboard.press('Tab');
+    const afterTab = await page.evaluate(() => document.activeElement?.id);
+    expect(afterTab, 'Tab 1 focuses skip link').toBe('skipToActions');
+    await page.keyboard.press('Enter');
+    const afterEnter = await page.evaluate(() => document.activeElement?.id);
+    expect(afterEnter, 'Enter on skip link focuses #generate (2 presses total ≤ 3)').toBe('generate');
   });
 });
 

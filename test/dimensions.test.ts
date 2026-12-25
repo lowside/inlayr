@@ -26,7 +26,7 @@ import {
 import type { ArtworkDimensions } from '../src/core/dimensions';
 import { createGroup, defaultPlacement, effectivePlacement, fitScale } from '../src/core/groups';
 import type { Placement } from '../src/core/groups';
-import { parse, serialize } from '../src/core/project';
+import { parse, PROJECT_VERSION, serialize } from '../src/core/project';
 import type { SerializeFace } from '../src/core/project';
 import type { Artwork } from '../src/core/svg-artwork';
 import { toMillimetres } from '../src/core/units';
@@ -499,7 +499,7 @@ describe('project round-trip', () => {
     const serialized = await serialize({ model, faces: [faceInput], activeFaceId: 'face-1', slots, sourceSlot: 2 });
     const { project } = await parse(serialized);
     expect(project).toMatchObject({
-      version: 10, sourceSlot: 2, slots,
+      version: PROJECT_VERSION, sourceSlot: 2, slots,
       faces: [{ scope: 'owning-body', artworks: faceInput.artworks, groups: [{ slot: 1 }] }],
     });
     expect(project.faces[0]!.groups[0]!.placement.scaleX).toBeCloseTo(2.5, 5);

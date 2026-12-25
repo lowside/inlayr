@@ -4,8 +4,7 @@
  * seam between a DOM input, the generate handler and the export buttons:
  *
  * - clearing the depth box to type a new number zeroed every group instead;
- * - the Placement panel could not revive a group it had zeroed, because it only
- *   targeted groups that already exported;
+ * - bulk edits must skip hidden/excluded groups; Include restores a known depth;
  * - the depth box is signed: a negative carves a pocket, a positive stands proud;
  * - "Generating bodies…" was never painted and the button was never disabled, so
  *   a slow clip looked like a dead button and a double click ran two generates;
@@ -16,7 +15,7 @@
 import { unzipSync, strFromU8 } from 'fflate';
 import { readFile } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { startHarness, type Harness } from './harness';
+import { editNumber, startHarness, type Harness } from './harness';
 import { boxStl, twoGroupsSvg } from './fixtures';
 
 let harness: Harness;
@@ -45,34 +44,20 @@ function put(selector: string, name: string, data: string | Uint8Array): Promise
   return harness.page.setInputFiles(selector, { name, mimeType: 'application/octet-stream', buffer: Buffer.from(data) });
 }
 
-async function setUp(): Promise<void> {
+async function setUp(svg = twoGroupsSvg): Promise<void> {
   await put('#model', 'box.stl', boxStl());
   await waitStatus(/Click a flat face to add it/);
   await harness.page.mouse.click(900, 450);
   await waitStatus(/Added Face 1/);
-  await put('#svg', 'blocks.svg', twoGroupsSvg);
+  await put('#svg', 'blocks.svg', svg);
   await waitStatus(/onto Face 1/);
   // The face exists once the artwork has a preview and handles to drag.
   await harness.page.waitForFunction(() => window.inlayr.handles() !== null, undefined, { timeout: 60_000 });
 }
 
-/**
- * Types into a field the way a user does and waits for the next frame, so the
- * preview a field edit queues has drawn before the next assertion runs.
- */
 async function type(selector: string, value: string): Promise<void> {
-  await harness.page.evaluate(async ([sel, next]) => {
-    const input = document.querySelector<HTMLInputElement>(sel)!;
-    input.focus();
-    input.value = next;
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-  }, [selector, value] as [string, string]);
+  await editNumber(harness.page.locator(selector).first(), value, 'Tab');
 }
-
-const blur = (selector: string) => harness.page.evaluate((sel) => {
-  document.querySelector<HTMLInputElement>(sel)!.dispatchEvent(new Event('change', { bubbles: true }));
-}, selector);
 
 /** Clicks Generate and waits for the handler to release the button. */
 async function generate(): Promise<void> {
@@ -81,61 +66,122 @@ async function generate(): Promise<void> {
 }
 
 describe('the depth field', () => {
-  it('survives being cleared, accepts a negative, and revives a zeroed group', async () => {
+  it('commits signed decimals once and preserves each last depth on deliberate bulk zero', async () => {
     await setUp();
+    const { page } = harness;
+    const depth = page.locator('#depth');
+    const history = () => page.evaluate(() => window.inlayr.undoDepth());
+    const before = await history();
+    for (const partial of ['', '-', '0.', '-0.', '1e', '101']) {
+      await type('#depth', partial);
+      expect((await view()).rowDepths).toEqual(['-0.5', '-0.5']);
+      expect(await history()).toBe(before);
+    }
+    await depth.selectText();
+    await depth.pressSequentially('0.7');
+    await depth.press('Backspace');
+    await depth.press('Tab');
     expect((await view()).rowDepths).toEqual(['-0.5', '-0.5']);
+    await editNumber(depth, '0.75', 'Escape');
+    expect(await history()).toBe(before);
+    for (const [index, value] of ['0.75', '-0.75'].entries()) {
+      await depth.selectText();
+      await depth.pressSequentially(value);
+      expect(await history()).toBe(before + index);
+      expect((await view()).excluded).toEqual([false, false]);
+      await depth.press('Tab');
+      expect(await history()).toBe(before + index + 1);
+      expect((await view()).rowDepths).toEqual([value, value]);
+    }
+    await page.click('#undo');
+    expect((await view()).rowDepths).toEqual(['0.75', '0.75']);
+    await page.click('#redo');
+    expect((await view()).rowDepths).toEqual(['-0.75', '-0.75']);
+    await page.click('#placementDepth .formLayers');
+    for (const invalid of ['2.5', '-501', '2.', '0']) {
+      await type('#depthCount', invalid);
+      expect(await history()).toBe(before + 2);
+      expect((await view()).rowDepths).toEqual(['-0.75', '-0.75']);
+    }
+    await page.click('#placementDepth .formDistance');
 
-    // Emptying the box to type a new number is not a depth of 0: the groups stay.
-    await type('#depth', '');
-    await blur('#depth');
-    expect((await view()).rowDepths).toEqual(['-0.5', '-0.5']);
-
-    // A half-typed number changes nothing either, so it cannot zero the groups.
-    await type('#depth', '0.');
-    expect((await view()).rowDepths).toEqual(['-0.5', '-0.5']);
-
-    // A negative depth is a pocket: it is stored as typed, not clamped to 1.
-    await type('#depth', '-1.5');
-    await blur('#depth');
-    const negative = await view();
-    expect(negative.error).toBe(false);
-    expect(negative.panelDepth).toBe('-1.50');
-    expect(negative.rowDepths).toEqual(['-1.5', '-1.5']);
-    expect(negative.excluded).toEqual([false, false]);
-
-    // Zeroing every group excludes them, and the panel can bring them back: it
-    // used to target only exporting groups, so 0 was a one-way door.
+    const rows = page.locator('#groups fieldset');
+    await rows.last().locator('.fold').click();
+    await rows.last().locator('.formLayers').click();
+    await editNumber(rows.last().locator('.layers'), '5');
     await type('#depth', '0');
     expect((await view()).excluded).toEqual([true, true]);
-    await type('#depth', '3');
-    const revived = await view();
-    expect(revived.rowDepths).toEqual(['3', '3']);
-    expect(revived.excluded).toEqual([false, false]);
-    expect(revived.panelDepth).toBe('3');
-  }, 240_000);
+    expect(await harness.text('#depthScope')).toBe('0 of 2 · 2 excluded');
+    expect(await rows.first().locator('.stateBadge').innerText()).toContain('saved -0.75 mm');
+    expect(await rows.last().locator('.stateBadge').innerText()).toContain('saved 5 × 0.2 mm');
+    await page.click('#undo');
+    expect((await view()).rowDepths).toEqual(['-0.75', '1']);
+    await page.click('#redo');
+    await type('#depth', '2');
+    expect((await view()).rowDepths).toEqual(['0', '0']);
+    await rows.first().locator('.fold').click();
+    for (const row of await rows.all()) await row.locator('.include').click();
+    expect((await view()).rowDepths).toEqual(['-0.75', '1']);
+    expect(await rows.last().locator('.layers').isVisible()).toBe(true);
+    expect(await rows.last().locator('.layers').inputValue()).toBe('5');
+  });
 
-  it('applies a group row depth to the Placement panel and accepts a negative', async () => {
+  it('a direct card replacement supersedes old restoration before zero and Include', async () => {
     await setUp();
-    await type('#groups fieldset .depth', '');
-    expect((await view()).rowDepths).toEqual(['', '-0.5']);
+    const row = harness.page.locator('#groups fieldset').first();
+    await row.locator('.fold').click();
+    const field = row.locator('.depth');
+    await editNumber(field, '-1');
+    expect((await view()).panelDepth).toBe('-1.00');
+    await row.locator('.include').uncheck();
+    await editNumber(field, '2');
+    await editNumber(field, '0', 'Escape');
+    expect((await view()).panelDepth).toBe('2.00');
+    await editNumber(field, '0');
+    expect(await row.locator('.stateBadge').innerText()).toContain('saved 2.00 mm outward');
+    await row.locator('.include').check();
+    expect((await view()).rowDepths).toEqual(['2', '-0.5']);
+    expect((await view()).panelDepth).toBe('2.00');
+  });
 
-    await type('#groups fieldset .depth', '-3');
-    await blur('#groups fieldset .depth');
-    const negative = await view();
-    expect(negative.error).toBe(false);
-    expect(negative.rowDepths).toEqual(['-3', '-0.5']);
-    expect(negative.panelDepth).toBe('-3.00');
-
-    await type('#groups fieldset .depth', '1.5');
-    expect((await view()).panelDepth).toBe('1.50');
-  }, 240_000);
+  it('updates the scope immediately, names skipped groups and exports only the two targets', async () => {
+    await setUp(twoGroupsSvg.replace('</svg>', `
+      <g id="blue"><rect x="2" y="-8" width="6" height="6" fill="#0000ff"/></g>
+      <g id="orange"><rect x="-8" y="2" width="6" height="6" fill="#ff8800"/></g></svg>`));
+    const { page } = harness;
+    const rows = page.locator('#groups fieldset');
+    const blue = rows.nth(2), orange = rows.nth(3);
+    for (const row of [blue, orange]) await row.locator('.fold').click();
+    await editNumber(blue.locator('.depth'), '-1.25');
+    await blue.locator('.include').uncheck();
+    await orange.locator('.visible').uncheck();
+    expect(await harness.text('#depthScope')).toBe('2 of 4 · 1 excluded, 1 hidden');
+    await type('#depth', '1.5');
+    expect((await view()).rowDepths).toEqual(['1.5', '1.5', '0', '-0.5']);
+    expect((await view()).status).toContain('2 of 4 groups · 1 excluded, 1 hidden. Skipped: blue (excluded), orange (hidden)');
+    await generate();
+    expect((await view()).status).toContain('Generated 2 bodies');
+    const [file] = await Promise.all([page.waitForEvent('download'), page.click('#export3mf')]);
+    const xml = strFromU8(unzipSync(await readFile(await file.path()))['3D/3dmodel.model']);
+    expect([...xml.matchAll(/<object[^>]*name="([^"]*)"/g)].map((match) => match[1]))
+      .toEqual(['Source', 'Face 1: red', 'Face 1: green']);
+    await blue.locator('.visible').uncheck();
+    expect(await harness.text('#depthScope')).toBe('2 of 4 · 1 excluded, 1 hidden');
+    expect(await blue.locator('.stateBadge').innerText()).toContain('Hidden · excluded · saved -1.25 mm');
+    await blue.locator('.include').check();
+    expect(await blue.locator('.visible').isChecked()).toBe(false);
+    expect(await harness.text('#depthScope')).toBe('2 of 4 · 2 hidden');
+    await page.click('label:has(input[name=scope][value=group])');
+    await type('#depth', '-0.75');
+    expect((await view()).rowDepths).toEqual(['-0.75', '1.5', '-1.25', '-0.5']);
+  });
 });
 
 describe('result view (spec 0013)', () => {
   it('round-trips with mouse, Enter and Space and exports the same saved result from placement', async () => {
     await setUp();
     const { page } = harness;
-    await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+    await Promise.all([page.waitForEvent('download'), page.evaluate(() => window.inlayr.save())]);
     await generate();
     const chip = page.locator('#viewResult');
     const undo = await page.evaluate(() => window.inlayr.undoDepth());
@@ -169,7 +215,7 @@ describe('result view (spec 0013)', () => {
         await page.mouse.move(at.x + 20, at.y + 10, { steps: 3 });
         await page.mouse.up();
       } else if (action.startsWith('Arrow')) await page.keyboard.press(action);
-      else if (action === 'depth' || action === 'scaleX') await page.fill(`#${action}`, action === 'depth' ? '-1' : '95');
+      else if (action === 'depth' || action === 'scaleX') await editNumber(page.locator(`#${action}`).first(), action === 'depth' ? '-1' : '95');
       else await page.click(`#${action}`);
       expect(await page.isDisabled('#export3mf'), action).toBe(true);
       expect(await page.isHidden('#viewResult'), action).toBe(true);
@@ -299,7 +345,8 @@ describe('the Generate button', () => {
 
   it('enables export only for bodies it actually produced', async () => {
     await setUp();
-    // No depth anywhere: nothing to export.
+    // Start with outward artwork, then exclude it all in one edit.
+    await type('#depth', '1');
     await type('#depth', '0');
     await generate();
     const empty = await view();
@@ -308,8 +355,13 @@ describe('the Generate button', () => {
     expect(await harness.page.locator('.sc-progress').count()).toBe(0);
     expect(empty.exportDisabled).toBe(true);
 
-    // A real generate enables both, and the file holds one body per group.
-    await type('#depth', '3');
+    // Include restores the positive depth without guessing or requiring re-entry.
+    for (const card of await harness.page.locator('#groups fieldset.group').all()) {
+      await card.locator('.fold').click();
+      await card.locator('.include').check();
+      expect(await card.locator('.depth').inputValue()).toBe('1');
+      expect(await card.locator('.includeEntry').isVisible()).toBe(false);
+    }
     await generate();
     const generated = await view();
     expect(generated.status).toContain('Generated 2 bodies');
@@ -334,6 +386,7 @@ describe('the Generate button', () => {
     expect((await view()).exportDisabled).toBe(false);
 
     // A clearance far more negative than the artwork shrinks the section away.
+    await harness.page.locator('#groups fieldset .fold').first().click();
     await type('#groups fieldset .clearance', '-40');
     await generate();
     const failed = await view();
@@ -354,6 +407,7 @@ describe('the Generate button', () => {
       const depth = document.querySelector<HTMLInputElement>('#groups fieldset .depth')!;
       depth.value = '7';
       depth.dispatchEvent(new Event('input', { bubbles: true }));
+      depth.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await harness.page.waitForFunction(() => !(document.getElementById('generate') as HTMLButtonElement).disabled, undefined, { timeout: 60_000 });
     const raced = await view();

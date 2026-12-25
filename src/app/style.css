@@ -10,15 +10,20 @@
 }
 *{box-sizing:border-box}
 body{margin:0}
-#app{display:grid;grid-template-columns:min(360px,70vw) minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100vh}
+#app{display:grid;grid-template-columns:min(360px,70vw) minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100vh;position:relative}
 #app.sidebar-collapsed{grid-template-columns:0 minmax(0,1fr)}
-/* aside splits into a scrollable content pane and a pinned export footer (item 4). */
+/* #pane is the sidebar column: holds the scrollable aside and the pinned action bar. */
+#pane{display:flex;flex-direction:column;overflow:hidden}
+/* aside fills the pane, scrolling #sidebarContent above the footer. */
 aside{background:var(--cube-right);display:flex;flex-direction:column;overflow:hidden}
 /* Header lockup: the bundled SVG wordmark follows --inlayr-text (dark here). */
 h1.app-logo{margin:0;line-height:0}
 h1.app-logo svg{width:150px;height:auto;display:block}
 h1.app-logo .inlayr-wordmark{fill:var(--inlayr-text)}
 #sidebarContent{flex:1;min-height:0;overflow:auto;padding:20px;display:flex;flex-direction:column;gap:12px}
+/* This column scrolls, so its rows never shrink. A row with overflow:hidden has no
+   automatic minimum height and would otherwise collapse to 0 once content overflows. */
+#sidebarContent>*{flex-shrink:0}
 h1{font-size:1.3rem;margin:0}
 p{font-size:.9rem;line-height:1.4;color:#c5cfdd;margin:0}
 /* "How to use" collapsed hint (item 4, R8): instruction and vectorizer hint behind a summary. */
@@ -37,6 +42,9 @@ label{display:flex;flex-direction:column;gap:4px;font-size:.85rem}
 label.toggle{flex-direction:row;align-items:center;gap:6px}
 input,select,button{font:inherit;padding:7px;border-radius:4px;border:1px solid var(--cube-top);background:var(--cube-left);color:white}
 input[type=file]{width:100%;font-size:.8rem}
+/* hidden-picker: the file input behind a visible button. Zero size, and out of the tab
+   order and accessibility tree in the HTML; the button is the control people use. */
+input.hidden-picker{position:absolute!important;width:0!important;height:0!important;padding:0!important;border:0!important;overflow:hidden!important;opacity:0!important;pointer-events:none!important}
 /* The native "No file chosen" text is hidden (font-size 0) because it is wrong
    after a project open; .loaded beside the button says what is actually loaded. */
 .picker{display:flex;align-items:center;gap:8px;min-width:0}
@@ -77,8 +85,69 @@ details.text summary .loaded{overflow:hidden;text-overflow:ellipsis;white-space:
 details.text summary .loaded.reason{color:#ffd479}
 /* Sidebar sections: Faces and Groups are now collapsible <details> (item 4); Export has a heading. */
 section.export h2{font-size:.8rem;margin:0;text-transform:uppercase;letter-spacing:.06em;color:#9fb0c6}
-/* Export section is pinned to the bottom of the sidebar (item 4), never scrolls out of view. */
-section.export{display:grid;gap:8px;padding:12px 20px;border-top:1px solid var(--cube-right);flex-shrink:0}
+/* ---- Action bar: pinned below aside, always in viewport ---- */
+/* Contains the More drawer (absolute, rises above the row), the action row, the
+   state line and the autosave-off notice. Position relative lets the drawer use
+   bottom:100% to anchor above the row. */
+#actionBar{position:relative;flex-shrink:0;background:var(--cube-right);border-top:1px solid var(--cube-left)}
+/* Collapsed: action bar uses position:fixed so it stays at the viewport bottom-left
+   regardless of any residual document overflow (the grid-row constraint prevents most of it
+   but fixed is more robust across resize sequences). */
+#app.sidebar-collapsed #actionBar{position:fixed;bottom:0;left:0;z-index:3;background:var(--cube-right);border:1px solid var(--cube-top);border-radius:4px 4px 0 0;min-width:0}
+#actionRow{display:flex;align-items:center;gap:6px;padding:7px 10px;flex-wrap:nowrap}
+/* Generate and Export keep fixed positions; only their visual weight changes. */
+#generate,#export3mf{font-size:.82rem;padding:6px 8px;white-space:nowrap;flex-shrink:0}
+/* State-driven primary accent: lime background = the action to take now. */
+button.action-primary{background:var(--accent);color:#111215;border-color:var(--accent)}
+button.action-primary:hover{background:#d4ff33;border-color:#d4ff33}
+/* Uncut on badge: passive text, never a button. The only item in the row that gives way:
+   when the system font is too wide, it breaks onto two lines, still no taller than a button. */
+.uncut-badge{font-size:.7rem;line-height:1.1;text-align:center;color:#ffd479;border:1px solid #7a6520;border-radius:3px;padding:1px 5px}
+/* More button: always at the right edge of the action row. */
+#moreBtn{font-size:.82rem;padding:6px 8px;flex-shrink:0;white-space:nowrap;margin-left:auto}
+@media(max-width:359px){
+  #actionRow{padding-inline:4px;gap:3px}
+  #generate,#export3mf,#moreBtn,.uncut-badge{padding-inline:4px}
+}
+#moreBtn[aria-expanded=true]{border-color:var(--accent);color:var(--accent)}
+/* State line: single row of brief cues below the action row. */
+.state-line{font-size:.72rem;color:#8fa0b6;padding:2px 10px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* More drawer: slides up from the action bar; bounded height with internal scroll. */
+#moreDrawer{position:absolute;bottom:100%;left:0;right:0;background:var(--cube-right);border:1px solid var(--cube-top);border-radius:4px 4px 0 0;max-height:min(400px,calc(100vh - 100px));overflow-y:auto;z-index:4;display:flex;flex-direction:column}
+#moreDrawer[hidden]{display:none}
+#app.sidebar-collapsed #moreDrawer{right:auto;width:min(240px,calc(100vw - 20px));max-height:min(400px,calc(100vh - 100% - 48px))}
+body:has(#viewport-notice) #app.sidebar-collapsed #moreDrawer{max-height:min(400px,calc(100vh - 100% - 78px))}
+.drawer-header{display:flex;align-items:center;gap:6px;padding:8px 10px 4px;position:sticky;top:0;background:var(--cube-right);z-index:1;flex-shrink:0}
+.drawer-title{flex:1;font-size:.72rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:#9fb0c6;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#moreClose{all:unset;cursor:pointer;color:#9fb0c6;font-size:1rem;line-height:1;padding:3px 7px;border-radius:3px;border:1px solid var(--cube-top)}
+#moreClose:hover{color:#e9eef6;background:var(--cube-left)}
+#moreClose:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.drawer-body{padding:0 10px 10px;display:flex;flex-direction:column;gap:0}
+.drawer-section{display:grid;gap:6px;padding:8px 0;border-bottom:1px solid var(--cube-left)}
+.drawer-section:last-child{border-bottom:0}
+.drawer-heading{font-size:.72rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:#9fb0c6;margin:0}
+.drawer-row{display:flex;gap:6px;flex-wrap:wrap}
+.drawer-row button,.drawer-row a{font:inherit;font-size:.82rem;padding:5px 10px;border-radius:4px;border:1px solid var(--cube-top);background:var(--cube-left);color:#e9eef6;cursor:pointer;text-decoration:none;white-space:nowrap}
+.drawer-row button:hover,.drawer-row a:hover{background:var(--cube-right)}
+/* Compact model/svg source (replaces verbose label+picker pattern). */
+.compact-source{display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden}
+.source-label{font-size:.78rem;color:#9fb0c6;white-space:nowrap;flex-shrink:0}
+/* Long text never widens the sidebar or pushes the button out: the filename wraps to
+   two lines, the disabled reason wraps in full, and the face+count truncates. */
+#modelLoaded{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;flex:1}
+#svgLoaded{white-space:normal;flex:1}
+#svgFaceCount{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.source-action{font-size:.8rem;padding:6px 10px;border-radius:4px;border:1px solid var(--cube-top);background:var(--cube-left);color:#e9eef6;cursor:pointer;white-space:nowrap;flex-shrink:0}
+.source-action:hover{background:var(--cube-right)}
+/* Nothing loaded yet: loading a model is the first step, so its button carries the accent. */
+.source-action.empty{border-color:var(--accent);color:var(--accent)}
+.source-action:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.source-action:disabled{opacity:.45;cursor:default}
+/* Skip-to-actions link: visible only on focus (screen reader / keyboard navigation). */
+.skip-link{position:absolute;top:-100%;left:0;z-index:200;padding:7px 14px;background:var(--accent);color:#111215;font-size:.82rem;font-weight:600;border-radius:0 0 4px 0;text-decoration:none}
+.skip-link:focus{top:0}
+/* Autosave-off notice: overlay above the action bar without growing it. */
+#autosaveOff:not([hidden]){position:absolute;bottom:100%;left:0;right:0;margin:0;padding:4px 10px;font-size:.72rem;background:var(--cube-left);border-top:1px solid var(--cube-top);z-index:2}
 /* Folded card: the legend's summary (name, count, transform) stays; the form rows
    and the object list collapse. Scoping to the fieldset keeps the group picker's
    own .row rule from being caught by a bare .folded match. */
@@ -127,7 +196,16 @@ fieldset.group.selected:not(.active){border-style:dashed;box-shadow:none}
 fieldset.group .rankGlyph{width:.7rem;height:.7rem;flex:none;border-radius:50%;border:1.5px solid #6a7a8e;box-sizing:border-box}
 fieldset.group.active .rankGlyph{background:var(--accent);border-color:var(--accent)}
 fieldset.group.selected:not(.active) .rankGlyph{background:transparent;border-color:var(--accent);border-width:2px}
-fieldset.group.excluded{opacity:.55}
+/* Intentional exclusion is muted; actionable risks (amber) stay unaffected (spec 0042 §3). */
+fieldset.group.excluded .summaryText{color:#9fb0c6}
+/* Colour swatch on the folded summary line so colour is identifiable without opening (spec 0042 §3). */
+fieldset.group .depthSwatch{display:none;width:12px;height:12px;border-radius:2px;border:1px solid rgba(0,0,0,.35);flex:none}
+fieldset.group.folded .depthSwatch{display:inline-block}
+/* Inline Include entry (spec 0042 §3): compact, appears only when no saved depth. */
+fieldset.group .includeEntry{display:flex;flex-direction:column;gap:8px;padding:6px 0}
+fieldset.group .includeEntry[hidden]{display:none}
+fieldset.group .includeEntry label{display:flex;flex-direction:column;gap:4px;font-size:.82rem}
+fieldset.group .includeEntry input{padding:5px 7px;border-radius:4px;border:1px solid #4a5568;background:#1a1d22;color:inherit;font:inherit}
 fieldset.group.drop{border-style:dashed;border-color:#7cf29c}
 /* A focusable card must show where focus is, or keyboard selection is blind. */
 fieldset.group:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -148,9 +226,9 @@ fieldset.group.selected:not(.active) .activeTag .rankGlyph{border-width:1.5px}
 fieldset.group .clusterTag{font-size:.72rem;color:#8fa0b6;margin:0}
 /* A group that exports no body says why on its own card instead of only fading. */
 fieldset.group .stateLine{margin:0}
-fieldset.group .stateBadge{font-size:.68rem;color:#ffd479;border:1px solid #7a6520;background:#231f0e;border-radius:3px;padding:1px 5px;white-space:nowrap}
+fieldset.group .stateBadge{display:inline-block;font-size:.75rem;color:#b2bed0;border:1px solid #4a5568;background:#1a1d22;border-radius:3px;padding:2px 5px;overflow-wrap:anywhere}
 fieldset.group .objects{font-size:.75rem;color:#8fa0b6;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-fieldset.group .transform{font-size:.72rem;color:var(--accent);font-variant-numeric:tabular-nums;border:0;background:none;padding:0;margin:0}
+fieldset.group .transform{display:flex;align-items:center;gap:5px;font-size:.72rem;color:var(--accent);font-variant-numeric:tabular-nums;border:0;background:none;padding:0;margin:0}
 /* Only the active card's numbers are the ones the Placement panel edits, so only
    they take the accent; the others step back to plain text. */
 fieldset.group:not(.active) .transform{color:#8fa0b6}
@@ -434,7 +512,7 @@ ol.welcome-steps li::before{
 /* Hidden on desktop; visible at ≤599 px where .sidebar-footer is hidden. */
 .compact-footer-links{display:none}
 
-/* ---- Mobile layout (≤599 px wide): vertical stack, sidebar above, 3D view below ---- */
+/* ---- Mobile layout (≤599 px wide): vertical stack, pane above (42 vh), 3D view below ---- */
 /* At phone widths the two-column desktop grid gives only ~117 px to the 3D view.
    Stacking makes the view the dominant element while keeping the sidebar reachable
    by scrolling. The sidebar toggle is hidden because the stacked layout already
@@ -446,10 +524,13 @@ ol.welcome-steps li::before{
 @media(max-width:599px){
   #app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
   #view,.artworkPick{grid-column:1;grid-row:2}
-  aside{display:block;overflow-y:auto;max-height:42vh;height:auto}
-  #sidebarContent{overflow:visible;min-height:auto}
+  #pane{max-height:42vh;height:auto}
+  aside{flex:1;min-height:0;overflow:hidden}
+  #sidebarContent{overflow:auto;min-height:0}
   .sidebar-footer{display:none}
   #sidebarToggle{display:none}
+  /* Drawer height bounded inside 42 vh pane: leave room for the action bar (≈89 px). */
+  #moreDrawer{max-height:calc(42vh - 94px)}
   /* Phone-width compact footer links: appear at the bottom of the scrollable sidebar. */
   .compact-footer-links{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 0 2px}
   .compact-footer-links button,.compact-footer-links a{all:unset;cursor:pointer;font-size:.75rem;color:#9fb0c6;padding:2px 4px;border-radius:3px}

@@ -39,7 +39,7 @@ import type { MeshData } from '../core/mesh';
 import type { Manifold as Solid, Vec2 } from 'manifold-3d';
 import * as THREE from 'three';
 import { Viewport } from './viewport';
-import { depthStatus, focusGroupDepth, renderGroupRows, transformSummary, wallWarning } from './group-rows';
+import { depthStatus, focusGroupDepth, nameGroup, renderGroupRows, transformSummary, wallWarning } from './group-rows';
 import type { GroupRowContext } from './group-rows';
 import { download, wireExportButtons } from './export';
 import { hasUnsavedChanges } from './dirty-state';
@@ -47,8 +47,8 @@ import { createAutosave, findOffer, jobKey, openRecovery, recoveryExists } from 
 import type { Autosave, Draft, DraftSource, DraftStore } from './recovery';
 import { getPreferences, onPreferencesChange, setPreference } from './preferences-store';
 import { createDepthEntry } from './depth-entry';
-import { clearDepthForms, depthDisplay, setDepthForm } from './depth-display';
-import { snapToLayers } from '../core/depth-form';
+import { depthDisplay, layerText, setDepthForm, setGroupDepth } from './depth-display';
+import { snapToLayers, type DepthForm } from '../core/depth-form';
 import { convertStep, formatField, formatSummary, toMillimetres, unitSuffix } from '../core/units';
 import { artworkDimensions, centerPlacement, fitAndCenter, heightToScale, widthToScale } from '../core/dimensions';
 import { createPlacementSizeControl } from './placement-size';
@@ -128,7 +128,15 @@ function getById(id: string): HTMLElement {
     bar.remove();
   });
   bar.append(text, dismiss);
-  document.body.prepend(bar);
+  // Insert AFTER the skip link (first child of #app) so skipToActions stays
+  // the first Tab stop. The notice is position:fixed so its DOM position
+  // doesn't affect visual layout.
+  const appRoot = document.querySelector<HTMLDivElement>('#app');
+  if (appRoot && appRoot.children.length > 1) {
+    appRoot.insertBefore(bar, appRoot.children[1]);
+  } else {
+    document.body.prepend(bar);
+  }
 })();
 
 /* ---- version string (Commit 2) ---- */
@@ -140,10 +148,24 @@ const sourceLink = SHOW_SOURCE_LINK
 
 const root = document.querySelector<HTMLDivElement>('#app')!;
 root.innerHTML = `
+<a href="#generate" class="skip-link" id="skipToActions">Skip to actions</a>
+<div id="pane">
 <aside id="sidebar">
   <div id="sidebarContent">
     <h1 class="app-logo" aria-label="inlayr">${lockupRaw}</h1>
-    <label>Model <span class="picker"><input id="model" type="file" accept=".stl,.3mf"><span class="loaded" id="modelLoaded"></span></span></label>
+    <div class="compact-source model-source">
+      <span class="source-label">Model</span>
+      <span class="loaded" id="modelLoaded">None loaded</span>
+      <button type="button" class="source-action empty" id="replaceModelBtn" aria-label="Load model (STL or 3MF)">Load model</button>
+      <input id="model" type="file" accept=".stl,.3mf" class="hidden-picker" tabindex="-1" aria-hidden="true">
+    </div>
+    <div class="compact-source svg-source" id="svgSource">
+      <span class="source-label" id="svgFaceCount" hidden></span>
+      <span class="loaded reason" id="svgLoaded"></span>
+      <button type="button" class="source-action" id="addSvgBtn" disabled>Add SVG</button>
+      <input id="svg" type="file" accept=".svg" multiple disabled class="hidden-picker" tabindex="-1" aria-hidden="true">
+    </div>
+    <div id="artworkList" class="artwork-list"></div>
     <details id="howToUse">
       <summary>How to use</summary>
       <p>Click a flat face to add it, then load artwork. Drag inside the artwork's bounding box to move it; drag the background outside the box to orbit. Squares scale, the centre dot moves and the ring rotates. Hold Shift to constrain movement or snap rotation to 15°; hold Alt on an edge square to stretch that axis alone. Arrow keys nudge (<span id="howNudge">⇧ = 1 mm</span>), R resets, the number keys 1–9 and 0 toggle groups by their card number, ⌘/Ctrl+Z undoes. Press and hold on overlapping artwork to choose which group you move. Every shortcut is listed in Help.</p>
@@ -158,8 +180,6 @@ root.innerHTML = `
       <summary>Faces <span id="facesCount" class="section-count"></span></summary>
       <div id="faces"></div>
     </details>
-    <label>Add artwork to the active face <span class="picker"><input id="svg" type="file" accept=".svg" multiple disabled><span class="loaded" id="svgLoaded"></span></span></label>
-    <div id="artworkList" class="artwork-list"></div>
     <details class="text" aria-label="Text">
       <summary>Add text <span class="loaded" id="textLoaded"></span></summary>
       <label>Text for the active face <textarea id="textValue" rows="2" placeholder="Name or number" disabled></textarea></label>
@@ -178,6 +198,10 @@ root.innerHTML = `
     </details>
     <section id="transform" class="transform">
       <h2>Placement <span id="transformFor"></span></h2>
+      <div class="scope" role="group" aria-label="Transform scope">
+        <label><input type="radio" name="scope" value="all" checked> All groups</label>
+        <label><input type="radio" name="scope" value="group"> Active group</label>
+      </div>
       <div class="grid">
         <label><span id="xLabel">X (mm)</span> <span class="scopeTag" id="xScope"></span><input id="x" type="number" step="0.1"></label>
         <label><span id="yLabel">Y (mm)</span> <span class="scopeTag" id="yScope"></span><input id="y" type="number" step="0.1"></label>
@@ -187,11 +211,6 @@ root.innerHTML = `
         <div class="placementDepthRow">Depth <span class="scopeTag" id="depthScope"></span><div id="placementDepth"></div></div>
       </div>
       <label class="toggle draft"><input id="draft" type="checkbox" checked> Draft preview (faster; shapes are not trimmed to the part)</label>
-      <p class="hint">Scope: Placement and drag edits affect all groups or only the active one.</p>
-      <div class="scope" role="group" aria-label="Transform scope">
-        <label><input type="radio" name="scope" value="all" checked> All groups</label>
-        <label><input type="radio" name="scope" value="group"> Active group</label>
-      </div>
       <button id="reset" type="button">Reset placement</button>
     </section>
     <details id="groupsSection" class="sidebar-section">
@@ -240,29 +259,6 @@ root.innerHTML = `
       <a href="/licenses/" target="_blank" rel="noopener">Licenses</a>
     </nav>
   </div>
-  <section class="export">
-    <h2>Export</h2>
-    <label class="toggle"><input id="rawExport" type="checkbox"> Export without cutting pockets</label>
-    <p class="hint">Inward inserts overlap the uncut model; subtract them in your slicer.</p>
-    <div class="toolbar export">
-      <button id="generate">Generate bodies</button>
-      <button id="export3mf">Export 3MF</button>
-    </div>
-    <div class="toolbar project">
-      <button id="save" type="button">Save project…</button>
-      <button id="open" type="button">Open project…</button>
-      <input id="projectFile" type="file" accept=".inlayr,.json" hidden>
-      <p class="loaded" id="projectLoaded"></p>
-      <div id="recovery" class="recovery" hidden>
-        <p class="loaded" id="recoveryText" role="status"></p>
-        <div class="toolbar history">
-          <button type="button" id="recoveryRestore">Restore draft</button>
-          <button type="button" id="recoveryDiscard">Discard draft</button>
-        </div>
-      </div>
-      <p class="loaded reason" id="autosaveOff" hidden></p>
-    </div>
-  </section>
   <footer class="sidebar-footer">
     <span class="beta-badge">Beta</span>
     <span class="footer-version" title="${appVersion}">${appVersion}</span>
@@ -275,6 +271,57 @@ root.innerHTML = `
     </nav>
   </footer>
 </aside>
+<div id="actionBar">
+  <div id="moreDrawer" hidden aria-label="More actions">
+    <div class="drawer-header">
+      <span class="drawer-title" aria-hidden="true">More actions</span>
+      <button type="button" id="moreClose" aria-label="Close more actions">✕</button>
+    </div>
+    <div class="drawer-body">
+      <section class="drawer-section">
+        <h3 class="drawer-heading">Project</h3>
+        <div class="drawer-row">
+          <button id="save" type="button">Save project…</button>
+          <button id="open" type="button">Open project…</button>
+        </div>
+        <input id="projectFile" type="file" accept=".inlayr,.json" hidden>
+        <p class="loaded" id="projectLoaded"></p>
+        <div id="recovery" class="recovery" hidden>
+          <p class="loaded" id="recoveryText" role="status"></p>
+          <div class="toolbar history">
+            <button type="button" id="recoveryRestore">Restore draft</button>
+            <button type="button" id="recoveryDiscard">Discard draft</button>
+          </div>
+        </div>
+      </section>
+      <section class="drawer-section">
+        <h3 class="drawer-heading">Export</h3>
+        <label class="toggle"><input id="rawExport" type="checkbox"> Export without cutting pockets</label>
+        <p class="hint">Inward inserts overlap the uncut model; subtract them in your slicer.</p>
+      </section>
+      <section class="drawer-section">
+        <h3 class="drawer-heading">Support</h3>
+        <div class="drawer-row">
+          <button type="button" id="moreHelp">Help</button>
+          <button type="button" id="moreFeedback">Feedback</button>
+          <button type="button" id="morePrivacy">Privacy</button>
+          <a href="/licenses/" target="_blank" rel="noopener">Licenses</a>
+        </div>
+        <span class="beta-badge">Beta</span>
+        <span class="footer-version" title="${appVersion}">${appVersion}</span>
+      </section>
+    </div>
+  </div>
+  <div id="actionRow">
+    <button id="generate" type="button" class="action-primary">Generate bodies</button>
+    <button id="export3mf" type="button" disabled>Export 3MF</button>
+    <span id="uncutBadge" class="uncut-badge" hidden>Uncut on</span>
+    <button id="moreBtn" type="button" aria-expanded="false" aria-controls="moreDrawer" aria-label="More actions">More</button>
+  </div>
+  <div id="stateLine" class="state-line" aria-live="polite">Project ready</div>
+  <p class="loaded reason" id="autosaveOff" hidden></p>
+</div>
+</div>
 <main id="view">
   <button id="sidebarToggle" type="button" aria-controls="sidebar" aria-expanded="true">Hide sidebar</button>
   <button id="viewResult" class="result-chip" hidden aria-label="View result">View result</button>
@@ -289,11 +336,11 @@ root.innerHTML = `
     <section>
       <h3>Quick start</h3>
       <ol>
-        <li><strong>Load a model</strong> — click "Choose file" next to Model and pick an STL or 3MF, or try a bundled example: <button type="button" class="example-btn-inline" id="helpExample">▶ Logo inlay</button> or <button type="button" class="example-btn-inline" id="helpIntro">▶ Simple intro</button></li>
+        <li><strong>Load a model</strong> — click <strong>Load model</strong> at the top of the sidebar and pick an STL or 3MF, or try a bundled example: <button type="button" class="example-btn-inline" id="helpExample">▶ Logo inlay</button> or <button type="button" class="example-btn-inline" id="helpIntro">▶ Simple intro</button></li>
         <li><strong>Click a flat face</strong> on the 3D model to add it. Spin the view by dragging the background.</li>
-        <li><strong>Add artwork</strong> — pick an SVG to add it to the active face (additive; use the Remove button in the artwork list to remove one). Select several SVGs to assign each to a different existing face; those assignments replace the first artwork on each face. You can also type text in the Add text section.</li>
+        <li><strong>Add artwork</strong> — click <strong>Add SVG</strong>, available once you have added a face, to add an SVG to the active face (additive; use the Remove button in the artwork list to remove one). Select several SVGs to assign each to a different existing face; those assignments replace the first artwork on each face. You can also type text in the Add text section.</li>
         <li><strong>Place and size</strong> the artwork using the handles on screen, the arrow keys, or the X/Y/Rotation/Scale/Depth fields. Depth (<span class="helpUnit">mm</span>) controls how deep the inlay cuts or how proud it stands: negative = inward pocket, positive = proud of surface.</li>
-        <li><strong>Generate bodies</strong>, then <strong>Export 3MF</strong>. Each colour group becomes a separate body in the file. After generating, the viewport shows the generated bodies. A <strong>Generated result · Edit placement</strong> chip appears in the top-left corner of the view — click it (or press Enter/Space) to return to editing; any depth or placement edit returns automatically.</li>
+        <li><strong>Generate bodies</strong>, then <strong>Export 3MF</strong>. Each colour group becomes a separate body in the file. After generating, the viewport shows the generated bodies. A <strong>Generated result · Edit placement</strong> chip appears in the top-left corner of the view — click it (or press Enter/Space) to return to editing; any depth or placement edit returns automatically. Project files (Save project… / Open project…) and other options are in <strong>More</strong>.</li>
       </ol>
     </section>
     <section>
@@ -312,7 +359,8 @@ root.innerHTML = `
         <dt>Print slots</dt><dd>Artwork colours seed filament slots. Edit fills independently, or choose a print slot on each group, base and outline. Change slot names, colours and the source slot in Settings. Model colour seeds new projects only. Preview and 3MF use the assigned slots. Standard 3MF carries names, colours and a legend, not guaranteed slicer or AMS assignments. Check similar colours in your slicer.</dd>
         <dt>Apply to selection</dt><dd>⇧-click groups, choose a fill, base layer or outline, then Apply. Missing layers and outlines are skipped. For outlines you can include the other groups in the shape; conflicting settings leave the border out.</dd>
         <dt>Pick and replace</dt><dd><strong>Pick from artwork</strong> takes the exact original colour of the next object you click. Escape cancels. Where available, <strong>Pick from screen</strong> samples a pixel, so lighting can change the colour. Use … beside a palette chip to replace that exact colour on every face in one undo step. The model colour stays in Settings.</dd>
-        <dt>Depth — inward / outward</dt><dd>Negative depth (e.g. −<span class="helpHalf">0.5</span> <span class="helpUnit">mm</span>) carves a pocket into the part. Positive depth (e.g. +<span class="helpHalf">0.5</span> <span class="helpUnit">mm</span>) stands the artwork proud of the surface. Zero excludes the group from export. The app knows the depth you type, not your slicer's layer height: set it in Settings and per group for variable layers. Printer layers are distinct from underprint base bands.</dd>
+        <dt>Depth — inward / outward</dt><dd>Negative depth (e.g. −<span class="helpHalf">0.5</span> <span class="helpUnit">mm</span>) carves a pocket. Positive depth stands proud of the surface. In layers, enter a signed whole count: −5 cuts inward, 5 raises the artwork. Underprint base counts must be positive. Set the printer layer height in Settings or per group; inlayr cannot read your slicer's settings. Enter or Tab commits a depth edit; Escape cancels.</dd>
+        <dt>New group</dt><dd>Choose New group… under Move objects to…, or select several groups and use From selection. Name the destination and choose Create group. Cancel or Escape leaves the groups unchanged.</dd>
         <dt>Clearance</dt><dd>An optional per-group offset in <span class="helpUnit">mm</span>. Positive grows the insert for a looser fit; negative shrinks it for a tighter one.</dd>
         <dt>Outline</dt><dd>A solid border of a width you choose, in the chosen units, around the <strong>whole shape</strong> a group belongs to: groups whose regions touch or overlap are one shape and get one border, so the seam between two adjacent colours stays a seam and never grows a second band. Groups in one shape must agree on width, colour, edges and depth, or the border is left out and the message says so. The width does not scale with the artwork.</dd>
         <dt>One body per group</dt><dd>All objects inside a group are unioned into one body. Use separate groups for separate colours in the slicer. All model bodies use the project’s source slot.</dd>
@@ -326,7 +374,7 @@ root.innerHTML = `
         <dt><span class="strokeKey solid"></span>Solid outline</dt><dd>The <strong>active group</strong>: the one the handles, the Placement fields and <strong>Active group</strong> scope edit. Its card carries a filled disc and the words "Active group".</dd>
         <dt><span class="strokeKey dashed"></span>Dashed outline</dt><dd><strong>Also selected</strong>: extra groups you added with ⇧-click or ⇧+Enter, which "From selection" merges. They never take the handles.</dd>
         <dt><span class="strokeKey dotted"></span>Fine dotted outline</dt><dd>The <strong>group under the pointer</strong> or the <strong>picker row the arrow keys are on</strong>. It is a preview of what a press or Enter would act on, not a selection, so it never changes what the fields edit.</dd>
-        <dt>Faint card, "No body" or "Hidden"</dt><dd>The group exports nothing: its depth is 0 mm, or it is not visible. It stays editable, and reviving its depth brings it back.</dd>
+        <dt>Hidden or excluded</dt><dd>Visible off hides the artwork without changing depth. Turn off Include in export or enter zero distance to exclude it. All groups depth edits skip both hidden and excluded groups. Include restores the saved signed depth, form and layer height without changing visibility. With no saved depth, enter a nonzero distance or signed layer count and choose Include, or press Escape to cancel.</dd>
       </dl>
       <p class="hint">The same three ranks appear in the group list, so the model and the list never disagree. Cards are reachable with Tab; Enter selects a card and ⇧+Enter adds it to the selection.</p>
     </section>
@@ -481,18 +529,39 @@ root.innerHTML = `
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const sidebarToggle = get<HTMLButtonElement>('sidebarToggle');
 
-const sc = createStatusCentre(get('view'), goToGroup);
+const sc = createStatusCentre(get('view'), get('actionBar'), get('moreDrawer'), goToGroup);
+
+/** Opens the More slide-out drawer and focuses the appropriate control. */
+function openMoreDrawer(): void {
+  const drawer = get('moreDrawer');
+  drawer.hidden = false;
+  get<HTMLButtonElement>('moreBtn').setAttribute('aria-expanded', 'true');
+  // Recovery offer: focus Restore (or Discard if newer draft), else focus Close.
+  const hasRecovery = !get('recovery').hidden;
+  const firstFocus = hasRecovery
+    ? (get<HTMLButtonElement>('recoveryRestore').hidden ? get<HTMLButtonElement>('recoveryDiscard') : get<HTMLButtonElement>('recoveryRestore'))
+    : get<HTMLButtonElement>('moreClose');
+  firstFocus.focus();
+}
+
+/** Closes the More drawer without changing focus (caller decides where focus goes). */
+function closeMoreDrawer(): void {
+  get('moreDrawer').hidden = true;
+  get<HTMLButtonElement>('moreBtn').setAttribute('aria-expanded', 'false');
+}
+
 /** Saved sidebar scrollTop so Hide/Show restores it (spec 0041 C, AC11). */
-let _savedSidebarScroll = 0;
+let savedSidebarScroll = 0;
 function setSidebarCollapsed(collapsed: boolean): void {
+  closeMoreDrawer();
   if (root.classList.contains('sidebar-collapsed') === collapsed) return;
-  const content = get('sidebarContent');
-  if (collapsed) _savedSidebarScroll = content.scrollTop;
+  if (collapsed) savedSidebarScroll = get('sidebarContent').scrollTop;
   root.classList.toggle('sidebar-collapsed', collapsed);
   get('sidebar').inert = collapsed;
   sidebarToggle.setAttribute('aria-expanded', String(!collapsed));
   sidebarToggle.textContent = collapsed ? 'Show sidebar' : 'Hide sidebar';
-  if (!collapsed) content.scrollTop = _savedSidebarScroll;
+  // Restore before any explicit navigation (Go to group) scrolls to its target.
+  if (!collapsed) get('sidebarContent').scrollTop = savedSidebarScroll;
 }
 sidebarToggle.onclick = () => setSidebarCollapsed(!root.classList.contains('sidebar-collapsed'));
 // The stacked phone layout hides the toggle, so it cannot inherit an inert sidebar.
@@ -666,9 +735,13 @@ function checkpoint(key: string | null = null): void {
  */
 function syncExportButtons(): void {
   const stale = !generated;
-  const btn = get<HTMLButtonElement>('export3mf');
-  btn.disabled = stale;
-  btn.title = stale ? 'Generate bodies first' : '';
+  const exportBtn = get<HTMLButtonElement>('export3mf');
+  exportBtn.disabled = stale;
+  exportBtn.title = stale ? 'Generate bodies first' : '';
+  // State-driven accent: Generate is primary (lime) while stale/not generated;
+  // Export is primary once bodies are ready.
+  get<HTMLButtonElement>('generate').classList.toggle('action-primary', stale);
+  exportBtn.classList.toggle('action-primary', !stale);
 }
 
 /**
@@ -795,20 +868,31 @@ let projectName: string | null = null;
  * status line that named the file is overwritten by the next action.
  */
 function syncOpenState(): void {
-  get('modelLoaded').textContent = source ? modelName : 'None loaded';
+  // Model source: compact label shows just the filename; "None loaded" before a file.
+  const modelLoaded = get('modelLoaded');
+  modelLoaded.textContent = source ? modelName : 'None loaded';
+  modelLoaded.title = source ? modelName : '';
+  const modelBtn = get<HTMLButtonElement>('replaceModelBtn');
+  modelBtn.textContent = source ? 'Replace' : 'Load model';
+  modelBtn.setAttribute('aria-label', source ? 'Replace model' : 'Load model (STL or 3MF)');
+  modelBtn.classList.toggle('empty', !source);
   const face = current();
-  // The picker is disabled until a face exists; say so beside it, not only in the
-  // faces list further up.
   const reason = !source ? 'Load a model first' : !face ? 'Click a flat face on the model first' : '';
-  const svg = get('svgLoaded');
+  // Add SVG stays visible in every state. Beside it is either the active face's
+  // artwork count or the reason the button is disabled.
   const artCount = face?.artworks.length ?? 0;
-  svg.textContent = reason || (artCount === 0 ? 'None loaded' : artCount === 1 ? face!.artworks[0].name : `${artCount} artworks`);
-  svg.classList.toggle('reason', Boolean(reason));
-  get('svg').title = reason;
-  // The Text block's summary says what it adds to; it is collapsed by default
-  // (spec 0012): text is one artwork source among several, not a panel to walk past.
-  // B4: show 'onto ${face.label}' whenever a face exists and no prior reason blocks it,
-  // regardless of whether SVG text is loaded (pure nameplate flow must still show the face).
+  const faceCount = get('svgFaceCount');
+  faceCount.textContent = reason ? '' : `Artwork on ${face!.label}: ${artCount === 0 ? 'none' : `${artCount} SVG${artCount === 1 ? '' : 's'}`}`;
+  faceCount.hidden = Boolean(reason);
+  // Without a reason the count and the artwork list already say what is loaded.
+  const svgLoaded = get('svgLoaded');
+  svgLoaded.textContent = reason || (artCount === 0 ? 'None loaded' : artCount === 1 ? face!.artworks[0].name : `${artCount} artworks`);
+  svgLoaded.hidden = !reason;
+  for (const control of [get<HTMLButtonElement>('addSvgBtn'), get<HTMLInputElement>('svg')]) {
+    control.disabled = Boolean(reason);
+    control.title = reason;
+  }
+  // The Text block's summary says what it adds to.
   get('textLoaded').textContent = reason ? '' : face ? `onto ${face.label}` : '';
   document.title = projectName ? `${projectName} — inlayr` : 'inlayr';
 }
@@ -816,6 +900,25 @@ function syncOpenState(): void {
 function warnBeforeLeaving(event: BeforeUnloadEvent): void {
   event.preventDefault();
   event.returnValue = 'Unsaved changes';
+}
+
+/** Whether autosave has been permanently disabled this session. */
+let autosaveIsOff = false;
+/** Whether a recovery draft is currently being offered (drawer open, not yet acted on). */
+let draftIsOffered = false;
+
+/**
+ * Updates the thin state line below the action row with brief project cues:
+ * Unsaved, Autosave off, Draft — or the neutral "Project ready" when all clear.
+ * Always called after any dirty/autosave/recovery state change.
+ */
+function syncStateLine(): void {
+  const parts: string[] = [];
+  const dirty = !savedState || hasUnsavedChanges(state, savedState);
+  if (dirty) parts.push('Unsaved');
+  if (autosaveIsOff) parts.push('Recovery off');
+  if (draftIsOffered) parts.push('Draft available');
+  get('stateLine').textContent = parts.length ? parts.join(' · ') : 'Project ready';
 }
 
 /** Keep clean jobs eligible for browser back/forward caching. */
@@ -827,6 +930,7 @@ function syncDirtyState(): void {
   const name = projectName ? `Project: ${projectName}` : 'No project open';
   const text = dirty ? `Unsaved changes · ${name}` : name;
   if (label.textContent !== text) label.textContent = text;
+  syncStateLine();
   // Every transition this guard sees is also a transition worth a draft, or the
   // end of one: a face switch persists, and a clean job must leave nothing behind.
   autosave?.schedule(draftSource);
@@ -1253,6 +1357,22 @@ function handlesFor(group: Group | null): TransformHandles | null {
 
 /* ---------- numeric transform inputs ---------- */
 
+/** Exclusion takes precedence: a hidden zero is one skipped target, not two. */
+function depthScopeText(groups: Group[], result = false): string {
+  let excluded = 0, hidden = 0;
+  const skipped: string[] = [];
+  for (const group of groups) {
+    if (group.depth === 0) excluded++;
+    else if (!group.visible) hidden++;
+    else continue;
+    if (result) skipped.push(`${group.name} (${group.depth === 0 ? 'excluded' : 'hidden'})`);
+  }
+  const breakdown = [excluded && `${excluded} excluded`, hidden && `${hidden} hidden`].filter(Boolean).join(', ');
+  const targets = `${groups.length - excluded - hidden} of ${groups.length}`;
+  return targets + (result ? ` group${groups.length === 1 ? '' : 's'}` : '')
+    + (breakdown ? ` · ${breakdown}` : '') + (skipped.length ? `. Skipped: ${skipped.join(', ')}` : '');
+}
+
 function syncTransformInputs(): void {
   const group = activeGroup();
   const placement = activePlacement();
@@ -1260,21 +1380,17 @@ function syncTransformInputs(): void {
   if (!group || !placement) {
     label.textContent = '';
     for (const id of ['x', 'y', 'rotation', 'scaleX', 'scaleY', 'depth']) get<HTMLInputElement>(id).value = '';
-    for (const id of ['xScope', 'yScope', 'rotationScope', 'scaleXScope', 'scaleYScope']) get(id).textContent = '';
+    for (const id of ['xScope', 'yScope', 'rotationScope', 'scaleXScope', 'scaleYScope', 'depthScope']) get(id).textContent = '';
     sizeControl?.sync(readSizeState());
     return;
   }
   label.textContent = groupScope === 'all' ? '· all groups' : `· ${group.name}`;
-  // Say which groups the Depth field will change, since it is a group field in a
-  // panel that otherwise edits the placement layer.
-  const depthScope = get('depthScope');
-  // Every group, not just the exported ones: depth 0 is what excludes a group, so
-  // naming only the exported count would hide the group the field needs to revive.
-  const targets = groupScope === 'all' ? (current()?.groups.length ?? 0) : 1;
-  const scopeTag = groupScope === 'all' && targets > 1 ? `all ${targets}` : group.name;
-  depthScope.textContent = scopeTag;
-  // Tag every Placement field with which groups it will edit, matching the depth label.
-  for (const id of ['xScope', 'yScope', 'rotationScope', 'scaleXScope', 'scaleYScope']) get(id).textContent = scopeTag;
+  const groups = current()!.groups;
+  const totalGroups = groups.length;
+  get('depthScope').textContent = groupScope === 'all' ? depthScopeText(groups) : group.name;
+  // Transform fields show the same scope tag (all vs single-group).
+  const xyScopeTag = groupScope === 'all' && totalGroups > 1 ? `all ${totalGroups}` : group.name;
+  for (const id of ['xScope', 'yScope', 'rotationScope', 'scaleXScope', 'scaleYScope']) get(id).textContent = xyScopeTag;
   get<HTMLInputElement>('x').value = formatField(placement.x, getPreferences().units);
   get<HTMLInputElement>('y').value = formatField(placement.y, getPreferences().units);
   get<HTMLInputElement>('rotation').value = placement.rotation.toFixed(1);
@@ -1314,6 +1430,17 @@ function applyTransformInputs(field: string): void {
   queuePreview();
 }
 
+/** Form changes persist with the group but don't change meshes or consume a
+ * geometry undo step. A snapshot restores the form in effect at that edit. */
+function chooseDepthForm(group: Group, form: DepthForm): void {
+  if (depthDisplay(group).form === form) return;
+  setDepthForm(group, form);
+  syncDirtyState();
+  syncTransformInputs();
+  renderGroups();
+  refreshWallWarnings();
+}
+
 const placementDepthEntry = createDepthEntry(
   () => {
     const group = activeGroup();
@@ -1322,36 +1449,32 @@ const placementDepthEntry = createDepthEntry(
   {
     onForm: (form) => {
       const group = activeGroup();
-      if (!group) return;
-      setDepthForm(group, form);
-      refreshWallWarnings();
-      renderGroups();
+      if (group) chooseDepthForm(group, form);
     },
     onHeight: (height) => {
       const group = activeGroup();
-      if (!group || group.layerHeight === height) return;
-      checkpoint(`layerHeight:${group.id}`);
+      if (!group || depthDisplay(group).height === height) return;
+      checkpoint();
+      group.depthForm = 'printer-layers';
       group.layerHeight = height;
       renderGroups();
       refreshWallWarnings();
     },
+    // Count is signed: negative = inward, positive = outward (spec 0042 §2).
     onCount: (count) => {
       const group = activeGroup();
-      if (group) setPanelDepth((group.direction === 'inward' ? -1 : 1) * count * depthDisplay(group).height);
+      if (group) setPanelDepth(count * depthDisplay(group).height);
     },
     onDistance: (depth) => setPanelDepth(depth),
     onSnap: () => {
       const group = activeGroup();
-      if (group) setPanelDepth(snapToLayers(group.depth, depthDisplay(group).height), true);
+      if (group) setPanelDepth(snapToLayers(group.depth, depthDisplay(group).height));
     },
   },
   { depth: 'depth', height: 'depthHeight', count: 'depthCount' },
+  { allowNegativeCount: true },
 );
 get('placementDepth').append(placementDepthEntry.element);
-placementDepthEntry.element.addEventListener('change', () => seal());
-get('groups').addEventListener('change', (event) => {
-  if ((event.target as HTMLElement).closest('.depthEntry')) seal();
-}, true);
 placementDepthEntry.sync();
 
 /* ---------- physical size control (spec 0036) ---------- */
@@ -1453,18 +1576,37 @@ sizeControl = createPlacementSizeControl(readSizeState, {
 });
 get('transform').append(sizeControl.element);
 
-function setPanelDepth(depth: number, discrete = false): void {
+function setPanelDepth(depth: number): void {
   const group = activeGroup();
   const face = current();
   if (!group || !face || Math.abs(depth) > 100) return;
-  const targets = groupScope === 'all' ? face.groups : [group];
-  if (targets.every((entry) => entry.depth === depth)) return;
-  checkpoint(discrete ? null : 'field:depth');
-  for (const entry of targets) { entry.depth = depth; entry.direction = directionOf(depth); }
-  status(targets.length > 1
-    ? `Depth ${formatField(depth, getPreferences().units)} ${unitSuffix(getPreferences().units)} for ${targets.length} groups.`
-    : `${group.name}: ${depth === 0 ? 'excluded from export' : `${depthStatus(group, depth)}.`}`);
-  updateHandleSummary();
+  if (groupScope === 'all') {
+    // Describe eligibility before zeroing; repaint the live tag afterwards.
+    const targets = face.groups.filter(exportsGroup);
+    const result = depthScopeText(face.groups, true);
+    if (!targets.length) {
+      status(`Depth unchanged for ${result}.`);
+      return;
+    }
+    const display = depthDisplay(group);
+    const byCount = display.form === 'printer-layers';
+    const units = getPreferences().units;
+    const layers = byCount ? `${layerText(depth, display.height)} ${unitSuffix(units)} = ` : '';
+    // A count authors the same ruler on each target. A distance doesn't
+    // replace their rulers, and zero snapshots each target's own form.
+    if (targets.every((target) => target.depth === depth && (!byCount
+      || (target.depthForm === display.form && target.layerHeight === display.height)))) return;
+    checkpoint();
+    for (const target of targets) setGroupDepth(target, depth, byCount ? display : undefined);
+    status(`Depth ${layers}${formatField(depth, units)} ${unitSuffix(units)} for ${result}.`);
+  } else {
+    if (group.depth === depth) return;
+    checkpoint();
+    setGroupDepth(group, depth);
+    status(`${group.name}: ${depth === 0 ? 'excluded from export' : depthStatus(group)}.`);
+  }
+  refreshWallWarnings();
+  syncTransformInputs();
   renderGroups();
   queuePreview();
 }
@@ -1484,7 +1626,7 @@ for (const id of ['x', 'y', 'rotation', 'scaleX', 'scaleY']) {
 function updateHandleSummary(): void {
   const group = activeGroup();
   if (!group) return;
-  const row = get('groups').querySelector<HTMLElement>(`[data-id="${group.id}"] .transform`);
+  const row = get('groups').querySelector<HTMLElement>(`[data-id="${group.id}"] .summaryText`);
   if (row) row.textContent = transformSummary(group, current()!.shared);
 }
 
@@ -1626,6 +1768,9 @@ function renderFaces(): void {
     const row = document.createElement('div');
     row.className = `face${active ? ' active' : ''}`;
     row.dataset.id = face.id;
+    row.tabIndex = -1;
+    row.setAttribute('role', 'group');
+    row.setAttribute('aria-label', face.label);
     const hasGroups = face.groups.length > 0;
     const canPaste = layoutClipboard !== null;
     row.innerHTML = `
@@ -1685,8 +1830,14 @@ function renderFaces(): void {
       checkpoint();
       face.label = next;
       renderFaces();
+      syncOpenState(); // update svgFaceCount with new face label
     };
-    row.querySelector<HTMLButtonElement>('.activate')!.onclick = () => activateFace(face.id);
+    row.querySelector<HTMLButtonElement>('.activate')!.onclick = () => {
+      activateFace(face.id);
+      // Edit was replaced by a disabled button. Keep focus on its row rather
+      // than entering rename mode and swallowing Undo or layout shortcuts.
+      list.querySelector<HTMLElement>('.face.active')?.focus({ preventScroll: true });
+    };
     row.querySelector<HTMLButtonElement>('.copy-layout')!.onclick = () => copyLayout(face.id);
     row.querySelector<HTMLButtonElement>('.paste-layout')!.onclick = () => applyLayout(face.id);
     row.querySelector<HTMLButtonElement>('.paste-mirror')!.onclick = () => applyLayout(face.id, 'x');
@@ -1805,11 +1956,14 @@ function groupRowContext(): GroupRowContext {
     renderGroups,
     queuePreview: () => queuePreview(),
     syncTransformInputs,
+    chooseDepthForm,
     updateHandleSummary,
     scope: groupScope,
     // In All groups scope the list is an overview: cards fold to a summary line and
     // open on demand, so the export block stays in view (spec 0012).
-    summaryOnly: groupScope === 'all' && face.groups.length > 1,
+    // Folds are preserved in both scope directions (spec 0042 §1, AC1):
+    // cards stay foldable regardless of scope when there is more than one group.
+    summaryOnly: face.groups.length > 1,
     status,
     outlineStatus: (id, message, failed) => {
       const operation = `outline:${id}`;
@@ -1891,7 +2045,9 @@ function cancelLoad(): void {
   status('Cancelled. Your current work is unchanged.');
 }
 
-for (const id of ['model', 'projectFile']) get(id).addEventListener('cancel', cancelLoad);
+  get<HTMLInputElement>('model').addEventListener('cancel', () => { cancelLoad(); get<HTMLButtonElement>('replaceModelBtn').focus(); });
+  get<HTMLInputElement>('projectFile').addEventListener('cancel', () => { cancelLoad(); get<HTMLButtonElement>('open').focus(); });
+  get<HTMLInputElement>('svg').addEventListener('cancel', () => { cancelLoad(); get<HTMLButtonElement>('addSvgBtn').focus(); });
 
 /**
  * Only the latest replacement can commit. Finish parsing, restoring artwork and
@@ -1939,7 +2095,6 @@ async function replaceJob(control: string, loading: string, action: string, prep
     lastError = '';
     hideHoldHint();
     history.clear();
-    clearDepthForms();
     if (next.embeddedFonts?.size) {
       for (const [id, font] of next.embeddedFonts) fonts.set(id, font);
       renderFontOptions();
@@ -2330,6 +2485,33 @@ for (const [buttonId, dialogId] of dialogTriggers) {
   wireDialogOpener(buttonId, dialogId, dialogId === 'feedback' ? resetFeedbackForm : undefined);
 }
 
+// More drawer: open/close, Escape handling, and drawer-contained dialog triggers.
+get<HTMLButtonElement>('moreBtn').addEventListener('click', () => {
+  if (!get<HTMLElement>('moreDrawer').hidden) {
+    closeMoreDrawer();
+    get<HTMLButtonElement>('moreBtn').focus();
+  } else {
+    openMoreDrawer();
+  }
+});
+get<HTMLButtonElement>('moreClose').addEventListener('click', () => {
+  closeMoreDrawer();
+  get<HTMLButtonElement>('moreBtn').focus();
+});
+// More drawer Support section wires to the same dialogs as the footer triggers.
+wireDialogOpener('moreHelp', 'help', undefined);
+wireDialogOpener('moreFeedback', 'feedback', resetFeedbackForm);
+wireDialogOpener('morePrivacy', 'privacy', undefined);
+
+// Compact model source: Load model / Replace triggers the hidden file input.
+get<HTMLButtonElement>('replaceModelBtn').addEventListener('click', () => {
+  get<HTMLInputElement>('model').click();
+});
+// Add SVG button triggers the hidden file input (only when a face exists).
+get<HTMLButtonElement>('addSvgBtn').addEventListener('click', () => {
+  if (!get<HTMLInputElement>('svg').disabled) get<HTMLInputElement>('svg').click();
+});
+
 // Cross-links: close the open dialog, then open the linked one.
 function closeThenOpen(sourceDialog: string, buttonId: string, targetDialog: string): void {
   get<HTMLButtonElement>(buttonId).addEventListener('click', (event) => {
@@ -2356,8 +2538,10 @@ get<HTMLButtonElement>('closeWelcome').addEventListener('click', () => get<HTMLD
  * leaves localStorage empty (spec 0021 AC4).
  */
 get<HTMLDialogElement>('welcome').addEventListener('close', () => {
-  if (!get<HTMLInputElement>('welcomeDismiss').checked) return;
-  setPreference('welcomeDismissed', true);
+  if (get<HTMLInputElement>('welcomeDismiss').checked) setPreference('welcomeDismissed', true);
+  // Browser returns focus after the close event, overriding a synchronous call. Defer so
+  // the browser's post-close focus restoration runs first, then we move to skip (AC16).
+  requestAnimationFrame(() => { get<HTMLElement>('skipToActions').focus(); });
 });
 
 get<HTMLButtonElement>('welcomeExample').addEventListener('click', () => {
@@ -2888,9 +3072,14 @@ function setDraft(next: boolean): void {
 
 for (const input of document.querySelectorAll<HTMLInputElement>('input[name=scope]')) {
   input.onchange = () => {
+    // Preserve sidebar scroll and group fold state across scope switches (spec 0042 §1, AC1).
+    const content = get('sidebarContent');
+    const sidebar = getComputedStyle(content).overflowY === 'visible' ? get('sidebar') : content;
+    const savedScroll = sidebar.scrollTop;
     groupScope = input.value === 'group' ? 'group' : 'all';
     syncTransformInputs();
     renderGroups();
+    sidebar.scrollTop = savedScroll;
     viewport.setHandles(handlesFor(activeGroup()));
     queuePreview();
   };
@@ -2948,10 +3137,11 @@ get('merge').onclick = () => {
     status('Select two or more group rows (⇧ or ⌘/Ctrl-click), then create a group.');
     return;
   }
-  const name = window.prompt('Group name', activeGroup()!.name);
-  if (name === null) return;
-  const merged = mergeGroups(face.groups, face.selectedGroupIds, name.trim() || 'Group');
-  regroup(merged, [merged[0].id]);
+  nameGroup(get('merge'), activeGroup()?.name ?? 'Group', (name) => {
+    const merged = mergeGroups(face.groups, face.selectedGroupIds, name);
+    regroup(merged, [merged[0].id]);
+    return merged[0].id;
+  });
 };
 
 // The picker owns the keyboard only while it is open, so the global shortcuts
@@ -2959,6 +3149,14 @@ get('merge').onclick = () => {
 window.addEventListener('keydown', (event) => {
   // Dismiss the hold hint on Escape (spec 0041 D).
   if (event.key === 'Escape' && !get('holdHint').hidden) { hideHoldHint(); return; }
+  // Escape closes the More drawer only when no modal dialog is open — a dialog
+  // captures Escape natively, so the drawer must not interfere.
+  if (event.key === 'Escape' && !get<HTMLElement>('moreDrawer').hidden && !document.querySelector('dialog[open]')) {
+    event.preventDefault();
+    closeMoreDrawer();
+    get<HTMLButtonElement>('moreBtn').focus();
+    return;
+  }
   if (event.key === 'Escape' && colors.cancel()) { event.preventDefault(); return; }
   if (picker.isOpen()) {
     if (event.key === 'Escape') { event.preventDefault(); picker.close(); viewport.setHoverOutline(null); return; }
@@ -3154,6 +3352,7 @@ get('viewResult').onclick = () => {
 
 get<HTMLInputElement>('rawExport').onchange = () => {
   exportMode = get<HTMLInputElement>('rawExport').checked ? 'raw' : 'pocketed';
+  get('uncutBadge').hidden = exportMode !== 'raw';
   status(exportMode === 'raw'
     ? 'Raw export: the model is left whole; a slicer that supports negative parts can cut the pockets.'
     : 'Pocketed export: each inward artwork body is cut out of the model.');
@@ -3277,8 +3476,10 @@ function draftParts(): { hash: Promise<string>; stem: string } | null {
 autosave = createAutosave({
   store: draftStore,
   onDisabled: (message) => {
+    autosaveIsOff = true;
     get('autosaveOff').textContent = message;
     get('autosaveOff').hidden = false;
+    syncStateLine();
     status(message);
   },
 });
@@ -3305,7 +3506,14 @@ let offeredDraft: Draft | null = null;
 
 function hideRecovery(): void {
   offeredDraft = null;
+  draftIsOffered = false;
   get('recovery').hidden = true;
+  syncStateLine();
+  // Close the More drawer that displayed the recovery callout and return focus
+  // to the skip link (AC16/AC12: Tab after Restore/Discard reaches Generate).
+  closeMoreDrawer();
+  // Defer focus so the browser's post-action UI state settles first.
+  requestAnimationFrame(() => { get<HTMLElement>('skipToActions').focus(); });
 }
 
 /**
@@ -3313,12 +3521,12 @@ function hideRecovery(): void {
  * replaces the empty job, and a draft that cannot be opened is either deleted as
  * damaged or offered with the same refusal a file would get (spec 0003 AC3).
  *
- * It is announced through `#recoveryText`'s live region and takes focus, because
- * a draft is the one thing on this page that is about to disappear. That also
- * makes it reachable without dismissing anything first.
+ * The More drawer opens with the callout at the top and focus on Restore (or
+ * Discard for a newer draft). The state line shows "Draft" while the offer stands.
  */
 function offerDraft(draft: Draft, usable: boolean): void {
   offeredDraft = draft;
+  draftIsOffered = true;
   const when = new Date(draft.savedAt).toLocaleString();
   get<HTMLButtonElement>('recoveryRestore').hidden = !usable;
   // Unhide before writing the text, so the live region is on screen when it
@@ -3327,7 +3535,9 @@ function offerDraft(draft: Draft, usable: boolean): void {
   get('recoveryText').textContent = usable
     ? `Unsaved draft of ${draft.projectName ?? 'this job'} from ${when}.`
     : `A draft of ${draft.projectName ?? 'this job'} from ${when} was written by a newer inlayr and cannot be opened here.`;
-  (usable ? get('recoveryRestore') : get('recoveryDiscard')).focus();
+  // Open the More drawer so the callout is visible; focus on Restore (or Discard).
+  openMoreDrawer();
+  syncStateLine();
 }
 
 async function lookForDraft(): Promise<void> {
@@ -3479,6 +3689,10 @@ declare global {
       groupDepth(faceId: string, groupName: string): number | null;
       /** Physical placement dimensions and lock state for the size control (spec 0036). */
       placementSizeState(): { dimensions: { width: number; height: number }; locked: boolean };
+      /** Test hook: toggle raw/pocketed export without opening the More drawer. */
+      setRawExport(raw: boolean): void;
+      /** Test hook: trigger Save project without clicking the hidden drawer button. */
+      save(): void;
     };
   }
 }
@@ -3625,4 +3839,13 @@ window.inlayr = {
     const s = readSizeState();
     return { dimensions: s.dimensions, locked: s.locked };
   },
+  setRawExport: (raw: boolean) => {
+    exportMode = raw ? 'raw' : 'pocketed';
+    get<HTMLInputElement>('rawExport').checked = raw;
+    get('uncutBadge').hidden = !raw;
+    status(raw
+      ? 'Raw export: the model is left whole; a slicer that supports negative parts can cut the pockets.'
+      : 'Pocketed export: each inward artwork body is cut out of the model.');
+  },
+  save: () => { get<HTMLButtonElement>('save').click(); },
 };

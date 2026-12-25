@@ -275,7 +275,7 @@ describe('project files', () => {
       delete face.artworks;
     }
     const { project } = await parse(JSON.stringify(legacy), '#123456');
-    expect(project.version).toBe(10);
+    expect(project.version).toBe(PROJECT_VERSION);
     expect(project.faces[0].scope).toBe(version === 7 ? 'whole-source' : 'owning-body');
     expect(project.faces[0].artworks).toEqual([{ name: 'ruby.svg', text: '<svg/>', strokeMode: version < 9 ? 'stroke' : 'fill' }]);
     expect(project.slots.map((s) => s.color)).toEqual(['#123456', '#ff0000', '#ffff00', '#000000']);
@@ -304,5 +304,88 @@ describe('project files', () => {
     await expect(parse('not json')).rejects.toThrow('Not a project file');
     await expect(parse('{}')).rejects.toThrow('no version');
     await expect(parse('{"version": 2}')).rejects.toThrow('missing the model or faces');
+  });
+});
+
+describe('depth formulation and restoration (spec 0042 §3, AC8)', () => {
+  it('round-trips a signed product and its original ruler without rounding', async () => {
+    const group = createGroup('Ruby', [objects[0]], '#cc0000');
+    group.depth = 0;
+    group.direction = 'inward';
+    group.depthForm = 'distance';
+    group.layerHeight = 0.25;
+    group.restoredDepth = -3 * 0.123456789;
+    group.restoredForm = 'printer-layers';
+    group.restoredLayerHeight = 0.123456789;
+    const { project } = await parse(await serialize(input([group])));
+    expect(project.version).toBe(PROJECT_VERSION);
+    expect(project.faces[0]!.groups[0]).toMatchObject({
+      depth: 0,
+      depthForm: 'distance', layerHeight: 0.25,
+      restoredDepth: -3 * 0.123456789,
+      restoredForm: 'printer-layers', restoredLayerHeight: 0.123456789,
+    });
+  });
+
+  it('migrates a v11 layer exclusion only when its ruler was recorded', async () => {
+    const group = createGroup('Rose', [objects[0]], '#cc0000');
+    group.depth = 0;
+    const file = JSON.parse(await serialize(input([group])));
+    file.version = 11;
+    const stored = file.faces[0].groups[0];
+    Object.assign(stored, { restoredDepth: 0.625, restoredForm: 'printer-layers', layerHeight: 0.125 });
+    const open = async () => (await parse(JSON.stringify(file))).project.faces[0].groups[0];
+    expect(await open()).toMatchObject({ depthForm: 'printer-layers', restoredDepth: 0.625, restoredLayerHeight: 0.125 });
+    delete stored.layerHeight;
+    expect((await open()).restoredDepth).toBeUndefined();
+  });
+
+  it.each([
+    { restoredDepth: 101 }, { restoredDepth: 0 }, { restoredDepth: '1' }, { restoredForm: null },
+    { restoredForm: 'printer-layers' }, { restoredLayerHeight: -1 },
+  ])('requires re-entry for invalid restoration %j', async (bad) => {
+    const group = createGroup('Rose', [objects[0]], '#cc0000');
+    group.depth = 0;
+    const file = JSON.parse(await serialize(input([group])));
+    Object.assign(file.faces[0].groups[0], { restoredDepth: -2, restoredForm: 'distance' }, bad);
+    const { project } = await parse(JSON.stringify(file));
+    expect(project.faces[0].groups[0].restoredDepth).toBeUndefined();
+    expect(project.faces[0].groups[0].depth).toBe(0);
+  });
+
+  it('omits restoration fields when not set', async () => {
+    const group = createGroup('Ruby', [objects[0]], '#cc0000');
+    const { project } = await parse(await serialize(input([group])));
+    const stored = project.faces[0]!.groups[0]!;
+    expect(stored.restoredDepth).toBeUndefined();
+    expect(stored.restoredForm).toBeUndefined();
+  });
+
+  it('migrates a v10 file: absent restoration fields become undefined (no guessed default)', async () => {
+    const group = createGroup('Ruby', [objects[0]], '#cc0000');
+    group.depth = 0;
+    group.direction = 'inward';
+    const v10 = JSON.parse(await serialize(input([group])));
+    v10.version = 10;
+    delete v10.faces[0].groups[0].restoredDepth;
+    delete v10.faces[0].groups[0].restoredForm;
+    const { project } = await parse(JSON.stringify(v10));
+    expect(project.version).toBe(PROJECT_VERSION);
+    // No restoration data: "no saved depth" path, never a guessed default.
+    const stored = project.faces[0]!.groups[0]!;
+    expect(stored.restoredDepth).toBeUndefined();
+    expect(stored.restoredForm).toBeUndefined();
+  });
+
+  it('a second save of groups with restoration data is byte-identical', async () => {
+    const group = createGroup('Ruby', [objects[0]], '#cc0000');
+    group.depth = 0;
+    group.restoredDepth = -0.5;
+    group.restoredForm = 'distance';
+    const first = await serialize(input([group]));
+    const { project } = await parse(first);
+    const restored = { ...group, ...project.faces[0]!.groups[0]!, objects: group.objects };
+    const second = await serialize({ model, faces: [face([restored])], activeFaceId: 'face-7', slots: project.slots, sourceSlot: project.sourceSlot });
+    expect(first).toBe(second);
   });
 });

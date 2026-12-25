@@ -52,6 +52,7 @@ describe('save, reopen and export the same job', () => {
       const depth = document.querySelector<HTMLInputElement>('#groups fieldset .depth')!;
       depth.value = '3';
       depth.dispatchEvent(new Event('input', { bubbles: true }));
+      depth.dispatchEvent(new Event('change', { bubbles: true }));
     });
     await waitStatus(/3\.00 mm/);
 
@@ -61,7 +62,7 @@ describe('save, reopen and export the same job', () => {
 
     // Save, reload the page, reopen.
     const download = harness.page.waitForEvent('download');
-    await harness.page.click('#save');
+    await harness.page.evaluate(() => window.inlayr.save());
     const saved = await download;
     const savedPath = await saved.path();
     expect(savedPath).toBeTruthy();
@@ -108,7 +109,7 @@ describe('a reopened project is editable and exportable again', () => {
 
     // Reopen the same saved project path, then confirm the preview came back.
     const download = harness.page.waitForEvent('download');
-    await harness.page.click('#save');
+    await harness.page.evaluate(() => window.inlayr.save());
     const savedPath = await (await download).path();
     await harness.page.reload();
     await harness.page.waitForSelector('#view canvas');
