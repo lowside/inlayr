@@ -1,6 +1,6 @@
 /** Canvas feedback: an item's lifetime is independent of whether it fits in the list. */
-type Kind = 'error' | 'wall' | 'other' | 'export' | 'progress' | 'transient' | 'stale';
-const priority: Kind[] = ['error', 'wall', 'other', 'export', 'progress', 'transient', 'stale'];
+type Kind = 'error' | 'wall' | 'other' | 'slots' | 'export' | 'progress' | 'transient' | 'stale';
+const priority: Kind[] = ['error', 'wall', 'other', 'slots', 'export', 'progress', 'transient', 'stale'];
 const staleText = 'Artwork changed since the last generate — regenerate to export.';
 const lifetime = 6000;
 
@@ -143,7 +143,7 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     let area = placement(width, height, w, h, obstacles, bar, drawer);
     const compact = !expanded && area.collision;
     if (compact) area = placement(width, height, w, 28, obstacles, bar, drawer);
-    const label = compact ? `${persistentCount} notice${persistentCount === 1 ? '' : 's'} — Show all` : summary;
+    const label = compact ? toggleLabel('Show all') : summary;
     if (toggle.textContent !== label) toggle.textContent = label;
     toggle.hidden = !compact && !summary;
     items.hidden = compact;
@@ -151,6 +151,11 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     centre.style.bottom = `${height - area.bottom}px`;
     centre.style.width = `${area.width}px`;
     centre.style.maxHeight = `${area.height}px`;
+  }
+
+  /** Only short-lived messages may be left, and they are not counted: name the action alone. */
+  function toggleLabel(action: string, detail = '') {
+    return persistentCount ? `${persistentCount} notice${persistentCount === 1 ? '' : 's'}${detail} — ${action}` : action;
   }
 
   function render() {
@@ -179,14 +184,14 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     let errors = 0, risks = 0;
     for (const { kind } of notices.values()) {
       if (kind === 'error') errors++;
-      if (kind === 'wall' || kind === 'other') risks++;
+      if (kind === 'wall' || kind === 'other' || kind === 'slots') risks++;
     }
     if (errors) parts.push(`${errors} error${errors === 1 ? '' : 's'}`);
     if (notices.has('stale')) parts.push('1 stale');
     if (risks) parts.push(`${risks} risk${risks === 1 ? '' : 's'}`);
     if (notices.has('export')) parts.push('1 export');
     if (hidden) parts.push(`${hidden} hidden`);
-    summary = expanded || anyHidden ? `${persistentCount} notice${persistentCount === 1 ? '' : 's'}: ${parts.join(' · ')} — ${expanded ? 'Show less' : 'Show all'}` : '';
+    summary = expanded || anyHidden ? toggleLabel(expanded ? 'Show less' : 'Show all', `: ${parts.join(' · ')}`) : '';
     toggle.setAttribute('aria-expanded', String(expanded));
     toggle.hidden = !summary;
     toggle.textContent = summary;
@@ -310,8 +315,7 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     setWalls(warnings: Map<string, string>) {
       let changed = false;
       for (const [key, notice] of notices) {
-        // 'wall:slots' is a live slot-count risk managed by setSlots(); skip it here.
-        if (notice.kind === 'wall' && key !== 'wall:slots' && !warnings.has(key.slice(5))) changed = remove(key);
+        if (notice.kind === 'wall' && !warnings.has(key.slice(5))) changed = remove(key);
       }
       for (const [id, text] of warnings) {
         const key = `wall:${id}`;
@@ -321,10 +325,9 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
       }
       if (changed) render();
     },
-    /** Update or clear the live slot-count over-limit risk (never a generate result). */
+    /** Update or clear the live slot-count risk. It ranks below every risk to the geometry. */
     setSlots(text: string | null) {
-      const key = 'wall:slots';
-      const changed = text !== null ? (put(key, 'wall', text), true) : remove(key);
+      const changed = text !== null ? (put('slots', 'slots', text), true) : remove('slots');
       if (changed) render();
     },
     setLatestExport(text: string) {

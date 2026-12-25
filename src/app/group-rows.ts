@@ -158,8 +158,8 @@ export function depthBreakdown(group: Group): string | null {
 
 /**
  * The wall warning's sentence: the stack's total, and what makes it up when there
- * is a stack to name. `Ruby is 1.3 mm deep (0.5 mm insert + 2 × 0.4 mm underprint)
- * but only 1.0 mm of material` (spec 0016, spec 0025).
+ * is a stack to name. `Ruby cuts through the part: 1.3 mm deep (0.5 mm insert +
+ * 2 × 0.4 mm underprint), 1.0 mm of material at its thinnest.` (spec 0016, spec 0025).
  */
 export function wallWarning(faceLabel: string, group: Group, total: number, wall: number): string {
   const breakdown = depthBreakdown(group);

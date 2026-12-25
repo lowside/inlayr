@@ -352,3 +352,16 @@ it('finding 9 — transient updates are not counted in the persistent-notice tal
   expect(countBefore).toBe(countAfter);
   expect(textAfter).not.toContain('update');
 });
+
+it('never shows a zero count when only a short-lived update is left', async () => {
+  await setUp();
+  const { page } = harness;
+  const toggle = page.locator('#statusToggle');
+  await fillDepth('-11');
+  await page.waitForFunction(() => document.querySelectorAll('.sc-wall').length === 2);
+  await showAll();
+  await fillDepth('-1');
+  await page.waitForFunction(() => document.querySelectorAll('.sc-wall').length === 0);
+  expect(await page.locator('.sc-item').evaluateAll((items) => items.map((item) => item.getAttribute('data-kind')))).toEqual(['transient']);
+  expect(await toggle.innerText()).toBe('Show less');
+});
