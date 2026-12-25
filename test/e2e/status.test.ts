@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { startHarness, type Harness } from './harness';
+import { editNumber, startHarness, type Harness } from './harness';
 import { boxStl, twoGroupsSvg, oneGroupSvg } from './fixtures';
 
 let harness: Harness;
@@ -23,6 +23,12 @@ async function generate() {
   await page.click('#generate');
   await page.waitForSelector('#generate:enabled');
 }
+
+async function fillDepth(value: string): Promise<void> {
+  await editNumber(harness.page.locator('#depth'), value);
+}
+
+const settle = () => harness.page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 
 async function showAll() {
   const toggle = harness.page.locator('#statusToggle[aria-expanded="false"]');
@@ -81,18 +87,27 @@ describe('feedback lifetimes', () => {
     const { page } = harness;
     const stale = page.locator('.sc-stale');
     await setUp();
-    await page.fill('#depth', '-1');
+    await fillDepth('-1');
     expect(await stale.count()).toBe(0);
     await generate();
     await page.keyboard.press('ArrowRight');
     expect(await stale.innerText()).toContain('regenerate to export');
-    await page.fill('#depth', '0');
+    await fillDepth('0');
     await page.click('#draft');
     await generate();
     expect(await harness.text('.sc-error')).toContain('Generated no bodies');
     expect(await page.locator('.sc-progress').count()).toBe(0);
     expect(await stale.isVisible()).toBe(true);
-    await page.fill('#depth', '-2');
+    // All-groups depth skips excluded groups. Include restores each saved depth.
+    const rows = page.locator('#groups fieldset.group');
+    expect(await rows.count()).toBe(2);
+    for (const row of await rows.all()) {
+      await row.locator('.fold').click();
+      expect(await row.locator('.include').isChecked()).toBe(false);
+      await row.locator('.include').check();
+      expect(await row.locator('.depthControl .depth').inputValue()).toBe('-1');
+    }
+    expect(await stale.isVisible()).toBe(true);
     await generate();
     expect(await page.locator('.sc-error,.sc-stale').count()).toBe(0);
     await page.keyboard.press('ArrowUp');
@@ -114,7 +129,7 @@ describe('feedback lifetimes', () => {
     expect(await transient.getAttribute('data-preview')).toBe('exact');
     await page.click('#draft');
     expect(await transient.getAttribute('data-preview')).toBe('draft');
-    await page.click('#rawExport');
+    await page.evaluate(() => window.inlayr.setRawExport(true));
     expect(await transient.getAttribute('data-preview')).toBeNull();
   });
 });
@@ -124,12 +139,15 @@ it('preserves concurrent notices, keyboard focus and hit targets across size and
   const { page } = harness;
   await generate();
   const toggle = page.locator('#statusToggle');
-  const settle = () => page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   const geometry = () => page.evaluate(() => {
     const canvas = document.querySelector('#view canvas')!;
     const view = canvas.getBoundingClientRect();
     const centre = document.getElementById('statusCentre')!.getBoundingClientRect();
     const blocked: string[] = [];
+    const overlaps = (id: string) => {
+      const box = document.getElementById(id)!.getBoundingClientRect();
+      return centre.left < box.right && centre.right > box.left && centre.top < box.bottom && centre.bottom > box.top;
+    };
     for (const key of ['home', 'up', 'down', 'left', 'right'] as const) {
       const at = window.inlayr.viewCubePoint(key)!;
       if (document.elementFromPoint(at.x, at.y) !== canvas) blocked.push(key);
@@ -143,6 +161,7 @@ it('preserves concurrent notices, keyboard focus and hit targets across size and
     const button = document.getElementById('statusToggle')!;
     return {
       blocked, height: centre.height, cap: Math.min(192, view.height * .4), width: view.width,
+      coversActions: overlaps('actionBar') || overlaps('moreDrawer'),
       fits: view.bottom <= innerHeight + 1 && centre.bottom <= view.bottom && centre.left >= view.left && centre.right <= view.right,
       clipped: button.scrollWidth > button.clientWidth + 1,
     };
@@ -151,6 +170,7 @@ it('preserves concurrent notices, keyboard focus and hit targets across size and
     await settle();
     const g = await geometry();
     expect(g.blocked).toEqual([]);
+    expect(g.coversActions).toBe(false);
     expect(g.fits).toBe(true);
     expect(g.clipped).toBe(false);
     expect(g.height).toBeGreaterThan(0);
@@ -164,7 +184,7 @@ it('preserves concurrent notices, keyboard focus and hit targets across size and
     await page.getByRole('button', { name: 'View result' }).click();
   }
   await page.setViewportSize({ width: 600, height: 844 });
-  await page.fill('#depth', '-11');
+  await fillDepth('-11');
   await harness.upload('#svg', 'broken.svg', 'not SVG');
   await page.locator('.sc-error').waitFor();
   expect(await toggle.innerText()).toContain('4 notices: 1 error · 1 stale · 2 risks · 1 hidden — Show all');
@@ -192,6 +212,15 @@ it('preserves concurrent notices, keyboard focus and hit targets across size and
       const start = await scroll();
       await page.click('#sidebarToggle');
       expect((await check()).width).toBe(width);
+      await page.click('#moreBtn');
+      await settle();
+      // The open drawer occupies the left side of the canvas, never the notices.
+      const open = await geometry();
+      expect(open.width).toBe(width);
+      expect(open.coversActions).toBe(false);
+      expect(open.height).toBeGreaterThan(0);
+      await page.keyboard.press('Escape');
+      await check();
       await page.click('#sidebarToggle');
       expect((await check()).width).toBe(before.width);
       expect(await scroll()).toBe(start);
@@ -220,14 +249,14 @@ describe('live wall risks', () => {
     const { page } = harness;
     await setUp(oneGroupSvg);
     await page.check('input[name=scope][value=group]');
-    await page.fill('#depth', '-11');
+    await fillDepth('-11');
     const wall = page.locator('.sc-wall');
     expect(await wall.innerText()).toMatch(/wolf.*mm of material/);
     await page.check('input[name=scope][value=all]');
     await harness.upload('#svg', 'new.svg', twoGroupsSvg);
     await page.locator('.sc-transient').filter({ hasText: '3 groups' }).waitFor();
     expect(await wall.innerText()).toContain('wolf');
-    await page.fill('#depth', '-1');
+    await fillDepth('-1');
     await wall.waitFor({ state: 'detached' });
     await page.click('#undo');
     expect(await wall.innerText()).toContain('wolf');
@@ -236,7 +265,7 @@ describe('live wall risks', () => {
   it('retains both walls and labels both old trims after a nudge; only the fixed risk goes away', async () => {
     const { page } = harness;
     await setUp();
-    await page.fill('#depth', '-11');
+    await fillDepth('-11');
     await generate();
     await page.keyboard.press('ArrowRight');
     await showAll();
@@ -245,35 +274,25 @@ describe('live wall risks', () => {
     expect(await walls.allInnerTexts()).toEqual([expect.stringContaining('red'), expect.stringContaining('green')]);
     expect(await trims.allInnerTexts()).toEqual(['Previous generate: Trimmed to owning body: Face 1: red', 'Previous generate: Trimmed to owning body: Face 1: green']);
     expect(await page.isVisible('.sc-stale')).toBe(true);
+    await page.click('#moreBtn');
     await walls.first().getByRole('button').click();
+    expect(await page.isVisible('#moreDrawer')).toBe(false);
     const first = page.locator('#groups fieldset.group').first();
     expect(await first.locator('.fold').getAttribute('aria-expanded')).toBe('true');
     expect(await first.locator('.depth:focus').inputValue()).toBe('-11');
-    await first.locator('.depth').fill('-1');
+    await editNumber(first.locator('.depthControl .depth'), '-1');
     await expect.poll(() => walls.allInnerTexts()).toEqual([expect.stringContaining('green')]);
     expect(await trims.count()).toBe(2);
     await generate();
     expect(await trims.allInnerTexts()).toEqual(['Trimmed to owning body: Face 1: green']);
   });
 
-    // Toggle back on: statusPreview stamps data-preview=draft.
-    await harness.page.click('#draft');
-    await harness.page.waitForTimeout(100);
-    expect((await readStatus()).preview).toBe('draft');
-
-    // The rawExport toggle calls status() without any queuePreview, so it cannot
-    // schedule a future rAF that would re-stamp the attribute. This proves that
-    // status() itself clears dataset.preview (C3).
-    await harness.page.evaluate(() => window.inlayr.setRawExport(true));
-    await harness.page.waitForTimeout(50);
-    expect((await readStatus()).preview).toBeUndefined();
-  }, 240_000);
   it('Go to group reveals sidebar and focuses folded depth without mutation, selection, scope or undo', async () => {
     const { page } = harness;
     await setUp();
     const red = page.locator('#groups fieldset.group').first();
     await red.locator('.fold').click();
-    await red.locator('.depth').fill('-11');
+    await editNumber(red.locator('.depth'), '-11');
     await red.locator('.depthControl .formLayers').click();
     await red.locator('.fold').click();
     const state = () => page.evaluate(() => ({
@@ -295,10 +314,13 @@ describe('live wall risks', () => {
     expect(await state()).toEqual(before);
     expect(await red.locator('.fold').getAttribute('aria-expanded')).toBe('true');
     expect(await page.isVisible('#groupsSection[open]')).toBe(true);
+    // Navigation must still own focus and scroll after the sidebar layout settles.
+    await settle();
     const focused = red.locator('.depthControl .layers:focus');
     expect(await focused.evaluate(el => {
       const r = el.getBoundingClientRect();
       return r.height > 0 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
     })).toBe(true);
   });
+
 });
