@@ -37,6 +37,12 @@ export interface DepthEntryState {
   depth: number;
   /** How this surface writes the millimetre figure in its box. */
   distanceText: string;
+  /**
+   * When set, the depth input shows this text as a placeholder and the count
+   * input echoes it. Used by the placement panel in all-groups scope to signal
+   * that counted groups have different depths ("Mixed").
+   */
+  placeholder?: string;
 }
 
 export interface DepthEntry {
@@ -135,7 +141,7 @@ export function createDepthEntry(
   const shownHeight = (): number => read().display.height;
 
   const paint = (): void => {
-    const { display, depth } = read();
+    const { display, depth, placeholder } = read();
     const layerMode = display.form === 'printer-layers';
     const height = display.height;
     const units = getPreferences().units;
@@ -157,6 +163,13 @@ export function createDepthEntry(
     if (!layerMode) {
       snap.hidden = true;
       output.textContent = '';
+      return;
+    }
+    // Mixed depths: suppress the layers summary to avoid showing "= 0.00 mm" for a
+    // meaningless zero (the placeholder already communicates the state).
+    if (placeholder) {
+      output.textContent = '';
+      snap.hidden = true;
       return;
     }
     // Millimetres never disappear: they are what the wall and the file are measured in.
@@ -183,13 +196,17 @@ export function createDepthEntry(
     const state = read();
     // A box the user is typing into is never rewritten: the other surface's edit
     // must not eat a half-typed "-1." or move the caret. It is corrected on blur.
-    if (force || document.activeElement !== depthInput) depthInput.value = state.distanceText;
+    if (force || document.activeElement !== depthInput) {
+      depthInput.value = state.distanceText;
+      depthInput.placeholder = state.placeholder ?? '';
+    }
     if (force || document.activeElement !== heightInput) {
       const units = getPreferences().units;
       const value = toDisplay(state.display.height, units);
       heightInput.value = units === 'imperial' ? formatField(state.display.height, units) : heightText(value);
     }
     if (force || document.activeElement !== countInput) {
+      countInput.placeholder = state.placeholder ?? '';
       countInput.value = state.depth === 0 ? '' : (allowNegativeCount ? signedCountText(state.depth, state.display.height) : countText(state.depth, state.display.height));
     }
     paint();

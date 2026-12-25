@@ -70,9 +70,11 @@ Mirrored placements (`scaleX < 0`) show positive dimensions.
 
 Follows the existing scope radio (All groups / Active group):
 
-- **All groups** (`scope === 'all'`): pass `face.shared` as the placement and all
-  face objects (`face.objects` or just exported groups' objects) as the object
-  array. Editing changes `face.shared.scaleX`/`scaleY`.
+- **All groups** (`scope === 'all'`): pass `face.shared` as the placement and
+  **exported groups' objects only** (groups where `exportsGroup(g)` is true —
+  visible and non-zero depth) as the object array. This matches the canvas frame,
+  which also surrounds only exported groups (finding 7 owner decision; amended
+  2026-12-25). Editing changes `face.shared.scaleX`/`scaleY`.
 - **Active group** (`scope === 'group'`): pass `effectivePlacement(group.placement,
   shared)` as the placement and `group.objects` as the array for display. For
   editing, the UI converts the target effective scale back to `group.placement`

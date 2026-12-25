@@ -74,7 +74,10 @@ describe('deferred sidebar polish', () => {
     const countInput = card.locator('.depthControl .layers');
     await editNumber(countInput, '3');
     expect(await card.locator('.layerOutput').innerText()).toBe('= 0.60 mm outward');
-    expect(await harness.page.locator('#depthCount').inputValue()).toBe('3');
+    // After this edit red=0.6 mm and green=-0.5 mm (default) differ, so the all-groups
+    // panel shows 'Mixed' (empty) rather than the active group's count (finding 7 fix).
+    expect(await harness.page.locator('#depthCount').inputValue()).toBe('');
+    expect(await harness.page.evaluate(() => (document.querySelector('#depthCount') as HTMLInputElement).placeholder)).toBe('Mixed');
     await card.locator('.depthControl .formDistance').click();
     expect(Number(await card.locator('.depth').inputValue())).toBeCloseTo(0.6);
     // Move-to → New group: Cancel is atomic no-op (spec 0042 §4, AC10).

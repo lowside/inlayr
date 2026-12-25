@@ -17,7 +17,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { unzipSync, strFromU8 } from 'fflate';
 import { readFile } from 'node:fs/promises';
 import { startHarness, type Harness } from './harness';
-import { boxStl, oneGroupSvg } from './fixtures';
+import { boxStl, oneGroupSvg, twoGroupsSvg } from './fixtures';
 
 let harness: Harness;
 beforeEach(async () => { harness = await startHarness(); }, 180_000);
@@ -515,4 +515,81 @@ describe('footer links at 390×844', () => {
     expect(box).not.toBeNull();
     expect(box!.width).toBeGreaterThanOrEqual(300);
   }, 120_000);
+});
+
+// ── Width / Height use exported groups only (finding 7 owner decision) ────────
+//
+// twoGroupsSvg: red rect at (-8,-8) 6×6 and green rect at (2,2) 6×6.
+// Combined bounding box: 16×16 SVG units → initial width ≈ 9 mm (scale ≈ 0.5625).
+// After excluding red: only green (6×6) → width ≈ 3.375 mm (same scale, fewer objects).
+// Fit to face must also use only the exported group.
+
+describe('Width and Height reflect exported groups only (finding 7)', () => {
+  async function setUpTwo(): Promise<void> {
+    await harness.page.setInputFiles('#model', {
+      name: 'box.stl',
+      mimeType: 'application/octet-stream',
+      buffer: Buffer.from(boxStl()),
+    });
+    await waitStatus(/Click a flat face/);
+    await harness.page.mouse.click(900, 450);
+    await waitStatus(/Added Face 1/);
+    await harness.page.setInputFiles('#svg', {
+      name: 'two.svg',
+      mimeType: 'image/svg+xml',
+      buffer: Buffer.from(twoGroupsSvg),
+    });
+    await waitStatus(/onto Face 1/);
+    await harness.page.waitForFunction(
+      () => window.inlayr.placementSizeState().dimensions.width > 0,
+      undefined,
+      { timeout: 60_000 },
+    );
+  }
+
+  it('excluding a group shrinks Width to the exported group only', async () => {
+    await setUpTwo();
+
+    // Initial width with both groups (bounding box 16×16 SVG units → ≈9 mm).
+    const widthBoth = await harness.page.evaluate(() => window.inlayr.placementSizeState().dimensions.width);
+    expect(widthBoth).toBeGreaterThan(8);
+
+    // Exclude red (first card) by unchecking Include in export.
+    const firstCard = harness.page.locator('#groups fieldset').first();
+    await firstCard.locator('.fold').click();
+    await firstCard.locator('.include').uncheck();
+
+    // Width must now reflect only green (6×6 SVG units → ≈3.375 mm at the same scale).
+    // Before the fix the field still read all objects (≈9 mm), so this assertion fails.
+    const widthExported = await harness.page.evaluate(() => window.inlayr.placementSizeState().dimensions.width);
+    expect(widthExported).toBeLessThan(widthBoth * 0.5);
+    expect(widthExported).toBeGreaterThan(0);
+  }, 240_000);
+
+  it('Fit to face uses exported groups, producing a larger scale than fitting all objects', async () => {
+    await setUpTwo();
+
+    // Exclude red so only green is exported.
+    const firstCard = harness.page.locator('#groups fieldset').first();
+    await firstCard.locator('.fold').click();
+    await firstCard.locator('.include').uncheck();
+
+    // Record scale before fitting.
+    const faceId = await harness.page.evaluate(() => window.inlayr.activeFaceId()!);
+    const scaleBefore = await harness.page.evaluate(
+      (id) => Math.abs(window.inlayr.faceShared(id)!.scaleX), faceId,
+    );
+
+    // Fit to face.
+    await harness.page.click('.fitBtn');
+    await harness.page.waitForTimeout(300);
+
+    // After fix: fits green (6×6) → scale ≈ 3.0.
+    // Before fix: fits all objects (16×16) → scale ≈ 1.125; assertion fails.
+    const scaleAfter = await harness.page.evaluate(
+      (id) => Math.abs(window.inlayr.faceShared(id)!.scaleX), faceId,
+    );
+    expect(scaleAfter).toBeGreaterThan(scaleBefore * 2);
+    expect(scaleAfter).toBeCloseTo(3.0, 0);
+  }, 240_000);
 });

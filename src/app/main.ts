@@ -1111,11 +1111,17 @@ function activePlacement(): Placement | null {
   return groupScope === 'all' ? current()!.shared : group.placement;
 }
 
-/** Objects for the placement-size control, depending on scope (spec 0036). */
+/**
+ * Objects for the placement-size Width/Height display and Fit action (spec 0036).
+ *
+ * All-groups scope: exported groups only, matching the canvas frame (finding 7 owner
+ * decision). Using excluded groups would make the Width/Height numbers disagree with
+ * what the frame outlines. Single-group scope: the active group's objects as before.
+ */
 function scopeObjects(): Artwork[] {
   const face = current();
   if (!face) return [];
-  if (groupScope === 'all') return face.groups.flatMap((g) => g.objects);
+  if (groupScope === 'all') return face.groups.filter(exportsGroup).flatMap((g) => g.objects);
   return activeGroup()?.objects ?? [];
 }
 
@@ -1443,8 +1449,28 @@ function chooseDepthForm(group: Group, form: DepthForm): void {
 
 const placementDepthEntry = createDepthEntry(
   () => {
+    const face = current();
     const group = activeGroup();
-    return { display: group ? depthDisplay(group) : { form: 'distance', height: getPreferences().layerHeight }, depth: group?.depth ?? 0, distanceText: group ? formatField(group.depth, getPreferences().units) : '' };
+    // Single-group scope: show the active group's depth exactly as before.
+    if (groupScope !== 'all' || !face) {
+      return {
+        display: group ? depthDisplay(group) : { form: 'distance', height: getPreferences().layerHeight },
+        depth: group?.depth ?? 0,
+        distanceText: group ? formatField(group.depth, getPreferences().units) : '',
+      };
+    }
+    // All-groups scope: show the depth shared by all counted (exported) groups,
+    // or empty with placeholder "Mixed" when they differ (finding 7).
+    // The excluded group's depth must never leak into this field.
+    const counted = face.groups.filter(exportsGroup);
+    if (counted.length === 0) {
+      return { display: { form: 'distance', height: getPreferences().layerHeight }, depth: 0, distanceText: '' };
+    }
+    const firstDepth = counted[0].depth;
+    if (counted.every((g) => g.depth === firstDepth)) {
+      return { display: depthDisplay(counted[0]), depth: firstDepth, distanceText: formatField(firstDepth, getPreferences().units) };
+    }
+    return { display: depthDisplay(counted[0]), depth: 0, distanceText: '', placeholder: 'Mixed' };
   },
   {
     onForm: (form) => {
@@ -1461,12 +1487,27 @@ const placementDepthEntry = createDepthEntry(
       refreshWallWarnings();
     },
     // Count is signed: negative = inward, positive = outward (spec 0042 §2).
+    // In all-groups scope use the first counted group's layer height for consistency
+    // with the displayed value (which also reads from the first counted group).
     onCount: (count) => {
+      const face = current();
+      if (groupScope === 'all' && face) {
+        const counted = face.groups.filter(exportsGroup);
+        if (counted.length > 0) { setPanelDepth(count * depthDisplay(counted[0]).height); return; }
+      }
       const group = activeGroup();
       if (group) setPanelDepth(count * depthDisplay(group).height);
     },
     onDistance: (depth) => setPanelDepth(depth),
     onSnap: () => {
+      const face = current();
+      if (groupScope === 'all' && face) {
+        const counted = face.groups.filter(exportsGroup);
+        if (counted.length > 0) {
+          setPanelDepth(snapToLayers(counted[0].depth, depthDisplay(counted[0]).height));
+          return;
+        }
+      }
       const group = activeGroup();
       if (group) setPanelDepth(snapToLayers(group.depth, depthDisplay(group).height));
     },
