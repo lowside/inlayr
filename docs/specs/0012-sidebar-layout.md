@@ -85,6 +85,14 @@ moves the objects into a named group; Cancel or Escape moves nothing.
   keyboard order the sidebar exposes is its document order — a single flex
   column, so DOM order is visual order — and Tab moves strictly forward through
   it.
+- **AC8** — The model and artwork rows lead the sidebar, so their buttons are on
+  screen without scrolling at every supported size, before and after anything is
+  loaded; the sidebar scrolls rather than shrinking a row.
+  With no model the first row reads "None loaded" and **Load model**; once one is
+  loaded it reads the filename and **Replace**. Both open the file chooser by
+  click, Enter or Space. **Add SVG** is always shown: disabled, with the reason
+  beside it, until a face exists, then enabled next to the active face's SVG
+  count. No chooser opens while it is disabled.
 
 ## Test mapping
 
@@ -96,7 +104,9 @@ programmatically and pass unchanged. AC6–AC7 are in `test/e2e/usability.test.t
 (the mobile stack at 390×844, and the Tab walk asserting strictly increasing
 document-order indexes with every stop inside the sidebar); AC7's 600 px
 two-column behaviour is pinned by the existing collapse/restore case in
-`test/e2e/group-cards.test.ts`.
+`test/e2e/group-cards.test.ts`. AC8 is in `test/e2e/load-controls.test.ts`, which
+clicks the visible buttons and waits for the real file chooser; setting files on
+the hidden inputs would pass with the buttons missing.
 
 ## Non-goals
 

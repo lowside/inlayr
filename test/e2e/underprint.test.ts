@@ -18,8 +18,8 @@ afterEach(async () => { await harness?.close(); }, 60_000);
 const waitStatus = (match: string | RegExp) =>
   harness.page.waitForFunction(
     (source) => typeof source === 'string'
-      ? document.getElementById('status')!.textContent!.includes(source)
-      : new RegExp(source).test(document.getElementById('status')!.textContent ?? ''),
+      ? document.getElementById('statusItems')!.innerText!.includes(source)
+      : new RegExp(source).test(document.getElementById('statusItems')!.innerText ?? ''),
     typeof match === 'string' ? match : match.source,
     { timeout: 60_000 },
   );
@@ -36,7 +36,7 @@ const card = () => harness.page.evaluate(() => {
       material: layer.querySelector<HTMLInputElement>('.layerMaterial')!.value,
     })),
     addDisabled: row.querySelector<HTMLButtonElement>('.addLayer')!.disabled,
-    status: document.getElementById('status')!.textContent ?? '',
+    status: document.getElementById('statusItems')!.innerText ?? '',
   };
 });
 

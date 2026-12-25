@@ -27,7 +27,7 @@ afterEach(async () => { await harness?.close(); }, 60_000);
 
 async function waitStatus(match: RegExp, timeout = 60_000): Promise<void> {
   await harness.page.waitForFunction(
-    (source) => new RegExp(source).test(document.getElementById('status')!.textContent ?? ''),
+    (source) => new RegExp(source).test(document.getElementById('statusItems')!.innerText ?? ''),
     match.source,
     { timeout },
   );
@@ -347,7 +347,7 @@ describe('save / reopen round-trip', () => {
 
     // Save
     const dl = harness.page.waitForEvent('download');
-    await harness.page.click('#save');
+    await harness.page.evaluate(() => window.inlayr.save());
     const saved = await dl;
     const savedPath = await saved.path();
     expect(savedPath).toBeTruthy();
@@ -355,7 +355,7 @@ describe('save / reopen round-trip', () => {
     // Reload and reopen
     await harness.page.reload();
     await harness.page.waitForSelector('#view canvas');
-    await waitStatus(/Load an STL/);
+    await harness.page.locator('#model').waitFor({ state: 'attached' });
     await harness.page.setInputFiles('#projectFile', savedPath!);
     await waitStatus(/Opened/);
     // Wait for the size control to initialise after reopen

@@ -15,7 +15,7 @@ beforeEach(async () => { harness = await startHarness(); }, 180_000);
 afterEach(async () => { await harness?.close(); }, 60_000);
 
 const waitStatus = (text: string) =>
-  harness.page.waitForFunction((needle) => document.getElementById('status')!.textContent!.includes(needle), text, { timeout: 60_000 });
+  harness.page.waitForFunction((needle) => document.getElementById('statusItems')!.innerText!.includes(needle), text, { timeout: 60_000 });
 
 /**
  * Uploads under an exact file name. `harness.upload` prefixes a counter to keep
@@ -25,7 +25,10 @@ const put = (selector: string, name: string, data: string | Uint8Array) =>
   harness.page.setInputFiles(selector, { name, mimeType: 'application/octet-stream', buffer: Buffer.from(data) });
 
 async function download(button: string): Promise<{ name: string; path: string }> {
-  const [file] = await Promise.all([harness.page.waitForEvent('download'), harness.page.locator(button).click()]);
+  const action = button === '#save'
+    ? harness.page.evaluate(() => window.inlayr.save())
+    : harness.page.locator(button).click();
+  const [file] = await Promise.all([harness.page.waitForEvent('download'), action]);
   return { name: file.suggestedFilename(), path: (await file.path())! };
 }
 
@@ -83,7 +86,7 @@ describe('open state and export names', () => {
     // to an inward depth, so this is stated rather than assumed.
     await allOutward();
     await generate();
-    expect(await text('status')).toContain('All watertight.');
+    expect(await harness.text('.sc-transient')).toContain('All watertight.');
     const whole = await download('#export3mf');
     expect(whole.name).toBe('box-inlay.3mf');
     await waitStatus('Exported box-inlay.3mf: the model plus 2 artwork bodies.');
@@ -111,12 +114,20 @@ describe('open state and export names', () => {
     expect((await download('#export3mf')).name).toBe('Ruby- v2-pocketed.3mf');
     expect((await download('#save')).name).toBe('Ruby- v2.inlayr');
 
-    // Loading a model on its own closes the project.
+    // Loading a model on its own closes the project: faces cleared, Add SVG disabled again.
     await put('#model', 'other.stl', boxStl(30, 30, 10));
     await waitStatus('Loaded other.stl');
     expect(await text('projectLoaded')).toBe('No project open');
     expect(await page.title()).toBe('inlayr');
     expect(await text('svgLoaded')).toBe('Click a flat face on the model first');
+    // The old face and count are cleared after a model reload (P1 regression); the row
+    // stays, disabled, with the reason beside it.
+    expect(await page.locator('#svgSource').isVisible()).toBe(true);
+    expect(await page.locator('#svgLoaded').isVisible()).toBe(true);
+    expect(await page.locator('#addSvgBtn').isDisabled()).toBe(true);
+    expect(await page.locator('#svg').isDisabled()).toBe(true);
+    expect(await page.locator('#svgFaceCount').isVisible()).toBe(false);
+    expect(await page.locator('#svgFaceCount').textContent()).toBe('');
     expect(harness.failures).toEqual([]);
   }, 240_000);
 

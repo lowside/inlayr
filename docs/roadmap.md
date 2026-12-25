@@ -250,9 +250,12 @@ selection alone, and no path re-clips geometry.
 
 Findings from the 2026-12-13 UI/UX review:
 
+- **B1, R2, B2, B3, C3** — canvas feedback keeps live wall risks separate from previous trims, stale output, errors and progress. Latest export retains filament colours and body names · **done** ([warnings](specs/0016-wall-thickness-warnings.md), [legend](specs/0009-material-mapping.md)).
+- **R4** — depth and direction grouped and explained on each group card · **done**.
+- **R6** — viewport chip (two-way "Generated result · Edit placement" / "View result") at canvas top-left; hold-to-pick hint near pointer on first multi-group press · **done** (Increment 1, spec 0041 A, D).
+- **R8** — Go to group reveals the owning face and card and focuses distance or layer count without changing values · **done** ([warnings](specs/0016-wall-thickness-warnings.md)).
 - **R3** — scope decoupling, folds preserved across scope switches, scope radio above fields · **done** (spec 0042 §1).
 - **R4** — depth and direction grouped and explained on each group card · **done**. Direction dropdown removed; signed layer counts in both editors (spec 0042 §2).
-- **R6** — viewport chip identifies generated result mode · **done**.
 - **R7** — exact reclip on release remains manual. A warm local synthetic measurement took 8–36 ms for 6–30 simple groups but 187 ms for one 200-ring group; automatically blocking after every release is not safe for complex artwork. The Draft preview toggle remains available.
 - **R9** — face layout actions folded into a disclosure; Mirror Y exposed alongside X · **done**.
 - **R10** — in-app group naming dialog · **done** (both naming paths share the same in-app dialog, spec 0042 §5). Include in export checkbox, exclusion restoration, project version 12 (spec 0042 §3).

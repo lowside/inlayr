@@ -51,7 +51,9 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 - Artwork fills seed the **print slots** on groups, underprint layers and outlines. Edit artwork independently or select a different slot to change how it prints. **Settings → Filament slots** names and recolours spools across all faces. The source slot controls every source body; the device model colour seeds new or migrated projects only.
 - The project holds up to 16 slots. At the limit, check the closest-colour assignments. Each used slot exports as one standard material, with a body legend in the file and export status. Review assignments in the slicer: similar colours may map to one filament, and standard 3MF cannot enforce AMS slot numbers.
 - **Generate bodies** clips every visible non-zero-depth group at its depth across every face, then switches the viewport to the generated bodies.
-- **View the result** — after generating, the viewport shows the real bodies. **← Edit placement** (the same button) toggles back; any edit returns to editing automatically, and a generate that produced nothing leaves you in placement view.
+- **Inspect the result** — the canvas button switches between **Edit placement** and **View result** without losing Export. Editing artwork or switching faces makes the result stale. Generate again to export.
+- **Canvas feedback** — choose **Show all** and scroll for more notices. **Go to group** opens the affected depth editor. **Latest export** keeps body names, filament colours, pocket splits and overlap warnings until another export or job change.
+- Press and hold overlapping artwork to choose a group. A hint appears on the first such press each session; Escape dismisses it.
 - **Pocketed export** (default): each source body is a separate 3MF object, with its inward inserts cut out. Generate names artwork trimmed to its body; export reports any body split by a cut. **Raw export** keeps the original model in one untouched object for slicers that use negative parts.
 - One body per group; named `Face label: group` and unique. 3MF download named after the open project or model.
 - If artwork bodies overlap, export names a pair without blocking the download. Check the shared area in your slicer. Contact alone is not overlap.
@@ -79,7 +81,7 @@ shortcuts are ignored while you are typing in a field.
 - **Undo / redo** up to 50 steps for all authoring edits.
 - Text onto a face: Atkinson Hyperlegible Bold (bundled, OFL 1.1) or any local `.ttf`/`.otf`.
 - Wall thickness warnings when a pocket is deeper than the remaining material.
-- **Watertightness report**: after generate, any body that is not a closed solid is named in the status line and added to the warning list. A clean generate says "All watertight."
+- **Watertightness report**: canvas feedback names any open body. After edits, old trim and watertightness reports say **Previous generate**; wall warnings follow the current placement.
 - Scope defaults to **All groups**: one set of handles moves, rotates, and scales every group together.
 - **Three selection ranks you can tell apart at a glance**: the active group gets a solid accent outline and its card a filled disc; ⇧-selected groups get a dashed outline and a hollow ring; the group under the pointer (or the picker row the arrow keys are on) gets a fine dotted outline. Pattern and weight carry the meaning, not colour alone, and the picker badges the row that is already active.
 - Group cards are keyboard-operable: Tab to a card, Enter selects it, ⇧+Enter adds it to the selection.

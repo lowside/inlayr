@@ -10,15 +10,21 @@
 }
 *{box-sizing:border-box}
 body{margin:0}
-#app{display:grid;grid-template-columns:min(360px,70vw) minmax(0,1fr);height:100vh}
+
+#app{display:grid;grid-template-columns:min(360px,70vw) minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100vh;position:relative}
 #app.sidebar-collapsed{grid-template-columns:0 minmax(0,1fr)}
-/* aside splits into a scrollable content pane and a pinned export footer (item 4). */
+/* #pane is the sidebar column: holds the scrollable aside and the pinned action bar. */
+#pane{display:flex;flex-direction:column;overflow:hidden}
+/* aside fills the pane, scrolling #sidebarContent above the footer. */
 aside{background:var(--cube-right);display:flex;flex-direction:column;overflow:hidden}
 /* Header lockup: the bundled SVG wordmark follows --inlayr-text (dark here). */
 h1.app-logo{margin:0;line-height:0}
 h1.app-logo svg{width:150px;height:auto;display:block}
 h1.app-logo .inlayr-wordmark{fill:var(--inlayr-text)}
 #sidebarContent{flex:1;min-height:0;overflow:auto;padding:20px;display:flex;flex-direction:column;gap:12px}
+/* This column scrolls, so its rows never shrink. A row with overflow:hidden has no
+   automatic minimum height and would otherwise collapse to 0 once content overflows. */
+#sidebarContent>*{flex-shrink:0}
 h1{font-size:1.3rem;margin:0}
 p{font-size:.9rem;line-height:1.4;color:#c5cfdd;margin:0}
 /* "How to use" collapsed hint (item 4, R8): instruction and vectorizer hint behind a summary. */
@@ -37,6 +43,9 @@ label{display:flex;flex-direction:column;gap:4px;font-size:.85rem}
 label.toggle{flex-direction:row;align-items:center;gap:6px}
 input,select,button{font:inherit;padding:7px;border-radius:4px;border:1px solid var(--cube-top);background:var(--cube-left);color:white}
 input[type=file]{width:100%;font-size:.8rem}
+/* hidden-picker: the file input behind a visible button. Zero size, and out of the tab
+   order and accessibility tree in the HTML; the button is the control people use. */
+input.hidden-picker{position:absolute!important;width:0!important;height:0!important;padding:0!important;border:0!important;overflow:hidden!important;opacity:0!important;pointer-events:none!important}
 /* The native "No file chosen" text is hidden (font-size 0) because it is wrong
    after a project open; .loaded beside the button says what is actually loaded. */
 .picker{display:flex;align-items:center;gap:8px;min-width:0}
@@ -77,8 +86,65 @@ details.text summary .loaded{overflow:hidden;text-overflow:ellipsis;white-space:
 details.text summary .loaded.reason{color:#ffd479}
 /* Sidebar sections: Faces and Groups are now collapsible <details> (item 4); Export has a heading. */
 section.export h2{font-size:.8rem;margin:0;text-transform:uppercase;letter-spacing:.06em;color:#9fb0c6}
-/* Export section is pinned to the bottom of the sidebar (item 4), never scrolls out of view. */
-section.export{display:grid;gap:8px;padding:12px 20px;border-top:1px solid var(--cube-right);flex-shrink:0}
+/* ---- Action bar: pinned below aside, always in viewport ---- */
+/* Contains the More drawer (absolute, rises above the row), the action row, the
+   state line and the autosave-off notice. Position relative lets the drawer use
+   bottom:100% to anchor above the row. */
+#actionBar{position:relative;flex-shrink:0;background:var(--cube-right);border-top:1px solid var(--cube-left)}
+/* Collapsed: action bar uses position:fixed so it stays at the viewport bottom-left
+   regardless of any residual document overflow (the grid-row constraint prevents most of it
+   but fixed is more robust across resize sequences). */
+#app.sidebar-collapsed #actionBar{position:fixed;bottom:0;left:0;z-index:3;background:var(--cube-right);border:1px solid var(--cube-top);border-radius:4px 4px 0 0;min-width:0}
+#actionRow{display:flex;align-items:center;gap:6px;padding:7px 10px;flex-wrap:nowrap}
+/* Generate and Export keep fixed positions; only their visual weight changes. */
+#generate,#export3mf{font-size:.82rem;padding:6px 11px;white-space:nowrap;flex-shrink:0}
+/* State-driven primary accent: lime background = the action to take now. */
+button.action-primary{background:var(--accent);color:#111215;border-color:var(--accent)}
+button.action-primary:hover{background:#d4ff33;border-color:#d4ff33}
+/* Uncut on badge: passive text, never a button. */
+.uncut-badge{font-size:.7rem;color:#ffd479;border:1px solid #7a6520;border-radius:3px;padding:1px 5px;white-space:nowrap;flex-shrink:0}
+/* More button: always at the right edge of the action row. */
+#moreBtn{font-size:.82rem;padding:6px 10px;flex-shrink:0;white-space:nowrap;margin-left:auto}
+#moreBtn[aria-expanded=true]{border-color:var(--accent);color:var(--accent)}
+/* State line: single row of brief cues below the action row. */
+.state-line{font-size:.72rem;color:#8fa0b6;padding:2px 10px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* More drawer: slides up from the action bar; bounded height with internal scroll. */
+#moreDrawer{position:absolute;bottom:100%;left:0;right:0;background:var(--cube-right);border:1px solid var(--cube-top);border-radius:4px 4px 0 0;max-height:min(400px,calc(100vh - 100px));overflow-y:auto;z-index:4;display:flex;flex-direction:column}
+#moreDrawer[hidden]{display:none}
+#app.sidebar-collapsed #moreDrawer{right:auto;width:min(240px,calc(100vw - 20px))}
+.drawer-header{display:flex;align-items:center;gap:6px;padding:8px 10px 4px;position:sticky;top:0;background:var(--cube-right);z-index:1;flex-shrink:0}
+.drawer-title{flex:1;font-size:.72rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:#9fb0c6;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#moreClose{all:unset;cursor:pointer;color:#9fb0c6;font-size:1rem;line-height:1;padding:3px 7px;border-radius:3px;border:1px solid var(--cube-top)}
+#moreClose:hover{color:#e9eef6;background:var(--cube-left)}
+#moreClose:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.drawer-body{padding:0 10px 10px;display:flex;flex-direction:column;gap:0}
+.drawer-section{display:grid;gap:6px;padding:8px 0;border-bottom:1px solid var(--cube-left)}
+.drawer-section:last-child{border-bottom:0}
+.drawer-heading{font-size:.72rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:#9fb0c6;margin:0}
+.drawer-row{display:flex;gap:6px;flex-wrap:wrap}
+.drawer-row button,.drawer-row a{font:inherit;font-size:.82rem;padding:5px 10px;border-radius:4px;border:1px solid var(--cube-top);background:var(--cube-left);color:#e9eef6;cursor:pointer;text-decoration:none;white-space:nowrap}
+.drawer-row button:hover,.drawer-row a:hover{background:var(--cube-right)}
+/* Compact model/svg source (replaces verbose label+picker pattern). */
+.compact-source{display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden}
+.source-label{font-size:.78rem;color:#9fb0c6;white-space:nowrap;flex-shrink:0}
+/* Long text never widens the sidebar or pushes the button out: the filename wraps to
+   two lines, the disabled reason wraps in full, and the face+count truncates. */
+#modelLoaded{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;flex:1}
+#svgLoaded{white-space:normal;flex:1}
+#svgFaceCount{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+.source-action{font-size:.8rem;padding:6px 10px;border-radius:4px;border:1px solid var(--cube-top);background:var(--cube-left);color:#e9eef6;cursor:pointer;white-space:nowrap;flex-shrink:0}
+.source-action:hover{background:var(--cube-right)}
+/* Nothing loaded yet: loading a model is the first step, so its button carries the accent. */
+.source-action.empty{border-color:var(--accent);color:var(--accent)}
+.source-action:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.source-action:disabled{opacity:.45;cursor:default}
+/* Skip-to-actions link: visible only on focus (screen reader / keyboard navigation). */
+.skip-link{position:absolute;top:-100%;left:0;z-index:200;padding:7px 14px;background:var(--accent);color:#111215;font-size:.82rem;font-weight:600;border-radius:0 0 4px 0;text-decoration:none}
+.skip-link:focus{top:0}
+/* Autosave-off notice: overlay above the action bar without growing it. */
+#autosaveOff:not([hidden]){position:absolute;bottom:100%;left:0;right:0;margin:0;padding:4px 10px;font-size:.72rem;background:var(--cube-left);border-top:1px solid var(--cube-top);z-index:2}
+/* More drawer open: Generated result chip would visually collide with drawer header at tiny canvases. */
+body:has(#moreDrawer:not([hidden])) #resultMode{visibility:hidden}
 /* Folded card: the legend's summary (name, count, transform) stays; the form rows
    and the object list collapse. Scoping to the fieldset keeps the group picker's
    own .row rule from being caught by a bare .folded match. */
@@ -220,30 +286,60 @@ fieldset.group .outlineDefault{font-size:.82rem;padding:4px 8px}
 #settingsSection .presetFields input,#settingsSection .presetFields select{width:100%;min-width:0}
 #settingsSection .presetFields input[type=color]{padding:0;height:28px}
 .hint{font-size:.78rem;color:#8fa0b6}
-main{position:relative;min-width:0}
-#sidebarToggle,.result-mode{position:absolute;z-index:3;top:12px;padding:5px 8px;font-size:.8rem;background:var(--cube-right);border:1px solid var(--cube-top);border-radius:4px}
-#sidebarToggle{left:12px}
-.result-mode{left:120px;color:var(--accent);pointer-events:none}
-body:has(#viewport-notice) #sidebarToggle,body:has(#viewport-notice) .result-mode{top:42px}
-.result-mode[hidden]{display:none}
+main{position:relative;min-width:0;min-height:0;container-type:inline-size}
+.sc-announcement{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden;white-space:nowrap}
+@media(min-width:600px) and (max-height:460px){
+  aside{display:block;overflow-y:auto}
+  #sidebarContent{overflow:visible}
+}
+#sidebarToggle{position:absolute;z-index:3;top:12px;left:12px;padding:5px 8px;font-size:.8rem;background:var(--cube-right);border:1px solid var(--cube-top);border-radius:4px}
+body:has(#viewport-notice) #sidebarToggle{top:42px}
 canvas{display:block;width:100%;height:100%;touch-action:none}
 .readout{position:absolute;z-index:2;pointer-events:none;padding:4px 7px;border:1px solid var(--cube-top);border-radius:4px;background:var(--cube-right);color:#fff;font-size:.8rem;white-space:nowrap;font-variant-numeric:tabular-nums}
 .readout[hidden]{display:none}
-/* Status sits under the title, not at the bottom of a scrolling sidebar: it was the
-   only feedback line and sat below the fold at 1280x900. */
-#status{white-space:pre-wrap;font-size:.82rem;color:#9fe3b0;border-left:3px solid #3f6b52;padding:6px 8px;background:var(--cube-right);border-radius:4px;margin:0}
-#status[data-tone=error]{color:#ff9a8a;border-left-color:#a04a3a;background:#241b1b}
-#status[data-tone=info]{color:#ffd479;border-left-color:#7a6520;background:#231f0e}
-#status[data-preview=draft]::after{content:" · draft preview";color:#ffd479}
-/* Persistent warnings area: live wall warnings + last non-watertight bodies (R2). */
-#warnings{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
-#warnings li{font-size:.8rem;color:#ffd479;border-left:3px solid #7a6520;padding:4px 8px;background:#231f0e;border-radius:4px}
+/* ── Result chip (spec 0041 A) — canvas overlay, top-left near sidebar toggle ── */
+#viewResult.result-chip{position:absolute;z-index:3;top:12px;left:120px;padding:5px 8px;font-size:.8rem;background:var(--cube-right);border:1px solid var(--accent-soft);border-radius:4px;color:var(--accent);cursor:pointer}
+#viewResult.result-chip:hover{background:var(--cube-left)}
+#viewResult.result-chip[hidden]{display:none}
+body:has(#viewport-notice) #viewResult.result-chip{top:42px}
+/* Canvas width, not window width: at 600 the editing view is only 240 px. */
+@container (max-width:540px){
+  #viewResult.result-chip{left:8px;top:48px}
+  body:has(#viewport-notice) #viewResult.result-chip{top:78px}
+  #viewResult.result-chip span{display:none}
+  #viewResult.result-chip:has(span)::before{content:"← "}
+  #viewResult.result-chip,#sidebarToggle{font-size:.75rem;padding:5px 6px;max-width:114px}
+}
+@media(max-width:599px){
+  #viewResult.result-chip,body:has(#viewport-notice) #viewResult.result-chip{top:10px;left:8px}
+}
 .toolbar.history{grid-template-columns:1fr 1fr}
-/* View-result toggle: visually distinct from Generate so the two actions read
-   differently at a glance. The active (result mode) state uses the same accent
-   colour as a selected face, since both indicate "you are looking at this thing". */
-#viewResult{border-color:var(--accent-soft);color:var(--accent)}
-#viewResult:hover{background:var(--cube-left)}
+/* One scroll surface includes the wrapping summary, so short canvases can still read a card. */
+#statusCentre{position:absolute;z-index:3;bottom:8px;right:8px;width:min(320px,calc(100% - 16px));max-height:min(192px,40%);pointer-events:none}
+#statusList{max-height:inherit;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
+#statusList:focus-visible,#statusCentre :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+#statusToggle,.sc-item{pointer-events:auto}
+#statusToggle{width:100%;font-size:.75rem;line-height:1.3;color:#e9eef6;background:rgba(30,32,37,.95);padding:4px 7px;text-align:left;white-space:normal;overflow-wrap:anywhere}
+#statusToggle:hover{background:var(--cube-left)}
+#statusToggle:not([hidden])+#statusItems:not([hidden]),.sc-item:not([hidden])~.sc-item{margin-top:4px}
+.sc-item:where(:not([hidden])){font-size:.8rem;padding:6px 8px;border-radius:4px;border-left:3px solid;background:rgba(30,32,37,.93);display:flex;flex-direction:column;gap:4px}
+.sc-text{font:inherit;line-height:1.35;color:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+.sc-transient,.sc-progress{color:#9fe3b0;border-left-color:#3f6b52}
+.sc-stale{color:#c5cfdd;border-left-color:#728098}
+.sc-error{color:#ff9a8a;border-left-color:#a04a3a;background:rgba(36,27,27,.9)}
+.sc-wall,.sc-other{color:#ffd479;border-left-color:#a07820}
+/* Dismiss button (errors) and Go to group button (wall risks) */
+.sc-dismiss,.sc-action{align-self:flex-end;font-size:.75rem;padding:2px 7px;border:1px solid var(--cube-top);border-radius:3px;background:var(--cube-left);color:inherit;cursor:pointer;margin-top:2px}
+.sc-dismiss:hover,.sc-action:hover{background:var(--cube-right)}
+/* Latest export disclosure */
+.sc-export details,.sc-export-details{pointer-events:all}
+.sc-export-details summary{cursor:pointer;font-size:.8rem;color:#e9eef6;padding:2px 0}
+.sc-export{background:rgba(30,32,37,.85);border-left-color:var(--cube-top);color:#9fb0c6}
+/* Hold hint (spec 0041 D) — near pointer, non-interactive container */
+.hold-hint{position:absolute;z-index:5;pointer-events:none;padding:6px 10px;border:1px solid var(--cube-top);border-radius:5px;background:rgba(30,32,37,.92);font-size:.8rem;color:#e9eef6;display:flex;align-items:center;gap:8px;width:min(260px,calc(100% - 16px))}
+.hold-hint[hidden]{display:none}
+.hold-hint-dismiss{pointer-events:auto;cursor:pointer;font-size:1rem;line-height:1;color:#e9eef6;flex-shrink:0}
+.hold-hint-dismiss:hover{color:var(--accent)}
 button:disabled{opacity:.45;cursor:default}
 button:disabled:hover{background:var(--cube-left)}
 /* #faces is now the grid container inside #facesSection (item 4). */
@@ -413,7 +509,7 @@ ol.welcome-steps li::before{
 /* Hidden on desktop; visible at ≤599 px where .sidebar-footer is hidden. */
 .compact-footer-links{display:none}
 
-/* ---- Mobile layout (≤599 px wide): vertical stack, sidebar above, 3D view below ---- */
+/* ---- Mobile layout (≤599 px wide): vertical stack, pane above (42 vh), 3D view below ---- */
 /* At phone widths the two-column desktop grid gives only ~117 px to the 3D view.
    Stacking makes the view the dominant element while keeping the sidebar reachable
    by scrolling. The sidebar toggle is hidden because the stacked layout already
@@ -425,10 +521,13 @@ ol.welcome-steps li::before{
 @media(max-width:599px){
   #app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
   #view,.artworkPick{grid-column:1;grid-row:2}
-  aside{display:block;overflow-y:auto;max-height:42vh;height:auto}
-  #sidebarContent{overflow:visible;min-height:auto}
+  #pane{max-height:42vh;height:auto}
+  aside{flex:1;min-height:0;overflow:hidden}
+  #sidebarContent{overflow:auto;min-height:0}
   .sidebar-footer{display:none}
   #sidebarToggle{display:none}
+  /* Drawer height bounded inside 42 vh pane: leave room for the action bar (≈89 px). */
+  #moreDrawer{max-height:calc(42vh - 94px)}
   /* Phone-width compact footer links: appear at the bottom of the scrollable sidebar. */
   .compact-footer-links{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 0 2px}
   .compact-footer-links button,.compact-footer-links a{all:unset;cursor:pointer;font-size:.75rem;color:#9fb0c6;padding:2px 4px;border-radius:3px}

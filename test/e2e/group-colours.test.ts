@@ -14,7 +14,7 @@ const adjacent = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-10 -10 20 20
 async function setup(svg = adjacent) {
   const { page } = harness;
   await harness.upload('#model', 'box.stl', boxStl());
-  await page.waitForFunction(() => document.querySelector('#status')?.textContent?.includes('Click a flat face'));
+  await page.waitForFunction(() => document.getElementById('statusItems')?.innerText?.includes('Click a flat face'));
   await page.mouse.click(900, 450);
   await page.waitForFunction(() => window.inlayr.faces().length === 1);
   await harness.upload('#svg', 'art.svg', svg);
@@ -35,8 +35,8 @@ const values = (selector: string) => harness.page.locator(`#groups ${selector}`)
 
 async function generate() {
   await harness.page.click('#generate');
-  await harness.page.waitForFunction(() => document.getElementById('status')?.textContent?.includes('Ready to export'));
-  return harness.text('#status');
+  await harness.page.waitForFunction(() => document.getElementById('statusItems')?.innerText?.includes('Ready to export'));
+  return harness.text('.sc-transient');
 }
 
 describe('group colour editing', () => {
@@ -50,7 +50,7 @@ describe('group colour editing', () => {
     await page.selectOption('#bulkTarget', 'base2');
     await page.fill('#bulkColor', '#000080');
     await page.click('#applyColor');
-    expect(await harness.text('#status')).toContain('right has no base layer 2');
+    expect(await harness.text('.sc-transient')).toContain('right has no base layer 2');
     expect(await values('.layerColor')).toEqual(['#ffffff', '#000080']);
     await page.selectOption('#bulkTarget', 'fill');
     await page.click('#bulkColors .colorName');
@@ -58,7 +58,7 @@ describe('group colour editing', () => {
     const before = await depth();
     await page.click('#applyColor');
     expect(await values('.color')).toEqual(['#ffffff', '#ffffff']);
-    const status = await harness.text('#status');
+    const status = await harness.text('.sc-transient');
     expect(status).toContain('left: base layer 1');
     expect(status).toContain('left: the outline');
     expect(status).toContain('right: the outline');
@@ -193,7 +193,7 @@ describe('group colour editing', () => {
     await page.waitForTimeout(500);
     const model = await page.evaluate(() => window.inlayr.modelScreenBox()!);
     await page.mouse.click(model.x + model.width / 2, model.y + model.height / 2);
-    await page.waitForFunction(() => document.querySelector('#status')?.textContent?.includes('Added Face 2'), undefined, { timeout: 60_000 });
+    await page.waitForFunction(() => document.getElementById('statusItems')?.innerText?.includes('Added Face 2'), undefined, { timeout: 60_000 });
     await harness.upload('#svg', 'second.svg', adjacent);
     await page.waitForFunction(() => window.inlayr.faces()[1].groups.length === 2);
     // Open all cards on the new face (fold buttons appear in both scopes, spec 0042 §1).
@@ -206,7 +206,7 @@ describe('group colour editing', () => {
     await page.locator('.replaceMenu[title*="#ff0000"]').click();
     await page.fill('.colorPalette form input', '#abcdef');
     await page.click('.colorPalette form button[type=submit]');
-    expect(await harness.text('#status')).toContain('3 bodies');
+    expect(await harness.text('.sc-transient')).toContain('3 bodies');
     expect(await values('.layerColor')).toEqual(['#abcdef']);
     expect(await values('.color')).toEqual(['#abcdef', '#123456']);
     expect(await depth()).toBe(before + 1);

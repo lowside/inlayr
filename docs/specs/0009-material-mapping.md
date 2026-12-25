@@ -103,14 +103,16 @@ interface Group {
   Each object's `pindex` is its slot's entry. Two groups on one slot share one
   `<base>` even if their artwork colours differ.
 - **Legend, always.** A standard `<metadata name="Description">` lists the
-  mapping: `Filament 1 (PLA Grey): Source. Filament 2 (PLA Red): Left: Skin,
-  Right: Skin.` The export status line shows the same text.
+  mapping: `Filament 1 (PLA Grey): Source · #888888. Filament 2 (PLA Red): Left: Skin,
+  Right: Skin · #ff0000.` **Latest export** in canvas feedback keeps this legend,
+  pocket splits, overlap and near-colour warnings until the next successful export
+  or job change. It is independent of the six-second export confirmation.
 - **Body order.** All source objects first, then inserts by slot ascending, keeping today's
   order within a slot. A slicer's object list then shows each filament's bodies
   together. Body names are unchanged (spec 0004 AC3).
 - **Ambiguity warning.** If two used slots have colours closer than a fixed
   threshold (RGB Euclidean distance < 32 of 441), export still completes and the
-  status line names both slots: a colour-matching slicer may put them on one
+  export report names both slots: a colour-matching slicer may put them on one
   filament. The threshold and the measure live in **one shared helper** that spec
   0028's source-versus-body warning also calls (ADR-0035), so the two features
   cannot drift; neither spec owns a private copy of the constant.
@@ -129,8 +131,8 @@ interface Group {
   equals the previous writer's colour set for a project within the 16-slot
   capacity (device model colour plus distinct group, base and outline colours).
 - **AC4** — The model's `Description` metadata lists every used slot with the
-  names of the bodies on it, in slot order, and the status line shows the same
-  text.
+  names of the bodies on it and the slot colour, in slot order. Latest export
+  keeps the same text after confirmation expires.
 - **AC5** — Body order is source, then slot ascending, then existing order;
   names are unchanged.
 - **AC6** — Two used slots whose colours are within the threshold produce a

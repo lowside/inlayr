@@ -17,14 +17,14 @@ it.skipIf(!output)('captures the example and a four-colour compatibility coupon 
   const capture = async (name: string) => {
     const page = harness!.page;
     await page.locator('#generate').click();
-    await page.waitForFunction(() => /Generated \d+ bod/.test(document.getElementById('status')?.textContent ?? ''), undefined, { timeout: 120_000 });
+    await page.waitForFunction(() => /Generated \d+ bod/.test(document.getElementById('statusItems')?.innerText ?? ''), undefined, { timeout: 120_000 });
     expect(await page.locator('#export3mf').isEnabled()).toBe(true);
     const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#export3mf').click()]);
     await download.saveAs(resolve(dir, name));
     expect(harness!.failures).toEqual([]);
   };
   const status = (needle: string) => harness!.page.waitForFunction(
-    (text) => document.getElementById('status')!.textContent!.includes(text), needle, { timeout: 60_000 },
+    (text) => document.getElementById('statusItems')!.innerText!.includes(text), needle, { timeout: 60_000 },
   );
 
   harness = await startHarness();

@@ -111,6 +111,12 @@ never moves something I did not mean to move.
   With one group under the pointer the timer does nothing, so the common case is
   unchanged and no extra UI appears.
 
+  *Discovery.* The first placement press on overlapping groups per browser session
+  shows a passive hint by the pointer. Touch copy says “Press and hold to choose a
+  group.” A short click leaves the hint readable for six seconds. Its dismiss
+  button, Escape, starting a drag or opening the picker closes it. Handles, single
+  hits and export overlap reports never trigger it or consume the first hint.
+
   *The picker itself.* Not a modal: a non-blocking menu anchored at the pointer
   that leaves the model visible. It does take DOM focus, deliberately: the
   arrow-key row is named by `aria-activedescendant`, and that claim is only real

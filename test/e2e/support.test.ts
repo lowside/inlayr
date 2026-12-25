@@ -54,7 +54,8 @@ describe('footer and export buttons at 1280×900 (spec 0019 AC1, AC7)', () => {
       expect(box!.y + box!.height, `${selector} sits inside the viewport height`).toBeLessThanOrEqual(size.height + 1);
       expect(box!.x + box!.width, `${selector} sits inside the viewport width`).toBeLessThanOrEqual(size.width + 1);
     }
-    // The footer really is the last element of the sidebar, not scrolled out of it.
+    // The aside must not overflow: sidebarContent scrolls inside it, but the aside
+    // itself (including pinned footer) fits the available column height.
     expect(await harness.page.evaluate(() => {
       const aside = document.querySelector('aside')!;
       return aside.scrollHeight <= aside.clientHeight + 1;

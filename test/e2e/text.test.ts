@@ -16,7 +16,7 @@ afterEach(async () => { await harness?.close(); }, 60_000);
 
 const faces = () => harness.page.evaluate(() => window.inlayr.faces());
 const waitStatus = (text: string) =>
-  harness.page.waitForFunction((needle) => document.getElementById('status')!.textContent!.includes(needle), text, { timeout: 60_000 });
+  harness.page.waitForFunction((needle) => document.getElementById('statusItems')!.innerText!.includes(needle), text, { timeout: 60_000 });
 
 describe('text', () => {
   it('keeps the small-text threshold in millimetres in an inch UI', async () => {
@@ -37,7 +37,7 @@ describe('text', () => {
     await page.selectOption('#units', 'imperial');
     await page.locator('#addText').click();
     await waitStatus('Added \"Small\"');
-    expect(await page.locator('#status').innerText()).not.toContain('Text under');
+    expect(await page.locator('.sc-transient').innerText()).not.toContain('Text under');
   }, 240_000);
 
   it('adds typed text to the active face and keeps it through save and open', async () => {
@@ -69,7 +69,7 @@ describe('text', () => {
     // visible without scrolling past a form that has been used.
     expect(await page.locator('details.text[open]').count()).toBe(0);
 
-    const [download] = await Promise.all([page.waitForEvent('download'), page.locator('#save').click()]);
+    const [download] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => window.inlayr.save())]);
     const project = JSON.parse(await readFile((await download.path())!, 'utf8'));
     expect(project.faces[0].texts).toEqual([{ text: 'Ruby 42', fontId: 'atkinson-hyperlegible-bold', size: 6, spacing: 0, align: 'center' }]);
 

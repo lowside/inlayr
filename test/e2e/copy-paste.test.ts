@@ -16,7 +16,7 @@ afterEach(async () => { await harness?.close(); }, 60_000);
 
 const waitStatus = (text: string, timeout = 60_000) =>
   harness.page.waitForFunction(
-    (needle) => document.getElementById('status')!.textContent!.includes(needle),
+    (needle) => document.getElementById('statusItems')!.innerText!.includes(needle),
     text, { timeout },
   );
 
@@ -76,7 +76,7 @@ describe('apply artwork (0033)', () => {
     expect(await page.evaluate((id) => ({ shared: window.inlayr.faceShared(id), depth: window.inlayr.undoDepth() }), topId)).toEqual(before);
     await page.locator('#sidebarToggle').click();
     await page.keyboard.press('Control+Shift+Y');
-    expect(await harness.text('#status')).toBe('Applied artwork to Face 1: 2 groups, layout mirrored on Y.');
+    expect(await harness.text('.sc-transient')).toBe('Applied artwork to Face 1: 2 groups, layout mirrored on Y.');
   }, 240_000);
 
   it.each(['x', 'y'] as const)('resizes the %s mirror and its retained text without flipping either layer', async (axis) => {
@@ -141,7 +141,7 @@ describe('apply artwork (0033)', () => {
       depth: window.inlayr.undoDepth(), builds: window.inlayr.previewBuilds(), shared: window.inlayr.faceShared(window.inlayr.activeFaceId()!),
     }));
     await page.locator('.apply-mirror-x').click();
-    expect(await harness.text('#status')).toBe('Applied artwork to Face 2: 2 groups, layout mirrored on X.');
+    expect(await harness.text('.sc-transient')).toBe('Applied artwork to Face 2: 2 groups, layout mirrored on X.');
     expect(await page.evaluate(() => window.inlayr.activeFaceId())).toBe(topId);
     expect(await page.evaluate(() => window.inlayr.undoDepth())).toBe(before.depth + 1);
     expect(await page.evaluate(() => window.inlayr.layoutClipboard())).toEqual(clipboard);
@@ -169,11 +169,11 @@ describe('apply artwork (0033)', () => {
     expect(await page.evaluate(() => window.inlayr.undoDepth())).toBe(before);
     await page.locator('.face.active summary').click();
     await shortcut();
-    expect(await harness.text('#status')).toBe('Applied artwork to Face 1: 2 groups, layout mirrored on Y.');
+    expect(await harness.text('.sc-transient')).toBe('Applied artwork to Face 1: 2 groups, layout mirrored on Y.');
     expect((await page.evaluate((id) => window.inlayr.faceShared(id), topId))!.scaleY).toBeLessThan(0);
     await chooseTarget(topId);
     await page.locator('.apply-artwork').click();
-    expect(await harness.text('#status')).toBe('Applied artwork to Face 1: 2 groups.');
+    expect(await harness.text('.sc-transient')).toBe('Applied artwork to Face 1: 2 groups.');
     expect(await page.evaluate((id) => window.inlayr.faceShared(id), topId)).toEqual(await page.evaluate((id) => window.inlayr.faceShared(id), bottomId));
     await chooseTarget(topId);
     await page.locator('.apply-mirror-y').click();
@@ -473,7 +473,7 @@ describe('copy / paste layout', () => {
 
     await clickFaceButton(emptyId, 'paste-layout');
     // Status must be an error message.
-    const statusText = await harness.text('#status');
+    const statusText = await harness.page.locator('.sc-error .sc-text').last().innerText();
     expect(statusText).toMatch(/no groups/i);
 
     // Face 2 still has 0 groups.
@@ -484,7 +484,7 @@ describe('copy / paste layout', () => {
     const depth = await harness.page.evaluate(() => window.inlayr.undoDepth());
     await chooseTarget(emptyId);
     await harness.page.locator('.apply-artwork').click();
-    expect(await harness.text('#status')).toBe('Face 2 has no groups to apply artwork to.');
+    expect(await harness.page.locator('.sc-error .sc-text').last().innerText()).toBe('Face 2 has no groups to apply artwork to.');
     expect(await harness.page.evaluate(() => window.inlayr.undoDepth())).toBe(depth);
     expect(await harness.page.evaluate(() => window.inlayr.faces())).toEqual(afterFaces);
   }, 240_000);

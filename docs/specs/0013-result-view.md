@@ -4,7 +4,7 @@
 Generate the viewport still shows the flat placement preview, so the user cannot
 see what they ended up with without exporting and reimporting elsewhere".
 
-## Current state
+## Before result inspection
 
 After `Generate bodies` runs, `main.ts` has a `result: Generated | null` that
 holds the exact clipped meshes for every exported group. The viewport keeps
@@ -37,11 +37,12 @@ change (drag, field edit, undo, face deletion, re-group, etc.). It gains one
 extra call: `exitResultView()`. This restores the viewport to placement mode
 so the user can keep editing without any extra step.
 
-**Manual toggle.** A "View result" button appears in the Export section after a
-successful generate. While in result mode it reads "← Edit placement" and
-returns to placement mode (calling `showActiveFace({ frame: false })`). The
-button is hidden when `generated === false` because there are no bodies to view.
-A "Generated result" chip on the viewport is visible only in result mode.
+**Manual toggle.** One canvas button alternates between **Generated result · Edit
+placement** (shortened on narrow canvases) and **View result**. Click, Enter and
+Space switch views without generating, disabling Export, recording undo or changing
+saved state. An edit in either view hides the button and disables Export. “Artwork
+changed since the last generate — regenerate to export.” persists through edits,
+previews and failed generation until successful generation or a new job.
 
 **What is shown in result mode.** `result.bodies` from every face, displayed
 through the existing `viewport.setPreview` API. Each body has a name, a colour
@@ -70,8 +71,8 @@ view) using the toggle. The toggle is cheap enough to press freely.
 - **Multi-face:** result mode shows bodies from every face simultaneously (the
   whole `result.bodies` array), which the placement preview never does. This is
   the first time the maker sees the full assembled artwork on the model.
-- **Face switch (activateFace):** calls `showActiveFace()` which calls
-  `exitResultView()`, returning to placement mode for the newly active face.
+- **Face switch:** returns to placement and invalidates Export, including when
+  switching to a face already in the list.
 - **Stale check:** `invalidate()` increments `editSerial` and calls
   `exitResultView()`, so an in-flight generate that completes after an edit finds
   `serial !== editSerial` and discards its result, keeping result mode off.
@@ -81,11 +82,10 @@ view) using the toggle. The toggle is cheap enough to press freely.
 - **AC1** — After a successful Generate (≥ 1 body), `window.inlayr.viewMode()`
   returns `'result'` and `previewBounds()` has at least one entry matching the
   generated body count.
-- **AC2** — The "View result" button is hidden before generate and visible after;
-  while in result mode it reads "← Edit placement" and clicking it returns
-  `viewMode()` to `'placement'`.
-- **AC3** — Any authoring edit (depth change, drag, undo) while in result mode
-  automatically returns `viewMode()` to `'placement'` without user action.
+- **AC2** — The canvas button appears only for a fresh result and works in both
+  directions with click, Enter and Space. Inspection alone keeps Export enabled.
+- **AC3** — Depth, nudge, scale, drag, regroup, face changes and undo/redo leave
+  placement active, hide the button, disable Export and retain the stale notice.
 - **AC4** — In result mode `window.inlayr.handles()` returns null (no transform
   handles drawn).
 - **AC5** — Clicking a face on the model while in result mode exits result mode

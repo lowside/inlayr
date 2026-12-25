@@ -11,11 +11,11 @@ afterEach(async () => { await harness?.close(); }, 60_000);
 
 async function setup(): Promise<void> {
   await harness.upload('#model', 'box.stl', boxStl());
-  await harness.page.waitForFunction(() => document.querySelector('#status')?.textContent?.includes('Click a flat face'));
+  await harness.page.waitForFunction(() => document.getElementById('statusItems')?.innerText?.includes('Click a flat face'));
   await harness.page.mouse.click(900, 450);
-  await harness.page.waitForFunction(() => document.querySelector('#status')?.textContent?.includes('Added Face 1'));
+  await harness.page.waitForFunction(() => document.getElementById('statusItems')?.innerText?.includes('Added Face 1'));
   await harness.upload('#svg', 'one.svg', oneGroupSvg);
-  await harness.page.waitForFunction(() => document.querySelector('#status')?.textContent?.includes('onto Face 1'));
+  await harness.page.waitForFunction(() => document.getElementById('statusItems')?.innerText?.includes('onto Face 1'));
   await harness.page.click('label:has(input[name=scope][value=group])');
 }
 
@@ -69,7 +69,7 @@ describe('printer layer depth entry', () => {
       expect(await depth()).toBe(mm);
       expect(await page.locator('#depthCount').inputValue()).toBe(String(Number(value)));
       expect(await page.locator(`${card} .summaryText`).innerText()).toContain(`${mm.toFixed(1)} mm (${Number(value)} × 0.2)`);
-      expect(await harness.text('#status')).toContain(`${Number(value)} × 0.2 mm = ${mm.toFixed(2)} mm`);
+      expect(await harness.text('#statusItems')).toContain(`${Number(value)} × 0.2 mm = ${mm.toFixed(2)} mm`);
     }
     expect(await harness.text('#warnings')).toContain('11.0 mm deep (-55 × 0.2 mm)');
     await page.click('#undo');
@@ -107,7 +107,7 @@ describe('printer layer depth entry', () => {
     await editNumber(base, '3');
     expect(await page.locator(`${card} .underprintLine`).innerText()).toContain('total 1.10 mm (5.5 × 0.2)');
     await editNumber(insert, '-5');
-    expect(await harness.text('#status')).toContain('-5 × 0.2 mm = -1.00 mm inward insert, 3 × 0.2 mm base, total 1.60 mm');
+    expect(await harness.text('#statusItems')).toContain('-5 × 0.2 mm = -1.00 mm inward insert, 3 × 0.2 mm base, total 1.60 mm');
   });
 
   it('shows the ruler in inches while count edits still store millimetres', async () => {

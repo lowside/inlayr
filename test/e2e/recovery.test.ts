@@ -28,7 +28,7 @@ beforeEach(async () => {
 afterEach(async () => { await harness?.close(); }, 60_000);
 
 const waitStatus = (needle: string) =>
-  harness.page.waitForFunction((text) => document.getElementById('status')!.textContent!.includes(text), needle, { timeout: 60_000 });
+  harness.page.waitForFunction((text) => document.getElementById('statusItems')!.innerText!.includes(text), needle, { timeout: 60_000 });
 
 const draftButton = (id: string) => harness.page.locator(`#${id}`);
 
@@ -303,20 +303,20 @@ describe('recovery drafts', () => {
     await page.click('#generate');
     await waitStatus('Ready to export');
     for (const raw of [false, true]) {
-      await page.setChecked('#rawExport', raw);
+      await page.evaluate((r) => window.inlayr.setRawExport(r), raw);
       const [file] = await Promise.all([page.waitForEvent('download'), page.click('#export3mf')]);
       const bytes = new Uint8Array(await readFile(await file.path()));
       expect(parse3mf(bytes.buffer).map(({ name, color }) => [name, color])).toEqual([
         ['Source', '#888888'], ['Face 1: wolf', '#888889'], ['Face 1: fox', '#ff0000'],
       ]);
-      const status = await harness.text('#status');
+      const status = await harness.text('.sc-transient');
       expect(status).toContain('Face 1: wolf and Face 1: fox overlap');
       expect(status).toContain('Filament 2 (Silver): Face 1: wolf');
       expect(status).toContain('Filament 2 and Filament 4 are close in colour');
       expect(status).toContain('The model and Face 1: wolf share colour or a close match');
     }
     expect(await harness.text('#projectLoaded')).toContain('Unsaved changes');
-    const [save] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+    const [save] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => window.inlayr.save())]);
     expect(await readFile(await save.path(), 'utf8')).toBe(draft.bytes);
     await waitForDraftCount(0);
     expect(harness.failures).toEqual([]);
@@ -345,7 +345,7 @@ describe('recovery drafts', () => {
     const { page } = harness;
     await job();
     expect(await waitForDraft()).toBeTruthy();
-    const [saved] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+    const [saved] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => window.inlayr.save())]);
     expect(saved.suggestedFilename()).toBe('box.inlayr');
     await page.waitForFunction(() => document.getElementById('projectLoaded')!.textContent === 'No project open');
     await waitForDraftCount(0);
@@ -362,11 +362,11 @@ describe('recovery drafts', () => {
       await second.goto(harness.page.url());
       await second.waitForSelector('#view canvas');
       await second.setInputFiles('#model', { name: 'other.stl', mimeType: 'application/octet-stream', buffer: Buffer.from(boxStl(30)) });
-      await second.waitForFunction(() => document.getElementById('status')!.textContent!.includes('Loaded other.stl'));
+      await second.waitForFunction(() => document.getElementById('statusItems')!.innerText!.includes('Loaded other.stl'));
       await second.mouse.click(900, 450);
-      await second.waitForFunction(() => document.getElementById('status')!.textContent!.includes('Added Face 1'));
+      await second.waitForFunction(() => document.getElementById('statusItems')!.innerText!.includes('Added Face 1'));
       await second.setInputFiles('#svg', { name: 'wolf.svg', mimeType: 'application/octet-stream', buffer: Buffer.from(oneGroupSvg) });
-      await second.waitForFunction(() => document.getElementById('status')!.textContent!.includes('onto Face 1'));
+      await second.waitForFunction(() => document.getElementById('statusItems')!.innerText!.includes('onto Face 1'));
       await second.keyboard.press('ArrowRight');
       // The second tab's own debounced write, waited for by count rather than by clock.
       await waitForDraftCount(2);
@@ -394,7 +394,9 @@ describe('recovery drafts', () => {
     await page.keyboard.press('ArrowRight');
     await page.waitForFunction(() => !document.getElementById('autosaveOff')!.hidden, undefined, { timeout: 30_000 });
     expect(await harness.text('#autosaveOff')).toContain('Autosave is off');
-    expect(await harness.text('#status')).toContain('Autosave is off');
+    expect(await harness.text('.sc-transient')).toContain('Autosave is off');
+    // State line also reflects the failure (brief label matches updated syncStateLine).
+    expect(await harness.text('#stateLine')).toContain('Recovery off');
     // Autosave stops dead: a further edit arms no write at all, so the last good
     // draft is exactly what is still stored.
     const before = await drafts();
@@ -402,7 +404,7 @@ describe('recovery drafts', () => {
     expect(await drafts()).toEqual(before);
     expect(await page.locator('#autosaveOff').isVisible()).toBe(true);
 
-    const [saved] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+    const [saved] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => window.inlayr.save())]);
     expect(saved.suggestedFilename()).toBe('box.inlayr');
     const savedProject = JSON.parse((await readFile((await saved.path())!)).toString());
     expect(savedProject.faces[0].groups[0].name).toBe('wolf');
@@ -438,7 +440,7 @@ describe('recovery drafts', () => {
     const { page } = harness;
     await job();
     await waitForDraft();
-    const [saved] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+    const [saved] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => window.inlayr.save())]);
     const project = JSON.parse((await readFile((await saved.path())!)).toString());
     // v6 stored a single SVG and no scope, palette, underprint or outline.
     project.version = 6;
@@ -469,7 +471,7 @@ describe('recovery drafts', () => {
     await waitStatus('Opened your unsaved draft: 1 face, 1 group');
     expect(await harness.text('#projectLoaded')).toContain('scales');
     expect(await page.evaluate(() => window.inlayr.faces()[0]!.groups)).toEqual(['wolf']);
-    const [resaved] = await Promise.all([page.waitForEvent('download'), page.click('#save')]);
+    const [resaved] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => window.inlayr.save())]);
     const migrated = JSON.parse(await readFile(await resaved.path(), 'utf8'));
     expect(migrated).toMatchObject({
       version: PROJECT_VERSION, sourceSlot: 1, slots: [{ color: '#234567' }, { color: '#808080' }],
@@ -487,7 +489,7 @@ describe('recovery drafts', () => {
     await draftButton('recoveryRestore').click();
     await waitStatus('Opened your unsaved draft');
     await harness.page.waitForLoadState('networkidle');
-    const [saved] = await Promise.all([harness.page.waitForEvent('download'), harness.page.click('#save')]);
+    const [saved] = await Promise.all([harness.page.waitForEvent('download'), harness.page.evaluate(() => window.inlayr.save())]);
     expect(saved.suggestedFilename()).toBe('box.inlayr');
     expect(crossOrigin).toEqual([]);
     expect(harness.failures).toEqual([]);
@@ -560,7 +562,7 @@ describe('recovery drafts and the dirty guard', () => {
 });
 
 async function saveAndWaitForClean(): Promise<void> {
-  await Promise.all([harness.page.waitForEvent('download'), harness.page.click('#save')]);
+  await Promise.all([harness.page.waitForEvent('download'), harness.page.evaluate(() => window.inlayr.save())]);
   await harness.page.waitForFunction(
     () => !document.getElementById('projectLoaded')!.textContent!.includes('Unsaved changes'),
     undefined,
