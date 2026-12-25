@@ -175,7 +175,7 @@ describe('the depth field', () => {
     const [file] = await Promise.all([page.waitForEvent('download'), page.click('#export3mf')]);
     const xml = strFromU8(unzipSync(await readFile(await file.path()))['3D/3dmodel.model']);
     expect([...xml.matchAll(/<object[^>]*name="([^"]*)"/g)].map((match) => match[1]))
-      .toEqual(['Source', 'Face 1: red', 'Face 1: green']);
+      .toEqual(['Model', 'Face 1: red', 'Face 1: green']);
     await blue.locator('.visible').uncheck();
     expect(await harness.text('#depthScope')).toBe('2 of 4 · 1 excluded, 1 hidden');
     expect(await blue.locator('.stateBadge').innerText()).toContain('Hidden · excluded · saved -1.25 mm');

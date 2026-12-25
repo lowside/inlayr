@@ -12,7 +12,7 @@ import {
     MAX_UNDERPRINT_LAYERS, createGroup, defaultOutline, defaultUnderLayer, directionOf, effectivePlacement,
     dominantColor, hasOutline, moveObjects, stackDepth
 } from '../core/groups';
-import { applyColor, colorWarnings } from '../core/group-colors';
+import { applyColor, slotWarnings } from '../core/group-colors';
 import type { ColorTarget } from '../core/group-colors';
 import { bindSwatch, colorChip } from './color-controls';
 import type { ColorControls } from './color-controls';
@@ -436,12 +436,22 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   // Each card folds independently of scope, selection and the other cards.
   row.querySelector<HTMLButtonElement>('.fold')?.addEventListener('click', (event) => {
     event.stopPropagation();
-    if (expanded.has(group.id)) {
+    const opening = !expanded.has(group.id);
+    if (!opening) {
       expanded.delete(group.id);
     } else {
       expanded.add(group.id);
     }
+    // Save the list reference before renderGroups replaces all children.
+    const list = row.parentElement;
     context.renderGroups();
+    // AC1 (spec 0045): scroll the depth input into view when a card is opened.
+    if (opening && list) {
+      const card = `fieldset[data-id="${CSS.escape(group.id)}"]`;
+      list.querySelector<HTMLElement>(
+        `${card} .depthControl .distanceField:not([hidden]) .depth, ${card} .depthControl .layerFields:not([hidden]) .layers`,
+      )?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
   });
 
   const bindSlot = (select: HTMLSelectElement, paint: { slot?: number }) => {
@@ -455,6 +465,8 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
       paint.slot = Number(select.value);
       context.renderGroups();
       queuePreview();
+      const warnings = slotWarnings(new Set([group]), paint === group ? context.clusters?.() ?? [] : [], slots);
+      if (warnings.length) status(warnings.join(' '));
     };
   };
   bindSlot(row.querySelector<HTMLSelectElement>('.slotSelect')!, group);
@@ -481,7 +493,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
       syncArtwork();
     }
     const message = target === 'outline' ? outlineStatus(shape, group) : `${group.name}: ${hex}.`;
-    const warnings = colorWarnings(new Set([group]), target === 'fill' ? context.clusters?.() ?? [] : []);
+    const warnings = slotWarnings(new Set([group]), target === 'fill' ? context.clusters?.() ?? [] : [], context.slots());
     status([message, ...warnings].join(' '));
     queuePreview();
   };
@@ -684,8 +696,9 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     const next = underprintPreset[group.underprint.length];
     group.underprint.push(next ? copyLayers([next])[0] : defaultUnderLayer());
     const added = `${group.name}: ${group.underprint.length} underprint layer${group.underprint.length === 1 ? '' : 's'}, total ${mm(stackDepth(group))}.`;
-    status([added, ...colorWarnings(new Set([group]), [])].join(' '));
+    // Rendering gives the new layers their slots.
     context.renderGroups();
+    status([added, ...slotWarnings(new Set([group]), [], context.slots())].join(' '));
     queuePreview();
   });
 
@@ -698,8 +711,9 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     checkpoint();
     group.underprint = copyLayers(underprintPreset);
     const applied = `${group.name}: default underprint applied, ${group.underprint.length} layer${group.underprint.length === 1 ? '' : 's'}, total ${mm(stackDepth(group))}.`;
-    status([applied, ...colorWarnings(new Set([group]), [])].join(' '));
+    // Rendering gives the new layers their slots.
     context.renderGroups();
+    status([applied, ...slotWarnings(new Set([group]), [], context.slots())].join(' '));
     queuePreview();
   });
 
@@ -811,7 +825,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     context.syncBulk?.();
     summaryLine();
     queuePreview();
-    context.outlineStatus(group.id, [outlineStatus(shape, group), ...colorWarnings(new Set([group]), [])].join(' '), false);
+    context.outlineStatus(group.id, [outlineStatus(shape, group), ...slotWarnings(new Set([group]), [], context.slots())].join(' '), false);
   };
   outlineOn.onchange = () => {
     setOutline(outlineOn.checked

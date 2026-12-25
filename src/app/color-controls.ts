@@ -1,6 +1,6 @@
 import { artworkAt, nearestColorName } from '../core/groups';
 import type { Group } from '../core/groups';
-import { applyColor, colorTargets, colorWarnings, extendOutlines, paletteOf, replaceColor } from '../core/group-colors';
+import { applyColor, colorTargets, extendOutlines, MODEL_BODY, paletteOf, replaceColor, slotWarnings } from '../core/group-colors';
 import type { ColorTarget, Palette } from '../core/group-colors';
 import { activeFace } from '../core/workspace';
 import type { FaceWork, Workspace } from '../core/workspace';
@@ -129,7 +129,7 @@ export function createColorControls(toolbar: HTMLElement, view: HTMLElement, con
     for (const [hex, names] of colors.used) {
       const pair = document.createElement('span');
       pair.append(colorChip(hex, names.join(', '), pick));
-      const count = names.filter((name) => name !== 'Source').length;
+      const count = names.filter((name) => name !== MODEL_BODY).length;
       if (count) {
         const menu = document.createElement('button');
         menu.type = 'button';
@@ -152,7 +152,7 @@ export function createColorControls(toolbar: HTMLElement, view: HTMLElement, con
             if (!touched.size) return;
             const clusters = workspace.faces.flatMap((entry) => entry.groups.some((group) => touched.has(group)) ? context.clusters(entry) : []);
             context.refresh();
-            context.status([`Replaced ${hex} with ${input.value} on ${count} ${count === 1 ? 'body' : 'bodies'}.`, ...colorWarnings(touched, clusters)].join(' '));
+            context.status([`Replaced ${hex} with ${input.value} on ${count} ${count === 1 ? 'body' : 'bodies'}.`, ...slotWarnings(touched, clusters, workspace.slots)].join(' '));
           };
           palette.append(form);
           input.focus();
@@ -213,7 +213,7 @@ export function createColorControls(toolbar: HTMLElement, view: HTMLElement, con
     if (changed) context.refresh();
     const messages = applied.length ? [`Applied to ${names(applied)}.`] : [];
     for (const group of skipped) messages.push(`${group.name} has no ${colorTargets[kind].toLowerCase()}.`);
-    context.status([...messages, ...colorWarnings(new Set(applied), clusters)].join(' '));
+    context.status([...messages, ...slotWarnings(new Set(applied), clusters, context.workspace().slots)].join(' '));
   };
   return { ...controls, cancel };
 }

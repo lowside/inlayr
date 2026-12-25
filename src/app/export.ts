@@ -13,6 +13,7 @@ import { cutPockets } from '../core/geometry';
 import type { MeshData } from '../core/mesh';
 import type { FilamentSlot } from '../core/groups';
 import { printSlot } from '../core/filaments';
+import { MODEL_BODY } from '../core/group-colors';
 import { firstArtworkOverlap } from '../core/overlap';
 import type { Generated } from '../core/workspace';
 
@@ -80,14 +81,14 @@ export async function output(
   const pockets = new Set(inward.map((entry) => entry.art.group.id)).size;
   if (mode === 'raw') {
     return {
-      bodies: [{ name: 'Source', ...sourceMaterial, mesh: source }, ...inserts],
+      bodies: [{ name: MODEL_BODY, ...sourceMaterial, mesh: source }, ...inserts],
       name: `${stem}-inlay.3mf`,
       summary: `the model${pockets ? ', with no pockets cut,' : ''} plus ${artwork}.`,
     };
   }
   const pocketed = await cutPockets(source, inward);
   const sources = pocketed.map(({ mesh }, index) => ({
-    name: pocketed.length === 1 ? 'Source' : `Source ${index + 1}`, ...sourceMaterial, mesh,
+    name: pocketed.length === 1 ? MODEL_BODY : `${MODEL_BODY} ${index + 1}`, ...sourceMaterial, mesh,
   }));
   const splits = pocketed.map(({ pieces }, index) => {
     if (pieces <= 1) return '';

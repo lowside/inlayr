@@ -136,7 +136,7 @@ geometry, and the only ordering in the export is the order bodies appear in the
 object list:
 
 ```
-Source                         cut to the deepest body of every group
+Model                          cut to the deepest body of every group
 Face 1: Ruby                   the insert, |depth|
 Face 1: Ruby base 1            layer 1, past the insert
 Face 1: Ruby base 2            layer 2, past layer 1
@@ -240,7 +240,7 @@ stored bytes, as a `null` outline preset is (spec 0026). Spec 0022's parse fills
   byte-identical `write3mf` package for a fixture project: the default is
   invisible to every existing test.
 - **AC2** — A 10×10 mm inward group at `depth: -0.5` with one 0.4 mm layer
-  exports three bodies (`Source`, the insert, `… base 1`), and the pocketed
+  exports three bodies (`Model`, the insert, `… base 1`), and the pocketed
   source's volume falls by the insert's plus the layer's volume, within 1%
   (spec 0002 AC1's measurement, extended).
 - **AC3** — Adjacent volumes never overlap: the intersection volume of the

@@ -27,7 +27,7 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 
 **Faces and artwork**
 - Click any connected coplanar region to add it as a face. Each face holds its own SVG list, text, groups and shared placement.
-- **Faces list**: editable label, triangle/group counts, Edit/Delete; click a face already listed to activate it.
+- **Faces list**: editable label, number of objects, Edit/Delete; click a face already listed to activate it.
 - **Clip to owning body** is on for new faces. A face marked `Body 2 of 3` clips and pockets only the second connected shell. Uncheck it to let inward artwork span bodies. Older projects keep whole-source clipping until you opt in. Touching STL parts can weld into a single body.
 - Add one SVG at a time to build a list on the active face. The first fits the face; later SVGs share that placement. Change stroke mode or remove one SVG without losing the others or typed text.
 - **Import notes**: when an SVG comes in differently from the drawing, an amber list under its name says what was left out, changed or added, and names the parts. It stays through Generate and edits. Strokes import with their real width, joins and caps. Projects saved before version 13 keep the outlines they were saved with; remove the SVG and add it again to get the corrected ones.
@@ -46,7 +46,7 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 - Merge groups, regroup by fill colour or one per object; drag a row to move objects between groups.
 - **Colour**: ⇧-click groups and apply one colour to their fills, a specific base layer, or their outlines. Missing layers and outlines are skipped. You can extend an outline edit to the rest of its shape. One Apply is one undo step.
 - Click the **colour name** beside a swatch for colours already in the job, then unused artwork colours on this face. `≈` marks a nearest name. **Pick from artwork** takes the original colour of the next object you click; Escape cancels. **Pick from screen**, where available, samples a pixel including any lighting.
-- **Replace everywhere…** in a palette chip’s menu changes that exact colour on every face in one undo step. It leaves the model colour in Settings alone. Matching or near-matching colours can print on the same filament; the app warns without blocking the change.
+- **Replace everywhere…** in a palette chip’s menu changes that exact colour on every face in one undo step. It leaves the model colour in Settings alone. Print slots stay as they are, so the new colour can still print on the old filament. The app warns when touching groups, or a group and its base or outline, share a slot or use slots with similar colours. It never blocks the change.
 - **Export:** one body per visible, non-zero-depth group on every face; objects inside a group union into one body.
 
 **Filaments and export**

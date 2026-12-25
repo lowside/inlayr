@@ -54,7 +54,7 @@ async function roundTrip(job: Job, mode: 'pocketed' | 'raw' = 'pocketed') {
     diagnosticMs: checked - written, parseMs: performance.now() - checked,
   });
   // Edge incidence answers a different question from two closed solids sharing material.
-  expect(bodies[0].name).toBe('Source');
+  expect(bodies[0].name).toBe('Model');
   for (const { name, mesh } of bodies) {
     expect(edgeCounts(mesh), name).toEqual({ free: 0, nonManifold: 0 });
     expect(signedVolume(mesh), name).toBeGreaterThan(0);
@@ -108,7 +108,7 @@ describe('exported 3MF solids', () => {
     const pocketed = await roundTrip(job);
     const raw = await roundTrip(job, 'raw');
     expect(pocketed.bodies.map(({ name, color }) => [name, color])).toEqual([
-      ['Source', '#aab5c4'], ['Top: Ruby', '#ff0000'], ['Top: Jade', '#00ff00'],
+      ['Model', '#aab5c4'], ['Top: Ruby', '#ff0000'], ['Top: Jade', '#00ff00'],
     ]);
     expect(pocketed.overlap).toEqual(['Top: Ruby', 'Top: Jade']);
     expect(raw.overlap).toEqual(pocketed.overlap);
@@ -133,7 +133,7 @@ describe('exported 3MF solids', () => {
     face.shared.scaleX = face.shared.scaleY = fitScaleInBox(face.objects, { width: max[0] - min[0], height: max[1] - min[1] });
     const { bodies, overlap } = await roundTrip(await generate(source, face));
     expect(bodies.map((body) => body.name)).toEqual([
-      'Source', 'Face 1: cube-top', 'Face 1: cube-left', 'Face 1: cube-right',
+      'Model', 'Face 1: cube-top', 'Face 1: cube-left', 'Face 1: cube-right',
       'Face 1: inlay-top', 'Face 1: inlay-side', 'Face 1: wordmark',
     ]);
     expect(overlap).toBeNull();
@@ -168,7 +168,7 @@ describe('exported 3MF solids', () => {
     face.groups[0].outline = { edges: 'inner', width: 0.5, color: '#ff0000' };
     const { bodies, overlap } = await roundTrip(await generate(box, face));
     expect(bodies.map((body) => body.name)).toEqual([
-      'Source', 'Top: Mark', 'Top: Mark base 1', 'Top: Mark base 2', 'Top: Mark outline',
+      'Model', 'Top: Mark', 'Top: Mark base 1', 'Top: Mark base 2', 'Top: Mark outline',
     ]);
     const [insert, first, second] = bodies.slice(1).map(({ mesh }) => bounds(mesh));
     expect(first.max[2]).toBe(insert.min[2]);

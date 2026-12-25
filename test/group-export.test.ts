@@ -114,7 +114,7 @@ describe('explicit filament materials (spec 0009)', () => {
     { name: 'Grey', color: '#aab5c4' },
   ];
   const bodies = [
-    { mesh, name: 'Source', slot: 4, color: '#aaaaaa' },
+    { mesh, name: 'Model', slot: 4, color: '#aaaaaa' },
     { mesh, name: 'Border', slot: 3, color: '#000000' },
     { mesh, name: 'Left: <Skin>', slot: 2, color: '#ffffff' },
     { mesh, name: 'Right: Skin', slot: 2, color: '#00ff00' },
@@ -138,22 +138,38 @@ describe('explicit filament materials (spec 0009)', () => {
       { name: 'Filament 4 · Grey', displaycolor: '#AAB5C4FF' },
     ]);
     expect(objects.map(({ attrs }) => [attrs.name, attrs.pid, attrs.pindex])).toEqual([
-      ['Source', '1', '2'], ['Left: <Skin>', '1', '0'], ['Right: Skin', '1', '0'], ['Border', '1', '1'],
+      ['Model', '1', '2'], ['Left: <Skin>', '1', '0'], ['Right: Skin', '1', '0'], ['Border', '1', '1'],
     ]);
-    expect(legend).toBe('Filament 2 (Red & gold): Left: <Skin>, Right: Skin · #ff0000. Filament 3 (Blue): Border · #0000ff. Filament 4 (Grey): Source · #aab5c4.');
+    // AC3: source body is "Model"; AC4: custom slot names still shown in parens.
+    expect(legend).toBe('Filament 2 (Red & gold): Left: <Skin>, Right: Skin · #ff0000. Filament 3 (Blue): Border · #0000ff. Filament 4 (Grey): Model · #aab5c4.');
     expect(xml).toContain(`<metadata name="Description">${legend.replace('&', '&amp;').replace('<Skin>', '&lt;Skin&gt;')}</metadata>`);
     expect(warnings).toEqual([]);
     expect(files['Metadata/model_settings.config']).toBeUndefined();
     expect(xml).not.toContain(' p1=');
     expect(parse3mf(bytes.buffer as ArrayBuffer).map(({ name, color }) => [name, color])).toEqual([
-      ['Source', '#aab5c4'], ['Left: <Skin>', '#ff0000'], ['Right: Skin', '#ff0000'], ['Border', '#0000ff'],
+      ['Model', '#aab5c4'], ['Left: <Skin>', '#ff0000'], ['Right: Skin', '#ff0000'], ['Border', '#0000ff'],
     ]);
     expect(writeFilament3mf(bodies, slots).bytes).toEqual(bytes);
   });
 
+  it('omits (name) in the legend when the slot name is the default "Filament N" (AC4, spec 0045)', () => {
+    const defaultSlots = [{ name: 'Filament 1', color: '#ff0000' }, { name: 'Custom', color: '#0000ff' }];
+    const defaultBodies = [
+      { mesh, name: 'Model', slot: 1, color: '#ff0000' },
+      { mesh, name: 'A', slot: 2, color: '#0000ff' },
+    ];
+    const { bytes, legend } = writeFilament3mf(defaultBodies, defaultSlots);
+    // Default name: no parens. Custom name: parens retained.
+    expect(legend).toBe('Filament 1: Model · #ff0000. Filament 2 (Custom): A · #0000ff.');
+    // The file says the same as the screen: object names and Description.
+    const xml = strFromU8(unzipSync(bytes)['3D/3dmodel.model']);
+    expect([...xml.matchAll(/<object[^>]*name="([^"]*)"/g)].map((match) => match[1])).toEqual(['Model', 'A']);
+    expect(xml).toContain(`<metadata name="Description">${legend}</metadata>`);
+  });
+
   it('retains the legacy colour set with default assignments seeded from a custom source colour', () => {
     const defaults = [
-      { mesh, name: 'Source', color: '#123456', slot: 1 },
+      { mesh, name: 'Model', color: '#123456', slot: 1 },
       { mesh, name: 'A', color: '#ff0000', slot: 2 },
       { mesh, name: 'B', color: '#ff0000', slot: 2 },
     ];

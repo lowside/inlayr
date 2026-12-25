@@ -79,7 +79,7 @@ describe('multi-face authoring', () => {
     expect((await generate()).min[0]).toBeCloseTo(20);
     expect(await harness.text('.sc-other')).toContain('Trimmed to owning body: Face 1: stripe');
     const scoped = await download();
-    expect(scoped.map(({ name }) => name)).toEqual(['Source 1', 'Source 2', 'Face 1: stripe']);
+    expect(scoped.map(({ name }) => name)).toEqual(['Model 1', 'Model 2', 'Face 1: stripe']);
     expect(scoped.slice(0, 2).map(({ color }) => color)).toEqual(['#888888', '#888888']);
     expect(scoped.map(({ mesh }) => Math.round(signedVolume(mesh)))).toEqual([4000, 3840, 160]);
     await page.click('.sc-export summary');
@@ -100,7 +100,7 @@ describe('multi-face authoring', () => {
 
     await page.evaluate(() => window.inlayr.setRawExport(true));
     const raw = await download();
-    expect(raw.map(({ name }) => name)).toEqual(['Source', 'Face 1: stripe']);
+    expect(raw.map(({ name }) => name)).toEqual(['Model', 'Face 1: stripe']);
     expect(raw[0].color).toBe('#888888');
     expect(raw.map(({ mesh }) => Math.round(signedVolume(mesh)))).toEqual([8000, 320]);
     await page.evaluate(() => window.inlayr.setRawExport(false));
@@ -738,7 +738,7 @@ describe('C2: per-face artwork list', () => {
     const [file] = await Promise.all([harness.page.waitForEvent('download'), harness.page.click('#export3mf')]);
     expect(file.suggestedFilename()).toBe('0-box-pocketed.3mf');
     const model = parse3mf(new Uint8Array(await readFile((await file.path())!)).buffer);
-    expect(model.map(({ name }) => name)).toEqual(['Source', 'Face 1: wolf', 'Face 1: red', 'Face 1: green']);
+    expect(model.map(({ name }) => name)).toEqual(['Model', 'Face 1: wolf', 'Face 1: red', 'Face 1: green']);
   }, 240_000);
 
   // AC3: removing an artwork deletes only its groups and re-indexes survivors.

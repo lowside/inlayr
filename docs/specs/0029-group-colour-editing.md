@@ -15,6 +15,10 @@ chip uses the project's selected source slot. Colour edits never rewrite slot
 assignments, the original SVG, or another group's print colour. Preview and
 export use print colours; review the slot legend for actual assignments.
 
+> **Amendment (spec [0045](0045-sidebar-legend-polish.md), 2026-12-25):** the shared-colour notices
+> compare print slots, not artwork colours, because the export assigns filaments by slot (spec 0009).
+> Recolouring no longer causes one by itself. The rules and AC8 below are updated.
+
 ## Before this change
 
 Baseline on `staging`:
@@ -57,21 +61,19 @@ rule. This spec keeps every rule and makes the edits reach more groups.
 
 | Target | Bodies it colours | Existing rule a bulk edit must respect |
 |---|---|---|
-| **Fill** — `group.color` | The insert (band 0) | None today; AC8 adds a shared-colour notice |
-| **Base layer N** — `group.underprint[N-1].color` | That underprint band (spec 0025) | None today. A base in its own group's colour is a wasted band: the print looks like a thicker insert. This spec adds a warning, never a refusal |
+| **Fill** — `group.color` | The insert (band 0) | None today; AC8 adds a shared-slot notice |
+| **Base layer N** — `group.underprint[N-1].color` | That underprint band (spec 0025) | None today. A base on its own group's slot is a wasted band: the print looks like a thicker insert. This spec adds a warning, never a refusal |
 | **Outline** — `group.outline.color` | The cluster's band (spec 0026) | Every group in one cluster must carry the same outline colour, or the band is refused (ADR-0027) |
 
-**One colour on many groups.** Applying one fill to several groups is the
-four-filament workflow: it makes them one material in the file, which is what
-the maker wants. Two consequences the UI must state, not hide:
+**One colour on many groups.** Applying one fill to several groups changes their
+artwork colour, not their print slots. To print them as one material, give them
+the same slot. Two consequences the UI must state, not hide:
 
-- **Touching groups of one colour print as one shape.** If two groups in one
-  cluster get the same fill, the seam between them is invisible in print. That
-  is often the intent (they were split only for depth or placement); the status
-  line names it when it happens.
-- **An outline that now matches its group's fill** is the existing "will not
-  show" warning, which a bulk edit must re-run for every group it touched, not
-  only the card in view.
+- **Touching groups on one slot print as one shape.** The seam between them is
+  invisible in print, whatever their artwork colours are. That is often the
+  intent (they were split only for depth or placement); the status line names it.
+- **An outline on its group's slot** does not show in print. A bulk edit must
+  check this for every group it touched, not only the card in view.
 
 **One outline colour across a cluster** is the main reason bulk apply exists for
 outlines: a cluster refused for disagreeing colours is fixed today by editing
@@ -226,10 +228,11 @@ Per-object colour inside a group is a non-goal, recorded in ADR-0030.
 - **AC7** — Names: `#000080` shows `Navy`, `#000081` shows `≈ Navy`; a group
   named `Navy` while `#000080` becomes `Green` on a change to `#008000`, and a
   group renamed by hand keeps that name through any colour change.
-- **AC8** — Shared colour notices (RGB distance below 32, ADR-0035), all
-  warnings, never refusals: a base layer in
-  its group's fill; an outline in its group's fill (existing, now re-run for
-  every group a bulk edit touched); two touching groups in one fill.
+- **AC8** — Shared filament notices, all warnings, never refusals: a base layer
+  and its group's fill; an outline and its group's fill (re-run for every group a
+  bulk edit touched); two touching groups. Each pair is named when it shares a
+  print slot, or uses two slots whose colours are closer than RGB distance 32
+  (ADR-0035). Wording: spec 0045.
 - **AC9** — Replace everywhere: every body of the old hex on every face takes the
   new hex, in one undo entry, and the status line counts them.
 - **AC10** — Move and merge keep colour: moving an object into a group leaves

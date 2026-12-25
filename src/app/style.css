@@ -33,6 +33,9 @@ p{font-size:.9rem;line-height:1.4;color:#c5cfdd;margin:0}
 /* Collapsible sidebar sections with live counts (item 4). */
 .sidebar-section>summary{cursor:pointer;list-style:none;font-size:.8rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:#9fb0c6;display:flex;align-items:center;gap:6px;user-select:none;padding:4px 0}
 .sidebar-section>summary::-webkit-details-marker{display:none}
+/* AC2 (spec 0045): ▸ disclosure marker on collapsible section headings. */
+.sidebar-section>summary::before{content:"▸";display:inline-block;line-height:1;font-size:.9em}
+.sidebar-section[open]>summary::before{content:"▾"}
 .section-count{font-size:.75rem;color:var(--cube-top);font-weight:400;text-transform:none;letter-spacing:0}
 /* When groups section is open show its children as a column with gap. */
 #groupsSection[open]{display:flex;flex-direction:column;gap:8px}
@@ -174,6 +177,8 @@ fieldset.group.expanded .fold::before,fieldset.group:not(.folded) .fold::before{
 /* The recovery offer (spec 0040): on arrival it is the page's first thing, so it
    reads as a callout beside the project controls rather than another muted line. */
 .recovery{display:grid;gap:6px;padding:8px 10px;border:1px solid var(--accent-soft);border-left:3px solid var(--accent);border-radius:4px;background:var(--cube-left)}
+/* AC5 (spec 0045): Discard draft carries the same red outline as Delete. */
+#recoveryDiscard{border-color:#a05050}
 .recovery[hidden]{display:none}
 .recovery .loaded{color:#e9eef6;white-space:normal}
 /* Focus that arrives with the offer must be visible, or the page looks unowned. */

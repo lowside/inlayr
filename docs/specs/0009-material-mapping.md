@@ -103,10 +103,11 @@ interface Group {
   Each object's `pindex` is its slot's entry. Two groups on one slot share one
   `<base>` even if their artwork colours differ.
 - **Legend, always.** A standard `<metadata name="Description">` lists the
-  mapping: `Filament 1 (PLA Grey): Source · #888888. Filament 2 (PLA Red): Left: Skin,
+  mapping: `Filament 1 (PLA Grey): Model · #888888. Filament 2 (PLA Red): Left: Skin,
   Right: Skin · #ff0000.` **Latest export** in canvas feedback keeps this legend,
   pocket splits, overlap and near-colour warnings until the next successful export
-  or job change. It is independent of the six-second export confirmation.
+  or job change. It is independent of the six-second export confirmation. A slot that
+  still has its default name is written once: `Filament 1: Model · #888888.` (spec 0045).
 - **Body order.** All source objects first, then inserts by slot ascending, keeping today's
   order within a slot. A slicer's object list then shows each filament's bodies
   together. Body names are unchanged (spec 0004 AC3).

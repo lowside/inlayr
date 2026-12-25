@@ -313,7 +313,7 @@ describe('recovery drafts', () => {
       const [file] = await Promise.all([page.waitForEvent('download'), page.click('#export3mf')]);
       const bytes = new Uint8Array(await readFile(await file.path()));
       expect(parse3mf(bytes.buffer).map(({ name, color }) => [name, color])).toEqual([
-        ['Source', '#888888'], ['Face 1: wolf', '#888889'], ['Face 1: fox', '#ff0000'],
+        ['Model', '#888888'], ['Face 1: wolf', '#888889'], ['Face 1: fox', '#ff0000'],
       ]);
       const status = await harness.text('.sc-transient');
       expect(status).toContain('Face 1: wolf and Face 1: fox overlap');

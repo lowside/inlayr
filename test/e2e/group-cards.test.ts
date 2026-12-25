@@ -238,3 +238,43 @@ describe('per-field scope tags (R3)', () => {
     }
   });
 });
+
+describe('spec 0045 sidebar polish', () => {
+  it('scrolls the depth input into view when a card is opened (AC1)', async () => {
+    await setup();
+    const { page } = harness;
+    const [id] = await groupIds();
+    // Push the sidebar scroll down so the top card is off-screen, then open it.
+    await page.locator('#sidebarContent').evaluate((el) => { el.scrollTop = 400; });
+    await clickFold(id);
+    // After the fold opens, the depth input must be visible in the sidebar viewport.
+    const depthBox = await page.evaluate((gid) => {
+      const card = document.querySelector<HTMLElement>(`#groups fieldset[data-id="${gid}"]`);
+      const depth = card?.querySelector<HTMLElement>('.depthControl .depth, .depthControl .layers');
+      const sidebar = document.getElementById('sidebarContent')!;
+      if (!depth) return null;
+      const dRect = depth.getBoundingClientRect();
+      const sRect = sidebar.getBoundingClientRect();
+      return { inView: dRect.top >= sRect.top - 1 && dRect.bottom <= sRect.bottom + 1 };
+    }, id);
+    expect(depthBox?.inView, 'depth input scrolled into sidebar viewport').toBe(true);
+  }, 240_000);
+
+  it('Discard draft button has the red border Delete uses (AC5)', async () => {
+    const { page } = harness;
+    // Show the recovery callout by evaluating the offer directly.
+    await page.evaluate(() => {
+      const btn = document.getElementById('recoveryDiscard') as HTMLButtonElement;
+      const color = window.getComputedStyle(btn).borderColor;
+      (window as unknown as Record<string, unknown>).__discardBorderColor = color;
+    });
+    const color: string = await page.evaluate(
+      () => (window as unknown as Record<string, unknown>).__discardBorderColor as string,
+    );
+    // Red component must dominate (matches #a05050 → rgb(160,80,80)).
+    const match = color.match(/\d+/g)?.map(Number);
+    expect(match).not.toBeNull();
+    expect(match![0], 'red channel dominant').toBeGreaterThan(match![1]!);
+    expect(match![0], 'red channel dominant').toBeGreaterThan(match![2]!);
+  }, 240_000);
+});
