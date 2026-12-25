@@ -805,6 +805,9 @@ function overRegion(region: Vec2[][], px: number, py: number): boolean {
   return false;
 }
 
+/** 1 µm. Mesh coordinates are float32, so distances this close to the same surface are equal. */
+const SURFACE_TOLERANCE = 1e-3;
+
 /** Distance from the face plane to the far side of the mesh under a 2-D artwork point. */
 function wallThicknessAt(mesh: MeshData, frame: Frame, uv: Vec2): number {
   const [fu, fv] = uv;
@@ -815,7 +818,7 @@ function wallThicknessAt(mesh: MeshData, frame: Frame, uv: Vec2): number {
   ];
   const d: V3 = [-frame.normal[0], -frame.normal[1], -frame.normal[2]];
   const hits = castRay(mesh, o, d);
-  for (const t of hits) if (t > 1e-3) return t;
+  for (const t of hits) if (t > SURFACE_TOLERANCE) return t;
   return Infinity;
 }
 
@@ -864,5 +867,5 @@ export function groupRisk(
 ): { wall: number } | null {
   if (direction !== 'inward') return null;
   const wall = minWallUnderArt(source, frame, contours);
-  return Math.abs(depth) >= wall ? { wall } : null;
+  return Math.abs(depth) >= wall - SURFACE_TOLERANCE ? { wall } : null;
 }

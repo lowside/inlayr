@@ -839,8 +839,11 @@ export class Viewport {
     const indexes = face.triangles.flatMap((i) => [mesh.triVerts[i * 3], mesh.triVerts[i * 3 + 1], mesh.triVerts[i * 3 + 2]]);
     const geometry = geometryOf(mesh);
     geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(indexes), 1));
+    // Depth-tested, so the part hides the tint from behind. The offset keeps it
+    // from fighting with the surface it lies on, as for the hover highlight.
     this.highlight = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({
-      color: 0xB8F200, side: THREE.DoubleSide, transparent: true, opacity: 0.4, depthTest: false,
+      color: 0xB8F200, side: THREE.DoubleSide, transparent: true, opacity: 0.4, depthWrite: false,
+      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1,
     }));
     this.highlight.renderOrder = 1;
     this.scene.add(this.highlight);
