@@ -215,7 +215,7 @@ function withoutObjects(groups: Group[], removed: Set<Artwork>): Group[] {
  */
 export function prepareArtworkCopy(
   workspace: Workspace, targetId: string, mirror?: 'x' | 'y', options: ParseOptions = {},
-): { target: FaceWork; replacement: FaceWork; count: number } {
+): { target: FaceWork; replacement: FaceWork; count: number; recoloured: string[] } {
   const source = activeFace(workspace);
   const target = workspace.faces.find((face) => face.id === targetId);
   if (!target || target === source) throw new Error('Choose another face to apply artwork to.');
@@ -241,6 +241,8 @@ export function prepareArtworkCopy(
   const layout = copyFaceLayout(source);
   replacement.shared = mirror ? mirrorPlacement(layout.shared, mirror) : layout.shared;
   const groups: Group[] = [];
+  /** Source colour of each group that takes the target's colour instead. */
+  const inherited = new Map<Group, string>();
   for (const [i, group] of source.groups.entries()) {
     const members = group.objects.flatMap((object) => copies.get(object) ?? []);
     if (!members.length) continue;
@@ -248,6 +250,7 @@ export function prepareArtworkCopy(
     const match = byName.get(entry.name)?.shift();
     if (match) palette.delete(match);
     groups.push({ ...createGroup(entry.name, members, match?.color ?? ''), ...entry, slot: match?.slot, direction: directionOf(entry.depth) });
+    inherited.set(groups.at(-1)!, group.color);
   }
   if (!groups.length) throw new Error('The active face has no SVG groups to apply.');
   const remaining = palette.values();
@@ -256,8 +259,10 @@ export function prepareArtworkCopy(
     const spare = remaining.next().value;
     group.color = spare?.color ?? group.objects[0].color;
     group.slot = spare?.slot;
+    if (!spare) inherited.delete(group);
   }
   const count = groups.length;
+  const recoloured = groups.filter((group) => inherited.has(group) && inherited.get(group) !== group.color).map((group) => group.name);
   replacement.selectedGroupIds = [groups[0].id];
   // A mixed target group keeps its glyphs but not the SVG objects being replaced.
   for (const group of target.groups) {
@@ -269,7 +274,7 @@ export function prepareArtworkCopy(
   replacement.groups = groups;
   replacement.texts = target.texts;
   for (const text of target.texts) replacement.objects.push(...text.objects);
-  return { target, replacement, count };
+  return { target, replacement, count, recoloured };
 }
 
 /**

@@ -75,8 +75,11 @@ layout-only clipboard.
   state change.
 - **AC6** — A project saved after a mirror reopens with the same signed `scaleX`
   (round-trip at the current project version; no new field).
-- **AC7** — The status line follows 0014's grammar: `Applied artwork to Face 2: 3
-  groups, layout mirrored on X.`
+- **AC7** — The status line names the replaced artwork, any recoloured groups, and
+  Undo: `Replaced wolf.svg on Face 2 with two-groups.svg, layout mirrored on X.
+  "red" keeps Face 2's colour. Undo to restore.` Amended by spec 0044.
+  When the target had no prior artwork, fall back to the original grammar:
+  `Applied artwork to Face 2: 3 groups, layout mirrored on X. Undo to restore.`
 - **AC8** — With the same SVG on both faces, every pasted group name matches (no
   unmatched-group message in this flow).
 - **AC9** — After applying, edits to the source artwork or layout leave the

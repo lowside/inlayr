@@ -76,7 +76,10 @@ describe('apply artwork (0033)', () => {
     expect(await page.evaluate((id) => ({ shared: window.inlayr.faceShared(id), depth: window.inlayr.undoDepth() }), topId)).toEqual(before);
     await page.locator('#sidebarToggle').click();
     await page.keyboard.press('Control+Shift+Y');
-    expect(await harness.text('.sc-transient')).toBe('Applied artwork to Face 1: 2 groups, layout mirrored on Y.');
+    // 0044: notice names replaced/source artworks (counter-prefixed by harness) and ends "Undo to restore."
+    expect(await harness.text('.sc-transient')).toContain('on Face 1 with');
+    expect(await harness.text('.sc-transient')).toContain('two.svg, layout mirrored on Y.');
+    expect(await harness.text('.sc-transient')).toContain('Undo to restore.');
   }, 240_000);
 
   it.each(['x', 'y'] as const)('resizes the %s mirror and its retained text without flipping either layer', async (axis) => {
@@ -124,6 +127,96 @@ describe('apply artwork (0033)', () => {
     }
   }, 240_000);
 
+  it('AC1-2: shows replacement hint when target is chosen, scoped to that target (0044)', async () => {
+    const { bottomId } = await loadTwoFaces();
+    const { page } = harness;
+    // Face 2 (bottom) is active after loadTwoFaces. Replace its artwork with wolf.svg.
+    await page.locator('.remove-artwork').click();
+    await harness.upload('#svg', 'wolf.svg', oneGroupSvg);
+    await waitStatus('onto Face 2');
+    // Activate Face 1 (top) — the source with two.svg.
+    await page.locator('.face:not(.active) .activate').click();
+    await waitStatus('Face 1 active');
+    // Open Layout actions and check the hint before and after selecting a target.
+    const row = page.locator('.face.active .layout-row');
+    await row.locator('summary').click();
+    const hint = row.locator('.apply-artwork-hint');
+    // Before selection: generic hint — does not name the specific artwork.
+    expect(await hint.textContent()).not.toContain('wolf.svg');
+    // AC1: once target with an artwork is chosen, hint names the artwork and face.
+    await row.locator('.artwork-target').selectOption(bottomId);
+    await page.waitForFunction(
+      () => document.querySelector('.face.active .apply-artwork-hint')?.textContent?.includes('wolf.svg on Face 2'),
+    );
+    expect(await hint.textContent()).toContain('wolf.svg on Face 2');
+    expect(await hint.textContent()).toContain('Keeps Face 2 colours');
+    // Reset: clearing the selection reverts to the generic hint.
+    await row.locator('.artwork-target').selectOption('');
+    expect(await hint.textContent()).not.toContain('wolf.svg');
+  }, 240_000);
+
+  it('names every SVG that Apply replaces and says when typed text is kept (0044)', async () => {
+    const { bottomId } = await loadTwoFaces();
+    const { page } = harness;
+    const hint = page.locator('.face.active .apply-artwork-hint');
+    const activate = async (label: string) => {
+      await page.locator('.face:not(.active) .activate').click();
+      await waitStatus(`${label} active`);
+    };
+    // Face 2 is empty.
+    await page.locator('.remove-artwork').click();
+    await activate('Face 1');
+    await chooseTarget(bottomId);
+    expect(await hint.textContent()).toBe('Face 2 is empty. Add artwork or text to it before you apply.');
+
+    // Typed text only.
+    await activate('Face 2');
+    await page.locator('details.text summary').click();
+    await page.locator('#textValue').fill('B');
+    await page.locator('#addText').click();
+    await waitStatus('Added "B"');
+    await activate('Face 1');
+    await chooseTarget(bottomId);
+    expect(await hint.textContent()).toBe('Adds this artwork to Face 2. Keeps Face 2 typed text.');
+
+    // Two SVGs beside the text.
+    await activate('Face 2');
+    await harness.upload('#svg', 'wolf.svg', oneGroupSvg);
+    await page.waitForFunction(() => document.querySelectorAll('.remove-artwork').length === 1);
+    await harness.upload('#svg', 'badge.svg', oneGroupSvg);
+    await page.waitForFunction(() => document.querySelectorAll('.remove-artwork').length === 2);
+    await activate('Face 1');
+    await chooseTarget(bottomId);
+    // The harness prefixes uploaded names with a counter.
+    expect(await hint.textContent()).toMatch(/^Replaces \d+-wolf\.svg and \d+-badge\.svg on Face 2\. Keeps Face 2 colours and typed text\.$/);
+    await page.locator('.apply-artwork').click();
+    expect(await harness.text('.sc-transient')).toMatch(/^Replaced \d+-wolf\.svg and \d+-badge\.svg on Face 2 with \d+-two\.svg\./);
+  }, 240_000);
+
+  it('AC3-5: success notice names the replaced artwork, recoloured groups, and Undo (0044)', async () => {
+    const { bottomId } = await loadTwoFaces();
+    const { page } = harness;
+    // Face 2 (bottom) is active. Replace its artwork with wolf.svg (1 grey group "wolf").
+    await page.locator('.remove-artwork').click();
+    await harness.upload('#svg', 'wolf.svg', oneGroupSvg);
+    await waitStatus('onto Face 2');
+    // Activate Face 1 (source: two.svg with "red" and "green" groups).
+    await page.locator('.face:not(.active) .activate').click();
+    await waitStatus('Face 1 active');
+    // Apply Face 1's artwork to Face 2 with Mirror X.
+    await chooseTarget(bottomId);
+    await page.locator('.apply-mirror-x').click();
+    const notice = await harness.text('.sc-transient');
+    // AC3: names the replaced artwork and target, ends "Undo to restore."
+    // (harness counter-prefixes filenames, so check the meaningful suffix)
+    expect(notice).toContain('wolf.svg on Face 2');
+    expect(notice).toContain('Undo to restore.');
+    // AC4: "red" inherits wolf's grey (name matched → colour kept from target) → disclosed.
+    expect(notice).toContain('"red" keeps Face 2');
+    // AC5: "green" keeps its SVG colour (not from target) → not disclosed.
+    expect(notice).not.toContain('"green" keeps Face 2');
+  }, 240_000);
+
   it('replaces the other SVG in one step, rebuilds draft and keeps the clipboard', async () => {
     const { topId, bottomId } = await loadTwoFaces();
     const { page } = harness;
@@ -141,7 +234,9 @@ describe('apply artwork (0033)', () => {
       depth: window.inlayr.undoDepth(), builds: window.inlayr.previewBuilds(), shared: window.inlayr.faceShared(window.inlayr.activeFaceId()!),
     }));
     await page.locator('.apply-mirror-x').click();
-    expect(await harness.text('.sc-transient')).toBe('Applied artwork to Face 2: 2 groups, layout mirrored on X.');
+    // 0044: notice names replaced artwork and ends "Undo to restore." (harness counter-prefixes filenames)
+    expect(await harness.text('.sc-transient')).toContain('wolf.svg on Face 2');
+    expect(await harness.text('.sc-transient')).toContain('Undo to restore.');
     expect(await page.evaluate(() => window.inlayr.activeFaceId())).toBe(topId);
     expect(await page.evaluate(() => window.inlayr.undoDepth())).toBe(before.depth + 1);
     expect(await page.evaluate(() => window.inlayr.layoutClipboard())).toEqual(clipboard);
@@ -170,11 +265,16 @@ describe('apply artwork (0033)', () => {
     expect(await page.evaluate(() => window.inlayr.undoDepth())).toBe(before);
     await page.locator('.face.active summary').click();
     await shortcut();
-    expect(await harness.text('.sc-transient')).toBe('Applied artwork to Face 1: 2 groups, layout mirrored on Y.');
+    // 0044: naming the replaced artwork and "Undo to restore." (counter-prefix on filenames)
+    expect(await harness.text('.sc-transient')).toContain('two.svg on Face 1 with');
+    expect(await harness.text('.sc-transient')).toContain('two.svg, layout mirrored on Y.');
+    expect(await harness.text('.sc-transient')).toContain('Undo to restore.');
     expect((await page.evaluate((id) => window.inlayr.faceShared(id), topId))!.scaleY).toBeLessThan(0);
     await chooseTarget(topId);
     await page.locator('.apply-artwork').click();
-    expect(await harness.text('.sc-transient')).toBe('Applied artwork to Face 1: 2 groups.');
+    // 0044: apply as-is also uses new grammar.
+    expect(await harness.text('.sc-transient')).toContain('two.svg on Face 1 with');
+    expect(await harness.text('.sc-transient')).toContain('Undo to restore.');
     expect(await page.evaluate((id) => window.inlayr.faceShared(id), topId)).toEqual(await page.evaluate((id) => window.inlayr.faceShared(id), bottomId));
     await chooseTarget(topId);
     await page.locator('.apply-mirror-y').click();
