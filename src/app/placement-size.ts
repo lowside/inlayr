@@ -66,10 +66,10 @@ export function createPlacementSizeControl(
   element.setAttribute('aria-label', 'Artwork dimensions');
 
   element.innerHTML = `
-    <label class="widthLabel">Width (<span class="sizeUnit">mm</span>)
+    <label class="widthLabel"><span>Width (<span class="sizeUnit">mm</span>)</span>
       <input class="widthInput" type="number" min="0.001" step="0.1" aria-label="Artwork width">
     </label>
-    <label class="heightLabel">Height (<span class="sizeUnit">mm</span>)
+    <label class="heightLabel"><span>Height (<span class="sizeUnit">mm</span>)</span>
       <input class="heightInput" type="number" min="0.001" step="0.1" aria-label="Artwork height">
     </label>
     <label class="lockLabel">
