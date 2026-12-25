@@ -222,6 +222,31 @@ describe('skip link keyboard-only visibility (finding 4 / 0041 C)', () => {
     expect(box!.y, 'skip link y is negative (off-screen top) after mouse close').toBeLessThan(0);
   });
 
+  it.each([
+    ['Enter on ✕', '#closeWelcome', 'key'],
+    ['a click on ✕', '#closeWelcome', 'mouse'],
+    ['Enter on an example', '#welcomeIntro', 'key'],
+    ['a click on an example', '#welcomeIntro', 'mouse'],
+  ] as const)('keeps the skip link first in the Tab order after %s closes Welcome', async (_name, selector, how) => {
+    await reloadAt(1280, 900);
+    const { page } = harness;
+    await page.evaluate(() => { (document.getElementById('welcome') as HTMLDialogElement).showModal(); });
+    if (how === 'mouse') await page.click(selector);
+    else {
+      await page.focus(selector);
+      await page.keyboard.press('Enter');
+    }
+    await page.waitForFunction(() => document.activeElement?.id === 'skipToActions', undefined, { timeout: 5_000 });
+    // Only a keyboard close draws the link.
+    expect((await page.locator('#skipToActions').boundingBox())!.y < 0).toBe(how === 'mouse');
+    if (selector === '#welcomeIntro') {
+      await page.waitForFunction(() => document.getElementById('statusItems')!.innerText.includes('Intro example loaded'), undefined, { timeout: 60_000 });
+      expect(await page.evaluate(() => document.activeElement?.id)).toBe('skipToActions');
+    }
+    await page.keyboard.press('Tab');
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe('replaceModelBtn');
+  });
+
   it('focus returns to Load model button after a model is loaded via its button', async () => {
     await reloadAt(1280, 720);
     await harness.page.locator('#replaceModelBtn').focus();

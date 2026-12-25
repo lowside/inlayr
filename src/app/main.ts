@@ -2588,22 +2588,17 @@ get<HTMLButtonElement>('closeWelcome').addEventListener('click', () => get<HTMLD
  * decides persistence; reading never writes, so a visitor who ticks nothing
  * leaves localStorage empty (spec 0021 AC4).
  */
-// Set by the welcome keydown listener when Escape closes it, cleared by the close handler.
-// This distinguishes keyboard close (Esc → focus skip link, AC16) from mouse/button close
-// (focus must not capture the skip link, finding 4 / 0041 C).
-let _welcomeEscaped = false;
-get<HTMLDialogElement>('welcome').addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') _welcomeEscaped = true;
-});
+let welcomeByPointer = false;
+get<HTMLDialogElement>('welcome').addEventListener('pointerdown', () => { welcomeByPointer = true; });
+get<HTMLDialogElement>('welcome').addEventListener('keydown', () => { welcomeByPointer = false; });
 get<HTMLDialogElement>('welcome').addEventListener('close', () => {
   if (get<HTMLInputElement>('welcomeDismiss').checked) setPreference('welcomeDismissed', true);
-  const byEsc = _welcomeEscaped;
-  _welcomeEscaped = false;
-  if (byEsc) {
-    // Browser returns focus after the close event; defer so the browser's post-close
-    // restoration runs first, then we move to skip (AC16).
-    requestAnimationFrame(() => { get<HTMLElement>('skipToActions').focus(); });
-  }
+  // The browser restores focus after the close event; defer so ours lands last. Every way
+  // of closing leaves focus on the skip link (spec 0041 AC16), but only the keyboard draws
+  // it (finding 4): the dialog focuses its ✕ on opening, which would otherwise count as
+  // keyboard focus and carry over to the link after a click.
+  const options = welcomeByPointer ? { focusVisible: false } : undefined;
+  requestAnimationFrame(() => { get<HTMLElement>('skipToActions').focus(options); });
 });
 
 get<HTMLButtonElement>('welcomeExample').addEventListener('click', () => {
