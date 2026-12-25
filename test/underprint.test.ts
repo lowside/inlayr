@@ -602,12 +602,19 @@ describe('AC13 — the stack reads on the card before Generate', () => {
     expect(underprintLine(layered(-0.5))).toBe('Underprint · none');
   });
 
+  it('finding 19 — excluded group (depth 0) shows "excluded" in transformSummary, not "0.0 mm"', () => {
+    const group = layered(0);
+    expect(transformSummary(group, defaultPlacement())).toContain('excluded');
+    expect(transformSummary(group, defaultPlacement())).not.toContain('0.0 mm');
+    expect(transformSummary(group, defaultPlacement())).not.toContain('0.00 mm');
+  });
+
   it('the wall warning states the breakdown it judges', () => {
     const group = layered(-0.5, [defaultUnderLayer(), defaultUnderLayer()]);
     expect(wallWarning('Face 1', group, stackDepth(group), 1))
-      .toBe('Face 1: Ruby is 1.3 mm deep (0.5 mm insert + 2 × 0.4 mm underprint) but only 1.0 mm of material');
+      .toBe('Face 1: Ruby cuts through the part: 1.3 mm deep (0.5 mm insert + 2 × 0.4 mm underprint), 1.0 mm of material at its thinnest.');
     expect(wallWarning('Face 1', layered(-0.5), 0.5, 0.2))
-      .toBe('Face 1: Ruby is 0.5 mm deep but only 0.2 mm of material');
+      .toBe('Face 1: Ruby cuts through the part: 0.5 mm deep, 0.2 mm of material at its thinnest.');
   });
 
   it('a draft band previews at its own offset, not the insert’s', () => {

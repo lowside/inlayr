@@ -21,7 +21,7 @@ Verified in the tree on `staging`:
 | Text block | `src/app/main.ts`, `Size (mm)`, `Spacing (mm)` | text size and tracking |
 | Group summary | `transformSummary` in `src/app/group-rows.ts` (`x 12.4 · … · -0.5 mm`) | every row and the live handle summary |
 | Depth status | `src/app/main.ts` (`Depth -0.50 mm …`), `src/app/group-rows.ts` | depth and clearance after an edit |
-| Wall warnings | `src/app/main.ts` (`… is 3.0 mm deep but only 2.4 mm of material`) | depth against material |
+| Wall warnings | `src/app/main.ts` (`… cuts through the part: 3.0 mm deep, 2.4 mm of material at its thinnest.`) | depth against material |
 | Text warning | `src/app/main.ts` (`Text under 3 mm tall may not print cleanly`) | cap height |
 | Picker rows | `src/app/group-picker.ts` (`-0.5 mm inward`) | depth per overlapping group |
 | Drag readout | `src/app/viewport.ts` (`Δx 12.4 mm · Δy 3.1 mm`) | live move delta |

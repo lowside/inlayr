@@ -324,3 +324,44 @@ describe('live wall risks', () => {
   });
 
 });
+
+it('finding 9 — transient updates are not counted in the persistent-notice tally', async () => {
+  await setUp();
+  const { page } = harness;
+  const toggle = page.locator('#statusToggle');
+
+  // Set both groups deep enough to get wall and trim notices, then generate.
+  // Persistent after generate: 2 wall risks + 2 trim risks = 4.
+  // Short-lived: 1 transient "Generated …". It must not swell the count.
+  await fillDepth('-11');
+  await generate();
+  // The transient may be hidden behind the visible-item limit; check DOM attachment.
+  await page.locator('.sc-transient').waitFor({ state: 'attached' });
+
+  const textBefore = await toggle.innerText();
+  // The count at the start of the toggle text must equal the persistent count.
+  const countBefore = parseInt(textBefore, 10);
+
+  // The old code appended "1 update" to the parts list; the new one must not.
+  expect(textBefore).not.toContain('update');
+
+  // After the transient expires the count must be unchanged (not drop by one).
+  await page.locator('.sc-transient').waitFor({ state: 'detached', timeout: 10_000 });
+  const textAfter = await toggle.innerText();
+  const countAfter = parseInt(textAfter, 10);
+  expect(countBefore).toBe(countAfter);
+  expect(textAfter).not.toContain('update');
+});
+
+it('never shows a zero count when only a short-lived update is left', async () => {
+  await setUp();
+  const { page } = harness;
+  const toggle = page.locator('#statusToggle');
+  await fillDepth('-11');
+  await page.waitForFunction(() => document.querySelectorAll('.sc-wall').length === 2);
+  await showAll();
+  await fillDepth('-1');
+  await page.waitForFunction(() => document.querySelectorAll('.sc-wall').length === 0);
+  expect(await page.locator('.sc-item').evaluateAll((items) => items.map((item) => item.getAttribute('data-kind')))).toEqual(['transient']);
+  expect(await toggle.innerText()).toBe('Show less');
+});
