@@ -100,13 +100,14 @@ section.export h2{font-size:.8rem;margin:0;text-transform:uppercase;letter-spaci
 /* State-driven primary accent: lime background = the action to take now. */
 button.action-primary{background:var(--accent);color:#111215;border-color:var(--accent)}
 button.action-primary:hover{background:#d4ff33;border-color:#d4ff33}
-/* Uncut on badge: passive text, never a button. */
-.uncut-badge{font-size:.7rem;color:#ffd479;border:1px solid #7a6520;border-radius:3px;padding:1px 5px;white-space:nowrap;flex-shrink:0}
+/* Uncut on badge: passive text, never a button. The only item in the row that gives way:
+   when the system font is too wide, it breaks onto two lines, still no taller than a button. */
+.uncut-badge{font-size:.7rem;line-height:1.1;text-align:center;color:#ffd479;border:1px solid #7a6520;border-radius:3px;padding:1px 5px}
 /* More button: always at the right edge of the action row. */
 #moreBtn{font-size:.82rem;padding:6px 8px;flex-shrink:0;white-space:nowrap;margin-left:auto}
 @media(max-width:359px){
   #actionRow{padding-inline:4px;gap:3px}
-  #generate,#export3mf,#moreBtn{padding-inline:4px}
+  #generate,#export3mf,#moreBtn,.uncut-badge{padding-inline:4px}
 }
 #moreBtn[aria-expanded=true]{border-color:var(--accent);color:var(--accent)}
 /* State line: single row of brief cues below the action row. */
