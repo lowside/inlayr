@@ -85,7 +85,7 @@ function emptyFacePoint() {
 // ── Escape clears selection ──────────────────────────────────────────────────
 
 describe('Escape clears selection — 1280×720', () => {
-  it('Escape with active group → empty selectionIds, no active outline, no handles', async () => {
+  it('Escape clears group highlight while retaining all-groups handles', async () => {
     const [first] = await setup();
     expect(await activeGroupId()).toBe(first);
     expect(await activeOutlineDrawn()).toBe(true);
@@ -95,7 +95,7 @@ describe('Escape clears selection — 1280×720', () => {
     expect(await selectionIds()).toEqual([]);
     // The outline visibility updates on the next render frame; wait for it.
     await harness.page.waitForFunction(() => !window.inlayr.activeOutlineDrawn(), undefined, { timeout: 5_000 });
-    expect(await harness.page.evaluate(() => window.inlayr.handles())).toBeNull();
+    expect(await harness.page.evaluate(() => window.inlayr.handles())).not.toBeNull();
   });
 
   it('Escape with no selection is idempotent and adds no undo step', async () => {
@@ -111,8 +111,11 @@ describe('Escape clears selection — 1280×720', () => {
     const [first] = await setup();
     expect(await placementHintVisible()).toBe(false);
 
+    await harness.page.locator('input[name=scope][value=group]').check();
+    await harness.page.locator('#transform h2').click();
     await harness.page.keyboard.press('Escape');
     expect(await placementHintVisible()).toBe(true);
+    expect(await harness.page.locator('input[name=scope][value=all]').isVisible()).toBe(true);
 
     // Click the first group's card to re-select it.
     await harness.page.locator(`#groups fieldset[data-id="${first}"]`).click();
@@ -138,6 +141,56 @@ describe('Escape clears selection — 1280×720', () => {
       [...document.querySelectorAll<HTMLElement>('#groups fieldset[data-id]')].map((r) => r.dataset.rank!),
     );
     expect(ranks.every((r) => r === 'idle')).toBe(true);
+  });
+});
+
+describe('All groups remains editable with no selection', () => {
+  it('drags artwork, nudges and resets without selecting a group', async () => {
+    const [first] = await setup();
+    const { page } = harness;
+    await page.keyboard.press('Escape');
+    const faceId = (await page.evaluate(() => window.inlayr.activeFaceId()))!;
+    const before = (await page.evaluate((id) => window.inlayr.faceShared(id), faceId))!;
+    const uv = (await page.evaluate((id) => window.inlayr.groupPoint(id), first))!;
+    const at = await harness.pointOnFace(...uv);
+    const zero = await harness.pointOnFace(0, 0);
+    const unit = await harness.pointOnFace(1, 0);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x + (unit.x - zero.x) * 3, at.y, { steps: 8 });
+    await page.mouse.up();
+    const moved = (await page.evaluate((id) => window.inlayr.faceShared(id), faceId))!;
+    expect(moved.x).not.toBeCloseTo(before.x, 2);
+    expect(await selectionIds()).toEqual([]);
+    await page.keyboard.press('ArrowRight');
+    const nudged = (await page.evaluate((id) => window.inlayr.faceShared(id), faceId))!;
+    expect(nudged.x).toBeCloseTo(moved.x + 0.1, 2);
+    await page.keyboard.press('r');
+    const reset = (await page.evaluate((id) => window.inlayr.faceShared(id), faceId))!;
+    expect(reset.x).toBe(0);
+    expect(reset.y).toBe(0);
+    expect(await selectionIds()).toEqual([]);
+  });
+
+  it('edits width, height and fit, and resets shared placement from the button', async () => {
+    await setup();
+    const { page } = harness;
+    await page.keyboard.press('Escape');
+    const faceId = (await page.evaluate(() => window.inlayr.activeFaceId()))!;
+    await page.locator('.widthInput').fill('10');
+    await page.locator('.widthInput').press('Tab');
+    expect((await page.evaluate(() => window.inlayr.placementSizeState())).dimensions.width).toBeCloseTo(10, 1);
+    await page.locator('.heightInput').fill('12');
+    await page.locator('.heightInput').press('Tab');
+    expect((await page.evaluate(() => window.inlayr.placementSizeState())).dimensions.height).toBeCloseTo(12, 1);
+    await page.locator('.fitBtn').click();
+    expect((await page.evaluate(() => window.inlayr.placementSizeState())).dimensions.height).not.toBeCloseTo(12, 1);
+    await page.locator('#reset').click();
+    const reset = (await page.evaluate((id) => window.inlayr.faceShared(id), faceId))!;
+    expect(reset.x).toBe(0);
+    expect(reset.y).toBe(0);
+    expect(reset.scaleX).toBe(1);
+    expect(await selectionIds()).toEqual([]);
   });
 });
 
@@ -261,6 +314,41 @@ describe('touch on empty canvas clears selection — 390×844', () => {
   });
 });
 
+describe('Placement layout', () => {
+  for (const [width, height] of [[1280, 720], [390, 844]] as const) {
+    it(`keeps grid spacing and full-width depth at ${width}×${height}`, async () => {
+      await setup();
+      await harness.page.setViewportSize({ width, height });
+      await harness.page.keyboard.press('Escape');
+      const layout = await harness.page.evaluate(() => {
+        const controls = document.querySelector<HTMLElement>('#placementControls')!;
+        const scope = document.querySelector<HTMLElement>('#transform .scope')!.getBoundingClientRect();
+        const grid = controls.querySelector<HTMLElement>('.grid')!.getBoundingClientRect();
+        const depth = controls.querySelector<HTMLElement>('.placementDepthRow')!.getBoundingClientRect();
+        const hint = controls.querySelector<HTMLElement>('.grid > .hint')!.getBoundingClientRect();
+        const draft = controls.querySelector<HTMLElement>('.draft')!.getBoundingClientRect();
+        const reset = controls.querySelector<HTMLElement>('#reset')!.getBoundingClientRect();
+        return {
+          display: getComputedStyle(controls).display, gap: getComputedStyle(controls).rowGap,
+          scopeBeforeGrid: scope.bottom <= grid.top,
+          depthLeft: depth.left - grid.left, depthRight: grid.right - depth.right,
+          hintLeft: hint.left - grid.left, hintRight: grid.right - hint.right,
+          gridDraftGap: draft.top - grid.bottom, draftResetGap: reset.top - draft.bottom,
+        };
+      });
+      expect(layout.display).toBe('grid');
+      expect(layout.gap).toBe('8px');
+      expect(layout.scopeBeforeGrid).toBe(true);
+      expect(Math.abs(layout.depthLeft)).toBeLessThan(1);
+      expect(Math.abs(layout.depthRight)).toBeLessThan(1);
+      expect(Math.abs(layout.hintLeft)).toBeLessThan(1);
+      expect(Math.abs(layout.hintRight)).toBeLessThan(1);
+      expect(layout.gridDraftGap).toBeCloseTo(8, 0);
+      expect(layout.draftResetGap).toBeCloseTo(8, 0);
+    });
+  }
+});
+
 // ── Screenshots ───────────────────────────────────────────────────────────────
 
 describe('screenshots — no-selection state', () => {
@@ -272,6 +360,7 @@ describe('screenshots — no-selection state', () => {
     await setup();
     await harness.page.keyboard.press('Escape');
     await harness.page.waitForFunction(() => !window.inlayr.activeOutlineDrawn());
+    await harness.page.locator('#transform').scrollIntoViewIfNeeded();
     await harness.page.screenshot({ path: `${folder}/clear-selection-1280x720.png` });
   });
 
@@ -284,7 +373,9 @@ describe('screenshots — no-selection state', () => {
     await harness.page.waitForTimeout(200);
     await harness.page.keyboard.press('Escape');
     await harness.page.waitForFunction(() => !window.inlayr.activeOutlineDrawn());
-    await harness.page.locator('#transform').scrollIntoViewIfNeeded();
+    await harness.page.locator('#transform h2').scrollIntoViewIfNeeded();
     await harness.page.screenshot({ path: `${folder}/clear-selection-390x844.png` });
+    await harness.page.locator('#reset').scrollIntoViewIfNeeded();
+    await harness.page.screenshot({ path: `${folder}/clear-selection-390x844-bottom.png` });
   });
 });
