@@ -12,7 +12,12 @@ import { startHarness, type Harness } from './harness';
 import { boxStl, oneGroupSvg, twoGroupsSvg } from './fixtures';
 
 let harness: Harness;
-beforeEach(async () => { harness = await startHarness(); }, 180_000);
+beforeEach(async () => {
+  harness = await startHarness();
+  // Playwright intercepts choosers only while something listens. Without a permanent
+  // listener, a click can open the native chooser before waitForEvent takes effect.
+  harness.page.on('filechooser', () => {});
+}, 180_000);
 afterEach(async () => { await harness?.close(); }, 60_000);
 
 const stl = (name: string, size = 20) => ({ name, mimeType: 'application/octet-stream', buffer: Buffer.from(boxStl(size)) });
