@@ -131,7 +131,12 @@ input, so the browser's default would run if the app missed one.
 ## Seams touched
 
 `src/app/main.ts` (markup, `textLoaded`, fold after Add text,
-`GroupRowContext.summaryOnly`, compact footer nav added for AC6 phone reach),
+`GroupRowContext.summaryOnly`, compact footer nav added for AC6 phone reach;
+**sidebar header**: the `<details id="howToUse">` block removed — the "How to use"
+collapsible row is replaced by a `#sidebarHelp` "?" icon button in the
+`.sidebar-header` flex row that sits on the same line as the inlayr logo and opens
+the Help dialog directly — Undo/Redo move up into its vacated position),
 `src/app/group-rows.ts` (folded cards, the `expanded` set),
 `style.css` (details summary, folded rules, section headings, `.compact-footer-links`
-phone-only nav for Help/Privacy/Feedback reachability at ≤599 px).
+phone-only nav for Help/Privacy/Feedback reachability at ≤599 px;
+`.sidebar-header` flex row and `.sidebar-help-btn` button styles).

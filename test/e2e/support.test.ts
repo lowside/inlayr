@@ -118,6 +118,17 @@ describe('AGPL source link (spec 0019 AC8)', () => {
 });
 
 describe('Help dialog focus and content (spec 0019 AC2–AC4)', () => {
+  it('opens modally from the sidebar "?" button and returns focus to it on Esc', async () => {
+    await harness.page.locator('#sidebarHelp').click();
+    await harness.page.waitForSelector('#help[open]');
+    expect(await harness.page.evaluate(() => document.getElementById('help')!.matches(':modal'))).toBe(true);
+    expect(await harness.page.evaluate(() => Boolean(document.activeElement?.closest('#help')))).toBe(true);
+
+    await harness.page.keyboard.press('Escape');
+    await harness.page.waitForFunction(() => !(document.getElementById('help') as HTMLDialogElement).open);
+    expect(await harness.page.evaluate(() => document.activeElement?.id)).toBe('sidebarHelp');
+  });
+
   it('shows a five-step quick start, the Saving section and a shortcuts table', async () => {
     await harness.page.click('#moreBtn');
     await harness.page.locator('#moreHelp').click();

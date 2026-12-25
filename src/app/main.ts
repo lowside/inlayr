@@ -153,7 +153,10 @@ root.innerHTML = `
 <div id="pane">
 <aside id="sidebar">
   <div id="sidebarContent">
-    <h1 class="app-logo" aria-label="inlayr">${lockupRaw}</h1>
+    <div class="sidebar-header">
+      <h1 class="app-logo" aria-label="inlayr">${lockupRaw}</h1>
+      <button type="button" id="sidebarHelp" class="sidebar-help-btn" aria-label="Help" title="Help (?)">?</button>
+    </div>
     <div class="compact-source model-source">
       <span class="source-label">Model</span>
       <span class="loaded" id="modelLoaded">None loaded</span>
@@ -167,11 +170,6 @@ root.innerHTML = `
       <input id="svg" type="file" accept=".svg" multiple disabled class="hidden-picker" tabindex="-1" aria-hidden="true">
     </div>
     <div id="artworkList" class="artwork-list"></div>
-    <details id="howToUse">
-      <summary>How to use</summary>
-      <p>Click a flat face to add it, then load artwork. Drag inside the artwork's bounding box to move it; drag the background outside the box to orbit. Squares scale, the centre dot moves and the ring rotates. Hold Shift to constrain movement or snap rotation to 15°; hold Alt on an edge square to stretch that axis alone. Arrow keys nudge (<span id="howNudge">⇧ = 1 mm</span>), R resets, the number keys 1–9 and 0 toggle groups by their card number, ⌘/Ctrl+Z undoes. Press and hold on overlapping artwork to choose which group you move. Every shortcut is listed in Help.</p>
-      <p class="hint">If you traced artwork with <strong>vectorizer.ai</strong>, disable its <em>Fill gaps</em> option before exporting. Fill gaps can produce overlapping regions between adjacent colour groups, which causes incorrect colour blending in the preview and wrong bodies on export.</p>
-    </details>
     <div class="toolbar history">
       <button id="undo" type="button" title="Undo (⌘/Ctrl+Z)" disabled>Undo</button>
       <button id="redo" type="button" title="Redo (⌘/Ctrl+⇧+Z)" disabled>Redo</button>
@@ -2606,6 +2604,7 @@ get<HTMLButtonElement>('moreClose').addEventListener('click', () => {
   get<HTMLButtonElement>('moreBtn').focus();
 });
 // More drawer Support section wires to the same dialogs as the footer triggers.
+wireDialogOpener('sidebarHelp', 'help', undefined);
 wireDialogOpener('moreHelp', 'help', undefined);
 wireDialogOpener('moreFeedback', 'feedback', resetFeedbackForm);
 wireDialogOpener('morePrivacy', 'privacy', undefined);
@@ -2831,7 +2830,6 @@ function syncUnitControls(): void {
     get<HTMLInputElement>(id).step = String(convertStep(step, units));
   }
   get('nudgeHelp').textContent = units === 'metric' ? 'Nudge artwork 0.1 mm (hold ⇧ for 1 mm)' : 'Nudge artwork 0.004 in (hold ⇧ for 0.039 in)';
-  get('howNudge').textContent = units === 'metric' ? '⇧ = 1 mm' : '⇧ = 0.039 in';
   for (const node of document.querySelectorAll('.helpUnit')) node.textContent = unitSuffix(units);
   for (const node of document.querySelectorAll('.helpHalf')) node.textContent = units === 'metric' ? '0.5' : formatField(0.5, units);
   get<HTMLInputElement>('textSize').min = String(convertStep(0.1, units));
