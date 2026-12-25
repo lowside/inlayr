@@ -53,6 +53,25 @@ collapsed controls are inert and cannot receive keyboard focus.
 Choosing "New group…" in a group's move selector opens an in-app modal. Create
 moves the objects into a named group; Cancel or Escape moves nothing.
 
+### Guided sections (owner amendment, 2026-12-25)
+
+| Workflow step | Files | Faces | Text | Placement | Groups |
+|---|---|---|---|---|---|
+| No model | Open | Closed: load a model | Closed: pick a face | Closed: add artwork | Closed: add artwork |
+| Model, no face | Open | Open | Closed: pick a face | Closed: add artwork | Closed: add artwork |
+| Face, no artwork | Open | Open | Closed | Closed: add artwork | Closed: add artwork |
+| Artwork, opened project or restored draft with artwork | Compact | Closed | Closed | Open | Open |
+
+The model and Add SVG controls remain reachable when Files is compact. A user
+toggle wins over later automatic step changes for that section for the session.
+Automatic changes never close a section containing focus or change sidebar scroll,
+and do not modify project data, undo history, or unsaved state. Placement itself
+is a keyboard-operable disclosure, including after artwork is added. Its scope controls
+stay visible with no selected group. The no-selection hint and `#placementControls` sit
+inside `.transform-content`, and `#placementControls` retains the grid gap and full-width
+fields required by spec 0011 AC15. With no model, the Add SVG notice names that prerequisite;
+the closed Faces section does not repeat it in a second notice box.
+
 ## Acceptance criteria
 
 - **AC1** — Before any text is placed, `details.text` exists and is not `open`;
@@ -126,7 +145,7 @@ input, so the browser's default would run if the app missed one.
   starts from the overview.
 - A modal or side panel for text; the block must stay in the same column the
   other artwork source uses.
-- Folding the Placement panel: it is the panel the scope switch is about.
+- Persisting section fold state in the project file.
 
 ## Seams touched
 
@@ -139,4 +158,7 @@ the Help dialog directly — Undo/Redo move up into its vacated position),
 `src/app/group-rows.ts` (folded cards, the `expanded` set),
 `style.css` (details summary, folded rules, section headings, `.compact-footer-links`
 phone-only nav for Help/Privacy/Feedback reachability at ≤599 px;
-`.sidebar-header` flex row and `.sidebar-help-btn` button styles).
+`.sidebar-header` flex row and `.sidebar-help-btn` button styles; nested Placement grid).
+Integration with clear-selection (spec 0011 AC15) is covered in
+`test/e2e/clear-selection.test.ts`; the guided/header-Help integration is in
+`test/e2e/sidebar-guided.test.ts`.

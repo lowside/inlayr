@@ -99,6 +99,20 @@ Base layers and outlines read `red: the fill and base layer 1 …` and `red: the
 and the outline …`. The notices follow colour, layer and outline edits as before, and
 now a slot change too. Groups that are not exported are ignored.
 
+### Owner amendment — section controls and inline notices
+
+Sidebar section headings, including Placement, have a full-row 44 px disclosure
+target, a same-colour chevron of at least 12 px, hover and visible keyboard
+focus. The expanded state is exposed to assistive technology. Section defaults
+and manual overrides follow the step table in spec 0012. The Placement scope radios
+precede its no-selection hint and field wrapper; both live inside the disclosure content.
+Clearing selection leaves All-groups editing available and Active-group fields hidden,
+without creating an edit or changing the disclosure.
+
+Inline sidebar notices use a shared rounded one-pixel border and tinted fill:
+neutral for information, amber for warnings, and red for errors. Notice text
+meets WCAG AA against its background. Status-centre cards are unchanged.
+
 ## Acceptance criteria
 
 - **AC1:** Clicking the fold button on a closed card opens it and scrolls the

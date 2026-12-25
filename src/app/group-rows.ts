@@ -310,7 +310,7 @@ export function renderGroupRows(list: HTMLElement, context: GroupRowContext): vo
   const control = previous && focusedCard && previous !== focusedCard ? focusPath(focusedCard, previous) : '';
   list.replaceChildren();
   if (!face.groups.length) {
-    list.innerHTML = `<p class="hint">No groups on ${escapeHtml(face.label)} yet. Load an SVG or add text.</p>`;
+    list.innerHTML = `<p class="hint inline-notice">No groups on ${escapeHtml(face.label)} yet. Load an SVG or add text.</p>`;
     return;
   }
   // Folded cards die with their group ids; ids are never reused, so the set stays
@@ -335,13 +335,9 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   // also selected (dashed), plain. A row is `selected` when either selection kind
   // applies and `active` only for the one the handles, fields and scope edit, so
   // colour alone never has to carry the difference (spec 0011).
-  const active = context.activeGroup()?.id === group.id;
+  // An empty selection leaves every card idle.
+  const active = face.selectedGroupIds[0] === group.id;
   const selected = face.selectedGroupIds.includes(group.id);
-  // `selected` means "in the selection set", which can be empty while a group is
-  // still active: `activeGroup()` falls back to the first group so the Placement
-  // fields always edit something. The card therefore needs the solid accent from
-  // `.active` alone, not only from `.selected`, or the group the fields are editing
-  // loses every mark the moment the selection empties.
   if (selected) row.classList.add('selected');
   if (active) row.classList.add('active');
   row.dataset.rank = active ? 'active' : selected ? 'selected' : 'idle';
@@ -375,7 +371,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     <div class="artworkColors" hidden></div>
     <div class="row depthRow">
       <div class="depthControl"></div>
-      <p class="hint">Negative depth or layers cut inward; positive values raise the artwork.</p>
+      <p class="hint inline-notice">Negative depth or layers cut inward; positive values raise the artwork.</p>
     </div>
     <div class="includeEntry" hidden>
       <label>Enter the depth to include <span class="includeUnit"></span><input class="includeDepth" type="number" required></label>
