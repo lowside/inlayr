@@ -1732,6 +1732,11 @@ function bodyLabel(face: FaceWork): string {
   return `Body ${byTriangle[face.triangles[0]] + 1} of ${meshes.length}`;
 }
 
+/** Every SVG on a face, as a phrase: "a.svg, b.svg and c.svg". */
+function artworkNames(face: FaceWork): string {
+  return new Intl.ListFormat('en-GB').format(face.artworks.map((artwork) => artwork.name));
+}
+
 function applyArtwork(targetId: string, mirror?: 'x' | 'y'): void {
   let copy;
   try {
@@ -1742,7 +1747,7 @@ function applyArtwork(targetId: string, mirror?: 'x' | 'y'): void {
   }
   const { target, replacement, count } = copy;
   // Capture what will be replaced before mutating the target (0044 F12/F13).
-  const replacedArtwork = target.artworks[0]?.name;
+  const replacedArtwork = artworkNames(target);
   const src = current()!;
   const sourceArtwork = src.artworks.length === 1 ? src.artworks[0].name : `${src.artworks.length} SVGs`;
   // Detect groups whose colour was inherited from the target rather than the source (0044 F13).
@@ -1842,10 +1847,10 @@ function renderFaces(): void {
           applyHint.textContent = "Replaces the other face's SVGs and groups. Keeps its colours and typed text.";
         } else {
           const targetFace = state.faces.find((f) => f.id === artTarget.value)!;
-          const replaceClause = targetFace.artworks.length > 0
-            ? `Replaces ${targetFace.artworks[0].name} on ${targetFace.label}.`
-            : `Replaces ${targetFace.label}'s groups.`;
-          applyHint.textContent = `${replaceClause} Keeps ${targetFace.label} colours.`;
+          // Without an SVG the target holds only typed text, which Apply keeps.
+          applyHint.textContent = targetFace.artworks.length > 0
+            ? `Replaces ${artworkNames(targetFace)} on ${targetFace.label}. Keeps ${targetFace.label} colours${targetFace.texts.length > 0 ? ' and typed text' : ''}.`
+            : `Adds this artwork to ${targetFace.label}. Keeps ${targetFace.label} typed text.`;
         }
       };
       applyPlain.onclick = () => applyArtwork(artTarget.value);

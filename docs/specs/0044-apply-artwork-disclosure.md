@@ -33,10 +33,15 @@ that.
 groups. Keeps its colours and typed text."
 
 **Once a target is chosen** replace the hint with a line scoped to that target:
-- If the target has at least one artwork:
-  `Replaces {artworkName} on {faceLabel}. Keeps {faceLabel} colours.`
-- If the target has no artwork (groups only, e.g. from a paste):
-  `Replaces {faceLabel}'s groups. Keeps {faceLabel} colours.`
+- If the target has at least one artwork, name every one, because Apply replaces them all:
+  `Replaces {artworkNames} on {faceLabel}. Keeps {faceLabel} colours.`
+  When the target also has typed text, the last sentence is
+  `Keeps {faceLabel} colours and typed text.`
+- If the target has no artwork, it holds only typed text, which Apply keeps:
+  `Adds this artwork to {faceLabel}. Keeps {faceLabel} typed text.`
+
+`{artworkNames}` lists the names in order: `wolf.svg`, `wolf.svg and badge.svg`,
+`wolf.svg, badge.svg and logo.svg`.
 
 **Success notice (amending AC7).** After applying:
 
@@ -45,7 +50,7 @@ Replaced {replacedArtwork} on {targetLabel} with {sourceArtwork}{mirrorNote}.{re
 ```
 
 Where:
-- `{replacedArtwork}` is the target's first artwork name before the apply, or omitted
+- `{replacedArtwork}` is every artwork name on the target before the apply, or omitted
   if the target had no artwork (fall back to the original grammar `Applied artwork to…`).
 - `{sourceArtwork}` is the active face's first artwork name, or the artwork count
   when the active face has more than one artwork (`2 SVGs`).
@@ -74,13 +79,14 @@ only in the normal (not too-few-faces) path.
 ## Acceptance criteria
 
 - **AC1** — When a target face is selected in the Apply artwork dropdown and
-  that face has at least one artwork, the hint reads `Replaces {artwork} on
-  {face}. Keeps {face} colours.`
+  that face has at least one artwork, the hint names every SVG on it:
+  `Replaces {artworkNames} on {face}. Keeps {face} colours.` It ends `colours and
+  typed text.` when the face has typed text.
 - **AC2** — When a target is selected and that face has no artwork, the hint
-  reads `Replaces {face}'s groups. Keeps {face} colours.`
+  reads `Adds this artwork to {face}. Keeps {face} typed text.`
 - **AC3** — After applying artwork where the target had an artwork, the
-  transient notice begins `Replaced {replacedArtwork} on {targetLabel}` and
-  ends `Undo to restore.`
+  transient notice begins `Replaced {replacedArtwork} on {targetLabel}`, naming
+  every replaced SVG, and ends `Undo to restore.`
 - **AC4** — After applying, the notice names every group whose resulting colour
   differs from the same-named source group's colour, using the pattern `"{name}"
   keeps {faceLabel}'s colour.`

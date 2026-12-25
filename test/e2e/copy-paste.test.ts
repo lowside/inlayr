@@ -155,6 +155,38 @@ describe('apply artwork (0033)', () => {
     expect(await hint.textContent()).not.toContain('wolf.svg');
   }, 240_000);
 
+  it('names every SVG that Apply replaces and says when typed text is kept (0044)', async () => {
+    const { bottomId } = await loadTwoFaces();
+    const { page } = harness;
+    const hint = page.locator('.face.active .apply-artwork-hint');
+    const activate = async (label: string) => {
+      await page.locator('.face:not(.active) .activate').click();
+      await waitStatus(`${label} active`);
+    };
+    // Face 2 holds typed text only.
+    await page.locator('.remove-artwork').click();
+    await page.locator('details.text summary').click();
+    await page.locator('#textValue').fill('B');
+    await page.locator('#addText').click();
+    await waitStatus('Added "B"');
+    await activate('Face 1');
+    await chooseTarget(bottomId);
+    expect(await hint.textContent()).toBe('Adds this artwork to Face 2. Keeps Face 2 typed text.');
+
+    // Two SVGs beside the text.
+    await activate('Face 2');
+    await harness.upload('#svg', 'wolf.svg', oneGroupSvg);
+    await page.waitForFunction(() => document.querySelectorAll('.remove-artwork').length === 1);
+    await harness.upload('#svg', 'badge.svg', oneGroupSvg);
+    await page.waitForFunction(() => document.querySelectorAll('.remove-artwork').length === 2);
+    await activate('Face 1');
+    await chooseTarget(bottomId);
+    // The harness prefixes uploaded names with a counter.
+    expect(await hint.textContent()).toMatch(/^Replaces \d+-wolf\.svg and \d+-badge\.svg on Face 2\. Keeps Face 2 colours and typed text\.$/);
+    await page.locator('.apply-artwork').click();
+    expect(await harness.text('.sc-transient')).toMatch(/^Replaced \d+-wolf\.svg and \d+-badge\.svg on Face 2 with \d+-two\.svg\./);
+  }, 240_000);
+
   it('AC3-5: success notice names the replaced artwork, recoloured groups, and Undo (0044)', async () => {
     const { bottomId } = await loadTwoFaces();
     const { page } = harness;
