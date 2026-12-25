@@ -593,3 +593,60 @@ describe('Width and Height reflect exported groups only (finding 7)', () => {
     expect(scaleAfter).toBeCloseTo(3.0, 0);
   }, 240_000);
 });
+
+// ── Width label layout (finding 26) ──────────────────────────────────────────
+
+describe('width label layout (finding 26)', () => {
+  /**
+   * Labels must keep "Width (mm)" on one line and the aspect-lock checkbox must
+   * sit inline beside its text.
+   *
+   * Before the fix:
+   *   - `.widthLabel` is a flex column; the text "Width (", the <span>mm</span>,
+   *     and ")" each become separate flex items → three-line label.
+   *   - `.transform input{width:100%}` stretches the checkbox to panel width
+   *     (~230 px) so "Lock aspect ratio" wraps to a second line.
+   * After the fix both assertions must pass.
+   */
+  it('width label is one line high and the checkbox fits beside its text, in mm and inches', async () => {
+    // The placementSize control is always present in the DOM; no artwork needed.
+
+    // ── mm mode (default) ──
+    const mmLabelHeight = await harness.page.evaluate(() => {
+      const label = document.querySelector<HTMLElement>('.placementSize .widthLabel');
+      return label ? label.getBoundingClientRect().height : 0;
+    });
+    // One line of label text (~17 px) + 4 px gap + input (~32 px) ≈ 53 px.
+    // Three lines of label text would push this above 80 px.
+    expect(mmLabelHeight, 'widthLabel height in mm mode').toBeLessThan(70);
+
+    const mmCbWidth = await harness.page.evaluate(() => {
+      const cb = document.querySelector<HTMLInputElement>('.placementSize .lockInput');
+      return cb ? cb.getBoundingClientRect().width : 999;
+    });
+    // A native checkbox is ≤ 20 px wide. width:100% on a ~240 px panel → ~240 px.
+    expect(mmCbWidth, 'lockInput width in mm mode').toBeLessThanOrEqual(24);
+
+    // ── inches mode ──
+    await harness.page.evaluate(() => {
+      const sel = document.getElementById('units') as HTMLSelectElement;
+      sel.value = 'imperial';
+      sel.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await harness.page.waitForTimeout(100);
+
+    const inLabelHeight = await harness.page.evaluate(() => {
+      const label = document.querySelector<HTMLElement>('.placementSize .widthLabel');
+      return label ? label.getBoundingClientRect().height : 0;
+    });
+    expect(inLabelHeight, 'widthLabel height in inches mode').toBeLessThan(70);
+
+    const inCbWidth = await harness.page.evaluate(() => {
+      const cb = document.querySelector<HTMLInputElement>('.placementSize .lockInput');
+      return cb ? cb.getBoundingClientRect().width : 999;
+    });
+    expect(inCbWidth, 'lockInput width in inches mode').toBeLessThanOrEqual(24);
+
+    expect(harness.failures).toEqual([]);
+  }, 120_000);
+});
