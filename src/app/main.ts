@@ -210,6 +210,7 @@ root.innerHTML = `
         <label>Scale X (%) <span class="scopeTag" id="scaleXScope"></span><input id="scaleX" type="number" min="0.1" step="1"></label>
         <label>Scale Y (%) <span class="scopeTag" id="scaleYScope"></span><input id="scaleY" type="number" min="0.1" step="1"></label>
         <div class="placementDepthRow">Depth <span class="scopeTag" id="depthScope"></span><div id="placementDepth"></div></div>
+        <p class="hint">Negative depth cuts inward; positive raises the artwork.</p>
       </div>
       <label class="toggle draft"><input id="draft" type="checkbox" checked> Draft preview (faster; shapes are not trimmed to the part)</label>
       <button id="reset" type="button">Reset placement</button>
@@ -311,7 +312,7 @@ root.innerHTML = `
     <span id="uncutBadge" class="uncut-badge" hidden>Uncut on</span>
     <button id="moreBtn" type="button" aria-expanded="false" aria-controls="moreDrawer" aria-label="More actions">More</button>
   </div>
-  <div id="stateLine" class="state-line" aria-live="polite">Project ready</div>
+  <div id="stateLine" class="state-line" aria-live="polite">No model loaded</div>
   <p class="loaded reason" id="autosaveOff" hidden></p>
 </div>
 </div>
@@ -428,7 +429,13 @@ root.innerHTML = `
     <section class="dialog-footer-links">
       <button type="button" id="helpToFeedback">Send feedback</button>
       <button type="button" id="helpToPrivacy">Privacy</button>
+      <a href="/licenses/" target="_blank" rel="noopener">Licenses</a>
+      ${sourceLink}
     </section>
+    <div class="dialog-support-meta">
+      <span class="beta-badge">Beta</span>
+      <span class="footer-version" title="${appVersion}">${appVersion}</span>
+    </div>
   </div>
 </dialog>
 <dialog id="privacy" aria-modal="true" aria-label="Privacy">
@@ -646,6 +653,8 @@ let savedState: Workspace | null = snapshot(state);
 let result: Generated | null = null;
 /** True while `result` still matches the authoring state; any edit clears it. */
 let generated = false;
+/** True when a successful generate was subsequently invalidated by an edit. */
+let resultIsStale = false;
 /** Checkpoints precede mutation; sample the final placement once per painted frame. */
 let wallFrame = 0;
 function refreshWallWarnings(): void {
@@ -704,6 +713,7 @@ function invalidate(): void {
     exitResultView();
     queuePreview();
   } else if (wasGenerated) syncViewModeButton();
+  if (wasGenerated) resultIsStale = true;
   syncExportButtons();
   if (wasGenerated) sc.setStale();
   refreshWallWarnings();
@@ -727,16 +737,26 @@ function checkpoint(key: string | null = null): void {
 /**
  * Export needs generated bodies. Disabling the buttons while they are stale is
  * clearer than letting the click fail with an error.
+ *
+ * Accent follows the next required step (spec 0043):
+ *   - No artwork on the active face → source action carries it (.source-action.empty).
+ *   - Artwork exists, result stale → Generate is primary.
+ *   - Fresh result → Export is primary.
+ * Generate stays enabled at all times so the keyboard skip route works (0041 AC16).
  */
 function syncExportButtons(): void {
   const stale = !generated;
+  const face = current();
+  const hasArtwork = (face?.groups.length ?? 0) > 0;
   const exportBtn = get<HTMLButtonElement>('export3mf');
   exportBtn.disabled = stale;
   exportBtn.title = stale ? 'Generate bodies first' : '';
-  // State-driven accent: Generate is primary (lime) while stale/not generated;
-  // Export is primary once bodies are ready.
-  get<HTMLButtonElement>('generate').classList.toggle('action-primary', stale);
+  // Generate is accented only while stale AND artwork exists on the active face.
+  get<HTMLButtonElement>('generate').classList.toggle('action-primary', stale && hasArtwork);
   exportBtn.classList.toggle('action-primary', !stale);
+  // Add SVG carries the accent when the active face has no artwork, unless Export has it.
+  get<HTMLButtonElement>('addSvgBtn').classList.toggle('empty', stale && Boolean(source) && Boolean(face) && !hasArtwork);
+  syncStateLine();
 }
 
 /**
@@ -910,17 +930,22 @@ let autosaveIsOff = false;
 let draftIsOffered = false;
 
 /**
- * Updates the thin state line below the action row with brief project cues:
- * Unsaved, Autosave off, Draft — or the neutral "Project ready" when all clear.
- * Always called after any dirty/autosave/recovery state change.
+ * Updates the thin state line below the action row with brief project cues.
+ * Segments in display order: Unsaved, Changed — generate again to export,
+ * Recovery off, Draft available. The row clips its end, so the cue comes before the
+ * two that are also explained elsewhere, and the title holds the whole line.
+ * Neutral fallback: "No model loaded" before a model; "No unsaved changes" once clean.
  */
 function syncStateLine(): void {
   const parts: string[] = [];
   const dirty = !savedState || hasUnsavedChanges(state, savedState);
   if (dirty) parts.push('Unsaved');
+  if (resultIsStale) parts.push('Changed — generate again to export');
   if (autosaveIsOff) parts.push('Recovery off');
   if (draftIsOffered) parts.push('Draft available');
-  get('stateLine').textContent = parts.length ? parts.join(' · ') : 'Project ready';
+  const line = get('stateLine');
+  line.textContent = parts.length ? parts.join(' · ') : (source ? 'No unsaved changes' : 'No model loaded');
+  line.title = line.textContent;
 }
 
 /** Keep clean jobs eligible for browser back/forward caching. */
@@ -2068,6 +2093,8 @@ function renderGroups(): void {
   if (count > 0 && prevCount === 0) section.open = true;
   if (count === 0) section.open = false;
   section.dataset.count = String(count);
+  // The accent moves between Add SVG and Generate with the first and last group.
+  syncExportButtons();
   if (!face) {
     get('groups').innerHTML = '<p class="hint">Select a face to see its groups.</p>';
     renderSlots();
@@ -2148,6 +2175,7 @@ async function replaceJob(control: string, loading: string, action: string, prep
     savedState = next.restoredKey ? null : snapshot(state);
     result = null;
     sc.clearAll();
+    resultIsStale = false;
     lastError = '';
     hideHoldHint();
     history.clear();
@@ -2497,7 +2525,7 @@ async function loadExample(control: string): Promise<void> {
     fitExampleToFace(face);
     return {
       mesh, bytes: new Uint8Array(stlBuffer), name: 'example-slab.stl', workspace,
-      message: 'Example loaded. Place the artwork, set depths, then Generate bodies.',
+      message: 'Example loaded. Depths are already set. Generate bodies, or change them under Placement.',
     };
   }, 'Example: ');
 }
@@ -2525,7 +2553,7 @@ async function loadIntro(control: string): Promise<void> {
     fitExampleToFace(face);
     return {
       mesh, bytes: new Uint8Array(stlBuffer), name: 'example-slab.stl', workspace,
-      message: 'Intro example loaded. Set depths, then Generate bodies.',
+      message: 'Intro example loaded. Depths are already set. Generate bodies, or change them under Placement.',
     };
   }, 'Intro: ');
 }
@@ -3449,6 +3477,7 @@ get('generate').onclick = async () => {
     }
     result = produced;
     generated = true;
+    resultIsStale = false;
     syncExportButtons();
     const generateRisks = new Map<string, string>();
     enterResultView();

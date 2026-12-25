@@ -1,8 +1,7 @@
 # 0041 — Viewport feedback, result inspection and responsive actions/sources
 
 **Status:** **owner-approved (v5, 2026-12-25)**, with four owner amendments recorded on 2026-12-25
-(§ Owner amendments). Increments 1 and 2 shipped on staging `c07ac9d`; the amendments are not
-implemented yet ·
+(§ Owner amendments). Increments 1 and 2 and the amendments are implemented ·
 **Baseline:** staging `c07ac9d` (v5 was drafted against `a14df285`; the merged increments 1–2 and
 spec 0042 account for the difference) · **Horizon:** Beta polish ·
 **Depends on / amends:** [0011](0011-hover-and-selection.md), [0012](0012-sidebar-layout.md),
@@ -364,7 +363,8 @@ width. The checks on `.compact-footer-links` stay. README's "What's new" footer 
   changes**. After a nudge it reads `Unsaved`, and after Generate plus a further nudge it contains
   both `Unsaved` and `Changed — generate again to export`; a successful Generate removes the latter
   and leaves the rest. The centre's stale notice keeps its existing sentence at the same time.
-  The line keeps one row at 390×844 with all four segments present and no horizontal overflow.
+  The cue follows `Unsaved` directly and is never cut. The line keeps one row at every width, so the
+  segments after the cue may be cut; the title holds the whole line.
 
 ## Non-goals
 

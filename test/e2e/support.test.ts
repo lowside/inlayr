@@ -93,7 +93,9 @@ describe('AGPL source link (spec 0019 AC8)', () => {
       else process.env['VITE_SHOW_SOURCE_LINK'] = before;
     }
   }
-  const source = () => harness.page.locator('a[href="https://github.com/lowside/inlayr"]');
+  // Scope to the More drawer so the new Help-dialog source link does not cause
+  // a strict-mode violation (spec 0043 adds the same link to Help).
+  const source = () => harness.page.locator('#moreDrawer a[href="https://github.com/lowside/inlayr"]');
 
   it('is reachable from More on desktop and phone when the build sets the flag', async () => {
     await buildWith('true');
@@ -110,7 +112,8 @@ describe('AGPL source link (spec 0019 AC8)', () => {
 
   it('is absent when the build does not set the flag', async () => {
     await buildWith(undefined);
-    expect(await source().count()).toBe(0);
+    // Count across the whole page (More + Help) should both be absent.
+    expect(await harness.page.locator('a[href="https://github.com/lowside/inlayr"]').count()).toBe(0);
   });
 });
 
