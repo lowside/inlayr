@@ -754,8 +754,8 @@ function syncExportButtons(): void {
   // Generate is accented only while stale AND artwork exists on the active face.
   get<HTMLButtonElement>('generate').classList.toggle('action-primary', stale && hasArtwork);
   exportBtn.classList.toggle('action-primary', !stale);
-  // Add SVG carries the accent when a model is loaded but the active face has no artwork.
-  get<HTMLButtonElement>('addSvgBtn').classList.toggle('empty', Boolean(source) && Boolean(face) && !hasArtwork);
+  // Add SVG carries the accent when the active face has no artwork, unless Export has it.
+  get<HTMLButtonElement>('addSvgBtn').classList.toggle('empty', stale && Boolean(source) && Boolean(face) && !hasArtwork);
   syncStateLine();
 }
 

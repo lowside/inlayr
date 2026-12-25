@@ -44,9 +44,9 @@ The `.action-primary` lime accent follows the next required step:
 | State | Generate accent | Export accent | Source accent |
 |-------|----------------|---------------|---------------|
 | No model | — | — | Load model (`.source-action.empty`) |
-| Model loaded, face exists, no artwork | — | — | Add SVG (`.source-action.empty`) |
-| Artwork exists, result stale | ✓ | — | — |
-| Fresh result | — | ✓ | — |
+| Active face has no artwork, no fresh result | — | — | Add SVG (`.source-action.empty`) |
+| Active face has artwork, no fresh result | ✓ | — | — |
+| Fresh result, whichever face is active | — | ✓ | — |
 
 **Generate stays enabled** at all times so the keyboard skip route (AC16 of 0041)
 remains functional. Only the accent changes.

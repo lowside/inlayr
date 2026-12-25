@@ -1,8 +1,7 @@
 # 0041 — Viewport feedback, result inspection and responsive actions/sources
 
 **Status:** **owner-approved (v5, 2026-12-25)**, with four owner amendments recorded on 2026-12-25
-(§ Owner amendments). Increments 1 and 2 shipped on staging `c07ac9d`; the amendments are not
-implemented yet ·
+(§ Owner amendments). Increments 1 and 2 and the amendments are implemented ·
 **Baseline:** staging `c07ac9d` (v5 was drafted against `a14df285`; the merged increments 1–2 and
 spec 0042 account for the difference) · **Horizon:** Beta polish ·
 **Depends on / amends:** [0011](0011-hover-and-selection.md), [0012](0012-sidebar-layout.md),

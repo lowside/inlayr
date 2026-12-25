@@ -150,6 +150,23 @@ describe('AC5 & AC6 — stale state line', () => {
     expect(stateLine, 'state line: no stale segment after generate').not.toContain('Changed');
   });
 
+  it('accents only Export while the result is fresh, even with an empty face active', async () => {
+    await setUp();
+    const { page } = harness;
+    await page.evaluate(() => window.inlayr.setView('bottom'));
+    await page.waitForTimeout(500);
+    const box = (await page.evaluate(() => window.inlayr.modelScreenBox()))!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await waitStatus('Added Face 2');
+    const accented = () => page.evaluate(() => [
+      ...document.querySelectorAll('#replaceModelBtn.empty, #addSvgBtn.empty, #generate.action-primary, #export3mf.action-primary'),
+    ].map((button) => button.id));
+    expect(await accented()).toEqual(['addSvgBtn']);
+    await page.click('#generate');
+    await waitStatus('Generated 1');
+    expect(await accented()).toEqual(['export3mf']);
+  });
+
   it('after Generate + edit: Generate re-accented; state line contains "Changed — generate again to export"', async () => {
     await setUp();
     await harness.page.click('#generate');
