@@ -108,7 +108,8 @@ describe('import notes', () => {
   });
 
   it('AC2: shows no list for the bundled example', async () => {
-    await harness.page.click('#openHelp');
+    await harness.page.click('#moreBtn');
+    await harness.page.click('#moreHelp');
     await harness.page.click('#helpExample');
     await transient('Example loaded').waitFor();
     expect(await harness.page.locator('#artworkList .artwork-entry').count()).toBe(1);
