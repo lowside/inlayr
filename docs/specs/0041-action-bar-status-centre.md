@@ -29,10 +29,10 @@ criteria below are amended where they conflict, and AC19 is new.
 2. **The state line names the actual state.** Instead of one neutral "Project ready", it reads
    **No model loaded** before a model, and **No unsaved changes** once a job is clean. `Unsaved`,
    `Recovery off` and `Draft available` keep their v5 meanings and order.
-3. **The state line carries the stale cue.** A stale result adds the segment **Result out of date**
-   to the same line, so the reason Export is disabled is readable beside the disabled button and not
-   only in the canvas centre. The centre keeps its existing, longer stale notice unchanged; the
-   state line states the condition, it does not repeat that sentence.
+3. **The state line carries the stale cue.** A stale result adds the segment
+   **Changed — generate again to export** to the same line, so the reason Export is disabled and what
+   to do about it are readable beside the disabled button and not only in the canvas centre. The
+   centre keeps its existing stale notice unchanged.
 4. **The desktop sidebar footer is removed.** Help, Feedback, Privacy, Licenses and the Source link
    live in the More drawer's **Support** group and are cross-linked from the Help dialog. The
    **Beta** badge and the version string sit in that group and in Help. Nothing is pinned to the
@@ -193,11 +193,11 @@ enabled. It is passive text, not a button or competing action; the drawer expose
 control.
 
 A thin state line under the row keeps **Unsaved**, **Recovery off**, **Draft available** and
-**Result out of date** visible while the drawer is closed. The mockup action region measures
+**Changed — generate again to export** visible while the drawer is closed. The mockup action region measures
 **89 px**, including the 44 px controls, gaps and state line; dirty/uncut adds no second toolbar.
 The line never disappears and never moves the fixed actions: with nothing to report it reads
 **No model loaded** before a model, and **No unsaved changes** once a job is clean (owner,
-2026-12-25). `Result out of date` is a condition, not a repeat of the centre's stale sentence.
+2026-12-25).
 
 **More opens a slide-out, non-modal drawer above the actions.** It does not resize or move the
 canvas. It groups **Project** (Save project…, Open project…, filename and recovery/autosave
@@ -346,7 +346,7 @@ but uses 31 px more height than archived v3 at 720. The scroll extent is reporte
 
 One increment: `syncExportButtons` decides the Generate accent from the active face's group count
 and the source action carries it otherwise; `syncStateLine` gains `No model loaded` and
-`No unsaved changes` and the stale segment from the same string the status centre uses; the
+`No unsaved changes` and the stale segment, shown exactly while the status centre shows stale; the
 `<footer class="sidebar-footer">` markup and its CSS are deleted, with the drawer's Support group and
 Help keeping every route. The phone's `.compact-footer-links` nav stays. No project field and no
 geometry change.
@@ -362,8 +362,8 @@ width. The checks on `.compact-footer-links` stay. README's "What's new" footer 
 - **AC19** — On a fresh page `#stateLine` reads **No model loaded**, and `#generate` and
   `#export3mf` have no `action-primary`. Saving a clean project changes the line to **No unsaved
   changes**. After a nudge it reads `Unsaved`, and after Generate plus a further nudge it contains
-  both `Unsaved` and `Result out of date`; a successful Generate removes `Result out of date` and
-  leaves the rest. The centre's stale notice keeps its existing sentence at the same time.
+  both `Unsaved` and `Changed — generate again to export`; a successful Generate removes the latter
+  and leaves the rest. The centre's stale notice keeps its existing sentence at the same time.
   The line keeps one row at 390×844 with all four segments present and no horizontal overflow.
 
 ## Non-goals

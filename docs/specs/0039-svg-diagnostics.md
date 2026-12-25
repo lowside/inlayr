@@ -90,6 +90,12 @@ therefore never says a file imported completely.
 
 ### How the straight-line fix works
 
+> **Superseded in part (owner, 2026-12-25).** Strokes that import today also have wrong outlines: a
+> 2-unit stroke along `M0 0L20 0L20 20L40 20` covers 120 square units and imports as 79. The new
+> reading (`parser: 2`) corrects them, and projects saved at version 12 or earlier stay on `parser: 1`
+> with their exact contours. The Part 1 code change replaces this section and AC13 with the corrected
+> method and its measured areas. Until then, "keeps its exact contours" below holds for `parser: 1` only.
+
 An open path already takes the outline branch in both stroke modes, so the loss is inside
 `strokeOutlines`. It walks the tessellated quad strip taking one edge from triangle vertices
 `0, 3, 6, …` and the other from `1, 4, 7, …`, then drops a ring whose edges have fewer than three
@@ -208,7 +214,8 @@ same objects.
   ```
 
   It fails today at the first assertion (0 objects for a two-point path, a one-elbow path and
-  `<line>`, in both modes). The closed and two-elbow cases already pass and must keep passing.
+  `<line>`, in both modes). The area of a stroke with two or more bends must be asserted too, because
+  those import today with the wrong outline.
 - **AC14** — A version 12 project whose SVG has a straight line reopens with exactly the objects it
   was saved with, the same group membership and a `stroke-lost` note for that line, then saves at
   version 13 with `parser: 1` and reopens unchanged a second time. A project created after this
