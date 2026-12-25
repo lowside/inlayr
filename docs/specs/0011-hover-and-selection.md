@@ -33,6 +33,10 @@ never moves something I did not mean to move.
 
 ## Design
 
+The active face's green tint sits on the surface. It shows only while the face has no
+drawn artwork, and the part hides it from behind, so the bottom never looks picked
+when the top is. Group outlines and handles stay visible through the part.
+
 **One rule: hover shows what a press would act on.**
 
 - **Hit test in the face plane, in 2D.** `planePoint` already maps the pointer
