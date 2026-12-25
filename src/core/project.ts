@@ -454,7 +454,7 @@ export async function parse(text: string, sourceColor?: string): Promise<ParsedP
   try {
     raw = JSON.parse(text);
   } catch (err) {
-    throw new Error(`Not a project file: ${(err as Error).message}`);
+    throw new Error('Not a project file. Choose an .inlayr file. Load an STL or 3MF from the Model row.');
   }
   const stored = raw as Partial<Project & ProjectV1>;
   if (typeof stored.version !== 'number') throw new Error('Project has no version');
