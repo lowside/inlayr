@@ -153,8 +153,6 @@ root.innerHTML = `
 <aside id="sidebar">
   <div id="sidebarContent">
     <h1 class="app-logo" aria-label="inlayr">${lockupRaw}</h1>
-    <p id="status" role="status">Load an STL or 3MF to start.</p>
-    <ul id="warnings" role="list" aria-label="Warnings" hidden></ul>
     <div class="compact-source model-source">
       <span class="source-label">Model</span>
       <span class="loaded" id="modelLoaded">None loaded</span>
@@ -342,7 +340,7 @@ root.innerHTML = `
         <li><strong>Click a flat face</strong> on the 3D model to add it. Spin the view by dragging the background.</li>
         <li><strong>Add artwork</strong> — click <strong>Add SVG</strong>, available once you have added a face, to add an SVG to the active face (additive; use the Remove button in the artwork list to remove one). Select several SVGs to assign each to a different existing face; those assignments replace the first artwork on each face. You can also type text in the Add text section.</li>
         <li><strong>Place and size</strong> the artwork using the handles on screen, the arrow keys, or the X/Y/Rotation/Scale/Depth fields. Depth (<span class="helpUnit">mm</span>) controls how deep the inlay cuts or how proud it stands: negative = inward pocket, positive = proud of surface.</li>
-        <li><strong>Generate bodies</strong>, then <strong>Export 3MF</strong>. Each colour group becomes a separate body in the file. After generating, the viewport shows the generated bodies; <strong>← Edit placement</strong> switches back to editing, and any edit returns to it automatically. Project files (Save project… / Open project…) and other options are in <strong>More</strong>.</li>
+        <li><strong>Generate bodies</strong>, then <strong>Export 3MF</strong>. Each colour group becomes a separate body in the file. After generating, the viewport shows the generated bodies. A <strong>Generated result · Edit placement</strong> chip appears in the top-left corner of the view — click it (or press Enter/Space) to return to editing; any depth or placement edit returns automatically. Project files (Save project… / Open project…) and other options are in <strong>More</strong>.</li>
       </ol>
     </section>
     <section>
@@ -552,8 +550,8 @@ function closeMoreDrawer(): void {
   get<HTMLButtonElement>('moreBtn').setAttribute('aria-expanded', 'false');
 }
 
+/** Saved sidebar scrollTop so Hide/Show restores it (spec 0041 C, AC11). */
 let savedSidebarScroll = 0;
-
 function setSidebarCollapsed(collapsed: boolean): void {
   closeMoreDrawer();
   if (root.classList.contains('sidebar-collapsed') === collapsed) return;

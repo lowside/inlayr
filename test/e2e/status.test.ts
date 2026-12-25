@@ -22,6 +22,7 @@ async function generate() {
   const { page } = harness;
   await page.click('#generate');
   await page.waitForSelector('#generate:enabled');
+}
 
 async function fillDepth(value: string): Promise<void> {
   await editNumber(harness.page.locator('#depth'), value);
@@ -128,7 +129,7 @@ describe('feedback lifetimes', () => {
     expect(await transient.getAttribute('data-preview')).toBe('exact');
     await page.click('#draft');
     expect(await transient.getAttribute('data-preview')).toBe('draft');
-    await page.click('#rawExport');
+    await page.evaluate(() => window.inlayr.setRawExport(true));
     expect(await transient.getAttribute('data-preview')).toBeNull();
   });
 });
@@ -286,18 +287,6 @@ describe('live wall risks', () => {
     expect(await trims.allInnerTexts()).toEqual(['Trimmed to owning body: Face 1: green']);
   });
 
-    // Toggle back on: statusPreview stamps data-preview=draft.
-    await harness.page.click('#draft');
-    await harness.page.waitForTimeout(100);
-    expect((await readStatus()).preview).toBe('draft');
-
-    // The rawExport toggle calls status() without any queuePreview, so it cannot
-    // schedule a future rAF that would re-stamp the attribute. This proves that
-    // status() itself clears dataset.preview (C3).
-    await harness.page.evaluate(() => window.inlayr.setRawExport(true));
-    await harness.page.waitForTimeout(50);
-    expect((await readStatus()).preview).toBeUndefined();
-  }, 240_000);
   it('Go to group reveals sidebar and focuses folded depth without mutation, selection, scope or undo', async () => {
     const { page } = harness;
     await setUp();
@@ -333,4 +322,5 @@ describe('live wall risks', () => {
       return r.height > 0 && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === el;
     })).toBe(true);
   });
+
 });

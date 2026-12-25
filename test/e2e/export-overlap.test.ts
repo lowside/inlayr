@@ -52,7 +52,6 @@ it('names overlapping colours only at export and still downloads both bodies', a
   await harness.page.locator('#generate').focus();
   await harness.page.locator('.sc-transient').waitFor({ state: 'detached', timeout: 10_000 });
   expect(await harness.text('.sc-export-details')).toBe(pocketed.status);
-  await harness.page.check('#rawExport');
   await harness.page.evaluate(() => window.inlayr.setRawExport(true));
   const raw = await exportFile();
   expect(raw.name).toMatch(/-inlay\.3mf$/);

@@ -167,7 +167,7 @@ describe('printer layer depth entry', () => {
     ]);
     expect(prompt.type()).toBe('confirm');
     expect(prompt.message()).toMatch(/discard unsaved changes and open this project/i);
-    await page.waitForFunction(() => document.querySelector('#status')?.textContent?.includes('Opened'));
+    await page.waitForFunction(() => document.getElementById('statusItems')?.innerText?.includes('Opened'));
     expect(await count.isVisible()).toBe(true);
     expect(await count.inputValue()).toBe('-5');
     expect(await row.locator('.height').inputValue()).toBe('0.2');
@@ -195,7 +195,7 @@ describe('printer layer depth entry', () => {
     await page.click('#settingsSection summary');
     await editNumber(page.locator('#layerHeight'), '0.25', 'Tab');
     await harness.upload('#projectFile', 'excluded.inlayr', excluded);
-    await page.waitForFunction(() => document.querySelector('#status')?.textContent?.includes('Opened'));
+    await page.waitForFunction(() => document.getElementById('statusItems')?.innerText?.includes('Opened'));
     expect(await row.locator('.stateBadge').innerText()).toContain('Hidden · excluded · saved -5 × 0.2 mm');
     expect(await save()).toEqual(excluded);
     await include.check();
@@ -218,7 +218,7 @@ describe('printer layer depth entry', () => {
     legacy.version = 10;
     legacy.faces[0].groups[0].depth = 0;
     await harness.upload('#projectFile', 'legacy.inlayr', JSON.stringify(legacy));
-    await page.waitForFunction(() => document.querySelector('#status')?.textContent?.includes('Opened'));
+    await page.waitForFunction(() => document.getElementById('statusItems')?.innerText?.includes('Opened'));
     await page.selectOption('#units', 'imperial');
     const row = page.locator(card);
     const include = row.locator('.include');

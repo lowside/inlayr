@@ -10,7 +10,6 @@
 }
 *{box-sizing:border-box}
 body{margin:0}
-
 #app{display:grid;grid-template-columns:min(360px,70vw) minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100vh;position:relative}
 #app.sidebar-collapsed{grid-template-columns:0 minmax(0,1fr)}
 /* #pane is the sidebar column: holds the scrollable aside and the pinned action bar. */
