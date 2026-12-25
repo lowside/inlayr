@@ -179,11 +179,11 @@ root.innerHTML = `
     </div>
     <label>Units <select id="units" aria-label="Units"><option value="metric">Millimetres (mm)</option><option value="imperial">Inches (in)</option></select></label>
     <details id="facesSection" class="sidebar-section">
-      <summary>Faces <span id="facesCount" class="section-count"></span> <span id="facesHint" class="section-hint inline-notice"></span></summary>
+      <summary>Faces <span id="facesCount" class="section-count"></span> <span id="facesHint" class="section-hint"></span></summary>
       <div id="faces"></div>
     </details>
     <details id="textSection" class="text sidebar-section" aria-label="Text">
-      <summary>Add text <span class="loaded" id="textLoaded"></span> <span id="textHint" class="section-hint inline-notice"></span></summary>
+      <summary>Add text <span class="loaded" id="textLoaded"></span> <span id="textHint" class="section-hint"></span></summary>
       <label>Text for the active face <textarea id="textValue" rows="2" placeholder="Name or number" disabled></textarea></label>
       <div class="grid">
         <label class="wide">Font <select id="textFont" disabled></select></label>
@@ -199,7 +199,7 @@ root.innerHTML = `
       <button id="addText" type="button" disabled>Add text</button>
     </details>
     <details id="transform" class="transform sidebar-section">
-      <summary>Placement <span id="transformFor"></span> <span id="placementUnlockHint" class="section-hint inline-notice"></span></summary>
+      <summary>Placement <span id="transformFor"></span> <span id="placementUnlockHint" class="section-hint"></span></summary>
       <div class="transform-content">
       <div class="scope" role="group" aria-label="Transform scope">
         <label><input type="radio" name="scope" value="all" checked> All groups</label>
@@ -219,7 +219,7 @@ root.innerHTML = `
       </div>
     </details>
     <details id="groupsSection" class="sidebar-section">
-      <summary>Groups <span id="groupsCount" class="section-count"></span> <span id="groupsHint" class="section-hint inline-notice"></span></summary>
+      <summary>Groups <span id="groupsCount" class="section-count"></span> <span id="groupsHint" class="section-hint"></span></summary>
       <div class="toolbar">
         <button id="byColor" type="button">By fill colour</button>
         <button id="byObject" type="button">One per object</button>
@@ -895,7 +895,7 @@ for (const section of document.querySelectorAll<HTMLDetailsElement>('#sidebarCon
 function syncGuidedSections(): void {
   const face = current();
   const step: GuidedStep = !source ? 'empty' : face?.groups.length ? 'artwork' : face ? 'face' : 'model';
-  get('facesHint').textContent = source ? '' : 'Load a model to add faces';
+  get('facesHint').textContent = source ? '' : 'Available after a model is loaded';
   get('textHint').textContent = face ? '' : 'Pick a face first';
   get('placementUnlockHint').textContent = face?.groups.length ? '' : 'Add artwork first';
   get('groupsHint').textContent = face?.groups.length ? '' : 'Add artwork first';
