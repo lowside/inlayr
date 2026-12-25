@@ -199,6 +199,8 @@ root.innerHTML = `
     </details>
     <section id="transform" class="transform">
       <h2>Placement <span id="transformFor"></span></h2>
+      <p id="placementHint" class="hint" hidden>Select a group to edit.</p>
+      <div id="placementControls">
       <div class="scope" role="group" aria-label="Transform scope">
         <label><input type="radio" name="scope" value="all" checked> All groups</label>
         <label><input type="radio" name="scope" value="group"> Active group</label>
@@ -214,6 +216,7 @@ root.innerHTML = `
       </div>
       <label class="toggle draft"><input id="draft" type="checkbox" checked> Draft preview (faster; shapes are not trimmed to the part)</label>
       <button id="reset" type="button">Reset placement</button>
+      </div>
     </section>
     <details id="groupsSection" class="sidebar-section">
       <summary>Groups <span id="groupsCount" class="section-count"></span></summary>
@@ -221,6 +224,7 @@ root.innerHTML = `
         <button id="byColor" type="button">By fill colour</button>
         <button id="byObject" type="button">One per object</button>
         <button id="merge" type="button">From selection</button>
+        <span id="selectionHint" class="hint" hidden>Select a group to edit.</span>
         <div id="bulkColors" hidden></div>
       </div>
       <p class="hint">Click a row to select; ⇧-click (or ⇧+Enter on a focused row) adds a group to the selection. The active group has a solid outline and a filled disc; also-selected groups are dashed. Drag a row onto another to move its objects there.</p>
@@ -415,6 +419,7 @@ root.innerHTML = `
           <tr><td>⌘/Ctrl+⇧+Y</td><td>Apply artwork + Mirror Y to the chosen face in open Layout actions</td></tr>
           <tr><td>⇧ (while dragging)</td><td>Constrain the move, or snap rotation to 15°</td></tr>
           <tr><td>Alt (edge square)</td><td>Stretch that axis alone</td></tr>
+          <tr><td>Esc</td><td>Clear the group selection (when no dialog, drawer or text field has focus)</td></tr>
           <tr><td>Esc / ↑ / ↓ / Enter</td><td>Close the group picker / previous / next / choose</td></tr>
           <tr><td>Esc (on status centre)</td><td>Collapse the feedback area if it is expanded</td></tr>
         </tbody>
@@ -1128,7 +1133,7 @@ function placementDelta(from: Placement, to: Placement): THREE.Matrix4 | null {
 function activeGroup(): Group | null {
   const face = current();
   if (!face) return null;
-  return face.groups.find((group) => group.id === face.selectedGroupIds[0]) ?? face.groups[0] ?? null;
+  return face.groups.find((group) => group.id === face.selectedGroupIds[0]) ?? null;
 }
 
 /** The placement the handles and numeric inputs currently edit; null without artwork. */
@@ -1230,6 +1235,7 @@ const viewport = new Viewport(get('view'), {
     );
   },
   onFacePicked: (faceIndex) => pickFace(faceIndex),
+  onClickEmptyFace: () => clearSelection(),
   onDrag: (delta) => {
     hideHoldHint();  // drag starts: dismiss hint (spec 0041 D).
     const placement = activePlacement();
@@ -1407,9 +1413,15 @@ function depthScopeText(groups: Group[], result = false): string {
 }
 
 function syncTransformInputs(): void {
-  const group = activeGroup();
-  const placement = activePlacement();
   const label = get('transformFor');
+  const face = current();
+  // No explicit selection while groups exist → show hint, clear inputs.
+  const noSelection = face !== null && face.groups.length > 0 && face.selectedGroupIds.length === 0;
+  get('placementHint').hidden = !noSelection;
+  get('placementControls').hidden = noSelection;
+  get('selectionHint').hidden = !noSelection;
+  const group = noSelection ? null : activeGroup();
+  const placement = noSelection ? null : activePlacement();
   if (!group || !placement) {
     label.textContent = '';
     for (const id of ['x', 'y', 'rotation', 'scaleX', 'scaleY', 'depth']) get<HTMLInputElement>(id).value = '';
@@ -1623,7 +1635,7 @@ sizeControl = createPlacementSizeControl(readSizeState, {
     queuePreview();
   },
 });
-get('transform').append(sizeControl.element);
+get('placementControls').append(sizeControl.element);
 
 function setPanelDepth(depth: number): void {
   const group = activeGroup();
@@ -1698,13 +1710,26 @@ function applySelection(ids: string[]): void {
   renderGroups();
   syncTransformInputs();
   updateHandleSummary();
-  viewport.setHandles(handlesFor(activeGroup()));
-  viewport.setGhost(activeGroup()?.id ?? null);
+  const explicit = activeGroup();
+  viewport.setHandles(handlesFor(explicit));
+  viewport.setGhost(explicit?.id ?? null);
   // A selection from a row click or the picker ends that UI's hover; the canvas
   // pointer re-resolves on its next move. Selection is not a geometry change, so
   // nothing is re-clipped here (spec 0011 AC3).
   if (!picker.isOpen()) viewport.setHoverOutline(null);
   syncHoverGroups();
+}
+
+/**
+ * Clears the group selection on the active face without recording an undo step or
+ * marking the project unsaved (Escape or click-on-empty-canvas pattern).
+ *
+ * The active face remains selected. Project content and generated geometry are unchanged.
+ */
+function clearSelection(): void {
+  const face = current();
+  if (!face || !face.selectedGroupIds.length) return;
+  applySelection([]);
 }
 
 /**
@@ -1723,14 +1748,11 @@ function syncHoverGroups(): void {
 /**
  * Hands the viewport the current selection in the two ranks it draws.
  *
- * The active id comes from `activeGroup()`, the same function the handles and the
- * Placement panel use, so the solid outline is always around the group those
- * controls edit — including before the first row click, when the first group is
- * active by fallback.
+ * When nothing is selected no active outline is drawn.
  */
 function syncSelection(): void {
   const face = current();
-  const active = activeGroup();
+  const active = face && face.selectedGroupIds.length ? activeGroup() : null;
   viewport.setSelection(active?.id ?? null, face ? face.selectedGroupIds.filter((id) => id !== active?.id) : []);
 }
 
@@ -2228,6 +2250,9 @@ function pickFace(triangle: number): void {
   if (!source) return;
   const existing = faceAt(state, triangle);
   if (existing) {
+    // Clicking the already-active face outside artwork clears the group selection;
+    // activateFace shows a "already active" status which is noise here.
+    if (existing.id === state.activeFaceId) { clearSelection(); return; }
     activateFace(existing.id);
     return;
   }
@@ -3330,6 +3355,14 @@ window.addEventListener('keydown', (event) => {
     }
     if (event.key === 'Enter') { event.preventDefault(); picker.commit(); return; }
   }
+  // Escape with no other UI open clears the group selection (Bambu Studio / Fusion
+  // pattern). An input field's native Escape (blur/revert) is not suppressed: the
+  // handler returns early when focus is inside any form control.
+  if (event.key === 'Escape') {
+    const inInput = (event.target as HTMLElement).closest('input,select,textarea') !== null;
+    if (!event.defaultPrevented && !inInput && !(event.target as HTMLElement).isContentEditable && !document.querySelector('dialog[open]')) clearSelection();
+    return;
+  }
   const key = event.key.toLowerCase();
   if ((event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && (key === 's' || key === 'o')) {
     event.preventDefault();
@@ -3830,6 +3863,8 @@ declare global {
       pickerRows(): string[];
       /** The first group selected on the active face, or null. */
       activeGroupId(): string | null;
+      /** The explicit selectedGroupIds of the active face (empty when nothing is selected). */
+      selectionIds(): string[];
       /** The group currently outlined for hover, from the canvas or a group row; null when none. */
       hoveredGroupId(): string | null;
       /** Whether the hover outline's line segments are drawn on the canvas; false when no group is hovered. */
@@ -3913,6 +3948,7 @@ window.inlayr = {
   previewBounds: () => viewport.previewBounds(),
   pickerRows: () => picker.rows(),
   activeGroupId: () => activeGroup()?.id ?? null,
+  selectionIds: () => current()?.selectedGroupIds ?? [],
   hoveredGroupId: () => viewport.hoveredGroupId(),
   hoverOutlineDrawn: () => viewport.hoverOutlineVisible(),
   activeOutlineDrawn: () => viewport.activeOutlineVisible(),

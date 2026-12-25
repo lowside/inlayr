@@ -335,13 +335,9 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   // also selected (dashed), plain. A row is `selected` when either selection kind
   // applies and `active` only for the one the handles, fields and scope edit, so
   // colour alone never has to carry the difference (spec 0011).
-  const active = context.activeGroup()?.id === group.id;
+  // An empty selection leaves every card idle.
+  const active = face.selectedGroupIds[0] === group.id;
   const selected = face.selectedGroupIds.includes(group.id);
-  // `selected` means "in the selection set", which can be empty while a group is
-  // still active: `activeGroup()` falls back to the first group so the Placement
-  // fields always edit something. The card therefore needs the solid accent from
-  // `.active` alone, not only from `.selected`, or the group the fields are editing
-  // loses every mark the moment the selection empties.
   if (selected) row.classList.add('selected');
   if (active) row.classList.add('active');
   row.dataset.rank = active ? 'active' : selected ? 'selected' : 'idle';

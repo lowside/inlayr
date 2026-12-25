@@ -112,6 +112,12 @@ export interface ViewportCallbacks {
    * nothing, and no undo step is recorded.
    */
   onPressGroup?(id: string): void;
+  /**
+   * A click (not a drag) landed on the active face plane but not on any artwork,
+   * or on empty 3D space while a face is active. Used to clear the group selection
+   * (Escape or click-empty-canvas pattern, owner request Dec 2026).
+   */
+  onClickEmptyFace?(): void;
 }
 
 /** A named axis view, or a direction from the model's centre toward the camera. */
@@ -1841,6 +1847,9 @@ export class Viewport {
       this.hoverPending = true;
       return;
     }
+    // Remember whether this release closes a drag (handle or artwork move) so the
+    // empty-face click path below does not fire after a held-but-not-moved drag.
+    const wasDrag = this.drag !== null;
     if (this.drag) {
       this.drag = null;
       this.readout.hidden = true;
@@ -1861,9 +1870,13 @@ export class Viewport {
         return;
       }
     }
+    if (wasDrag) return;
     this.aim(event.clientX, event.clientY);
     const hit = this.raycaster.intersectObject(this.model, false)[0];
-    if (hit?.faceIndex == null) return;
+    if (hit?.faceIndex == null) {
+      if (this.face) this.callbacks.onClickEmptyFace?.();
+      return;
+    }
     this.callbacks.onFacePicked(hit.faceIndex);
   };
 

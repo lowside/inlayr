@@ -257,9 +257,11 @@ All browser ACs use `boxStl()` from `test/e2e/fixtures.ts` and a new
   pointer carries neither, and `aria-activedescendant` plus the `highlight` class
   stay on the arrow-key row.
 - **AC15** — The card carries the rank the state actually has, and a rebuild keeps
-  the keyboard where it was. With `selectedGroupIds` empty, the first group is still
-  `activeGroup()` (the Placement fields edit it), so its card is `active` and solid
-  and says "Active group", and every other card is `idle`. In a two-group selection
+  the keyboard where it was. With `selectedGroupIds` empty, every card is idle,
+  Placement and selection actions show “Select a group to edit”, and no group
+  handles or active outline are drawn. Escape outside dialogs, drawers and fields,
+  or a click or tap on empty canvas, clears group selection without changing the
+  active face, undo history, unsaved state or generated result. In a two-group selection
   exactly one card is `active` and the other is `selected`. Focus inside an
   underprint row survives `renderGroupRows` on the **same** row's control: the unit
   test focuses layer 2's colour field and asserts focus returns to the second
