@@ -15,7 +15,7 @@ beforeEach(async () => { harness = await startHarness(); }, 180_000);
 afterEach(async () => { await harness?.close(); }, 60_000);
 
 const waitStatus = (text: string) =>
-  harness.page.waitForFunction((needle) => document.getElementById('status')!.textContent!.includes(needle), text, { timeout: 60_000 });
+  harness.page.waitForFunction((needle) => document.getElementById('statusItems')!.innerText!.includes(needle), text, { timeout: 60_000 });
 
 /**
  * Uploads under an exact file name. `harness.upload` prefixes a counter to keep
@@ -82,7 +82,7 @@ describe('open state and export names', () => {
     // to an inward depth, so this is stated rather than assumed.
     await allOutward();
     await generate();
-    expect(await text('status')).toContain('All watertight.');
+    expect(await harness.text('.sc-transient')).toContain('All watertight.');
     const whole = await download('#export3mf');
     expect(whole.name).toBe('box-inlay.3mf');
     await waitStatus('Exported box-inlay.3mf: the model plus 2 artwork bodies.');

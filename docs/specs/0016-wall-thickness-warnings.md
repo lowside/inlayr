@@ -1,6 +1,6 @@
 # 0016 — Wall-thickness warnings
 
-**Status:** implemented (`minWallUnderArt` / `groupRisk` in `src/core/geometry.ts`, `wallWarnings` / `withWarnings` in `src/app/main.ts`) · **Horizon:** P0 · **Owner need:** a pocket deeper than the material behind it ruins the print, and the export only reports the piece count *after* the fact.
+**Status:** implemented; feedback location updated to status centre (`src/app/status-centre.ts`, `src/app/main.ts`) — see amendment below · **Horizon:** P0 · **Owner need:** a pocket deeper than the material behind it ruins the print, and the export only reports the piece count *after* the fact.
 
 ## Story
 
@@ -31,18 +31,23 @@ outward artwork cannot punch through.
 **Reporting (`src/app/main.ts`).** `wallWarnings()` walks every face's exported
 groups (`exportsGroup`: visible, non-zero depth), flattens each group with its
 shared placement, and produces one warning per risky group:
-`<face>: <group> is X mm deep but only Y mm of material`. `withWarnings(message)`
-appends these to a status message with a `⚠` separator, or returns the message
-unchanged when there are none. Warnings appear on the depth-related edits that
-`withWarnings` wraps: the Generate status line, group-card depth and direction
-changes, and **every** Placement-panel depth edit — single-group scope included,
-which `test/e2e/status.test.ts` asserts.
+`<face>: <group> is X mm deep but only Y mm of material`. The canvas feedback list
+rechecks the current geometry after edits, including nudges, scope, visibility and
+undo. Each group resolves independently. **Go to group** reveals the sidebar,
+opens the owning face, section and folded card, and focuses the visible distance
+or layer-count field without editing values, scope, selection or history.
 
-The same messages also appear in a persistent warning list below the status
-line (`#warnings`, `persistentWarnings`, `syncWarnings`): wall warnings are
-keyed by group id and removed when the risk resolves; generate-time
-non-watertight bodies join the same list. That list was a P1.5b result (R2), so
-it is part of the shipped behaviour, not a non-goal.
+Errors come first, then wall warnings, other geometry risks, Latest export,
+progress or a temporary update, and finally the subdued stale notice. Trim and
+watertightness reports say **Previous generate** when stale and are replaced on
+successful generation. Progress lasts until completion; updates last six seconds
+(paused by hover or focus); errors last until dismissed, a matching successful
+retry or job change. Only new messages are announced.
+
+The list shows the first two non-stale items plus stale. **Show all** reveals
+remaining notices and Escape collapses it. Both states scroll within 40% of
+the canvas height, up to 192 px. If handles would be covered, feedback reduces
+to a summary; expanding uses a free edge. Empty space passes input to the canvas.
 
 Generation itself is never blocked: the clip still runs, `prism ∩ solid` clamps
 the insert to the actual material, and the export reports a piece count when
@@ -88,14 +93,13 @@ a non-goal in the original design; R2 shipped one, described under "Model".
 ## Seams touched
 
 `src/core/geometry.ts` (ray helpers, `minWallUnderArt`, `groupRisk`),
-`src/app/main.ts` (`wallWarnings`, `withWarnings`), `src/app/group-rows.ts`
-(displays `withWarnings` output), `test/wall.test.ts`.
+`src/app/main.ts` (`wallWarnings`), `src/app/status-centre.ts`,
+`src/app/group-rows.ts`, `test/wall.test.ts`, `test/e2e/status.test.ts`.
 
 ## Risks
 
 - The ray measures distance to the **far** surface along the normal; an
   under-cut (thinner just below the surface than at the far side) is not
   detected. Acceptable for the flat-ish parts this tool targets.
-- Warnings are recomputed on each wrapped status message, so a stale generated
-  result can carry warnings computed from the *current* authoring state — which
-  is the state the user is looking at.
+- Walls describe current placement, not a past result. Only Generate can confirm
+  which bodies will actually be trimmed.

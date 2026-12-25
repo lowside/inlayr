@@ -16,7 +16,7 @@ afterEach(async () => { await harness?.close(); }, 60_000);
 
 const faces = () => harness.page.evaluate(() => window.inlayr.faces());
 const waitStatus = (text: string) =>
-  harness.page.waitForFunction((needle) => document.getElementById('status')!.textContent!.includes(needle), text, { timeout: 60_000 });
+  harness.page.waitForFunction((needle) => document.getElementById('statusItems')!.innerText!.includes(needle), text, { timeout: 60_000 });
 
 describe('text', () => {
   it('keeps the small-text threshold in millimetres in an inch UI', async () => {
@@ -37,7 +37,7 @@ describe('text', () => {
     await page.selectOption('#units', 'imperial');
     await page.locator('#addText').click();
     await waitStatus('Added \"Small\"');
-    expect(await page.locator('#status').innerText()).not.toContain('Text under');
+    expect(await page.locator('.sc-transient').innerText()).not.toContain('Text under');
   }, 240_000);
 
   it('adds typed text to the active face and keeps it through save and open', async () => {

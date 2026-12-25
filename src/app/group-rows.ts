@@ -44,9 +44,8 @@ export interface GroupRowContext {
    * open the full form (spec 0012).
    */
   summaryOnly: boolean;
-  status: (message: string, tone?: 'info' | 'ok' | 'error') => void;
-  /** Status text with any wall warnings appended. */
-  withWarnings: (message: string) => string;
+  status(message: string): void;
+  outlineStatus(id: string, message: string, failed: boolean): void;
   activeGroup: () => Group | null;
   /** Sets the active selection without re-clipping any preview (spec 0011). */
   applySelection: (ids: string[]) => void;
@@ -216,6 +215,17 @@ export function outlineStatus(shape: string[], group: Pick<Group, 'depth' | 'out
  * block below the fold. Sessions start with no ids in the set.
  */
 const expanded = new Set<string>();
+
+/** Open through the same fold transition as a click, then resolve the newly mounted editor. */
+export function focusGroupDepth(list: HTMLElement, groupId: string): void {
+  const card = `fieldset[data-id="${CSS.escape(groupId)}"]`;
+  list.querySelector<HTMLButtonElement>(`${card} .fold[aria-expanded="false"]`)?.click();
+  const editor = list.querySelector<HTMLInputElement>(
+    `${card} .depthControl .distanceField:not([hidden]) .depth, ${card} .depthControl .layerFields:not([hidden]) .layers`,
+  )!;
+  editor.scrollIntoView({ block: 'center', inline: 'nearest' });
+  editor.focus({ preventScroll: true });
+}
 const bandHeights = new WeakMap<UnderLayer, number>();
 
 /**
@@ -291,7 +301,7 @@ export function renderGroupRows(list: HTMLElement, context: GroupRowContext): vo
 }
 
 function buildRow(index: number, group: Group, context: GroupRowContext, expandedView: boolean): HTMLElement {
-  const { face, checkpoint, queuePreview, status, withWarnings } = context;
+  const { face, checkpoint, queuePreview, status } = context;
   const underprintPreset = context.underprintPreset();
   const row = document.createElement('fieldset');
   row.className = 'group';
@@ -496,21 +506,24 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     syncState();
     const summary = row.querySelector<HTMLElement>('.transform');
     if (summary) summary.textContent = transformSummary(group, face.shared);
-    status(withWarnings(`${group.name}: ${value === 0 ? 'excluded from export' : `${depthStatus(group, value)}.`}`));
-    context.refreshWallWarnings();
+    status(`${group.name}: ${value === 0 ? 'excluded from export' : `${depthStatus(group, value)}.`}`);
     context.syncTransformInputs();
     queuePreview();
   };
   const entry = createDepthEntry(
     () => ({ display: depthDisplay(group), depth: group.depth, distanceText: units === 'metric' ? String(group.depth) : formatField(group.depth, units) }),
     {
-      onForm: (form) => { setDepthForm(group, form); context.renderGroups(); context.syncTransformInputs(); },
+      onForm: (form) => {
+        setDepthForm(group, form);
+        context.refreshWallWarnings();
+        context.renderGroups();
+        context.syncTransformInputs();
+      },
       onHeight: (height) => {
         if (group.layerHeight === height) return;
         checkpoint(`layerHeight:${group.id}`);
         group.layerHeight = height;
         row.querySelector<HTMLElement>('.transform')!.textContent = transformSummary(group, face.shared);
-        context.refreshWallWarnings();
         context.syncTransformInputs();
       },
       onCount: (count) => updateDepth((group.direction === 'inward' ? -1 : 1) * count * depthDisplay(group).height),
@@ -550,8 +563,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     if (summary) summary.textContent = transformSummary(group, context.face.shared);
     context.syncTransformInputs();
     queuePreview();
-    status(withWarnings(`${group.name}: ${depthStatus(group)}, ${next === 'inward' ? 'set into the part' : 'raised from the surface'}.`));
-    context.refreshWallWarnings();
+    status(`${group.name}: ${depthStatus(group)}, ${next === 'inward' ? 'set into the part' : 'raised from the surface'}.`);
   };
 
   // ---- Underprint stack (spec 0025) ----
@@ -565,8 +577,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     if (summary) summary.textContent = transformSummary(group, context.face.shared);
     const caption = row.querySelector<HTMLElement>('.underprintLine');
     if (caption) caption.textContent = underprintLine(group);
-    context.refreshWallWarnings();
-    if (message) status(withWarnings(message));
+    if (message) status(message);
     queuePreview();
   };
 
@@ -580,9 +591,8 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     const next = underprintPreset[group.underprint.length];
     group.underprint.push(next ? copyLayers([next])[0] : defaultUnderLayer());
     const added = `${group.name}: ${group.underprint.length} underprint layer${group.underprint.length === 1 ? '' : 's'}, total ${mm(stackDepth(group))}.`;
-    status(context.withWarnings([added, ...colorWarnings(new Set([group]), [])].join(' ')));
+    status([added, ...colorWarnings(new Set([group]), [])].join(' '));
     context.renderGroups();
-    context.refreshWallWarnings();
     queuePreview();
   });
 
@@ -595,9 +605,8 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     checkpoint();
     group.underprint = copyLayers(underprintPreset);
     const applied = `${group.name}: default underprint applied, ${group.underprint.length} layer${group.underprint.length === 1 ? '' : 's'}, total ${mm(stackDepth(group))}.`;
-    status(context.withWarnings([applied, ...colorWarnings(new Set([group]), [])].join(' ')));
+    status([applied, ...colorWarnings(new Set([group]), [])].join(' '));
     context.renderGroups();
-    context.refreshWallWarnings();
     queuePreview();
   });
 
@@ -659,9 +668,8 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
       event.stopPropagation();
       checkpoint();
       group.underprint.splice(index, 1);
-      status(context.withWarnings(`${group.name}: base layer removed${group.underprint.length ? `, total ${mm(stackDepth(group))}` : ''}.`));
+      status(`${group.name}: base layer removed${group.underprint.length ? `, total ${mm(stackDepth(group))}` : ''}.`);
       context.renderGroups();
-      context.refreshWallWarnings();
       queuePreview();
     });
   }
@@ -702,7 +710,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
       const others = shape.length > 1 ? ` (one shape with ${shape.slice(1).join(', ')})` : '';
       const threshold = units === 'metric' ? `${Number((2 * next.width).toFixed(2))} mm` : mm(2 * next.width);
       const width = units === 'metric' ? `${next.width} mm` : mm(next.width);
-      status(`${group.name}${others} is narrower than ${threshold} somewhere; a ${width} ${next.edges === 'both' ? 'both-sides' : 'inner'} outline would erase it. Not applied.`, 'error');
+      context.outlineStatus(group.id, `${group.name}${others} is narrower than ${threshold} somewhere; a ${width} ${next.edges === 'both' ? 'both-sides' : 'inner'} outline would erase it. Not applied.`, true);
       syncOutline();
       return;
     }
@@ -713,7 +721,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     context.syncBulk?.();
     summaryLine();
     queuePreview();
-    status([outlineStatus(shape, group), ...colorWarnings(new Set([group]), [])].join(' '));
+    context.outlineStatus(group.id, [outlineStatus(shape, group), ...colorWarnings(new Set([group]), [])].join(' '), false);
   };
   outlineOn.onchange = () => {
     setOutline(outlineOn.checked

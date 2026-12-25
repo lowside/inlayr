@@ -28,7 +28,7 @@ beforeEach(async () => { harness = await startHarness(); }, 180_000);
 afterEach(async () => { await harness?.close(); }, 60_000);
 
 const waitStatus = (match: RegExp) =>
-  harness.page.waitForFunction((source) => new RegExp(source).test(document.getElementById('status')?.textContent ?? ''), match.source, { timeout: 60_000 });
+  harness.page.waitForFunction((source) => new RegExp(source).test(document.getElementById('statusItems')?.innerText ?? ''), match.source, { timeout: 60_000 });
 
 /** Two abutting colour regions — one 10×20 shape split in two — and an isolated one. */
 const abuttingSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-15 -15 30 30">
@@ -96,7 +96,7 @@ async function setUp(): Promise<void> {
 async function generate(): Promise<string> {
   await harness.page.click('#generate');
   await harness.page.waitForFunction(() => !(document.getElementById('generate') as HTMLButtonElement).disabled, undefined, { timeout: 60_000 });
-  return harness.page.evaluate(() => document.getElementById('status')?.textContent ?? '');
+  return harness.page.evaluate(() => document.getElementById('statusItems')?.innerText ?? '');
 }
 
 /** Exports the 3MF and returns its body names. */

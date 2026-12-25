@@ -139,7 +139,7 @@ describe('explicit filament materials (spec 0009)', () => {
     expect(objects.map(({ attrs }) => [attrs.name, attrs.pid, attrs.pindex])).toEqual([
       ['Source', '1', '2'], ['Left: <Skin>', '1', '0'], ['Right: Skin', '1', '0'], ['Border', '1', '1'],
     ]);
-    expect(legend).toBe('Filament 2 (Red & gold): Left: <Skin>, Right: Skin. Filament 3 (Blue): Border. Filament 4 (Grey): Source.');
+    expect(legend).toBe('Filament 2 (Red & gold): Left: <Skin>, Right: Skin · #ff0000. Filament 3 (Blue): Border · #0000ff. Filament 4 (Grey): Source · #aab5c4.');
     expect(xml).toContain(`<metadata name="Description">${legend.replace('&', '&amp;').replace('<Skin>', '&lt;Skin&gt;')}</metadata>`);
     expect(warnings).toEqual([]);
     expect(files['Metadata/model_settings.config']).toBeUndefined();
