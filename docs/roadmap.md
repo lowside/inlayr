@@ -82,6 +82,15 @@ fixed. These are the ones that are design work rather than bugs.
 | 17 | **Sidebar layout** — the Text form behind a collapsed row, group cards folded in All groups scope, labelled GROUPS/EXPORT sections · **done** | [0012](specs/0012-sidebar-layout.md) | Both walks scrolled a sidebar where Text sat in the main flow and every group card showed its full form; Generate dropped below the fold |
 | 0013 | **Result view** — after Generate the viewport shows the generated bodies; "← Edit placement" toggles back, and any edit returns automatically · **done** | [0013](specs/0013-result-view.md) | The user could not see what they had made without exporting and reimporting it elsewhere |
 
+### Fixed after the 2026-12-24 play review
+
+- **Dropped files** open in the app instead of being downloaded or opened by the
+  browser ([0012](specs/0012-sidebar-layout.md) AC9).
+- **Wall warnings** no longer miss a depth exactly equal to the wall because of
+  float rounding ([0016](specs/0016-wall-thickness-warnings.md) AC2).
+- **The face tint** no longer shows through the part from below
+  ([0011](specs/0011-hover-and-selection.md)).
+
 ### P1.6 — Units (owner request, 2026-12-14)
 
 Two rows, in this order: the second needs the first's single stored document.

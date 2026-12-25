@@ -112,6 +112,18 @@ describe('wall thickness guard', () => {
     expect(message).toContain('2 × 0.4 mm underprint');
   });
 
+  it('AC2 — a depth equal to the wall warns even when the mesh is not exact in float32', () => {
+    // Top at z = 7.3, 10.1 mm thick: stored as float32 the wall measures 10.10000014,
+    // so a plain comparison let a 10.1 mm pocket cut through without a word.
+    const block = meshOf(wasm.Manifold.cube([20, 20, 10.1], true).translate([0, 0, 7.3 - 10.1 / 2]));
+    const top = { ...frame, origin: [0, 0, Math.fround(7.3)] as [number, number, number] };
+    const contour = [rect(-5, -5, 5, 5)];
+    expect(minWallUnderArt(block, top, contour)).toBeGreaterThan(10.1);
+    expect(groupRisk(block, top, contour, 10.1, 'inward')).not.toBeNull();
+    // Rounding is all the slack there is: any real floor is still safe.
+    expect(groupRisk(block, top, contour, 10.09, 'inward')).toBeNull();
+  });
+
   it('AC5 — generation completes normally for a group deeper than the wall', async () => {
     const face = [rect(-10,-10,10,10)];
     const result = await clipArtwork(boxMesh, frame, face, {
