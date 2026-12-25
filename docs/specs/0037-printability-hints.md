@@ -1,8 +1,12 @@
 # 0037 — Print hints: thin floors and narrow pieces
 
-**Status:** proposed, not implemented; revised against staging `c07ac9d` ·
-**Horizon:** recommended third of 0037–0039, not a launch gate; Part A can ship without Part B ·
+**Status:** decided by the owner on 2026-12-25 and not implemented on staging `c07ac9d`; not a
+launch gate ·
+**Horizon:** third of 0037–0039; Part A ships without Part B ·
 **Extends:** [0016](0016-wall-thickness-warnings.md)
+
+Owner decisions, 2026-12-25: **Part A is on by default below 0.4 mm and adjustable**; **Part B is a
+later opt-in**; **the layer-alignment check is dropped**. No open question remains for this spec.
 
 ## Story
 
@@ -36,16 +40,17 @@ already measures.
 - **Text:** "Face 1: green leaves 0.30 mm of material under it." Use field precision, not the
   one-decimal summary: finding 10 shows how two rounded numbers can look equal. Below 0.01 mm, say
   "less than 0.01 mm".
-- **Setting:** in the sidebar's Settings, "Warn when less than [0.40] mm is left under an inlay".
-  Zero turns it off. It is a device preference in millimetres, shown in the chosen unit, and adds no
-  project field. On by default at 0.4 mm is an owner decision; the number is a starting point, not
-  read from a printer.
+- **Setting:** in the sidebar's Settings, "Warn when less than [0.40] mm is left under an inlay",
+  **on by default at 0.40 mm** (owner, 2026-12-25). Zero turns it off. It is a device preference in
+  millimetres, shown in the chosen unit, and adds no project field. The 0.4 mm number is a starting
+  point, not read from a printer.
 - **Limits:** the wall is sampled as in 0016, against the loaded model. Pockets cut from opposite
   faces are not added together, for cut-through or for this hint.
 
 ## Part B — Narrow pieces
 
-Opt-in, and off until the maker enters a width: "Warn about pieces narrower than [ ] mm".
+Opt-in and off by default (owner, 2026-12-25), until the maker enters a width: "Warn about pieces
+narrower than [ ] mm". Not part of Part A's change.
 
 Generate checks each exported band after placement, clearance, outline and face trimming. A
 separate piece is narrow if it disappears when its edge is moved inward by half the width, less
@@ -91,6 +96,8 @@ first even when a thin-floor hint appeared earlier.
 - **A7** — Hidden, excluded and outward groups give no hint. **Go to group** focuses the group's
   depth without changing the selection, values or undo depth.
 - **A8** — In inches the hint for −9.7 mm reads "0.012 in", with the same groups listed.
+- **A9** — With no preference ever written, the setting shows 0.40 mm and a −9.7 mm insert on the
+  10 mm box gives the hint without the maker changing anything. Clearing storage restores 0.40 mm.
 
 ### Part B
 - **B1** — With no width set, Generate gives no width notice for any fixture.

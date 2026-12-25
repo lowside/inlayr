@@ -1,9 +1,13 @@
 # 0038 — Merge one filament slot into another
 
-**Status:** proposed, not implemented; revised against staging `c07ac9d` ·
-**Horizon:** recommended second of 0037–0039, not a launch gate ·
+**Status:** decided by the owner on 2026-12-25 as **"Merge slot into…" only**, and not implemented
+on staging `c07ac9d`; not a launch gate ·
 **Amends when built:** [0009](0009-material-mapping.md) slot removal ·
 **Touches:** [0016](0016-wall-thickness-warnings.md) feedback list, [0029](0029-group-colour-editing.md)
+
+The owner narrowed this spec on 2026-12-25: the only new control is merging one filament slot into
+another. Every other colour-consolidation idea in the first draft is dropped, because the shipped
+controls below already cover it. No open question remains for this spec.
 
 ## Story
 
@@ -112,5 +116,6 @@ updated. Update 0009's "Removing a slot moves its bodies to the source slot" in 
 ## Non-goals
 
 Merging groups or geometry, automatic or nearest-colour reduction, choosing a scope smaller than a
-slot, and any promise about which spool a slicer assigns. A standard 3MF cannot carry a slot number
-(0009, ADR-0018).
+slot, a second consolidation surface of any kind (the first draft's multi-colour preview is dropped
+by the owner's 2026-12-25 decision), and any promise about which spool a slicer assigns. A standard
+3MF cannot carry a slot number (0009, ADR-0018).

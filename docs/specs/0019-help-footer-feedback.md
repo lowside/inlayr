@@ -1,6 +1,13 @@
 # 0019 — Help, Footer, and Feedback
 
-**Status:** implemented · **Horizon:** Beta polish
+**Status:** implemented; **footer section superseded by [0041](0041-action-bar-status-centre.md)
+owner amendment 4 (2026-12-25)** — see the amendment below · **Horizon:** Beta polish
+
+> **Amendment (spec 0041, owner-approved 2026-12-25):** the pinned sidebar footer is removed. Help,
+> Feedback, Privacy, Licenses and the Source link live in the More drawer's Support group, which the
+> Help dialog also cross-links, and the Beta badge and version string appear there and in Help.
+> AC1 and AC7 below therefore no longer describe the app once 0041's amendments land. Until then the
+> footer section still matches staging.
 
 ## Story
 
