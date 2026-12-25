@@ -8,11 +8,14 @@ export interface DepthDisplay {
 
 export const toMillimetresForm = (height: number, count: number): number => height * count;
 
+/** Equal apart from float rounding, in millimetres: 3 × 0.2 is not exactly 0.6. */
+export const sameDepth = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-6;
+
 /** The tolerance is in millimetres, not layers. */
 export function layersOf(mm: number, height: number): { count: number; exact: boolean } {
   if (!Number.isFinite(mm) || !Number.isFinite(height) || height <= 0) return { count: 0, exact: false };
   const count = Math.round(Math.abs(mm) / height);
-  return { count, exact: Math.abs(Math.abs(mm) - count * height) <= 1e-6 };
+  return { count, exact: sameDepth(Math.abs(mm), count * height) };
 }
 
 export function snapToLayers(mm: number, height: number): number {

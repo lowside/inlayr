@@ -220,6 +220,32 @@ describe('placement depth scope (finding 7)', () => {
     expect(v.panelDepthPlaceholder).toBe('');
   });
 
+  it('shows depths that differ only by float rounding as one value', async () => {
+    await setUp();
+    const { page } = harness;
+    const red = page.locator('#groups fieldset').first();
+    const green = page.locator('#groups fieldset').last();
+    await red.locator('.fold').click();
+    await editNumber(red.locator('.depth'), '-0.6');
+    await green.locator('.fold').click();
+    await green.locator('.depthControl .formLayers').click();
+    // Stored as 3 × 0.2 = 0.6000000000000001.
+    await editNumber(green.locator('.depthControl .layers'), '-3');
+    expect(await view()).toMatchObject({ panelDepth: '-0.60', panelDepthPlaceholder: '' });
+  });
+
+  it('shows the active group when no group is exported', async () => {
+    await setUp(); // red=-0.5, green=-0.5 in all-groups scope
+    const { page } = harness;
+    for (const row of await page.locator('#groups fieldset').all()) {
+      await row.locator('.fold').click();
+      await row.locator('.visible').uncheck();
+    }
+    expect((await view()).panelDepth).toBe('-0.50');
+    await page.click('#placementDepth .formLayers');
+    expect(await page.locator('#placementDepth .layerOutput').innerText()).toBe('= -0.50 mm inward');
+  });
+
   it('edits the group it shows, not the excluded active group', async () => {
     await setUp();
     const { page } = harness;

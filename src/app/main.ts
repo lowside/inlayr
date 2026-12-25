@@ -46,9 +46,9 @@ import { hasUnsavedChanges } from './dirty-state';
 import { createAutosave, findOffer, jobKey, openRecovery, recoveryExists } from './recovery';
 import type { Autosave, Draft, DraftSource, DraftStore } from './recovery';
 import { getPreferences, onPreferencesChange, setPreference } from './preferences-store';
-import { createDepthEntry, type DepthEntryState } from './depth-entry';
+import { createDepthEntry } from './depth-entry';
 import { depthDisplay, layerText, setDepthForm, setGroupDepth } from './depth-display';
-import { snapToLayers, type DepthForm } from '../core/depth-form';
+import { sameDepth, snapToLayers, type DepthForm } from '../core/depth-form';
 import { convertStep, formatField, formatSummary, toMillimetres, unitSuffix } from '../core/units';
 import { artworkDimensions, centerPlacement, fitAndCenter, heightToScale, widthToScale } from '../core/dimensions';
 import { createPlacementSizeControl } from './placement-size';
@@ -1467,14 +1467,13 @@ const placementDepthEntry = createDepthEntry(
   () => {
     const { layerHeight, units } = getPreferences();
     const group = panelDepthGroup();
-    const display: DepthEntryState['display'] = group ? depthDisplay(group) : { form: 'distance', height: layerHeight };
-    // All groups shows the depth shared by every exported group, or "Mixed" when they
-    // differ. An excluded group's depth never appears here.
-    const shown = groupScope === 'all' ? current()?.groups.filter(exportsGroup) ?? [] : group ? [group] : [];
-    if (!shown.length) return { display, depth: 0, distanceText: '' };
-    const { depth } = shown[0];
-    if (shown.some((other) => other.depth !== depth)) return { display, depth: 0, distanceText: '', placeholder: 'Mixed' };
-    return { display, depth, distanceText: formatField(depth, units) };
+    if (!group) return { display: { form: 'distance', height: layerHeight }, depth: 0, distanceText: '' };
+    const display = depthDisplay(group);
+    // Exported groups that differ have no one depth to show.
+    if (groupScope === 'all' && current()!.groups.some((other) => exportsGroup(other) && !sameDepth(other.depth, group.depth))) {
+      return { display, depth: 0, distanceText: '', placeholder: 'Mixed' };
+    }
+    return { display, depth: group.depth, distanceText: formatField(group.depth, units) };
   },
   {
     onForm: (form) => {
