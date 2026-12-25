@@ -118,6 +118,17 @@ describe('AGPL source link (spec 0019 AC8)', () => {
 });
 
 describe('Help dialog focus and content (spec 0019 AC2–AC4)', () => {
+  it('opens modally from the sidebar "?" button and returns focus to it on Esc', async () => {
+    await harness.page.locator('#sidebarHelp').click();
+    await harness.page.waitForSelector('#help[open]');
+    expect(await harness.page.evaluate(() => document.getElementById('help')!.matches(':modal'))).toBe(true);
+    expect(await harness.page.evaluate(() => Boolean(document.activeElement?.closest('#help')))).toBe(true);
+
+    await harness.page.keyboard.press('Escape');
+    await harness.page.waitForFunction(() => !(document.getElementById('help') as HTMLDialogElement).open);
+    expect(await harness.page.evaluate(() => document.activeElement?.id)).toBe('sidebarHelp');
+  });
+
   it('shows a five-step quick start, the Saving section and a shortcuts table', async () => {
     await harness.page.click('#moreBtn');
     await harness.page.locator('#moreHelp').click();
@@ -142,5 +153,52 @@ describe('Help dialog focus and content (spec 0019 AC2–AC4)', () => {
     await harness.page.keyboard.press('Escape');
     await harness.page.waitForFunction(() => !(document.getElementById('help') as HTMLDialogElement).open);
     expect(await harness.page.evaluate(() => document.activeElement?.id)).toBe('moreHelp');
+  });
+});
+
+describe('sidebar Help button accessibility (spec 0019 AC9)', () => {
+  it('has a 44 px touch target at 390×844', async () => {
+    await harness.page.setViewportSize({ width: 390, height: 844 });
+    await harness.page.reload();
+    await harness.page.waitForSelector('#view canvas');
+    const box = await harness.page.locator('#sidebarHelp').boundingBox();
+    expect(box, '#sidebarHelp has a layout box at 390×844').not.toBeNull();
+    expect(box!.width, 'width ≥ 44 px').toBeGreaterThanOrEqual(44);
+    expect(box!.height, 'height ≥ 44 px').toBeGreaterThanOrEqual(44);
+  });
+
+  it('has a 44 px touch target at 1280×720', async () => {
+    const box = await harness.page.locator('#sidebarHelp').boundingBox();
+    expect(box, '#sidebarHelp has a layout box at 1280×720').not.toBeNull();
+    expect(box!.width, 'width ≥ 44 px').toBeGreaterThanOrEqual(44);
+    expect(box!.height, 'height ≥ 44 px').toBeGreaterThanOrEqual(44);
+  });
+
+  it('shows a visible focus outline on keyboard focus', async () => {
+    // Close welcome if present (it traps Tab focus as a modal).
+    if (await harness.page.locator('#welcome[open]').count() > 0) {
+      await harness.page.click('#welcomeDismiss');
+      await harness.page.waitForFunction(() => !(document.getElementById('welcome') as HTMLDialogElement | null)?.open, undefined, { timeout: 5_000 });
+    }
+    // Tab into the sidebar: skip link first (off-screen), then sidebarHelp.
+    await harness.page.keyboard.press('Tab');
+    await harness.page.keyboard.press('Tab');
+    expect(await harness.page.evaluate(() => document.activeElement?.id)).toBe('sidebarHelp');
+    const outline = await harness.page.evaluate(() => {
+      const btn = document.getElementById('sidebarHelp')!;
+      const style = getComputedStyle(btn);
+      return { width: style.outlineWidth, style: style.outlineStyle, color: style.outlineColor };
+    });
+    expect(outline.width, 'outline-width is non-zero').not.toBe('0px');
+    expect(outline.style, 'outline-style is not none').not.toBe('none');
+  });
+
+  it('Help dialog contains the handle explanation', async () => {
+    await harness.page.locator('#sidebarHelp').click();
+    await harness.page.waitForSelector('#help[open]');
+    const body = await harness.page.evaluate(() => document.querySelector('#help .dialog-body')!.textContent ?? '');
+    expect(body).toContain('centre dot moves');
+    expect(body).toContain('ring rotates');
+    await harness.page.keyboard.press('Escape');
   });
 });

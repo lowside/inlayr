@@ -83,8 +83,9 @@ Deliberate behaviour. Out of scope for a play review.
 | privacy open button (phone) | `#openPrivacyCompact` | `grep -q 'id="openPrivacyCompact"' src/app/main.ts` |
 | result chip / view-result toggle | `#viewResult` | `grep -q 'id="viewResult"' src/app/main.ts` |
 | help dialog | `#help` | `grep -q 'id="help"' src/app/main.ts` |
-| help open button (desktop) | `#moreHelp` (open `#moreBtn` first) | `grep -q 'id="moreHelp"' src/app/main.ts` |
-| help open button (phone) | `#openHelpCompact` | `grep -q 'id="openHelpCompact"' src/app/main.ts` |
+| help button (sidebar header, all sizes) | `#sidebarHelp` | `grep -q 'id="sidebarHelp"' src/app/main.ts` |
+| help open button (desktop More drawer) | `#moreHelp` (open `#moreBtn` first) | `grep -q 'id="moreHelp"' src/app/main.ts` |
+| help open button (phone compact links) | `#openHelpCompact` | `grep -q 'id="openHelpCompact"' src/app/main.ts` |
 | privacy dialog | `#privacy` | `grep -q 'id="privacy"' src/app/main.ts` |
 | feedback dialog | `#feedback` | `grep -q 'id="feedback"' src/app/main.ts` |
 | feedback open button (desktop) | `#moreFeedback` (open `#moreBtn` first) | `grep -q 'id="moreFeedback"' src/app/main.ts` |

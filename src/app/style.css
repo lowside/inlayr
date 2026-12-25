@@ -26,10 +26,11 @@ h1.app-logo .inlayr-wordmark{fill:var(--inlayr-text)}
 #sidebarContent>*{flex-shrink:0}
 h1{font-size:1.3rem;margin:0}
 p{font-size:.9rem;line-height:1.4;color:#c5cfdd;margin:0}
-/* "How to use" collapsed hint (item 4, R8): instruction and vectorizer hint behind a summary. */
-#howToUse>summary{cursor:pointer;list-style:none;font-size:.85rem;color:#9fb0c6;display:flex;align-items:center;gap:6px;user-select:none;padding:3px 0}
-#howToUse>summary::-webkit-details-marker{display:none}
-#howToUse[open]>summary{margin-bottom:6px}
+/* Sidebar header: logo lockup + "?" Help button on the same row. */
+.sidebar-header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.sidebar-help-btn{flex-shrink:0;min-width:44px;min-height:44px;padding:0;border-radius:50%;background:transparent;border-color:transparent;color:#9fb0c6;cursor:pointer;font-size:1.1rem;font-weight:600;display:flex;align-items:center;justify-content:center;line-height:1}
+.sidebar-help-btn:hover{color:var(--inlayr-text);border-color:var(--cube-top)}
+.sidebar-help-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 /* Collapsible sidebar sections with live counts (item 4). */
 .sidebar-section>summary{cursor:pointer;list-style:none;font-size:.8rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:#9fb0c6;display:flex;align-items:center;gap:6px;user-select:none;padding:4px 0}
 .sidebar-section>summary::-webkit-details-marker{display:none}

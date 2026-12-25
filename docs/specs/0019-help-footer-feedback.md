@@ -45,6 +45,19 @@ compact inline row rather than stretching full-width inside the drawer grid.
   the More drawer's Support section, on desktop and phone, for AGPL-3.0 § 13
   network-use compliance.
 
+## Sidebar header Help button
+
+A `<button id="sidebarHelp" class="sidebar-help-btn" aria-label="Help" title="Help">?</button>`
+lives in the `.sidebar-header` flex row alongside the inlayr logo, in the top-right
+corner of the sidebar. It is visible at all viewport sizes (desktop and phone), so
+Help is always one click from the sidebar without opening the More drawer.
+
+Requirements: `aria-label="Help"` for screen readers; `title="Help"` tooltip;
+visible `:focus-visible` outline (`2px solid var(--accent)`); `min-width/height:44px`
+touch target; `border-radius:50%` circular button. Focus returns to `#sidebarHelp`
+when the dialog closes. The More drawer `#moreHelp` and phone `#openHelpCompact` buttons
+remain available as secondary triggers.
+
 ## Help dialog
 
 Native `<dialog id="help">` opened with `showModal()`. Keyboard Esc closes it
@@ -91,9 +104,13 @@ Also contains a "▶ Load example" inline button.
   Licenses are reachable from the More drawer (Support section) on desktop.
   Phone users scroll to the compact links in `#sidebarContent`. The BETA badge
   and version are a compact inline row inside the More drawer.
-- **AC2** — Help button opens the `#help` dialog in modal mode.
-- **AC3** — Esc closes the help dialog; focus returns to the button. When Help was
-  opened from the welcome dialog, that button is gone, so focus goes to **More**.
+- **AC2** — Help button opens the `#help` dialog in modal mode. The sidebar "?" button
+  (`#sidebarHelp`) opens it without first opening the More drawer.
+- **AC3** — Esc closes the help dialog; focus returns to the trigger button: `#sidebarHelp`
+  when opened from the sidebar header, `#moreHelp` when opened from the More drawer.
+  When Help was opened from the welcome dialog, that button is gone, so focus goes to **More**.
+- **AC9** — `#sidebarHelp` has `aria-label="Help"`, `title="Help"`, a visible
+  `:focus-visible` outline, and a `min-width/height` of at least `44px` for touch targets.
 - **AC4** — Help dialog contains a 5-step list, the Saving section, and a
   shortcuts table.
 - **AC5** — Feedback form validates: message required, category required.
@@ -107,9 +124,10 @@ Also contains a "▶ Load example" inline button.
 
 ## Test mapping
 
-AC1–AC4: `test/e2e/support.test.ts` (desktop footer absent, More drawer has
-links and compact BETA badge; Help opens modally, Esc returns focus, Help
-content). AC2/AC3's welcome hand-off also runs in `test/e2e/welcome.test.ts`.
-AC8: `test/e2e/support.test.ts`, which starts the app with the flag on and off.
-AC5/AC6 have no browser spec; the feedback route's status codes are unit tested
-in `test/feedback.test.ts`.
+AC1–AC4, AC9: `test/e2e/support.test.ts` (desktop footer absent, More drawer has
+links and compact BETA badge; Help opens modally from `#sidebarHelp` and `#moreHelp`,
+Esc returns focus to each trigger, Help content). AC2/AC3's welcome hand-off also
+runs in `test/e2e/welcome.test.ts`. AC8: `test/e2e/support.test.ts`, which starts
+the app with the flag on and off. AC5/AC6 have no browser spec; the feedback route's
+status codes are unit tested in `test/feedback.test.ts`.
+The sidebar example-button invariant is in `test/e2e/example.test.ts`.

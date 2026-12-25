@@ -3,7 +3,8 @@
  * same code path as a user upload, and leaves the app ready to generate.
  *
  * The trigger lives in the Help dialog and the first-run welcome dialog only;
- * the left control panel has no example button of its own.
+ * the sidebar panel itself has no example button — the sidebar "?" button opens
+ * the Help dialog, it does not embed an inline example trigger in the sidebar.
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -123,9 +124,15 @@ describe('example loader', () => {
     expect(await kinds('.sc-item:visible')).toEqual(['wall', 'wall']);
   }, 180_000);
 
-  it('the How to use block has no example trigger', async () => {
+  it('the sidebar Help button opens Help and the sidebar itself has no inline example trigger', async () => {
     const { page } = harness;
-    await page.locator('#howToUse > summary').click();
-    expect(await page.locator('#howToUse .example-btn-inline').count()).toBe(0);
+    // The "?" button in the sidebar header must be reachable by role and name.
+    const helpBtn = page.getByRole('button', { name: 'Help' }).first();
+    await helpBtn.click();
+    await page.waitForSelector('#help[open]', { timeout: 5_000 });
+    // No example-btn-inline should exist in the sidebar content itself.
+    expect(await page.locator('#sidebarContent .example-btn-inline').count()).toBe(0);
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !(document.getElementById('help') as HTMLDialogElement).open);
   });
 });
