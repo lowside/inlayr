@@ -334,6 +334,70 @@ describe('multi-face authoring', () => {
     expect(reopenedNames).toEqual(expect.arrayContaining(['Face 1: red', 'Face 1: green', 'Face 2: wolf']));
   }, 240_000);
 
+  it('0044 AC6-7: too-few-faces dialog guard — Import disabled when files > faces', async () => {
+    await loadModel();
+    await harness.page.mouse.click(900, 450);
+    await waitStatus('Added Face 1');
+    const dialog = harness.page.getByRole('dialog', { name: 'Assign SVG files to faces' });
+
+    // AC6: 2 files, 1 face → status message shown, Import disabled.
+    await harness.page.locator('#svg').setInputFiles([
+      { name: 'a.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(oneGroupSvg) },
+      { name: 'b.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(twoGroupsSvg) },
+    ]);
+    expect(await dialog.getByRole('button', { name: 'Import artwork' }).isDisabled()).toBe(true);
+    const info = dialog.locator('.assignment-info');
+    expect(await info.textContent()).toContain('2 files need 2 faces');
+    expect(await info.textContent()).toContain('you have 1');
+    // No duplicate-assignment alert shown (that fires only on bad submit, which cannot happen here).
+    expect(await dialog.locator('.assignment-error').textContent()).toBe('');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+    // AC7: 2 files, 2 faces → no status message, Import enabled.
+    await harness.page.evaluate(() => window.inlayr.setView('bottom'));
+    await harness.page.waitForTimeout(500);
+    const box = (await harness.page.evaluate(() => window.inlayr.modelScreenBox()))!;
+    await harness.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await waitStatus('Added Face 2');
+    await harness.page.locator('#svg').setInputFiles([
+      { name: 'a.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(oneGroupSvg) },
+      { name: 'b.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(twoGroupsSvg) },
+    ]);
+    expect(await dialog.getByRole('button', { name: 'Import artwork' }).isDisabled()).toBe(false);
+    expect(await dialog.locator('.assignment-info').count()).toBe(0);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+  }, 240_000);
+
+  it('0044 AC8: replacement hint only shown when at least one face has an existing artwork', async () => {
+    await loadModel();
+    await harness.page.mouse.click(900, 450);
+    await waitStatus('Added Face 1');
+    await harness.page.evaluate(() => window.inlayr.setView('bottom'));
+    await harness.page.waitForTimeout(500);
+    const box = (await harness.page.evaluate(() => window.inlayr.modelScreenBox()))!;
+    await harness.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await waitStatus('Added Face 2');
+    const dialog = harness.page.getByRole('dialog', { name: 'Assign SVG files to faces' });
+
+    // Both faces empty: replacement hint must NOT appear.
+    await harness.page.locator('#svg').setInputFiles([
+      { name: 'a.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(oneGroupSvg) },
+      { name: 'b.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(twoGroupsSvg) },
+    ]);
+    expect(await dialog.locator('.dialog-body').textContent()).not.toContain('Only the first SVG');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+
+    // Load an artwork onto the active face (Face 2) → now one face has artwork → hint must appear.
+    await harness.upload('#svg', 'wolf.svg', oneGroupSvg);
+    await waitStatus('onto Face 2');
+    await harness.page.locator('#svg').setInputFiles([
+      { name: 'a.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(oneGroupSvg) },
+      { name: 'b.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(twoGroupsSvg) },
+    ]);
+    expect(await dialog.locator('.dialog-body').textContent()).toContain('Only the first SVG');
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+  }, 240_000);
+
   it('rejects excess files and invalid SVG without changing any face', async () => {
     await loadModel();
     await harness.page.mouse.click(900, 450);
@@ -342,9 +406,11 @@ describe('multi-face authoring', () => {
       files.map(({ name, content }) => ({ name, mimeType: 'image/svg+xml', buffer: Buffer.from(content) })),
     );
     const dialog = harness.page.getByRole('dialog', { name: 'Assign SVG files to faces' });
+    // 0044 AC6: too few faces → error shown immediately, Import disabled (never click it).
     await upload([{ name: 'a.svg', content: oneGroupSvg }, { name: 'b.svg', content: twoGroupsSvg }]);
-    await dialog.getByRole('button', { name: 'Import artwork' }).click();
-    expect(await dialog.getByRole('alert').textContent()).toContain('different face');
+    expect(await dialog.getByRole('button', { name: 'Import artwork' }).isDisabled()).toBe(true);
+    expect(await dialog.locator('.assignment-info').textContent()).toContain('2 files need 2 faces');
+    expect(await dialog.locator('.assignment-info').textContent()).toContain('you have 1');
     expect((await faces())[0].groups).toEqual([]);
     await dialog.getByRole('button', { name: 'Cancel' }).click();
 

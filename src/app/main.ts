@@ -1741,11 +1741,28 @@ function applyArtwork(targetId: string, mirror?: 'x' | 'y'): void {
     return;
   }
   const { target, replacement, count } = copy;
+  // Capture what will be replaced before mutating the target (0044 F12/F13).
+  const replacedArtwork = target.artworks[0]?.name;
+  const src = current()!;
+  const sourceArtwork = src.artworks.length === 1 ? src.artworks[0].name : `${src.artworks.length} SVGs`;
+  // Detect groups whose colour was inherited from the target rather than the source (0044 F13).
+  const sourceColors = new Map(src.groups.map((g) => [g.name, g.color]));
+  const recoloured = replacement.groups.filter(
+    (g) => sourceColors.has(g.name) && g.color !== sourceColors.get(g.name),
+  );
   checkpoint();
   Object.assign(target, replacement);
   showActiveFace({ frame: false });
-  const note = mirror ? `, layout mirrored on ${mirror.toUpperCase()}` : '';
-  success('apply', `Applied artwork to ${target.label}: ${count} group${count === 1 ? '' : 's'}${note}.`);
+  const mirrorNote = mirror ? `, layout mirrored on ${mirror.toUpperCase()}` : '';
+  let msg: string;
+  if (replacedArtwork) {
+    msg = `Replaced ${replacedArtwork} on ${target.label} with ${sourceArtwork}${mirrorNote}.`;
+    for (const g of recoloured) msg += ` "${g.name}" keeps ${target.label}'s colour.`;
+    msg += ' Undo to restore.';
+  } else {
+    msg = `Applied artwork to ${target.label}: ${count} group${count === 1 ? '' : 's'}${mirrorNote}. Undo to restore.`;
+  }
+  success('apply', msg);
 }
 
 function renderFaces(): void {
@@ -1809,15 +1826,28 @@ function renderFaces(): void {
           <button type="button" class="apply-mirror-x" disabled>Apply + Mirror X</button>
           <button type="button" class="apply-mirror-y" title="Apply artwork mirrored on Y (Ctrl/⌘+Shift+Y)" disabled>Apply + Mirror Y</button>
         </div>
-        <p class="hint">Replaces the other face’s SVGs and groups. Keeps its colours and typed text.</p>`);
+        <p class="apply-artwork-hint hint">Replaces the other face's SVGs and groups. Keeps its colours and typed text.</p>`);
       const artTarget = actions.querySelector<HTMLSelectElement>('.artwork-target')!;
+      const applyHint = actions.querySelector<HTMLElement>('.apply-artwork-hint')!;
       for (const other of state.faces) {
         if (other !== face) artTarget.add(new Option(`${other.label} (${other.groups.length} group${other.groups.length === 1 ? '' : 's'})`, other.id));
       }
       const applyPlain = actions.querySelector<HTMLButtonElement>('.apply-artwork')!;
       const applyX = actions.querySelector<HTMLButtonElement>('.apply-mirror-x')!;
       const applyY = actions.querySelector<HTMLButtonElement>('.apply-mirror-y')!;
-      artTarget.onchange = () => { applyPlain.disabled = applyX.disabled = applyY.disabled = !artTarget.value; };
+      artTarget.onchange = () => {
+        applyPlain.disabled = applyX.disabled = applyY.disabled = !artTarget.value;
+        // 0044 F12/F13: once a target is chosen, name what will be replaced.
+        if (!artTarget.value) {
+          applyHint.textContent = "Replaces the other face's SVGs and groups. Keeps its colours and typed text.";
+        } else {
+          const targetFace = state.faces.find((f) => f.id === artTarget.value)!;
+          const replaceClause = targetFace.artworks.length > 0
+            ? `Replaces ${targetFace.artworks[0].name} on ${targetFace.label}.`
+            : `Replaces ${targetFace.label}'s groups.`;
+          applyHint.textContent = `${replaceClause} Keeps ${targetFace.label} colours.`;
+        }
+      };
       applyPlain.onclick = () => applyArtwork(artTarget.value);
       applyX.onclick = () => applyArtwork(artTarget.value, 'x');
       applyY.onclick = () => applyArtwork(artTarget.value, 'y');
@@ -2190,14 +2220,25 @@ function assignArtwork(files: File[], activeId: string, intent: number): void {
   const faces = state.faces;
   const start = faces.findIndex((face) => face.id === activeId);
   const ordered = [...faces.slice(start), ...faces.slice(0, start)];
+  // 0044 F14: warn up-front when there are more files than faces.
+  const tooFew = files.length > faces.length;
+  const need = files.length - faces.length;
+  const anyHasArtwork = faces.some((f) => f.artworks.length > 0);
+  const tooFewMsg = tooFew
+    ? `<p class="assignment-info" role="status">${files.length} file${files.length !== 1 ? 's' : ''} need${files.length === 1 ? 's' : ''} ${files.length} face${files.length !== 1 ? 's' : ''}; you have ${faces.length}. Cancel, add ${need === 1 ? 'a face' : `${need} faces`}, then select the files again.</p>`
+    : '';
+  const replaceHint = !tooFew && anyHasArtwork
+    ? ' Only the first SVG on each assigned face will be replaced.'
+    : '';
   const dialog = document.createElement('dialog');
   dialog.setAttribute('aria-labelledby', 'assignArtworkTitle');
   dialog.innerHTML = `<div class="dialog-header"><h2 id="assignArtworkTitle">Assign SVG files to faces</h2></div>
     <form class="dialog-body">
-      <p>Choose a different face for each file. Only the first SVG on each assigned face will be replaced.</p>
+      ${tooFewMsg}
+      ${!tooFew ? `<p>Choose a different face for each file.${replaceHint}</p>` : ''}
       <div class="artwork-assignments"></div>
       <p class="assignment-error" role="alert"></p>
-      <div class="dialog-footer-links"><button type="submit">Import artwork</button><button type="button">Cancel</button></div>
+      <div class="dialog-footer-links"><button type="submit"${tooFew ? ' disabled' : ''}>Import artwork</button><button type="button">Cancel</button></div>
     </form>`;
   const list = dialog.querySelector<HTMLDivElement>('.artwork-assignments')!;
   const error = dialog.querySelector<HTMLElement>('.assignment-error')!;

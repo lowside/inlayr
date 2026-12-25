@@ -28,11 +28,17 @@ scope migration. Both workflows are available in the same editor.
 - Selecting one SVG adds it to the active face (C2). Selecting multiple
   files opens an editable assignment dialog before any artwork changes.
 - Files are ordered by filename and assigned by default starting at the active
-  face, wrapping through the face list. Every destination must be distinct;
-  when there are more files than faces, cancel and add faces first.
-- The dialog identifies existing SVGs that will be replaced. Cancel, invalid
-  destinations or any failed import leave all faces unchanged. Confirming a
-  valid assignment imports all files as one undoable edit.
+  face, wrapping through the face list. Every destination must be distinct.
+- **Too few faces:** when the number of selected files exceeds the number of
+  faces, the dialog opens with a status message
+  `{N} files need {N} faces; you have {M}. Cancel, add face(s), then select
+  the files again.` and the Import button is disabled. The file-to-face
+  selects are still visible. Amended by spec 0044.
+- The dialog identifies existing SVGs that will be replaced (per-face, in the
+  select option text). The hint "Only the first SVG on each assigned face will
+  be replaced." is shown only when at least one face already carries an artwork.
+- Cancel, invalid destinations or any failed import leave all faces unchanged.
+  Confirming a valid assignment imports all files as one undoable edit.
 - Each file replaces the first artwork of its chosen face or adds the first
   entry. Other entries and typed text survive. Export names use face and group;
   the download stem is the open project name, otherwise the model name.
