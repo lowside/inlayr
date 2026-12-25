@@ -43,6 +43,7 @@ describe('group export and preview', () => {
     // outside the material, so intersecting it leaves nothing to report.)
     group.depth = 0.5;
     group.objects[0].contours = [group.objects[0].contours[0].map(([x, y]): [number, number] => [x + 8, y])];
+    group.objects[0].regions = [group.objects[0].contours];
     const [flat] = flattenGroups([group]);
     const result = previewArtwork(wasm, solidFromMesh(wasm, toMesh(box)), frame, face, flat);
     expect(result).not.toBeNull();

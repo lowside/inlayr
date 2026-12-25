@@ -19,6 +19,7 @@ import { artworkBounds, centerArtwork, fitScale, fitScaleInBox, groupsFromSvg } 
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const example = readFileSync(`${root}/public/examples/inlayr-lockup.svg`, 'utf8');
+const intro = readFileSync(`${root}/public/examples/intro.svg`, 'utf8');
 const source = readFileSync(`${root}/src/assets/images/logo-lockup_pure_vector.svg`, 'utf8');
 
 const dom = new JSDOM('<!doctype html><html></html>');
@@ -128,12 +129,11 @@ describe('bundled example artwork', () => {
     expect(examplePath?.getAttribute('d')).toBe(originalPath?.getAttribute('d'));
   });
 
-  it('has no text, strokes or parked layers, so loading it needs no warnings', () => {
+  it('imports as drawn, so loading either example shows no import notes', () => {
     const { parsed } = imported();
-    expect(parsed.hasText).toBe(false);
     expect(parsed.strokeObjects).toBe(0);
-    expect(parsed.offCanvasGroups).toEqual([]);
-    expect(parsed.skipped).toEqual([]);
+    expect(parsed.notes).toEqual([]);
+    expect(parse(intro).notes).toEqual([]);
   });
 
   it('fills most of a 60x25 mm face once fitted by its bounding box', () => {

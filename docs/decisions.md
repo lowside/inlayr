@@ -51,7 +51,9 @@ off, and always on generate.
 
 Paths with `fill="none"` are treated as a region, ignoring the stroke, because an
 inlay needs area. A selector switches to stroke-outline extrusion for fidelity.
-Stroke colour is preserved.
+Stroke colour is preserved. An open path always becomes an outline. Since spec 0039 an outline is the
+area the stroke covers, straight lines included, and older projects keep the outlines they were saved
+with; the import note under the SVG says when an outline was filled and names the selector.
 *Reason:* a line drawing otherwise becomes 212 hairline slivers that look
 "scattered" and cannot be printed.
 *Cost of reversing:* per-file user choice via the selector.

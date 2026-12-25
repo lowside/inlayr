@@ -77,6 +77,12 @@ input[type=color]{padding:2px;height:32px}
 .artwork-entry .artwork-stroke{flex-basis:100%;font-size:.8rem;padding:4px}
 .artwork-entry .remove-artwork{font-size:.75rem;padding:2px 6px;background:var(--cube-left);border:1px solid var(--cube-right);border-radius:3px;color:#ffd479;cursor:pointer;white-space:nowrap}
 .artwork-entry .remove-artwork:hover{background:var(--cube-right)}
+.artwork-notes{flex-basis:100%;min-width:0;color:#ffd479;overflow-wrap:anywhere}
+.artwork-notes summary{cursor:pointer;padding:2px 0}
+.artwork-notes h3{font-size:.8rem;margin:8px 0 2px;color:#e9eef6}
+.artwork-notes ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.artwork-notes p{font-size:inherit;line-height:1.35;color:inherit}
+.artwork-notes .note-names{color:#9fb0c6}
 /* The Text block is collapsed by default (spec 0012): text is one artwork source
    among several, so its form lives under a toolbar row, not in the main flow. */
 details.text summary{cursor:pointer;font-size:.85rem;list-style:none;display:flex;align-items:center;gap:8px;padding:7px 8px;border:1px solid var(--cube-top);border-radius:4px;background:var(--cube-left)}

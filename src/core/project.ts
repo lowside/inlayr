@@ -16,10 +16,12 @@ import { directionOf } from './groups.js';
 import { assignSlots, sourcePalette, validateSlots, visitPaints } from './filaments.js';
 import type { FilamentSlot, Group, Outline, OutlineEdges, Placement, UnderLayer } from './groups.js';
 import type { DepthForm } from './depth-form.js';
+import { ARTWORK_PARSER } from './svg-artwork.js';
 import type { StrokeMode } from './svg-artwork.js';
 import type { TextParams } from './text.js';
 
 /**
+ * 13: each artwork can pin the SVG reading it was saved with (spec 0039 Part 1).
  * 12: preserve the active depth form and the exact ruler at exclusion.
  * 11: additive exclusion restoration: restoredDepth and restoredForm per group (spec 0042 §3, AC8).
  * 10: project filament slots and one-based print assignments (spec 0009).
@@ -33,7 +35,7 @@ import type { TextParams } from './text.js';
  * 3: faces carry typed texts and the project embeds loaded fonts.
  * 2: several faces, each with its own artwork. Older versions migrate on open.
  */
-export const PROJECT_VERSION = 12;
+export const PROJECT_VERSION = 13;
 
 export type ClipScope = 'owning-body' | 'whole-source';
 
@@ -57,6 +59,8 @@ export interface ProjectArtworkEntry {
   /** The SVG source text, unchanged. */
   text: string;
   strokeMode: StrokeMode;
+  /** `ARTWORK_PARSER` its object indexes were made with; absent when current (v13). */
+  parser?: number;
 }
 
 /** A typed text: the parameters it renders from, never its outlines. */
@@ -189,7 +193,9 @@ export async function serialize(input: SerializeInput): Promise<string> {
       label: face.label,
       triangle: face.triangles[0],
       scope: face.scope,
-      artworks: face.artworks.map(({ name, text, strokeMode }) => ({ name, text, strokeMode })),
+      artworks: face.artworks.map(({ name, text, strokeMode, parser }) => ({
+        name, text, strokeMode, parser: parser === ARTWORK_PARSER ? undefined : parser,
+      })),
       shared: roundPlacement(face.shared),
       groups: face.groups.map((group) => ({
         id: group.id,
@@ -392,6 +398,15 @@ function migrateV11(project: Project): Project {
   return { ...project, version: 12 };
 }
 
+/** Groups hold object indexes, so an older SVG keeps the reading that made them. */
+function migrateV12(project: Project): Project {
+  return {
+    ...project,
+    version: 13,
+    faces: project.faces.map((face) => ({ ...face, artworks: face.artworks.map((artwork) => ({ ...artwork, parser: 1 })) })),
+  };
+}
+
 function validateDepthEntry(group: ProjectGroup): void {
   if (group.depthForm !== 'distance' && group.depthForm !== 'printer-layers') delete group.depthForm;
   const height = group.restoredLayerHeight;
@@ -483,12 +498,16 @@ export async function parse(text: string, sourceColor?: string): Promise<ParsedP
   if (stored.version < 9) data = migrateV8(data as ProjectV8);
   if (stored.version < 10) data = migrateV9(data as ProjectV9, sourceColor);
   if (stored.version < 11) data = migrateV10(data as Project);
-  const project = stored.version < 12 ? migrateV11(data as Project) : data as Project;
+  if (stored.version < 12) data = migrateV11(data as Project);
+  const project = stored.version < 13 ? migrateV12(data as Project) : data as Project;
   validateSlots(project);
   for (const face of project.faces) {
     for (const group of face.groups) validateDepthEntry(group);
     if (face.scope !== 'owning-body' && face.scope !== 'whole-source') {
       throw new Error(`${face.label}: invalid clipping scope`);
+    }
+    for (const { name, parser = ARTWORK_PARSER } of face.artworks) {
+      if (!Number.isInteger(parser) || parser < 1 || parser > ARTWORK_PARSER) throw new Error(`${face.label}: ${name} has an unknown SVG reading`);
     }
   }
   const fonts = project.fonts.map((font) => ({ id: font.id, name: font.name, bytes: decodeBase64(font.data) }));

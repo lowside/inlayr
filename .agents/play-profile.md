@@ -61,6 +61,7 @@ Deliberate behaviour. Out of scope for a play review.
 | artwork file picker | `#svg` | `grep -q 'id="svg"' src/app/main.ts` |
 | visible Load model / Replace button | `#replaceModelBtn` | `grep -q 'id="replaceModelBtn"' src/app/main.ts` |
 | visible Add SVG button (disabled until a face exists) | `#addSvgBtn` | `grep -q 'id="addSvgBtn"' src/app/main.ts` |
+| what an SVG import left out, changed or added (only when it did) | `#artworkList .artwork-notes` | `grep -q "className = 'artwork-notes'" src/app/import-notes.ts` |
 | 3D canvas host | `#view` | `grep -q 'id="view"' src/app/main.ts` |
 | face list | `#faces` | `grep -q 'id="faces"' src/app/main.ts` |
 | group list | `#groups` | `grep -q 'id="groups"' src/app/main.ts` |
