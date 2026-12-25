@@ -255,7 +255,6 @@ root.innerHTML = `
         <p id="slotsWarning" class="hint" hidden></p>
       </fieldset>
     </details>
-    <button id="viewResult" hidden type="button">View result</button>
     <nav class="compact-footer-links" aria-label="Quick links">
       <button type="button" id="openHelpCompact">Help</button>
       <button type="button" id="openFeedbackCompact">Feedback</button>
