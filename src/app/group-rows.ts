@@ -167,8 +167,11 @@ export function wallWarning(faceLabel: string, group: Group, total: number, wall
   const units = getPreferences().units;
   const layers = display.form === 'printer-layers' ? `${layerText(Math.sign(group.depth) * total, display.height)} ${unitSuffix(units)}` : '';
   const detail = [layers, breakdown].filter(Boolean).join('; ');
-  const deep = `${group.name} is ${formatSummary(total, units)} ${unitSuffix(units)} deep${detail ? ` (${detail})` : ''}`;
-  return `${faceLabel}: ${deep} but only ${formatSummary(wall, units)} ${unitSuffix(units)} of material`;
+  // Owner decision (finding 10): name the consequence ("cuts through"), state both
+  // measurements plainly, end with "at its thinnest." so the sentence reads
+  // correctly when the two numbers are equal.
+  const depthPart = `${formatSummary(total, units)} ${unitSuffix(units)} deep${detail ? ` (${detail})` : ''}`;
+  return `${faceLabel}: ${group.name} cuts through the part: ${depthPart}, ${formatSummary(wall, units)} ${unitSuffix(units)} of material at its thinnest.`;
 }
 
 /** One-line transform readout, so a row can be understood without opening it. */
@@ -178,7 +181,10 @@ export function transformSummary(group: Group, shared: Placement): string {
   const display = depthDisplay(group);
   const units = getPreferences().units;
   const formulation = display.form === 'printer-layers' && group.depth !== 0 ? ` (${layerText(group.depth, display.height)})` : '';
-  const depth = `x ${formatSummary(x, units)} · y ${formatSummary(y, units)} · ${rotation.toFixed(0)}° · ${stretch} · ${formatSummary(group.depth, units)} ${unitSuffix(units)}${formulation}`;
+  // Finding 19: depth=0 means the group is excluded from export; show that
+  // explicitly rather than the misleading "0.0 mm" figure.
+  const depthStr = group.depth === 0 ? 'excluded' : `${formatSummary(group.depth, units)} ${unitSuffix(units)}${formulation}`;
+  const depth = `x ${formatSummary(x, units)} · y ${formatSummary(y, units)} · ${rotation.toFixed(0)}° · ${stretch} · ${depthStr}`;
   // The total is named as a total, only when there is a stack to total up.
   const total = (group.underprint ?? []).length ? ` · total ${mm(stackDepth(group))}` : '';
   const outline = hasOutline(group.outline) ? ` · outline ${units === 'metric' ? Number(group.outline.width.toFixed(2)) : formatField(group.outline.width, units)} ${unitSuffix(units)}` : '';

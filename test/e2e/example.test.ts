@@ -90,6 +90,25 @@ describe('example loader', () => {
     expect(harness.failures).toHaveLength(0);
   });
 
+  it('finding 11 — slot-count over-limit is a persistent risk notice, not in the generated message', async () => {
+    await loadFromHelp();
+    const { page } = harness;
+    await page.click('#generate');
+    await waitStatus('Generated');
+    // Must NOT be in the short-lived transient "Generated..." message
+    const transient = page.locator('.sc-transient');
+    await transient.waitFor({ timeout: 60_000 });
+    expect(await transient.innerText()).not.toMatch(/slots/);
+    // Must appear as a persistent wall-risk notice
+    const slotNotice = page.locator('.sc-wall').filter({ hasText: /slots/ });
+    await slotNotice.waitFor({ timeout: 5_000 });
+    expect(await slotNotice.innerText()).toContain('slots');
+    // Persists after the transient expires (> 6 s)
+    await page.waitForTimeout(7_000);
+    expect(await slotNotice.count()).toBeGreaterThan(0);
+    expect(await slotNotice.innerText()).toContain('slots');
+  }, 180_000);
+
   it('the How to use block has no example trigger', async () => {
     const { page } = harness;
     await page.locator('#howToUse > summary').click();

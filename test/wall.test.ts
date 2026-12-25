@@ -123,4 +123,14 @@ describe('wall thickness guard', () => {
     // the actual material — it should produce a mesh, not throw.
     expect(result).not.toBeNull();
   });
+
+  it('finding 10 — wall warning uses owner-approved sentence (cuts through, thinnest)', () => {
+    const group = createGroup('ring', [], '#ff0000');
+    group.depth = -6;
+    group.direction = 'inward';
+    expect(wallWarning('Face 1', group, 6, 6))
+      .toBe('Face 1: ring cuts through the part: 6.0 mm deep, 6.0 mm of material at its thinnest.');
+    expect(wallWarning('Face 1', group, 12, 10))
+      .toBe('Face 1: ring cuts through the part: 12.0 mm deep, 10.0 mm of material at its thinnest.');
+  });
 });

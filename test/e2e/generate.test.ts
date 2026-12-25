@@ -160,6 +160,10 @@ describe('the depth field', () => {
     expect((await view()).rowDepths).toEqual(['1.5', '1.5', '0', '-0.5']);
     expect((await view()).status).toContain('2 of 4 groups · 1 excluded, 1 hidden. Skipped: blue (excluded), orange (hidden)');
     await generate();
+    // Finding 19: excluded groups say "excluded", not "zero depth"
+    expect((await view()).status).not.toContain('zero depth');
+    expect((await view()).status).toContain('Left out');
+    expect((await view()).status).toContain('excluded');
     expect((await view()).status).toContain('Generated 2 bodies');
     const [file] = await Promise.all([page.waitForEvent('download'), page.click('#export3mf')]);
     const xml = strFromU8(unzipSync(await readFile(await file.path()))['3D/3dmodel.model']);

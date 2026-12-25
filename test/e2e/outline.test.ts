@@ -92,11 +92,13 @@ async function setUp(): Promise<void> {
   await harness.page.waitForFunction(() => window.inlayr.handles() !== null, undefined, { timeout: 60_000 });
 }
 
-/** Clicks Generate and waits for the button to come back with the status text. */
+/** Clicks Generate and waits for the button to come back with the status text.
+ *  Uses textContent (not innerText) so the generate-result transient is included
+ *  even when a persistent slot-count notice occupies the visible-item limit. */
 async function generate(): Promise<string> {
   await harness.page.click('#generate');
   await harness.page.waitForFunction(() => !(document.getElementById('generate') as HTMLButtonElement).disabled, undefined, { timeout: 60_000 });
-  return harness.page.evaluate(() => document.getElementById('statusItems')?.innerText ?? '');
+  return harness.page.evaluate(() => document.getElementById('statusItems')?.textContent ?? '');
 }
 
 /** Exports the 3MF and returns its body names. */

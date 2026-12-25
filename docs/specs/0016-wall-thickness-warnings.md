@@ -31,7 +31,7 @@ outward artwork cannot punch through.
 **Reporting (`src/app/main.ts`).** `wallWarnings()` walks every face's exported
 groups (`exportsGroup`: visible, non-zero depth), flattens each group with its
 shared placement, and produces one warning per risky group:
-`<face>: <group> is X mm deep but only Y mm of material`. The canvas feedback list
+`<face>: <group> cuts through the part: X mm deep, Y mm of material at its thinnest.` The canvas feedback list
 rechecks the current geometry after edits, including nudges, scope, visibility and
 undo. Each group resolves independently. **Go to group** reveals the sidebar,
 opens the owning face, section and folded card, and focuses the visible distance

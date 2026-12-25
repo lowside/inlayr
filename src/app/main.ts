@@ -2795,6 +2795,9 @@ function renderSlots(): void {
   if (slots.length === MAX_SLOTS) messages.push('Slot limit reached. New colours use the closest existing slot.');
   warning.textContent = messages.join(' ');
   warning.hidden = !messages.length;
+  // Live risk on the canvas: visible whenever the slot count exceeds the AMS limit,
+  // independent of Generate (finding 11). setSlots(null) clears it when ≤ 4.
+  sc.setSlots(slots.length > 4 ? `${slots.length} slots exceed a four-spool AMS.` : null);
 }
 
 get<HTMLButtonElement>('addSlot').onclick = () => {
@@ -3297,13 +3300,12 @@ get('generate').onclick = async () => {
     // stale; never claim bodies that no longer match what is on screen.
     if (serial !== editSerial) { statusError('generate', 'The artwork changed while generating; press Generate bodies again.'); return; }
     const notes: string[] = [];
-    if (produced.excluded.length) notes.push(`Left out: ${produced.excluded.map((entry) => `${entry.name} (${entry.group.visible ? 'zero depth' : 'hidden'})`).join(', ')}.`);
+    if (produced.excluded.length) notes.push(`Left out: ${produced.excluded.map((entry) => `${entry.name} (${entry.group.visible ? 'excluded' : 'hidden'})`).join(', ')}.`);
     if (produced.missing.length) notes.push(`Not on the face, so left out: ${produced.missing.join(', ')}.`);
     if (produced.trimmed.length) notes.push(`Partly outside the owning body, so trimmed: ${produced.trimmed.join(', ')}.`);
     // Outline bands that could not be built are reported, never silently dropped:
     // the file would otherwise carry an unbordered mark the user asked to border.
     if (produced.notes.length) notes.push(`Outline: ${produced.notes.join('; ')}.`);
-    if (state.slots.length > 4) notes.push(`${state.slots.length} slots exceed a four-spool AMS.`);
     if (state.slots.length === MAX_SLOTS) notes.push('Slot limit reached. Check the nearest-colour assignments.');
     const note = notes.length ? ` ${notes.join(' ')}` : '';
     if (!produced.bodies.length) {

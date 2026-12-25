@@ -156,7 +156,7 @@ always shown *beside* the millimetres, never instead of them:
 | Depth field | `-1.00 mm` | `0.2 mm × -5`, with `= -1.00 mm` beside it |
 | Group card summary (`transformSummary`) | `… · -1.0 mm` | `… · -1.0 mm (-5 × 0.2)` |
 | Depth status after an edit | `Ruby: -1.00 mm inward.` | `Ruby: -5 × 0.2 mm = -1.00 mm inward.` |
-| Wall warning (spec 0016) | `… is 1.3 mm deep but only 1.0 mm of material` | `… is 1.3 mm deep (-6.5 × 0.2 mm) but only 1.0 mm of material` |
+| Wall warning (spec 0016) | `… cuts through the part: 1.3 mm deep, 1.0 mm of material at its thinnest.` | `… cuts through the part: 1.3 mm deep (-6.5 × 0.2 mm), 1.0 mm of material at its thinnest.` |
 | Group picker row | `-0.5 mm inward` | `-0.5 mm (-2.5 × 0.2) inward` |
 | Drag readout, nudge | unchanged | unchanged — a drag is continuous, not a layer count |
 | 3MF, project file | millimetres | millimetres, unchanged |

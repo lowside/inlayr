@@ -76,6 +76,8 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
   let remaining = lifetime;
   let started = 0;
   let announcements: string[] = [];
+  /** Count of non-transient, non-progress notices; updated by render(), used by layout(). */
+  let persistentCount = 0;
 
   function announce(text: string) {
     if (!announcements.length) queueMicrotask(() => {
@@ -141,7 +143,7 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     let area = placement(width, height, w, h, obstacles, bar, drawer);
     const compact = !expanded && area.collision;
     if (compact) area = placement(width, height, w, 28, obstacles, bar, drawer);
-    const label = compact ? `${notices.size} notice${notices.size === 1 ? '' : 's'} — Show all` : summary;
+    const label = compact ? `${persistentCount} notice${persistentCount === 1 ? '' : 's'} — Show all` : summary;
     if (toggle.textContent !== label) toggle.textContent = label;
     toggle.hidden = !compact && !summary;
     items.hidden = compact;
@@ -153,13 +155,26 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
 
   function render() {
     centre.hidden = !notices.size;
-    if (centre.hidden) { expanded = false; return; }
-    let count = 0;
+    if (centre.hidden) { expanded = false; persistentCount = 0; return; }
+    let count = 0, hasHiddenDom = false, persistentHidden = 0;
+    persistentCount = 0;
     for (const child of items.children) {
       const item = child as HTMLElement;
-      item.hidden = item.dataset.kind !== 'stale' && ++count > 2 && !expanded;
+      const kind = item.dataset.kind as Kind;
+      const isStale = kind === 'stale';
+      const isShortLived = kind === 'transient' || kind === 'progress';
+      const hide = !isStale && ++count > 2 && !expanded;
+      item.hidden = hide;
+      if (hide) hasHiddenDom = true;
+      if (!isShortLived) {
+        persistentCount++;
+        if (!isStale && hide) persistentHidden++;
+      }
     }
-    const hidden = expanded ? 0 : Math.max(0, count - 2);
+    const hidden = expanded ? 0 : persistentHidden;
+    // "Show all" appears when any DOM item is hidden (including short-lived ones),
+    // but only persistent notices are named in the parts list and the total.
+    const anyHidden = !expanded && hasHiddenDom;
     const parts: string[] = [];
     let errors = 0, risks = 0;
     for (const { kind } of notices.values()) {
@@ -169,9 +184,9 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     if (errors) parts.push(`${errors} error${errors === 1 ? '' : 's'}`);
     if (notices.has('stale')) parts.push('1 stale');
     if (risks) parts.push(`${risks} risk${risks === 1 ? '' : 's'}`);
-    for (const kind of ['export', 'progress', 'transient']) if (notices.has(kind)) parts.push(`1 ${kind === 'transient' ? 'update' : kind}`);
+    if (notices.has('export')) parts.push('1 export');
     if (hidden) parts.push(`${hidden} hidden`);
-    summary = expanded || hidden ? `${notices.size} notice${notices.size === 1 ? '' : 's'}: ${parts.join(' · ')} — ${expanded ? 'Show less' : 'Show all'}` : '';
+    summary = expanded || anyHidden ? `${persistentCount} notice${persistentCount === 1 ? '' : 's'}: ${parts.join(' · ')} — ${expanded ? 'Show less' : 'Show all'}` : '';
     toggle.setAttribute('aria-expanded', String(expanded));
     toggle.hidden = !summary;
     toggle.textContent = summary;
@@ -295,7 +310,8 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     setWalls(warnings: Map<string, string>) {
       let changed = false;
       for (const [key, notice] of notices) {
-        if (notice.kind === 'wall' && !warnings.has(key.slice(5))) changed = remove(key);
+        // 'wall:slots' is a live slot-count risk managed by setSlots(); skip it here.
+        if (notice.kind === 'wall' && key !== 'wall:slots' && !warnings.has(key.slice(5))) changed = remove(key);
       }
       for (const [id, text] of warnings) {
         const key = `wall:${id}`;
@@ -303,6 +319,12 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
         put(key, 'wall', text, () => goToGroup(id));
         changed = true;
       }
+      if (changed) render();
+    },
+    /** Update or clear the live slot-count over-limit risk (never a generate result). */
+    setSlots(text: string | null) {
+      const key = 'wall:slots';
+      const changed = text !== null ? (put(key, 'wall', text), true) : remove(key);
       if (changed) render();
     },
     setLatestExport(text: string) {
