@@ -531,7 +531,7 @@ root.innerHTML = `
 const get = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 const sidebarToggle = get<HTMLButtonElement>('sidebarToggle');
 
-const sc = createStatusCentre(get('view'), goToGroup);
+const sc = createStatusCentre(get('view'), get('actionBar'), get('moreDrawer'), goToGroup);
 
 /** Opens the More slide-out drawer and focuses the appropriate control. */
 function openMoreDrawer(): void {
