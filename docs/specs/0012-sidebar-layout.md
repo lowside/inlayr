@@ -62,6 +62,9 @@ moves the objects into a named group; Cancel or Escape moves nothing.
 | Face, no artwork | Open | Open | Closed | Closed: add artwork | Closed: add artwork |
 | Artwork, opened project or restored draft with artwork | Compact | Closed | Closed | Open | Open |
 
+Files stays open while artwork on the active face carries import notes (spec
+0039), so the warning is never folded away.
+
 The model and Add SVG controls remain reachable when Files is compact. A user
 toggle wins over later automatic step changes for that section for the session.
 Automatic changes never close a section containing focus or change sidebar scroll,

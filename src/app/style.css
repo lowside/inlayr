@@ -15,7 +15,7 @@ body{margin:0}
 /* #pane is the sidebar column: holds the scrollable aside and the pinned action bar. */
 #pane{display:flex;flex-direction:column;overflow:hidden}
 /* aside fills the pane, scrolling #sidebarContent above the footer. */
-aside{background:var(--cube-right);display:flex;flex-direction:column;overflow:hidden}
+aside{flex:1;min-height:0;background:var(--cube-right);display:flex;flex-direction:column;overflow:hidden}
 /* Header lockup: the bundled SVG wordmark follows --inlayr-text (dark here). */
 h1.app-logo{margin:0;line-height:0}
 h1.app-logo svg{width:150px;height:auto;display:block}
@@ -99,7 +99,7 @@ details.text summary::-webkit-details-marker{display:none}
 details.text summary::before{content:"▸";color:inherit;font-size:16px}
 details.text[open] summary::before{content:"▾"}
 details.text[open] summary{border-color:var(--cube-right);background:var(--cube-left);margin-bottom:8px}
-details.text summary .loaded{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+details.text summary .loaded{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;text-transform:none;letter-spacing:0}
 details.text summary .loaded.reason{color:#ffd479}
 /* Sidebar sections: Faces and Groups are now collapsible <details> (item 4); Export has a heading. */
 section.export h2{font-size:.8rem;margin:0;text-transform:uppercase;letter-spacing:.06em;color:#9fb0c6}

@@ -13,7 +13,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { startHarness, type Harness } from './harness';
+import { openSection, startHarness, type Harness } from './harness';
 import { boxStl, oneGroupSvg } from './fixtures';
 
 let harness: Harness;
@@ -142,6 +142,8 @@ describe('AC11 — Collapsed sidebar', () => {
 
   it('collapse saves sidebar scrollTop; Show restores it (AC11)', async () => {
     await reloadAt(600, 800);
+    // The folded empty sidebar fits; open Settings so there is something to scroll.
+    await openSection(harness.page, 'settingsSection');
     // Scroll to a non-zero position.
     await harness.page.evaluate(() => { document.getElementById('sidebarContent')!.scrollTop = 60; });
     const beforeScroll = await harness.page.evaluate(() => document.getElementById('sidebarContent')!.scrollTop);

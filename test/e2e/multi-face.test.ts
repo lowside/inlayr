@@ -11,7 +11,7 @@ import { parseStl } from '../../src/core/stl';
 import { parse3mf, write3mf } from '../../src/core/threemf';
 import { strFromU8, unzipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { startHarness, type Harness } from './harness';
+import { openSection, startHarness, type Harness } from './harness';
 import { boxStl, oneGroupSvg, twoGroupsSvg } from './fixtures';
 
 let harness: Harness;
@@ -56,6 +56,7 @@ describe('multi-face authoring', () => {
     expect(await scope.isChecked()).toBe(true);
     await harness.upload('#svg', 'mark.svg', '<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><g id=\"stripe\"><rect width=\"10\" height=\"10\" fill=\"red\"/></g></svg>');
     await waitStatus('onto Face 1');
+    await openSection(page, 'facesSection');
     await page.click('#settingsSection summary');
     await page.click('#addSlot');
     await page.selectOption('#sourceSlot', '3');
@@ -831,6 +832,7 @@ describe('C2: per-face artwork list', () => {
     await waitStatus('Added Face 2');
     await harness.upload('#svg', 'target.svg', oneGroupSvg);
     await waitStatus('onto Face 2');
+    await openSection(page, 'facesSection');
     await page.locator('#faces .face').first().locator('.activate').click();
     await page.locator('#svg').setInputFiles({ name: 'a.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(stroked) });
     await waitStatus('onto Face 1');
@@ -838,6 +840,7 @@ describe('C2: per-face artwork list', () => {
     await page.getByLabel('Stroke mode for b.svg').selectOption('stroke');
     await waitStatus('Stroke mode updated for b.svg');
     expect(await page.getByLabel('Stroke mode for a.svg').inputValue()).toBe('fill');
+    await openSection(page, 'facesSection');
     await page.locator('.face.active .layout-row summary').click();
     await page.locator('.artwork-target').selectOption((await faces())[1].id);
     await page.locator('.apply-mirror-y').click();
@@ -860,6 +863,8 @@ describe('C2: per-face artwork list', () => {
     expect(await page.getByLabel('Stroke mode for a.svg').inputValue()).toBe('fill');
     expect(await page.getByLabel('Stroke mode for b.svg').inputValue()).toBe('stroke');
     expect(Number(await page.inputValue('#scaleY'))).toBeLessThan(0);
+    await openSection(page, 'filesSection');
+    await openSection(page, 'facesSection');
     await page.locator('.remove-artwork').first().click();
     await page.locator('.face').first().locator('.activate').click();
     expect(await page.locator('.artwork-name').allTextContents()).toEqual(['a.svg', 'b.svg']);

@@ -906,23 +906,28 @@ function syncGuidedSections(): void {
   get('groupsHint').textContent = face?.groups.length ? '' : 'Add artwork first';
   get<HTMLElement>('transform').querySelector<HTMLElement>('.transform-content')!.hidden = !face?.groups.length;
   get('filesCount').textContent = face?.artworks.length ? `(${face.artworks.length})` : '';
-  if (step === guidedStep) return;
-  guidedStep = step;
-  const defaults: Record<string, boolean> = {
-    filesSection: step !== 'artwork',
-    facesSection: step === 'model' || step === 'face',
-    textSection: false,
-    transform: step === 'artwork',
-    groupsSection: step === 'artwork',
-  };
-  const scroll = get('sidebarContent').scrollTop;
-  for (const [id, desired] of Object.entries(defaults)) {
-    const section = get<HTMLDetailsElement>(id);
-    if (manualSections.has(id) || (!desired && section.contains(document.activeElement))) continue;
-    section.open = desired;
-    section.querySelector('summary')!.setAttribute('aria-expanded', String(desired));
+  if (step !== guidedStep) {
+    guidedStep = step;
+    const defaults: Record<string, boolean> = {
+      filesSection: step !== 'artwork',
+      facesSection: step === 'model' || step === 'face',
+      textSection: false,
+      transform: step === 'artwork',
+      groupsSection: step === 'artwork',
+    };
+    const scroll = get('sidebarContent').scrollTop;
+    for (const [id, desired] of Object.entries(defaults)) {
+      const section = get<HTMLDetailsElement>(id);
+      if (manualSections.has(id) || (!desired && section.contains(document.activeElement))) continue;
+      section.open = desired;
+      section.querySelector('summary')!.setAttribute('aria-expanded', String(desired));
+    }
+    get('sidebarContent').scrollTop = scroll;
   }
-  get('sidebarContent').scrollTop = scroll;
+  // An import that differs from its file warns under its row, so Files stays open for it (spec 0039 AC11).
+  if (!manualSections.has('filesSection') && face?.artworks.some((artwork) => artwork.affected)) {
+    get<HTMLDetailsElement>('filesSection').open = true;
+  }
 }
 
 /** Why an SVG cannot be added yet; empty once it can. */
