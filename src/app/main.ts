@@ -34,7 +34,7 @@ import {
 } from '../core/workspace';
 import type { CopiedLayout, FaceWork, Generated, Workspace } from '../core/workspace';
 import { sourceBodies } from '../core/mesh';
-import { assignSlots, MAX_SLOTS, sourcePalette, printSlot, visitPaints } from '../core/filaments';
+import { assignSlots, MAX_SLOTS, paintColor, sourcePalette, printSlot, visitPaints } from '../core/filaments';
 import type { MeshData } from '../core/mesh';
 import type { Manifold as Solid, Vec2 } from 'manifold-3d';
 import * as THREE from 'three';
@@ -253,7 +253,7 @@ root.innerHTML = `
       </fieldset>
       <fieldset id="slotsEditor">
         <legend>Filament slots <span id="slotsCount" class="section-count"></span></legend>
-        <p class="hint inline-notice">Print colours belong to this project. Change a slot to recolour every body on it, without changing artwork fills.</p>
+        <p class="hint inline-notice">Print colours belong to this project. Change a slot to recolour every body on it. To recolour one group, use its card.</p>
         <label>Source slot <select id="sourceSlot"></select></label>
         <div id="slotsList"></div>
         <div class="toolbar">
@@ -357,8 +357,8 @@ root.innerHTML = `
         <dt>Faces</dt><dd>A flat region of your model that you click to add. Each face holds its own artwork, groups, and placement.</dd>
         <dt>Clip to owning body</dt><dd>New faces clip artwork and cut pockets only on the connected body you clicked. Uncheck this on a face to let inward artwork span bodies. Older projects open with it off. Touching STL parts can weld into one body. Pocketed 3MF files list each source body separately; raw export keeps one untouched source.</dd>
         <dt>Colour groups</dt><dd>Regions from your SVG grouped by &lt;g&gt; elements (or by fill colour). Each group exports as one body with one colour.</dd>
-        <dt>Change colour</dt><dd>Use a swatch for a new colour or its name for the job palette. ≈ means the nearest name. Moving objects keeps the destination colour; merging keeps the first selection’s colour. <strong>Use artwork colour</strong> restores the most common original fill without changing the SVG.</dd>
-        <dt>Print slots</dt><dd>Artwork colours seed filament slots. Edit fills independently, or choose a print slot on each group, base and outline. Change slot names, colours and the source slot in Settings. Model colour seeds new projects only. Preview and 3MF use the assigned slots. Standard 3MF carries names, colours and a legend, not guaranteed slicer or AMS assignments. Check similar colours in your slicer.</dd>
+        <dt>Change colour</dt><dd>Use a swatch for a new colour or its name for the job palette. The colour you choose is the colour that prints, and other groups keep theirs. ≈ means the nearest name. Moving objects keeps the destination colour; merging keeps the first selection’s colour. A group prints in one colour: if its artwork has several, <strong>By fill colour</strong> regroups the face so each prints in its own. <strong>Use artwork colour</strong> restores the most common original fill without changing the SVG.</dd>
+        <dt>Print slots</dt><dd>Each artwork colour gets its own filament slot, on import and with <strong>By fill colour</strong>. Choosing a colour uses the slot that has it, or adds one, up to 16. You can also choose a print slot on each group, base and outline. Change slot names, colours and the source slot in Settings. Model colour seeds new projects only. Preview and 3MF use the assigned slots. Standard 3MF carries names, colours and a legend, not guaranteed slicer or AMS assignments. Check similar colours in your slicer.</dd>
         <dt>Apply to selection</dt><dd>⇧-click groups, choose a fill, base layer or outline, then Apply. Missing layers and outlines are skipped. For outlines you can include the other groups in the shape; conflicting settings leave the border out.</dd>
         <dt>Pick and replace</dt><dd><strong>Pick from artwork</strong> takes the exact original colour of the next object you click. Escape cancels. Where available, <strong>Pick from screen</strong> samples a pixel, so lighting can change the colour. Use … beside a palette chip to replace that exact colour on every face in one undo step. The model colour stays in Settings.</dd>
         <dt>Depth — inward / outward</dt><dd>Negative depth (e.g. −<span class="helpHalf">0.5</span> <span class="helpUnit">mm</span>) carves a pocket. Positive depth stands proud of the surface. In layers, enter a signed whole count: −5 cuts inward, 5 raises the artwork. Underprint base counts must be positive. Set the printer layer height in Settings or per group; inlayr cannot read your slicer's settings. Enter or Tab commits a depth edit; Escape cancels.</dd>
@@ -1229,7 +1229,7 @@ let wheelSeal: ReturnType<typeof setTimeout> | undefined;
  * The click-and-hold group picker. Anchored to the page, not the canvas, so a list
  * near the edge is not clipped.
  */
-const picker = createGroupPicker(document.body);
+const picker = createGroupPicker(document.body, (group) => paintColor(state.slots, group));
 
 const viewport = new Viewport(get('view'), {
   onObstacles: sc.setObstacles,
@@ -1432,7 +1432,7 @@ function handlesFor(group: Group | null): TransformHandles | null {
     if (!Number.isFinite(min[0])) return null;
     const corners: [number, number][] = [min, [max[0], min[1]], max, [min[0], max[1]]];
     const center: [number, number] = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2];
-    return { id: 'all', color: group?.color ?? exported[0].color, center, corners };
+    return { id: 'all', color: paintColor(state.slots, group ?? exported[0]), center, corners };
   }
   if (!group || !exportsGroup(group)) return null;
   const { min, max } = localBounds(group);
@@ -1441,7 +1441,7 @@ function handlesFor(group: Group | null): TransformHandles | null {
   const place = (point: Vec2) => placeContour([point], placement)[0];
   const corners = [place(min), place([max[0], min[1]]), place(max), place([min[0], max[1]])];
   const center = place([(min[0] + max[0]) / 2, (min[1] + max[1]) / 2]);
-  return { id: group.id, color: group.color, center, corners };
+  return { id: group.id, color: paintColor(state.slots, group), center, corners };
 }
 
 /* ---------- numeric transform inputs ---------- */
@@ -2089,7 +2089,9 @@ function clustersOf(face: FaceWork): Group[][] {
 }
 
 const colors = createColorControls(get('bulkColors'), get('view'), {
-  workspace: () => state, clusters: clustersOf, checkpoint, seal, status, statusError, clearError: sc.clearError,
+  workspace: () => state, clusters: clustersOf, checkpoint, status, statusError, clearError: sc.clearError,
+  // The slot lists wait for the end of a swatch drag.
+  seal: () => { seal(); renderGroups(); },
   pointAt: (x, y) => viewport.facePointAt(x, y),
   showPlacement: () => {
     picker.close();
@@ -2157,6 +2159,7 @@ function groupRowContext(): GroupRowContext {
     underprintPreset: () => getPreferences().underprintPreset,
     saveUnderprintPreset: (layers) => setPreference('underprintPreset', layers),
     slots: () => state.slots,
+    filaments: () => state,
   };
 }
 
@@ -3350,15 +3353,14 @@ function resetPlacement(): void {
 
 get('reset').onclick = resetPlacement;
 
-/** Replaces the active face's groups after a regrouping action and selects one of them. */
+/**
+ * Replaces the active face's groups after a regrouping action and selects one of them.
+ * A split's groups have no slot, so rendering gives each colour its own, as an import does;
+ * a merge keeps the first selected group's.
+ */
 function regroup(groups: Group[], selected: string[] = groups.slice(0, 1).map((group) => group.id)): void {
   const face = current()!;
   checkpoint();
-  // A split inherits its previous spool; a regroup takes its first object's
-  // spool. Explicit merges already carry the first selected group's slot.
-  const previous = new Map<Artwork, number>();
-  for (const group of face.groups) for (const object of group.objects) previous.set(object, group.slot!);
-  for (const group of groups) group.slot ??= previous.get(group.objects[0]);
   face.groups = groups;
   face.selectedGroupIds = selected;
   syncTransformInputs();
@@ -3367,17 +3369,26 @@ function regroup(groups: Group[], selected: string[] = groups.slice(0, 1).map((g
   queuePreview();
 }
 
+/** Past the slot limit a split colour prints in the closest slot, so say which. */
+function splitStatus(message: string): void {
+  const nearest = current()!.groups.filter((group) => paintColor(state.slots, group) !== group.color.toLowerCase());
+  status(nearest.length
+    ? `${message} All ${MAX_SLOTS} print slots are in use, so ${nearest.map((group) => group.name).join(', ')} will print in the closest slot colour.`
+    : message);
+}
+
 get('byColor').onclick = () => {
   const face = current();
   if (!face?.objects.length) return;
   regroup(regroupObjects(face, groupsByColor));
-  status(`Grouped ${face.objects.length} objects into ${face.groups.length} fill colours.`);
+  splitStatus(`Grouped ${face.objects.length} objects into ${face.groups.length} fill colours.`);
 };
 
 get('byObject').onclick = () => {
   const face = current();
   if (!face?.objects.length) return;
   regroup(regroupObjects(face, (objects) => objects.map((object) => createGroup(object.name, [object], object.color))));
+  splitStatus(`Made ${face.groups.length} groups, one per object.`);
 };
 
 get('merge').onclick = () => {

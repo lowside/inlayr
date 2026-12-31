@@ -20,7 +20,7 @@ import {
 } from './groups.js';
 import type { ExportGroup, FaceLayout, FilamentSlot, Group, Placement, Scale } from './groups.js';
 import { sourceBodies } from './mesh.js';
-import { printSlot } from './filaments.js';
+import { paintColor, printSlot } from './filaments.js';
 import type { MeshData } from './mesh.js';
 import type { ClipScope, Project } from './project.js';
 import type { ImportNote } from './import-notes.js';
@@ -288,7 +288,7 @@ export function prepareArtworkCopy(
     const match = byName.get(entry.name)?.shift();
     if (match) palette.delete(match);
     groups.push({ ...createGroup(entry.name, members, match?.color ?? ''), ...entry, slot: match?.slot, direction: directionOf(entry.depth) });
-    inherited.set(groups.at(-1)!, group.color);
+    inherited.set(groups.at(-1)!, paintColor(workspace.slots, group));
   }
   if (!groups.length) throw new Error('The active face has no SVG groups to apply.');
   const remaining = palette.values();
@@ -300,7 +300,7 @@ export function prepareArtworkCopy(
     if (!spare) inherited.delete(group);
   }
   const count = groups.length;
-  const recoloured = groups.filter((group) => inherited.has(group) && inherited.get(group) !== group.color).map((group) => group.name);
+  const recoloured = groups.filter((group) => inherited.has(group) && inherited.get(group) !== paintColor(workspace.slots, group)).map((group) => group.name);
   replacement.selectedGroupIds = [groups[0].id];
   // A mixed target group keeps its glyphs but not the SVG objects being replaced.
   for (const group of target.groups) {

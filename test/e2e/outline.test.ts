@@ -152,7 +152,8 @@ describe('the outline block', () => {
     expect(built).toMatch(/Generated 4 bod/);
     expect(await exportNames()).toEqual(['Model', 'Face 1: left', 'Face 1: right', 'Face 1: mark', 'Face 1: left outline']);
     await change('right', '.outlineSlot', '2');
-    expect(await generate()).toContain('outline print slots must match');
+    // The refusal names what each border prints in, as their swatches show.
+    expect(await generate()).toContain('left has outline colour #ffffff but right has #ff0000');
     expect(await exportNames()).toEqual(['Model', 'Face 1: left', 'Face 1: right', 'Face 1: mark']);
     await change('left', '.outlineSlot', '2');
     expect(await generate()).toMatch(/Generated 4 bod/);

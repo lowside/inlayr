@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { readFile } from 'node:fs/promises';
 import { openSection, startHarness, type Harness } from './harness';
 import { boxStl, twoGroupsSvg } from './fixtures';
+import { parse3mf } from '../../src/core/threemf';
 
 let harness: Harness;
 beforeEach(async () => { harness = await startHarness(); });
@@ -39,8 +41,64 @@ async function generate() {
   return harness.text('.sc-transient');
 }
 
+const six = ['#d62828', '#f77f00', '#fcbf49', '#2a9d8f', '#1d3557', '#6a4c93'];
+const sixColours = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-10 -10 20 20">${six.map((fill, i) =>
+  `<rect x="${(i % 3) * 6 - 8}" y="${i < 3 ? -6 : 2}" width="4" height="4" fill="${fill}"/>`).join('')}</svg>`;
+
+async function artworkBodies() {
+  const { page } = harness;
+  await page.click('#generate');
+  await page.waitForFunction(() => window.inlayr.viewMode() === 'result');
+  const [download] = await Promise.all([page.waitForEvent('download'), page.click('#export3mf')]);
+  const bytes = new Uint8Array(await readFile((await download.path())!));
+  return parse3mf(bytes.buffer).slice(1).map((body) => body.color).sort();
+}
+
 describe('group colour editing', () => {
-  it('skips absent second layers, then warns by print slot, not by artwork colour', async () => {
+  it('prints each split colour in its own filament, and a chosen colour on that group alone', async () => {
+    const rows = await setup(sixColours);
+    const { page } = harness;
+    const preview = () => page.evaluate(() => window.inlayr.previewBounds().map(({ color }) => color).sort());
+    expect(await rows.count()).toBe(1);
+    expect(await rows.first().locator('.oneColour').isVisible()).toBe(true);
+    expect(await rows.first().locator('.oneColour').innerText()).toContain('Its 6 artwork colours print in one.');
+    await page.click('#byColor');
+    expect(await page.locator('.oneColour').count()).toBe(0);
+    await expect.poll(preview).toEqual([...six].sort());
+    expect(new Set(await values('.slotSelect')).size).toBe(6);
+    expect(await artworkBodies()).toEqual([...six].sort());
+
+    // The second group joins the first one's slot, then the first is recoloured by its swatch.
+    for (const row of (await rows.all()).slice(0, 2)) await row.locator('.fold').click();
+    await rows.nth(1).locator('.slotSelect').selectOption(await rows.first().locator('.slotSelect').inputValue());
+    expect(await rows.nth(1).locator('.color').inputValue()).toBe(six[0]);
+    const before = await depth();
+    await rows.first().locator('.color').fill('#008080');
+    expect(await depth()).toBe(before + 1);
+    const expected = ['#008080', six[0], ...six.slice(2)].sort();
+    await expect.poll(preview).toEqual(expected);
+    expect(await values('.color')).toEqual(['#008080', six[0], ...six.slice(2)]);
+    expect(await artworkBodies()).toEqual(expected);
+    await page.click('#undo');
+    await expect.poll(preview).toEqual([six[0], six[0], ...six.slice(2)].sort());
+    expect(await rows.first().locator('.slotSelect').inputValue()).toBe(await rows.nth(1).locator('.slotSelect').inputValue());
+    expect(harness.failures).toEqual([]);
+  });
+
+  it('refuses a colour with no print slot free, and puts the swatch back', async () => {
+    const rows = await setup();
+    const { page } = harness;
+    await page.click('#settingsSection summary');
+    while (await page.locator('.slotColor').count() < 16) await page.click('#addSlot');
+    await rows.last().locator('.slotSelect').selectOption(await rows.first().locator('.slotSelect').inputValue());
+    const before = await depth();
+    await rows.first().locator('.color').fill('#008080');
+    expect(await harness.text('.sc-transient')).toContain('all 16 print slots are in use');
+    expect(await values('.color')).toEqual(['#ff0000', '#ff0000']);
+    expect(await depth()).toBe(before);
+  });
+
+  it('skips absent second layers, then warns when a colour puts groups on one print slot', async () => {
     const rows = await setup();
     const { page } = harness;
     await rows.first().locator('.addLayer').click();
@@ -59,13 +117,13 @@ describe('group colour editing', () => {
     await page.click('#applyColor');
     expect(await values('.color')).toEqual(['#ffffff', '#ffffff']);
     const status = await harness.text('.sc-transient');
-    // Every artwork colour is white now, but the slots, and so the filaments, still differ.
-    expect(status).toBe('Applied to left, right.');
+    expect(status).toContain('Applied to left, right.');
+    expect(status).toMatch(/left and right share slot \d and will print on the same filament\./);
     expect(await depth()).toBe(before + 1);
     await page.click('#undo');
     expect(await values('.color')).toEqual(['#ff0000', '#123456']);
 
-    // Different artwork colours on one slot do print alike.
+    // Choosing the slot itself says the same.
     const slot = await rows.first().locator('.slotSelect').inputValue();
     await rows.last().locator('.slotSelect').selectOption(slot);
     expect(await harness.text('.sc-transient')).toBe(`left and right share slot ${slot} and will print on the same filament.`);
