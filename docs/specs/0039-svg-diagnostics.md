@@ -307,6 +307,53 @@ file" and "2 shapes in 1 group", because the background is neither imported nor 
   closed ones as `unpainted` solids. The maker drew a line, so it is named rather than dropped quietly.
 - **Skipped shapes take no number**, so unnamed shapes that remain are still "rect 1", "rect 2".
 
+## Why three stays on 0.187
+
+Import notes match three's `SVGLoader` paths by position, and saved projects find group members by
+object number. `SVGLoader` 0.188 reads some files differently, so upgrading three alone changes the
+geometry of saved projects and new imports. Decision: stay on 0.187 until the next project format
+change. Dependabot skips minor updates of `three` and `@types/three` until then.
+
+We parsed 18 small SVGs with both versions, under jsdom, in readings 1, 2 and 3 and with strokes read
+as fills and as outlines. 76 of the 108 results differ. Each sample sits inside
+`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">`. Where the readings differ, the table
+says so; otherwise it holds for all three.
+
+| Sample | 0.187 | 0.188 |
+|---|---|---|
+| `<rect width="40" height="10" rx="20" fill="#f00"/>` | 40 × 30 | 40 × 10 |
+| `<rect width="40" height="10" rx="8" fill="#f00"/>` | radius 8 all round, corners overlap | `ry` clamped to 5 |
+| `<polygon points="10, 10 30, 10 20, 30" fill="#f00"/>` | nothing imported | triangle |
+| `<polygon points="10  10  30  10  20  30" fill="#f00"/>` | import fails with a `TypeError` | triangle |
+| `<rect width="10" height="10" transform="translate(5,5),rotate(30)"/>` | rotation ignored | rotated |
+| `<rect width="10" height="10" transform="translate (5 5)"/>` | not moved | moved by 5, 5 |
+| `<a fill="none" stroke="#f00"><rect width="10" height="10"/></a>` | filled black, no outline | red; outlined when strokes are read as outlines |
+| `<g color="#00f"><rect width="10" height="10" fill="currentColor"/></g>` | white | blue |
+| `<rect width="-5" height="10"/>` | 5 × 10 shape | nothing imported |
+| `<rect width="5" height="5" display="none"/><rect width="7" height="7"/>` | readings 1, 2: both; reading 3: the 7 × 7 | readings 1, 2: the 7 × 7; reading 3: nothing |
+| `<symbol id="q"><rect width="5" height="5"/></symbol><rect width="7" height="7"/>` | readings 1, 2: both; reading 3: the 7 × 7 | readings 1, 2: the 7 × 7; reading 3: nothing |
+| `<circle r="0"/><rect width="0" height="4" stroke="#000"/><rect width="7" height="7"/>` | the 7 × 7, with a "no area" note for 2 shapes | the 7 × 7, no note |
+| `<path d="M0 0L30 0L2 6L40 8L10 20" fill="none" stroke="#000" stroke-width="3" stroke-linejoin="miter-clip"/>` | — | reading 1: different outline; 2, 3: same |
+| `<path d="M0 0L20 0L20 1L0 1L0 9L30 9" fill="none" stroke="#000" stroke-width="4"/>` | — | reading 1: different outline; 2, 3: same |
+| The `miter-clip` path with `stroke-miterlimit="1"` instead of `stroke-linejoin` | — | same |
+| The `miter-clip` path with `stroke-linejoin="bevel"` | — | same |
+| The `miter-clip` path with `stroke-linejoin="round"` | — | same |
+| `<rect id="u" width="7" height="7"/>` | 7 × 7 | same |
+
+In reading 3 the hidden and `<symbol>` samples lose the visible shape: 0.188 already skips the first
+one, so the notes drop the wrong path.
+
+Options for the next format change:
+
+- **A.** Upgrade three and keep the 0.187 SVG reader in this repository (MIT, about 2,000 lines or
+  more). Readings 1–3 should then stay the same. We maintain the file, new imports keep the 0.187
+  mistakes above, and `THIRD_PARTY_LICENSES.md` must say we carry a modified copy.
+- **B.** A, plus a reading 4 that uses the 0.188 reader for new imports. This fixes those mistakes and
+  needs a project version bump and a migration.
+
+Code around the 0.188 reader is not enough on its own: the old rectangles, transforms and reading 1
+strokes cannot be recovered from its output.
+
 ## Test mapping
 
 AC1–AC3, AC13 and AC16 go in `test/svg-groups.test.ts`; AC2 also in `test/example-asset.test.ts`. AC14,
