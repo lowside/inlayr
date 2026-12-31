@@ -521,9 +521,10 @@ function withSection(art: ExportGroup, polygons: Vec2[][]): ExportGroup {
  * one width, so a cluster cannot take one member's numbers and stay honest.
  */
 function outlineConflict(cluster: ExportGroup[]): string | null {
-  const first = cluster[0]!;
+  // The first member that asks for an outline, which need not be the cluster's first.
+  const first = cluster.find((art) => hasOutline(art.group.outline))!;
   const outline = first.group.outline!;
-  const rest = cluster.slice(1);
+  const rest = cluster.filter((art) => art !== first);
   const missing = rest.filter((art) => !hasOutline(art.group.outline));
   if (missing.length) {
     const names = missing.map((art) => art.name).join(' and ');
