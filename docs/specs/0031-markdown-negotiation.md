@@ -52,9 +52,9 @@ Worker fetches the document from the `ASSETS` binding and renders two parts.
    work, Privacy). The rendered app is client-side, so this copy cannot be
    extracted from the served HTML; it is curated from the app's own
    user-facing copy — the Welcome, Help and Privacy dialogs in
-   `src/app/main.ts` — in `site-text.ts`, never invented and never from
+   `src/app/template.ts` — in `site-text.ts`, never invented and never from
    developer docs. A sync test pins every section heading and a substantive
-   anchor phrase per section against `main.ts` (the same contract
+   anchor phrase per section against `template.ts` (the same contract
    `.agents/play-probes.sh` enforces for README phrases), and a vocabulary
    test rejects internal terms (specs, ADRs, tooling) from the site text, so
    the Markdown cannot drift from the app copy or leak internals.
@@ -102,7 +102,7 @@ option; adding it later is one header line once a tokenizer exists.
   concepts, Supported inputs, Limitations, Saving your work, Privacy) appear
   in the output, after the metadata. `test/markdown-negotiation.test.ts`
   pins each section's heading and an anchor phrase against
-  `src/app/main.ts`, and rejects developer-internal vocabulary from the
+  `src/app/template.ts`, and rejects developer-internal vocabulary from the
   site text.
 - **AC3** — q-values are honored: higher-q named types win; an equal-q tie
   between `text/html` and `text/markdown` resolves to Markdown; wildcards
