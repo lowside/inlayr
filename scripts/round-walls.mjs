@@ -2,9 +2,8 @@
  * Measures clicks on downloaded parts for spec 0052: which walls are found,
  * which flat faces are lost, and how long a click takes. The parts are other
  * people's, so only their Thingi10K ids are here, in round-walls.json. The
- * `known` ones set the picker's limits; the others never did: `fresh`
- * showed that a flat in two pieces was read as round, and `unseen` was only
- * measured after that was put right.
+ * `known` ones set the picker's limits. `fresh` showed that a flat in two pieces
+ * was read as round. `unseen` was measured once, after the last change to the picker.
  *
  *   uv run --with numpy --with scipy scripts/round-walls.py <folder> known|fresh|unseen
  *   node scripts/round-walls.mjs <folder> known|fresh|unseen [--speed]

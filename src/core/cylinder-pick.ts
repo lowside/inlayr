@@ -7,7 +7,7 @@
  * whose corners lie on one cylinder. Flat strips milled into the wall have their
  * corners there too, and belong to it.
  */
-import { unrollCylinder, type RoundWall } from './cylinder-wall';
+import type { RoundWall } from './cylinder-wall';
 import type { Vec3 } from './geometry';
 import type { MeshData } from './mesh';
 
@@ -31,8 +31,10 @@ const MAX_FITS = 12, MAX_IDLE = 1500, MAX_REACH = 3000;
 const SLACK = 0.01;
 /** The second pass runs when the first found no more of the way round than this. */
 const ENOUGH_ARC = Math.PI / 6;
-/** The share of the smooth surface round the click that a wall of the second pass must hold. */
+/** The share of the smooth surface round the click that a wall reaching no further round than that must hold: a few facets of a cone fit a tilted cylinder. */
 const EXPLAINS = 0.85;
+/** Strips facing different ways that a wall must have. Three prove nothing: a flat and the facet on each side of it often fit a cylinder. */
+const STRIPS = 4;
 /** Millimetres along and round that a wall must measure. */
 const SMALLEST = 5;
 /** A flat this wide, in millimetres, and this many times as wide as the middle facet of its wall, is a face of its own. */
@@ -60,13 +62,10 @@ export function pickWall(mesh: MeshData, triangle: number): WallAnswer {
       // Rounding can leave a sliver facing any way. One that does not face out cannot be laid out, and is too thin to see.
       triangles: [...wall.members].filter((t) => outward(topo, wall.fit, t) > 0.7).sort((a, b) => a - b),
     };
-    if (canLayOut(mesh, round, triangle)) return { kind: 'round', ...round };
+    // `unrollCylinder` allows wider facets than `liesOn` does, so a wall it cannot lay out is one whose clicked sliver was left off.
+    if (round.triangles.includes(triangle)) return { kind: 'round', ...round };
   }
   return { kind: onNarrowStrip(topo, triangle) ? 'refused' : 'flat' };
-}
-
-function canLayOut(mesh: MeshData, wall: RoundWall, triangle: number): boolean {
-  try { unrollCylinder(mesh, wall, triangle); return true; } catch { return false; }
 }
 
 interface Topology {
@@ -378,10 +377,10 @@ function findWall(topo: Topology, start: number): Wall | null {
   if (arc <= ENOUGH_ARC) {
     const loose = largestThrough({ ...topo, tolerance: Math.max(topo.tolerance, SLACK) }, start);
     if (loose && !(found && areaOf(topo, loose.members) <= areaOf(topo, found.members))) {
-      if (explains(topo, loose, start) < EXPLAINS) return null;
       found = loose;
       arc = arcOf(topo, loose);
     }
+    if (found && explains(topo, found, start) < EXPLAINS) return null;
   }
   if (!found || arc * found.fit.radius < SMALLEST) return null;
   let low = Infinity, high = -Infinity;
@@ -408,7 +407,16 @@ function mostlyFlat({ normals, areas }: Topology, members: ReadonlySet<number>, 
   return sum > area / 2;
 }
 
-/** The biggest cylinder through the click that is not mostly one flat. */
+function fewStrips({ normals }: Topology, members: ReadonlySet<number>): boolean {
+  const ways: Vec3[] = [];
+  for (const t of members) {
+    const normal = normals[t];
+    if (normal && !ways.some((way) => sameWay(way, normal)) && ways.push(normal) === STRIPS) return false;
+  }
+  return true;
+}
+
+/** The biggest cylinder through the click that has enough strips and is not mostly one flat. */
 function largestThrough(topo: Topology, start: number): Wall | null {
   let best: Wall | null = null, most = 0, fits = 0, idle = 0;
   const seen = new Set<number>();
@@ -420,7 +428,7 @@ function largestThrough(topo: Topology, start: number): Wall | null {
     const { fit, members } = gather(topo, seed, start), area = areaOf(topo, members);
     if (!members.has(start)) continue;
     for (const t of members) seen.add(t);
-    if (area <= most || mostlyFlat(topo, members, area)) continue;
+    if (area <= most || fewStrips(topo, members) || mostlyFlat(topo, members, area)) continue;
     most = area;
     best = { fit, members };
   }
