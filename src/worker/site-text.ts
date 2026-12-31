@@ -40,7 +40,7 @@ const CONCEPTS = [
   '**Underprint** — one or two base-colour layers stacked past a group\'s depth, so a translucent insert prints over a base instead of the part\'s own material.',
 ];
 const INPUTS = [
-  '**Models:** STL (binary and ASCII, assumed millimetres), 3MF (uses the file\'s own unit).',
+  '**Models:** STL (binary and ASCII, assumed millimetres), 3MF (uses the file\'s own unit). A text (ASCII) STL with negative exponents or damaged numbers is not loaded; export it as a binary STL.',
   '**Artwork:** SVG (paths, shapes, nested groups); text as SVG requires conversion to paths first, or use the built-in text tool.',
   '**Fonts:** Atkinson Hyperlegible Bold is bundled; you can also load a local .ttf or .otf.',
 ];

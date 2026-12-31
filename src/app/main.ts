@@ -6,7 +6,7 @@ declare const __BUILD_DATE__: string;
 declare const SHOW_SOURCE_LINK: boolean;
 
 import { checkFeatures, readBrowserEnv } from './feature-detect';
-import { parseStl } from '../core/stl';
+import { parseStl, type StlOptions } from '../core/stl';
 import { read3mf, mergeMeshes } from '../core/threemf';
 import type { LeftOutPart } from '../core/threemf';
 import { selectFace } from '../core/faces';
@@ -389,7 +389,7 @@ root.innerHTML = `
     <section>
       <h3>Supported inputs</h3>
       <ul>
-        <li><strong>Models:</strong> STL (binary and ASCII, assumed millimetres), 3MF (uses the file's own unit)</li>
+        <li><strong>Models:</strong> STL (binary and ASCII, assumed millimetres), 3MF (uses the file's own unit). A text (ASCII) STL with negative exponents or damaged numbers is not loaded; export it as a binary STL.</li>
         <li><strong>Artwork:</strong> SVG (paths, shapes, nested groups). Text as SVG requires conversion to paths first, or use the built-in Add text section.</li>
         <li><strong>Fonts:</strong> Atkinson Hyperlegible Bold is bundled; you can also load a local <code>.ttf</code> or <code>.otf</code>.</li>
       </ul>
@@ -2274,8 +2274,8 @@ async function replaceJob(control: string, loading: string, action: string, prep
   }
 }
 
-function readModelFile(name: string, buffer: ArrayBuffer): { mesh: MeshData; leftOut: LeftOutPart[] } {
-  if (name.toLowerCase().endsWith('.stl')) return { mesh: parseStl(buffer), leftOut: [] };
+function readModelFile(name: string, buffer: ArrayBuffer, stl?: StlOptions): { mesh: MeshData; leftOut: LeftOutPart[] } {
+  if (name.toLowerCase().endsWith('.stl')) return { mesh: parseStl(buffer, stl), leftOut: [] };
   const { bodies, leftOut } = read3mf(buffer);
   return { mesh: mergeMeshes(bodies.map((body) => body.mesh)), leftOut };
 }
@@ -2284,7 +2284,7 @@ function readModelFile(name: string, buffer: ArrayBuffer): { mesh: MeshData; lef
 function loadModelFile(file: File, afterSuccess?: () => void): void {
   void replaceJob('model', 'Loading model…', 'load this model', async () => {
     const buffer = await file.arrayBuffer();
-    const { mesh, leftOut } = readModelFile(file.name, buffer);
+    const { mesh, leftOut } = readModelFile(file.name, buffer, { refuseMisread: true });
     if (!mesh.triVerts.length) throw new Error('No model triangles found');
     return {
       mesh, bytes: new Uint8Array(buffer), name: file.name, workspace: newWorkspace(),
