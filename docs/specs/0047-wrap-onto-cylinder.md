@@ -47,16 +47,26 @@ reaches the axis, and a cut that removes the whole part.
 ## How it stays exact
 
 `src/core/cylinder-wall.ts` finds the wall and the lines where the drawing folds.
+`src/core/drawing-cells.ts` makes neighbouring outlines share their points.
 `src/core/cylinder-wrap.ts` bends the artwork and cuts the part.
 
+- Bodies are saved in single precision. Two that meet on a face stay clear of
+  each other after that rounding only if the face has the same triangles in both.
+  So the drawing is cut into cells that no outline crosses, each depth of each
+  cell gets one owner, and a face between two owners is triangulated once and
+  given to both.
+- The kernel would re-triangulate flat faces after a cut, differently in each
+  body. Every tool triangle carries its own face number to prevent that.
 - The bend is linear in pieces: each strip between two fold lines is halved along
-  its diagonal, and the tool mesh is cut along those lines before it is bent. Two
+  its diagonal, and the faces are cut along those lines before they are bent. Two
   colours that share a slanted edge therefore share the same surface.
 - All artwork on a wall must go in one call, because the pieces depend on the
   deepest artwork.
-- Tools start above the skin and split the part once per artwork. The insert is
-  what the split takes out, so the pocket and insert match, and the insert's skin
-  is the part's own.
+- Tools start above the skin and are finished before any of them cuts the part.
+  Each insert is the part inside its tool, and the pocketed part is what lies
+  outside all of them, so the insert's skin is the part's own. Cutting one
+  artwork after another would run a base layer's sides along a pocket that is
+  already there and leave thin films.
 - Tools are built in double precision. In single precision, detailed neighbours
   leave thin films between them.
 
@@ -66,6 +76,8 @@ reaches the axis, and a cut that removes the whole part.
 - `trimmed` describes the outline only. A pocket deeper than a thin wall is not
   reported.
 - Side walls bow by at most 0.005 mm between skin and floor.
+- Faces keep all their triangles, so files are larger than the shape needs: about
+  6,000 triangles for a 12 mm disc on a cylinder of 10 mm radius.
 
 ## Acceptance criteria
 
@@ -75,6 +87,8 @@ reaches the axis, and a cut that removes the whole part.
       over the insert.
 - [x] Bodies overlap by less than 1e-6 mm³, for two colours on a slanted edge and
       for the example logo with base layers, before and after a 3MF round trip.
+- [x] The same limit holds, with no loose pieces, for artwork over its own base
+      layer at random places, on upright and tilted parts.
 - [x] Inserts and pocketed part add up to the original volume.
 - [x] Artwork across the back of the part and a full band work.
 - [x] Tilted parts, uneven facets, spiral facets with a hole, a flange and a

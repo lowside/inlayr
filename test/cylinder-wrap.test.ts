@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { JSDOM } from 'jsdom';
-import type { ManifoldToplevel, Vec2 } from 'manifold-3d';
+import type { Manifold as Solid, ManifoldToplevel, Vec2 } from 'manifold-3d';
 import { unrollCylinder } from '../src/core/cylinder-wall';
 import type { CylinderSurface } from '../src/core/cylinder-wall';
 import { wrapInlay } from '../src/core/cylinder-wrap';
@@ -10,7 +10,7 @@ import type { Artwork, Vec3 } from '../src/core/geometry';
 import { artworkBounds, centerArtwork, defaultPlacement, flattenGroups, groupsFromSvg } from '../src/core/groups';
 import { signedVolume, triangleCount } from '../src/core/mesh';
 import type { MeshData } from '../src/core/mesh';
-import { firstArtworkOverlap } from '../src/core/overlap';
+import { artworkOverlaps } from '../src/core/overlap';
 import { parseStl } from '../src/core/stl';
 import { parseArtwork } from '../src/core/svg-artwork';
 import { parse3mf, write3mf } from '../src/core/threemf';
@@ -89,7 +89,12 @@ function setUp(segments: number, surface = UPRIGHT) {
 function expectPartition(source: MeshData, parts: MeshData[]): void {
   for (const mesh of parts) expect(edgeCounts(mesh)).toEqual(CLOSED);
   expect(worstOverlap(parts)).toBeLessThan(1e-6);
-  expect(total(parts)).toBeCloseTo(signedVolume(source), 3);
+  // Rounding to single precision moves a tilted part's skin by a few 1e-8 mm.
+  expect(total(parts)).toBeCloseTo(signedVolume(source), 2);
+}
+/** Repeatable numbers in 0..1. */
+function seeded(state: number): () => number {
+  return () => (state = (state * 48271) % 2147483647) / 2147483647;
 }
 const around = (mesh: MeshData): number[] => Array.from({ length: mesh.vertProperties.length / 3 }, (_, v) => { const [x, y] = corner(mesh, v); return Math.atan2(y, x); });
 
@@ -166,7 +171,7 @@ describe('wrapping an inlay onto a cylinder', () => {
     expect(read).toHaveLength(bodies.length);
     for (const set of [bodies, read]) {
       expectPartition(source, set.map((x) => x.mesh));
-      expect(firstArtworkOverlap(set.slice(1).map((x, i) => ({ name: `${i}`, color: '#ff0000', mesh: x.mesh })))).toBeNull();
+      expect(artworkOverlaps(set.slice(1).map((x, i) => ({ name: `${i}`, color: '#ff0000', mesh: x.mesh })))).toEqual([]);
     }
   });
 
@@ -262,6 +267,53 @@ describe('wrapping an inlay onto a cylinder', () => {
     expectPartition(source, [inserts[0]!.mesh, body.mesh]);
     expect(Math.min(...Array.from(inserts[0]!.mesh.vertProperties).filter((_, i) => i % 3 === 0))).toBeGreaterThan(-0.05);
   });
+
+  // Rounding decides these, so each needs a facet count and place where it once went wrong.
+  const circle = (r: number, x: number, y: number, count = 64): Vec2[] => Array.from({ length: count }, (_, i) => { const a = 2 * Math.PI * i / count; return [x + r * Math.cos(a), y + r * Math.sin(a)]; });
+  const star = (x: number, y: number): Vec2[] => circle(6, x, y, 10).map(([px, py], i) => i % 2 ? [x + (px - x) * 0.4, y + (py - y) * 0.4] : [px, py]);
+  const discOnBase = (x: number, y: number): Artwork[] => [art([circle(6, x, y)], { depth: 0.6 }), art([circle(6, x, y)], { name: 'Base', depth: 0.6, offset: 0.6 })];
+  const starInFrame = (x: number, y: number): Artwork[] => [
+    art([star(x, y)], { name: 'Star', depth: 0.6 }), art([circle(8, x, y), star(x, y)], { name: 'Frame', depth: 0.6 }),
+    art([circle(8, x, y)], { name: 'Base', depth: 0.6, offset: 0.6 }),
+  ];
+  /** A part whose wall is unrolled from its first wall triangle, tilted or not. */
+  function part(solid: Solid, radius: number, tilted = false, read = throughStl) {
+    const axisDir: Vec3 = tilted ? [0.48, 0.6, 0.64] : [0, 0, 1], axisPoint: Vec3 = tilted ? [12, -7, 90] : [0, 0, 0];
+    const source = read(toMesh(tilted ? solid.transform([0.8, 0, -0.6, 0, -0.36, 0.8, -0.48, 0, ...axisDir, 0, ...axisPoint, 1]) : solid));
+    const surface: CylinderSurface = { kind: 'cylinder', axisPoint, axisDir, radius };
+    const picked = Array.from({ length: triangleCount(source) }, (_, i) => i).find((i) => { try { unrollCylinder(source, surface, i); return true; } catch { return false; } })!;
+    return { source, solid: solidFromMesh(m, source), wall: unrollCylinder(source, surface, picked) };
+  }
+  function expectClean({ source, solid, wall }: ReturnType<typeof part>, artworks: Artwork[]): void {
+    const { inserts, body } = wrapInlay(m, solid, wall, artworks), colours = inserts.map((x, i) => ({ name: artworks[i].name, color: '#ff0000', mesh: x!.mesh }));
+    expectPartition(source, [...colours.map((x) => x.mesh), body.mesh]);
+    expect(artworkOverlaps(colours)).toEqual([]);
+    expect(body.pieces).toBe(1);
+    for (const { mesh } of colours) expect(solidFromMesh(m, mesh).decompose()).toHaveLength(1);
+  }
+
+  it('keeps artwork and its base layer apart where rounding once made them overlap', () => {
+    expectClean(part(m.Manifold.cylinder(HEIGHT, RADIUS, RADIUS, 48), RADIUS), discOnBase(-14.5585, -4.6975));
+  });
+
+  it('leaves no loose film on a base layer', () => {
+    expectClean(part(m.Manifold.cylinder(40, 10, 10, 64), 10), discOnBase(17.67, 0.53));
+  });
+
+  it('leaves no loose film on the round end of a slot-shaped part', () => {
+    const end = m.Manifold.cylinder(40, 10, 10, 48), slot = part(m.Manifold.hull([end, end.translate([-30, 0, 0])]), 10, false, (mesh) => mesh);
+    expectClean(slot, starInFrame(20.90384240830833, -3.4215194538335876));
+  });
+
+  for (const [radius, segments, tilted] of [[20, 48, false], [20, 48, true], [20, 96, true], [10, 64, true]] as const) {
+    it(`keeps layers apart at random places on R${radius}, ${segments} facets, ${tilted ? 'tilted' : 'upright'}`, () => {
+      const random = seeded(segments + radius), where = part(m.Manifold.cylinder(HEIGHT, radius, radius, segments), radius, tilted);
+      for (let i = 0; i < (radius === 10 ? 5 : 10); i++) {
+        const x = (random() - 0.5) * where.wall.period, y = (random() - 0.5) * 30;
+        expectClean(where, i % 5 ? discOnBase(x, y) : starInFrame(x, y));
+      }
+    });
+  }
 
   it('refuses what it cannot wrap', () => {
     const { source, solid, wall } = setUp(64);

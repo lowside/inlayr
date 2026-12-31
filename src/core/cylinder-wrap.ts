@@ -1,5 +1,6 @@
 import type { CrossSection, Manifold as Solid, ManifoldToplevel, Rect, Vec2 } from 'manifold-3d';
 import type { CylinderWall, FoldLine } from './cylinder-wall';
+import { SNAP, shareEdges } from './drawing-cells';
 import { depthMagnitude, edgeCounts, sectionWithClearance, toMesh } from './geometry';
 import type { Artwork, ClippedBand, PocketResult, Vec3 } from './geometry';
 
@@ -27,24 +28,44 @@ export interface WrappedInlay {
   notes: string[];
 }
 
+interface Layer {
+  art: Artwork;
+  /** Place in the caller's list. */
+  index: number;
+  top: number;
+  floor: number;
+  section: CrossSection;
+  trimmed: boolean;
+}
+
+/** Part of the drawing that the same layers cover throughout. */
+interface Cell { section: CrossSection; covers: number[] }
+
+type Own = <T extends { delete(): void }>(value: T) => T;
+
+/** Owner of material that no artwork claims. */
+const PART = -1;
+
 /**
  * Wraps inward artwork onto a cylinder wall: one insert per artwork, and the
  * part with their pockets.
  *
- * Each step splits what is left of the part, so an insert and its pocket share
- * one surface and no two bodies can hold the same material. Subtracting finished
- * inserts, as flat pockets do, would leave films here: the insert's skin
- * coincides with the part's own along every facet.
+ * Bodies are saved in single precision. Two that meet on a face stay clear of
+ * each other through that rounding only if the face has the same triangles in
+ * both. So the drawing is first cut into cells no outline crosses, each depth of
+ * each cell gets one owner, and every face between two owners is triangulated
+ * once and given to both. The tools built this way are complete before they touch
+ * the part, so no tool side ever runs along a pocket that is already there.
  *
  * Pass everything on a wall in one call. Neighbours meet exactly only when they
  * are bent by the same map, and the map depends on the deepest artwork.
  */
 export function wrapInlay(m: ManifoldToplevel, solid: Solid, wall: CylinderWall, artworks: Artwork[]): WrappedInlay {
   const owned: { delete(): void }[] = [];
-  const own = <T extends { delete(): void }>(value: T): T => { owned.push(value); return value; };
+  const own: Own = (value) => { owned.push(value); return value; };
   try {
     const support = own(own(m.CrossSection.nonZero(wall.region)).offset(EDGE_MARGIN, 'Miter'));
-    const layers = artworks.map((art, index) => {
+    const layers = artworks.map((art, index): Layer => {
       if (art.direction !== 'inward') throw new Error(`${art.name}: only inlaid artwork can wrap onto a cylinder`);
       const top = art.offset ?? 0, floor = top + depthMagnitude(art);
       if (floor >= wall.apothem) throw new Error(`${art.name}: ${floor} mm is too deep for this cylinder`);
@@ -55,36 +76,28 @@ export function wrapInlay(m: ManifoldToplevel, solid: Solid, wall: CylinderWall,
       const turns = shifts(box, support.bounds(), wall.period).map((x) => own(support.translate([x, 0])));
       const section = own(drawn.intersect(own(m.CrossSection.union(turns))));
       return { art, index, top, floor, section, trimmed: drawn.area() - section.area() > AREA_TOLERANCE };
-    });
+    // From the skin down; layers that start level keep the caller's order.
+    }).filter(({ section }) => !section.isEmpty()).sort((a, b) => a.top - b.top);
 
-    const notes: string[] = [];
     const inserts: (ClippedBand | null)[] = artworks.map(() => null);
-    const bend = bendMap(wall, Math.max(0, ...layers.map(({ floor }) => floor)), OVERSHOOT + wall.tolerance);
-    // From the skin down, so whatever lies above a base layer has already gone
-    // and every tool can start above the skin.
-    const ordered = layers.filter(({ section }) => !section.isEmpty()).sort((a, b) => a.top - b.top);
-    let body = solid;
-    for (const [at, layer] of ordered.entries()) {
-      const above = ordered.slice(0, at);
-      if (layer.top > 0) {
-        const bare = above.reduce((left, { section }) => own(without(left, section, wall.period)), layer.section);
-        if (bare.area() > AREA_TOLERANCE) throw new Error(`${layer.art.name}: a base layer cannot reach past the artwork above it`);
-      }
-      for (const { art, floor, section } of above) {
-        if (floor <= layer.top + ON_LINE) continue;
-        const left = own(without(layer.section, section, wall.period));
-        if (layer.section.area() - left.area() <= AREA_TOLERANCE) continue;
-        notes.push(`${art.name} and ${layer.art.name} overlap; ${art.name} keeps the shared area`);
-        // Nothing is left below it either. Cutting there again would only shave
-        // films off the first pocket's floor.
-        if (floor >= layer.floor - ON_LINE) layer.section = left;
-      }
-      if (layer.section.area() <= AREA_TOLERANCE) continue;
-      const tool = own(bentPrism(m, bend, layer.section, layer.floor));
-      const [insert, rest] = body.split(tool);
-      own(insert); own(rest);
-      body = rest;
-      if (!insert.isEmpty()) inserts[layer.index] = { mesh: closedMesh(insert, layer.art.name), trimmed: layer.trimmed };
+    let body = solid, notes: string[] = [];
+    if (layers.length) {
+      const bend = bendMap(wall, Math.max(...layers.map(({ floor }) => floor)), OVERSHOOT + wall.tolerance);
+      const seam = foldX(bend, foldBefore(bend, Math.min(...layers.map(({ section }) => section.bounds().min[0]))));
+      const cells = cellsOf(layers.map(({ section }) => oneTurn(m, own, section, seam, wall.period)), own);
+      const floors = layers.map(({ floor }) => floor).sort((a, b) => a - b).filter((f, i, all) => i === 0 || f - all[i - 1] > ON_LINE);
+      const claimed = claim(layers, cells, floors);
+      notes = claimed.notes;
+      const tools = bentTools(m, bend, cells, claimed.owners, floors, layers.length, seam);
+      for (const tool of tools) if (tool) own(tool);
+      layers.forEach(({ art, index, trimmed }, i) => {
+        const tool = tools[i];
+        if (!tool) return;
+        const insert = own(solid.intersect(tool));
+        if (!insert.isEmpty()) inserts[index] = { mesh: closedMesh(insert, art.name), trimmed };
+      });
+      const all = tools[layers.length];
+      if (all) body = own(solid.subtract(all));
     }
     if (body.isEmpty()) throw new Error('Pocket cut removed the whole part; reduce insert depth');
     const parts = body.decompose().map(own);
@@ -106,16 +119,62 @@ function shifts(a: Rect, b: Rect, period: number): number[] {
   return Array.from({ length: Math.max(0, last - first + 1) }, (_, k) => (first + k) * period);
 }
 
-/** `section` less `taken`, wherever round the wall each was drawn. */
-function without(section: CrossSection, taken: CrossSection, period: number): CrossSection {
-  let left = section.translate([0, 0]);
-  if (left.isEmpty() || taken.isEmpty()) return left;
-  for (const x of shifts(section.bounds(), taken.bounds(), period)) {
-    const copy = taken.translate([x, 0]), next = left.subtract(copy);
-    left.delete(); copy.delete();
-    left = next;
-  }
-  return left;
+/** The section moved into the turn that starts at `seam`, cut there if it crosses. */
+function oneTurn(m: ManifoldToplevel, own: Own, section: CrossSection, seam: number, period: number): CrossSection {
+  const box = section.bounds();
+  if (box.max[0] <= seam + period + ON_LINE) return section;
+  const bottom = box.min[1] - 1, window = own(own(m.CrossSection.square([period, box.max[1] - bottom + 1])).translate([seam, bottom]));
+  return own(m.CrossSection.union(shifts(window.bounds(), box, period).map((x) => own(own(section.translate([x, 0])).intersect(window)))));
+}
+
+/** Cuts the sections into cells that none of their outlines crosses. */
+function cellsOf(sections: CrossSection[], own: Own): Cell[] {
+  let cells: Cell[] = [];
+  sections.forEach((section, index) => {
+    const next: Cell[] = [], box = section.bounds();
+    let rest = section;
+    for (const cell of cells) {
+      const other = cell.section.bounds();
+      const apart = [0, 1].some((k) => other.min[k] >= box.max[k] || other.max[k] <= box.min[k]);
+      const shared = apart ? null : own(cell.section.intersect(section));
+      if (!shared || shared.isEmpty()) { next.push(cell); continue; }
+      const left = own(cell.section.subtract(section));
+      next.push({ section: shared, covers: [...cell.covers, index] });
+      if (!left.isEmpty()) next.push({ section: left, covers: cell.covers });
+      rest = own(rest.subtract(cell.section));
+    }
+    if (!rest.isEmpty()) next.push({ section: rest, covers: [index] });
+    cells = next;
+  });
+  return cells;
+}
+
+/** Gives every cell an owner at each depth, from the skin down to each of `floors`. */
+function claim(layers: Layer[], cells: Cell[], floors: number[]): { owners: number[][]; notes: string[] } {
+  const zeros = (): number[] => layers.map(() => 0);
+  const bare = zeros(), taken = zeros(), shared = layers.map(zeros);
+  const owners = cells.map(({ section, covers }) => {
+    const owner = floors.map(() => PART), area = section.area();
+    let depth = 0;
+    covers.forEach((i, at) => {
+      const { top, floor } = layers[i], above = covers.slice(0, at);
+      if (top > 0 && !above.length) { bare[i] += area; return; }
+      for (const j of above) if (layers[j].floor > top + ON_LINE) shared[i][j] += area;
+      const free = floors.filter((f) => f > depth && f <= floor + ON_LINE);
+      if (!free.length) return;
+      for (const f of free) owner[floors.indexOf(f)] = i;
+      taken[i] += area;
+      depth = floor + ON_LINE;
+    });
+    return owner;
+  });
+  const notes: string[] = [];
+  layers.forEach(({ art }, i) => {
+    if (bare[i] > AREA_TOLERANCE) throw new Error(`${art.name}: a base layer cannot reach past the artwork above it`);
+    shared[i].forEach((area, j) => { if (area > AREA_TOLERANCE) notes.push(`${layers[j].art.name} and ${art.name} overlap; ${layers[j].art.name} keeps the shared area`); });
+  });
+  // Rounding between two outlines drawn alike is not artwork.
+  return { owners: owners.map((owner) => owner.map((i) => i !== PART && taken[i] > AREA_TOLERANCE ? i : PART)), notes };
 }
 
 /**
@@ -177,44 +236,86 @@ function place(bend: Bend, [x, y]: Vec2, w: number): Vec3 {
   return [at(0), at(1), at(2)];
 }
 
-/** The section as a closed solid from `floor` below the wall to the top of the bend. */
-function bentPrism(m: ManifoldToplevel, bend: Bend, section: CrossSection, floor: number): Solid {
-  const { min, max } = section.bounds();
-  if (max[0] - min[0] > bend.period - EDGE_MARGIN) {
-    // A full band meets itself along a whole side. Built as one mesh that would
-    // be two coincident walls; as a union of two halves it is a ring.
-    const middle = (min[0] + max[0]) / 2, tall = max[1] - min[1] + 2;
-    const square = m.CrossSection.square([bend.period, tall]), right = square.translate([middle, min[1] - 1]);
-    const halves = [section.subtract(right), section.intersect(right)];
-    const solids = halves.map((part) => bentPrism(m, bend, part, floor));
-    const ring = m.Manifold.union(solids);
-    for (const value of [square, right, ...halves, ...solids]) value.delete();
-    return ring;
-  }
-  const rings = section.toPolygons(), outline = rings.flat(), n = outline.length;
-  const points: Vec2[] = [...outline, ...outline], heights = points.map((_, i) => i < n ? -floor : bend.high);
-  const triangles: number[][] = m.triangulate(rings).flatMap(([a, b, c]) => [[c, b, a], [a + n, b + n, c + n]]);
-  let first = 0;
-  for (const ring of rings) {
-    for (let i = 0; i < ring.length; i++) {
-      const a = first + i, b = first + (i + 1) % ring.length;
-      triangles.push([a, b, b + n], [a, b + n, a + n]);
+/**
+ * One closed solid per layer, from the top of the bend down through the depths it
+ * owns, then one for all of them together. Null where nothing is owned.
+ */
+function bentTools(m: ManifoldToplevel, bend: Bend, cells: Cell[], owners: number[][], floors: number[], count: number, seam: number): (Solid | null)[] {
+  const { points, twin, rings } = shareEdges(cells.map(({ section }) => section.toPolygons()), seam, bend.period);
+  // Every point at every depth, the skin's side first, then whatever cutting adds.
+  const flat = points.length, spots: Vec2[] = [], heights: number[] = [];
+  for (const w of [bend.high, ...floors.map((f) => -f)]) for (const p of points) { spots.push(p); heights.push(w); }
+  const fixed = spots.length, cut = cellCutter(bend, spots, heights);
+
+  const meshes: number[][] = Array.from({ length: count + 1 }, () => []);
+  /** Hands a triangle to the owner behind it, and reversed to the owner in front. */
+  const face = (triangle: number[], behind: number, before: number): void => {
+    if (behind === before) return;
+    const pieces = cut(triangle);
+    const add = (mesh: number[], turned: boolean): void => {
+      for (let i = 0; i < pieces.length; i += 3) mesh.push(pieces[i], pieces[i + (turned ? 2 : 1)], pieces[i + (turned ? 1 : 2)]);
+    };
+    if (behind !== PART) add(meshes[behind], false);
+    if (before !== PART) add(meshes[before], true);
+    if (before === PART) add(meshes[count], false);
+    if (behind === PART) add(meshes[count], true);
+  };
+
+  /** Cells on either side of an edge, keyed by its two points: 1 where it runs from the lower-numbered one, else -1. */
+  const edges = new Map<number, { a: number; b: number; sides: [number, number][] }>();
+  rings.forEach((cell, c) => {
+    if (!cell.length) return;
+    const ids = cell.flat();
+    for (const triangle of m.triangulate(cell.map((ring) => ring.map((id) => points[id])), 2 * SNAP)) {
+      const [i, j, k] = triangle.map((v) => ids[v]);
+      for (let level = 0; level <= floors.length; level++) {
+        const at = level * flat;
+        face([i + at, j + at, k + at], owners[c][level] ?? PART, owners[c][level - 1] ?? PART);
+      }
     }
-    first += ring.length;
+    for (const ring of cell) ring.forEach((id, i) => {
+      let p = id, q = ring[(i + 1) % ring.length];
+      // An edge along the seam's right side is the one along its left.
+      if (twin[p] !== p && twin[q] !== q) { p = twin[p]; q = twin[q]; }
+      const a = Math.min(p, q), b = Math.max(p, q);
+      const side: [number, number] = [c, p < q ? 1 : -1], known = edges.get(a * 2 ** 26 + b);
+      if (known) known.sides.push(side); else edges.set(a * 2 ** 26 + b, { a, b, sides: [side] });
+    });
+  });
+  for (const { a, b, sides } of edges.values()) for (let level = 0; level < floors.length; level++) {
+    const behind = sides.filter(([, way]) => way > 0).map(([c]) => owners[c][level]), before: number[] = [];
+    // An owner on both sides has no wall here.
+    for (const [c, way] of sides) if (way < 0) { const at = behind.indexOf(owners[c][level]); if (at < 0) before.push(owners[c][level]); else behind.splice(at, 1); }
+    const top = level * flat, floor = top + flat;
+    for (let i = 0; i < Math.max(behind.length, before.length); i++) {
+      face([a + floor, b + floor, b + top], behind[i] ?? PART, before[i] ?? PART);
+      face([a + floor, b + top, a + top], behind[i] ?? PART, before[i] ?? PART);
+    }
   }
-  const triVerts = Uint32Array.from(cutAlongCells(bend, points, heights, triangles));
-  // Double precision: neighbours cut a shared edge in opposite directions, and
-  // rounding those points to single leaves films between the bodies.
-  const vertProperties = new Float64Array(points.length * 3);
-  for (let i = 0; i < points.length; i++) vertProperties.set(place(bend, points[i], heights[i]), i * 3);
-  return new m.Manifold(new m.Mesh64({ numProp: 3, vertProperties, triVerts }));
+
+  const local = new Int32Array(spots.length);
+  return meshes.map((mesh) => {
+    if (!mesh.length) return null;
+    // Double precision, so that rounding happens once, to the finished bodies.
+    const at: number[] = [], triVerts = new Uint32Array(mesh.length);
+    local.fill(-1);
+    mesh.forEach((spot, i) => {
+      const v = spot < fixed ? spot - spot % flat + twin[spot % flat] : spot;
+      if (local[v] < 0) { local[v] = at.length / 3; at.push(...place(bend, spots[v], heights[v])); }
+      triVerts[i] = local[v];
+    });
+    // Its own face number for every triangle: the kernel re-triangulates flat runs
+    // of one face after a cut, and would do it differently in each body.
+    const faceID = Uint32Array.from({ length: mesh.length / 3 }, (_, i) => i);
+    return new m.Manifold(new m.Mesh64({ numProp: 3, vertProperties: Float64Array.from(at), triVerts, faceID }));
+  });
 }
 
-/** Cuts triangles until each lies in one half cell, adding points as it goes. Returns flat vertex indices. */
-function cutAlongCells(bend: Bend, points: Vec2[], heights: number[], triangles: number[][]): number[] {
+/** Cuts triangles until each lies in one half cell of the bend, adding points as it goes. Returns flat vertex indices. */
+function cellCutter(bend: Bend, points: Vec2[], heights: number[]): (triangle: number[]) => number[] {
   // Keyed by edge, so the two triangles on an edge get the same new point and the
   // mesh cannot open. Both meet the same planes in the same order.
-  const cuts = new Map<number, number>(), out: number[] = [];
+  const cuts = new Map<number, number>();
   const between = (a: number, b: number, da: number, db: number): number => {
     if (a > b) return between(b, a, db, da);
     const key = a * 2 ** 26 + b;
@@ -227,30 +328,29 @@ function cutAlongCells(bend: Bend, points: Vec2[], heights: number[], triangles:
     }
     return v;
   };
-  for (const triangle of triangles) {
-    let rest = [triangle];
+  return (triangle) => {
+    // Whole pieces are kept until they are done; cutting them as triangles would
+    // multiply those at every line.
+    const out: number[] = [];
+    let rest = triangle;
     for (let i = foldBefore(bend, Math.min(...triangle.map((v) => points[v][0]))); rest.length; i++) {
       const from = foldX(bend, i), slope = (foldX(bend, i + 1) - from) / (bend.high - bend.low);
       // The fold line, then the diagonal of the cell after it.
       for (const lean of [0, slope]) {
-        const beyond: number[][] = [];
-        for (const t of rest) {
-          const d = t.map((v) => { const s = points[v][0] - from - lean * (heights[v] - bend.low); return Math.abs(s) < ON_LINE ? 0 : s; });
-          if (d.every((s) => s <= 0)) { out.push(...t); continue; }
-          if (d.every((s) => s >= 0)) { beyond.push(t); continue; }
-          const near: number[] = [], far: number[] = [];
-          for (let j = 0; j < 3; j++) {
-            const k = (j + 1) % 3;
-            if (d[j] <= 0) near.push(t[j]);
-            if (d[j] >= 0) far.push(t[j]);
-            if (d[j] * d[k] < 0) { const v = between(t[j], t[k], d[j], d[k]); near.push(v); far.push(v); }
-          }
-          for (let j = 2; j < near.length; j++) out.push(near[0], near[j - 1], near[j]);
-          for (let j = 2; j < far.length; j++) beyond.push([far[0], far[j - 1], far[j]]);
+        const d = rest.map((v) => { const s = points[v][0] - from - lean * (heights[v] - bend.low); return Math.abs(s) < ON_LINE ? 0 : s; });
+        if (d.every((s) => s >= 0) && d.some((s) => s > 0)) continue;
+        const near: number[] = [], far: number[] = [];
+        for (let j = 0; j < rest.length; j++) {
+          const k = (j + 1) % rest.length;
+          if (d[j] <= 0) near.push(rest[j]);
+          if (d[j] >= 0) far.push(rest[j]);
+          if (d[j] * d[k] < 0) { const v = between(rest[j], rest[k], d[j], d[k]); near.push(v); far.push(v); }
         }
-        rest = beyond;
+        for (let j = 2; j < near.length; j++) out.push(near[0], near[j - 1], near[j]);
+        rest = d.some((s) => s > 0) ? far : [];
+        if (!rest.length) break;
       }
     }
-  }
-  return out;
+    return out;
+  };
 }
