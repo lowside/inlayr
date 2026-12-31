@@ -72,7 +72,8 @@ export interface DragDelta {
 
 export interface ViewportCallbacks {
   onObstacles(boxes: readonly Obstacle[]): void;
-  onFacePicked(faceIndex: number): void;
+  /** `claimed` is true when the press started on artwork or a handle but never moved. */
+  onFacePicked(faceIndex: number, claimed: boolean): void;
   onDrag(delta: DragDelta): void;
   onDragEnd(): void;
   /** Ctrl/⌘ + wheel, in multiples of the current scale. */
@@ -112,6 +113,12 @@ export interface ViewportCallbacks {
    * nothing, and no undo step is recorded.
    */
   onPressGroup?(id: string): void;
+  /**
+   * A click (not a drag) landed on the active face plane but not on any artwork,
+   * or on empty 3D space while a face is active. Used to clear the group selection
+   * (Escape or click-empty-canvas pattern, owner request Dec 2026).
+   */
+  onClickEmptyFace?(): void;
 }
 
 /** A named axis view, or a direction from the model's centre toward the camera. */
@@ -1841,6 +1848,9 @@ export class Viewport {
       this.hoverPending = true;
       return;
     }
+    // A press on a handle or artwork that never moved still picks a face below,
+    // but must not clear the selection.
+    const claimed = this.drag !== null;
     if (this.drag) {
       this.drag = null;
       this.readout.hidden = true;
@@ -1863,8 +1873,11 @@ export class Viewport {
     }
     this.aim(event.clientX, event.clientY);
     const hit = this.raycaster.intersectObject(this.model, false)[0];
-    if (hit?.faceIndex == null) return;
-    this.callbacks.onFacePicked(hit.faceIndex);
+    if (hit?.faceIndex == null) {
+      if (this.face && !claimed) this.callbacks.onClickEmptyFace?.();
+      return;
+    }
+    this.callbacks.onFacePicked(hit.faceIndex, claimed);
   };
 
   /**
