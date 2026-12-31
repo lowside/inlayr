@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { editNumber, startHarness, type Harness } from './harness';
+import { readFile } from 'node:fs/promises';
+import { editNumber, openSection, startHarness, type Harness } from './harness';
 import { boxStl, twoGroupsSvg, oneGroupSvg } from './fixtures';
 
 let harness: Harness;
@@ -344,6 +345,140 @@ describe('live wall risks', () => {
     })).toBe(true);
   });
 
+});
+
+describe('thin floor (spec 0037 Part A)', () => {
+  const hint = (name: string, left = '0.30 mm') => `Face 1: ${name} leaves ${left} of material under it.`;
+  const floors = () => harness.page.locator('.sc-floor .sc-text');
+  const rows = () => harness.page.locator('#groups fieldset.group');
+
+  async function setRowDepth(index: number, value: string): Promise<void> {
+    const row = rows().nth(index);
+    if (await row.locator('.fold').getAttribute('aria-expanded') === 'false') await row.locator('.fold').click();
+    await editNumber(row.locator('.depthControl .depth'), value);
+  }
+
+  async function setMinimum(value: string): Promise<void> {
+    await openSection(harness.page, 'settingsSection');
+    await editNumber(harness.page.locator('#minFloor'), value);
+    await settle();
+  }
+
+  it('A4, A9 — on by default at 0.40 mm, follows the depth without Generate and never blocks Export', async () => {
+    const { page } = harness;
+    await setUp(oneGroupSvg);
+    expect(await page.inputValue('#minFloor')).toBe('0.40');
+    await fillDepth('-9.7');
+    await expect.poll(() => floors().allTextContents()).toEqual([hint('wolf')]);
+    await fillDepth('-5');
+    await expect.poll(() => floors().count()).toBe(0);
+    await fillDepth('-9.7');
+    await generate();
+    expect(await page.isEnabled('#export3mf')).toBe(true);
+    await page.keyboard.press('ArrowRight');
+    await page.locator('.sc-stale').waitFor();
+    expect(await floors().allTextContents()).toEqual([hint('wolf')]);
+    await generate();
+    expect(await page.isEnabled('#export3mf')).toBe(true);
+    expect(await floors().allTextContents()).toEqual([hint('wolf')]);
+  });
+
+  it('A5 — a later cut-through sorts first, and both count as risks beside an error', async () => {
+    const { page } = harness;
+    await setUp();
+    await setRowDepth(0, '-9.7');
+    await expect.poll(() => floors().allTextContents()).toEqual([hint('red')]);
+    await setRowDepth(1, '-11');
+    await page.locator('.sc-wall').waitFor();
+    await harness.upload('#svg', 'broken.svg', 'not SVG');
+    await page.locator('.sc-error').waitFor();
+    expect(await page.locator('#statusToggle').innerText()).toContain('1 error · 2 risks');
+    const kinds = await page.locator('.sc-item').evaluateAll(items => items.map(item => item.getAttribute('data-kind')));
+    expect(kinds.filter(kind => kind !== 'transient')).toEqual(['error', 'wall', 'floor']);
+    // The same group moving from hint to cut-through gets one warning, never both.
+    await setRowDepth(0, '-10');
+    await expect.poll(() => page.locator('.sc-wall').count()).toBe(2);
+    expect(await floors().count()).toBe(0);
+  });
+
+  it('A6 — the minimum is a remembered device setting that no project carries', async () => {
+    const { page } = harness;
+    await setUp(oneGroupSvg);
+    await fillDepth('-9.7');
+    await page.locator('.sc-floor').waitFor();
+    await setMinimum('0');
+    expect(await floors().count()).toBe(0);
+    await setMinimum('0.4');
+    expect(await floors().count()).toBe(1);
+    await setMinimum('0.2');
+    expect(await floors().count()).toBe(0);
+    for (const bad of ['-1', '', 'e']) {
+      await setMinimum(bad);
+      expect(await page.inputValue('#minFloor')).toBe('0.20');
+    }
+    const [saved] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => window.inlayr.save())]);
+    expect(await readFile((await saved.path())!, 'utf8')).not.toContain('minFloor');
+    await page.reload();
+    await page.waitForSelector('#view canvas');
+    expect(await page.inputValue('#minFloor')).toBe('0.20');
+    // A9: with the stored preferences gone, the default comes back.
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    await page.waitForSelector('#view canvas');
+    expect(await page.inputValue('#minFloor')).toBe('0.40');
+  });
+
+  it('A11, A12 — a minimum that reads 0.00 is off, and the setting says what 0 does', async () => {
+    const { page } = harness;
+    await setUp(oneGroupSvg);
+    await fillDepth('-9.998');
+    await expect.poll(() => floors().allTextContents()).toEqual([hint('wolf', 'less than 0.01 mm')]);
+    await setMinimum('0.004');
+    expect(await page.inputValue('#minFloor')).toBe('0.00');
+    expect(await floors().count()).toBe(0);
+    expect(await page.locator('label.minFloor').innerText()).toContain('(0 turns it off)');
+  });
+
+  it('A7 — hidden, excluded and outward groups give no hint; Go to group only focuses the depth', async () => {
+    const { page } = harness;
+    await setUp();
+    await setRowDepth(0, '-9.7');
+    await setRowDepth(1, '-9.7');
+    await expect.poll(() => floors().count()).toBe(2);
+    const red = rows().first();
+    for (const [off, on] of [
+      [() => red.locator('.visible').uncheck(), () => red.locator('.visible').check()],
+      [() => red.locator('.include').uncheck(), () => red.locator('.include').check()],
+      [() => setRowDepth(0, '9.7'), () => setRowDepth(0, '-9.7')],
+    ]) {
+      await off();
+      await expect.poll(() => floors().allTextContents()).toEqual([hint('green')]);
+      await on();
+      await expect.poll(() => floors().count()).toBe(2);
+    }
+    await red.locator('.fold').click();
+    const state = () => page.evaluate(() => ({
+      undo: window.inlayr.undoDepth(), active: window.inlayr.activeGroupId(),
+      values: [...document.querySelectorAll<HTMLInputElement>('#groups .depthControl input,#groups .visible')].map(el => [el.value, el.checked]),
+    }));
+    const before = await state();
+    await showAll();
+    await page.locator('.sc-floor').filter({ hasText: 'red' }).getByRole('button', { name: 'Go to group' }).click();
+    await settle();
+    expect(await red.locator('.depthControl .depth:focus').inputValue()).toBe('-9.7');
+    expect(await state()).toEqual(before);
+  });
+
+  it('A8 — inches show the hint and the setting at inch precision', async () => {
+    const { page } = harness;
+    await setUp();
+    await fillDepth('-9.7');
+    await expect.poll(() => floors().count()).toBe(2);
+    await page.selectOption('#units', 'imperial');
+    await expect.poll(() => floors().allTextContents()).toEqual([hint('red', '0.012 in'), hint('green', '0.012 in')]);
+    expect(await page.inputValue('#minFloor')).toBe('0.016');
+    expect(await page.textContent('#minFloorUnit')).toBe('in');
+  });
 });
 
 it('finding 9 — transient updates are not counted in the persistent-notice tally', async () => {

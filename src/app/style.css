@@ -307,6 +307,8 @@ fieldset.group.folded>.outlineFields{display:none}
 fieldset.group.outlineOff .outlineFields{display:none}
 fieldset.group .outlineDefault{font-size:.82rem;padding:4px 8px}
 /* Settings: the outline preset editor (spec 0026), a template a card applies. */
+#settingsSection .minFloor{display:block;line-height:2.2}
+#settingsSection .minFloor input{width:5em;line-height:1.4}
 #settingsSection .outlinePreset{display:grid;gap:8px;border:1px solid var(--cube-right);border-radius:5px;padding:8px 10px;margin:0}
 #settingsSection .outlinePreset legend{font-size:.8rem;color:#9fb0c6;padding:0 4px}
 #settingsSection .outlinePreset .hint{margin:0}
@@ -355,7 +357,7 @@ body:has(#viewport-notice) #viewResult.result-chip{top:42px}
 .sc-transient,.sc-progress{color:#9fe3b0;border-left-color:#3f6b52}
 .sc-stale{color:#c5cfdd;border-left-color:#728098}
 .sc-error{color:#ff9a8a;border-left-color:#a04a3a;background:rgba(36,27,27,.9)}
-.sc-wall,.sc-other,.sc-slots{color:#ffd479;border-left-color:#a07820}
+.sc-wall,.sc-floor,.sc-other,.sc-slots{color:#ffd479;border-left-color:#a07820}
 /* Dismiss button (errors) and Go to group button (wall risks) */
 .sc-dismiss,.sc-action{align-self:flex-end;font-size:.75rem;padding:2px 7px;border:1px solid var(--cube-top);border-radius:3px;background:var(--cube-left);color:inherit;cursor:pointer;margin-top:2px}
 .sc-dismiss:hover,.sc-action:hover{background:var(--cube-right)}

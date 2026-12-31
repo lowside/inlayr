@@ -1,6 +1,8 @@
 /** Canvas feedback: an item's lifetime is independent of whether it fits in the list. */
-type Kind = 'error' | 'wall' | 'other' | 'slots' | 'export' | 'progress' | 'transient' | 'stale';
-const priority: Kind[] = ['error', 'wall', 'other', 'slots', 'export', 'progress', 'transient', 'stale'];
+type Kind = 'error' | 'wall' | 'floor' | 'other' | 'slots' | 'export' | 'progress' | 'transient' | 'stale';
+const priority: Kind[] = ['error', 'wall', 'floor', 'other', 'slots', 'export', 'progress', 'transient', 'stale'];
+/** A live per-group depth risk: a cut-through (spec 0016) or a thin floor (spec 0037). */
+export interface WallNotice { kind: 'wall' | 'floor'; text: string }
 const staleText = 'Artwork changed since the last generate — regenerate to export.';
 const lifetime = 6000;
 
@@ -184,7 +186,7 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     let errors = 0, risks = 0;
     for (const { kind } of notices.values()) {
       if (kind === 'error') errors++;
-      if (kind === 'wall' || kind === 'other' || kind === 'slots') risks++;
+      if (kind === 'wall' || kind === 'floor' || kind === 'other' || kind === 'slots') risks++;
     }
     if (errors) parts.push(`${errors} error${errors === 1 ? '' : 's'}`);
     if (notices.has('stale')) parts.push('1 stale');
@@ -312,15 +314,17 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
       for (const [key, text] of risks) put(key, 'other', text);
       render();
     },
-    setWalls(warnings: Map<string, string>) {
+    setWalls(warnings: Map<string, WallNotice>) {
       let changed = false;
       for (const [key, notice] of notices) {
-        if (notice.kind === 'wall' && !warnings.has(key.slice(5))) changed = remove(key);
+        if (notice.kind !== 'wall' && notice.kind !== 'floor') continue;
+        // A group that changes kind gets a new element, so it sorts by its new rank.
+        if (warnings.get(key.slice(notice.kind.length + 1))?.kind !== notice.kind) changed = remove(key);
       }
-      for (const [id, text] of warnings) {
-        const key = `wall:${id}`;
+      for (const [id, { kind, text }] of warnings) {
+        const key = `${kind}:${id}`;
         if (notices.get(key)?.text === text) continue;
-        put(key, 'wall', text, () => goToGroup(id));
+        put(key, kind, text, () => goToGroup(id));
         changed = true;
       }
       if (changed) render();

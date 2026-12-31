@@ -28,7 +28,7 @@ Verified on `staging`:
 | `write3mf` writes **one** `<basematerials id="1">` with one `<base name="color_N" displaycolor="#RRGGBBFF">` per *distinct* normalised hex, in first-seen order, and every `<object>` carries `pid="1" pindex="N"` | `write3mf`, `src/core/threemf.ts` |
 | The source body takes part in that mechanism exactly like a group body: it is the first body, so its colour is always `color_0`, and a group of the same hex **shares** its `<base>` and `pindex` | `write3mf` deduplication by `normalizeColor` |
 | Base names are `color_N`; no material name, slot or extruder is written for any body, including the free-text `material` of underprint layers and outlines | `write3mf`, `ExportBody` (`name`, `color`, `mesh` only) |
-| The file's `Application` metadata is `svg-to-3mf` | `write3mf` |
+| The file's `Application` metadata is `svg-to-3mf`; it is `inlayr` since the rename, and neither Bambu Studio's nor OrcaSlicer's importer recognises either as its own | `write3mf` |
 | A model loaded from a 3MF loses its own colours: every object's mesh is merged into one and the colours `parse3mf` recovered are dropped | `mergeMeshes(parse3mf(…).map((body) => body.mesh))`, `src/app/main.ts` (model load and project open) |
 | The project file stores the model, faces and groups but no source colour | `serialize`, `src/core/project.ts`, version 7 |
 | Remembered settings are one versioned document; fields are added without a version bump and parsed field by field | `src/core/preferences.ts`, spec 0022, ADR-0024 |
@@ -95,7 +95,7 @@ the one colour.
 
 - **No new mechanism.** The colour travels as the first `<base>` of the one
   `<basematerials>` group and the Model object's `pindex="0"`. Nothing is added
-  to the archive and `Application` stays `svg-to-3mf` (ADR-0018).
+  to the archive and `Application` is unchanged (`inlayr`, ADR-0018).
 - **A shared colour is a shared material.** `write3mf` deduplicates by hex, so a
   source colour equal to any group, underprint-layer or outline colour makes
   those bodies point at the same `<base>`. A slicer that maps by colour then puts

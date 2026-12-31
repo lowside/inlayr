@@ -104,6 +104,7 @@ export function pageTemplate(appVersion: string): string {
       <button id="resetSourceColor" type="button">Reset model colour</button>
       <label>Default depth form <select id="depthForm"><option value="distance">Distance</option><option value="printer-layers">Printer layers</option></select></label>
       <label><span id="layerHeightLabel">Default layer height (mm)</span><input id="layerHeight" type="number" min="0.001" step="0.01"></label>
+      <label class="minFloor">Warn when less than <input id="minFloor" type="number" min="0"> <span id="minFloorUnit">mm</span> is left under an inlay (0 turns it off)</label>
       <fieldset class="outlinePreset">
         <legend>Default outline</legend>
         <p class="hint inline-notice">These outline settings are a preset. Apply them to a chosen group with <strong>Use default</strong>.</p>
@@ -296,6 +297,7 @@ export function pageTemplate(appVersion: string): string {
       <h3>Feedback</h3>
       <p>Use <strong>Edit placement</strong> and <strong>View result</strong> on the canvas to inspect a generated job without losing Export. Editing artwork or switching faces makes it stale. Generate again to export.</p>
       <p>Look at the bottom of the 3D view for progress, errors and warnings. Choose <strong>Show all</strong> and scroll for more. Errors stay until dismissed or successfully retried. <strong>Go to group</strong> opens the right face and focuses its depth or layer count. Wall warnings follow edits; <strong>Previous generate</strong> refers to the old result.</p>
+      <p>A thin-floor hint names an inlay that leaves less material under it than the minimum in <strong>Settings</strong>. Set the minimum to 0 to turn it off.</p>
       <p>Open <strong>Latest export</strong> for pocket splits, overlaps, body names and filament colours. Check assignments in your slicer, especially similar colours.</p>
       <p>Press and hold overlapping artwork to choose a group. The first press shows a hint. Escape dismisses the hint or picker. Enter or Space activates the result and feedback buttons.</p>
     </section>
@@ -326,7 +328,7 @@ export function pageTemplate(appVersion: string): string {
       <dt>No cookies</dt>
       <dd>inlayr does not set cookies.</dd>
       <dt>Local storage</dt>
-      <dd>Your browser remembers if you dismiss the small-screen notice until you close this tab. It also remembers your units, model colour, depth settings, default outline and underprint layers when you change them, and if you choose not to show Welcome again. These settings persist across visits.</dd>
+      <dd>Your browser remembers if you dismiss the small-screen notice until you close this tab. It also remembers your units, model colour, depth settings, thin-floor minimum, default outline and underprint layers when you change them, and if you choose not to show Welcome again. These settings persist across visits.</dd>
       <dt>Recovery drafts</dt>
       <dd>After 800 ms without edits, inlayr tries to store a draft in this browser's local database (IndexedDB). A reload, close or crash can interrupt it. The last completed draft may not include your latest edits. It holds the same project data a saved file would and never leaves your device. Only the three most recent jobs keep a draft. A draft is never opened on its own: inlayr offers Restore or Discard when you return. Normally, saving the project as a file, discarding the draft, confirming replacement of unsaved work or exceeding the three-job limit removes it. Clearing this site's data deletes drafts too.</dd>
       <dt>Analytics</dt>
