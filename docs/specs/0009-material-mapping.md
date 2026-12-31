@@ -121,7 +121,8 @@ interface Group {
   or job change. It is independent of the six-second export confirmation. A slot that
   still has its default name is written once: `Filament 1: Model · #888888.` (spec 0045).
 - **Body order.** All source objects first, then inserts in drawing order, first drawn
-  first: face by face, then group by group, each insert followed by its base layers.
+  first: face by face, then group by group, each insert followed by its base layers. A
+  shared outline band follows the first group of its shape.
   **Reason:** where two bodies overlap, a slicer prints the one later in the file. Sorting
   inserts by slot, as this spec first asked, put a background after the shape drawn on
   it, and the shape got no plastic. Only the filament list and the legend follow slots.
