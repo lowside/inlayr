@@ -140,7 +140,7 @@ describe('markdownFor', () => {
 // --- site text sync ----------------------------------------------------
 
 describe('site text stays in sync with the app copy', () => {
-  const mainTs = readFileSync(join(root, 'src', 'app', 'main.ts'), 'utf8');
+  const templateTs = readFileSync(join(root, 'src', 'app', 'template.ts'), 'utf8');
 
   it('every site-text section heading exists in the app copy', () => {
     // Headings are the Help/Privacy dialog section names, with one
@@ -149,14 +149,14 @@ describe('site text stays in sync with the app copy', () => {
     const curated = new Set(['About inlayr']);
     for (const { heading } of SITE_SECTIONS) {
       if (curated.has(heading)) continue;
-      expect(mainTs, `Section heading "${heading}" not found in src/app/main.ts`).toContain(heading);
+      expect(templateTs, `Section heading "${heading}" not found in src/app/template.ts`).toContain(heading);
     }
   });
 
-  it('every substantive site-text sentence is anchored in src/app/main.ts', () => {
+  it('every substantive site-text sentence is anchored in src/app/template.ts', () => {
     // Each content line must contain at least one phrase that appears
     // verbatim in the app's own user-facing copy. If a pinned phrase
-    // disappears from main.ts, the site text must be re-curated in the same
+    // disappears from template.ts, the site text must be re-curated in the same
     // PR — the same contract .agents/play-probes.sh enforces for the README.
     const anchors: Record<string, string> = {
       'About inlayr': 'inlayr cuts SVG artwork into the flat face of a 3D model and exports separate, coloured inlay bodies ready to slice',
@@ -171,7 +171,7 @@ describe('site text stays in sync with the app copy', () => {
       const anchor = anchors[section.heading];
       expect(anchor, `No anchor phrase recorded for site-text section "${section.heading}" — add one so the section cannot drift`).toBeDefined();
       if (!anchor) continue;
-      expect(mainTs, `Site-text section "${section.heading}" is anchored to a phrase that no longer exists in src/app/main.ts`).toContain(anchor);
+      expect(templateTs, `Site-text section "${section.heading}" is anchored to a phrase that no longer exists in src/app/template.ts`).toContain(anchor);
       const rendered = section.lines.join('\n');
       expect(
         rendered,
