@@ -1,8 +1,7 @@
 # 0038 — Merge one filament slot into another
 
-**Status:** decided by the owner on 2026-12-25 as **"Merge slot into…" only**, and not implemented
-on staging `c07ac9d`; not a launch gate ·
-**Amends when built:** [0009](0009-material-mapping.md) slot removal ·
+**Status:** decided by the owner on 2026-12-25 as **"Merge slot into…" only**; implemented ·
+**Amends:** [0009](0009-material-mapping.md) slot removal ·
 **Touches:** [0016](0016-wall-thickness-warnings.md) feedback list, [0029](0029-group-colour-editing.md)
 
 The owner narrowed this spec on 2026-12-25: the only new control is merging one filament slot into

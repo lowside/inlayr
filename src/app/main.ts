@@ -197,6 +197,13 @@ function goToGroup(groupId: string): void {
   focusGroupDepth(get('groups'), groupId);
 }
 
+/** Navigation only: show the slot table and focus its first Merge… (spec 0038). */
+function openFilamentSlots(): void {
+  setSidebarCollapsed(false);
+  get<HTMLDetailsElement>('settingsSection').open = true;
+  get('slotsList').querySelector<HTMLButtonElement>('.slotMergeBtn')?.focus();
+}
+
 /** True while the hold hint is showing or was shown this browser session. */
 let holdHintTimer: number | undefined;
 
@@ -1778,7 +1785,7 @@ function slotEditorContext(): SlotEditorContext {
     queuePreview: () => queuePreview(),
     status,
     setSourceColor: (color) => viewport.setSourceColor(color),
-    setSlotNotice: (message) => sc.setSlots(message),
+    setSlotNotice: (message) => sc.setSlots(message, openFilamentSlots),
   };
 }
 

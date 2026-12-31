@@ -93,8 +93,10 @@ interface Group {
   layers and outlines. A shared outline requires matching assignments. Imported
   colours extend the palette without renumbering existing entries. Splits keep
   the original slot; regroup uses the first member's assignment, merge the first
-  selected group's. Removing a slot moves its bodies to the source slot and
-  renumbers survivors. The source slot itself cannot be deleted.
+  selected group's. **Merge…** moves every body on a slot to a chosen slot, then
+  removes it and renumbers survivors ([0038](0038-colour-consolidation.md)). An
+  unused slot can also be removed with ✕. The source slot cannot be merged away
+  or deleted.
 
 ## Export
 

@@ -95,7 +95,7 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     return true;
   }
 
-  function put(key: string, kind: Kind, text: string, action?: () => void) {
+  function put(key: string, kind: Kind, text: string, action?: () => void, actionLabel = 'Go to group') {
     const existing = notices.get(key);
     if (existing?.text === text) return existing.element;
     const element = existing?.element ?? document.createElement('div');
@@ -119,7 +119,7 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
           button.textContent = '✕';
         } else {
           button.className = 'sc-action';
-          button.textContent = 'Go to group';
+          button.textContent = actionLabel;
         }
         button.onclick = action;
         element.append(button);
@@ -326,8 +326,8 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
       if (changed) render();
     },
     /** Update or clear the live slot-count risk. It ranks below every risk to the geometry. */
-    setSlots(text: string | null) {
-      const changed = text !== null ? (put('slots', 'slots', text), true) : remove('slots');
+    setSlots(text: string | null, openSlots: () => void) {
+      const changed = text !== null ? (put('slots', 'slots', text, openSlots, 'Open filament slots'), true) : remove('slots');
       if (changed) render();
     },
     setLatestExport(text: string) {
