@@ -470,9 +470,10 @@ AC17: `test/e2e/persistence.test.ts`, `status.test.ts` and `recovery.test.ts`. A
   does not return, and neither does it in a draft written after a change. The model is right by then, but
   the artwork may not have been checked. Accepted under principle 4, because no field is stored for it.
 - **Some damage gives no notice.** When a text STL ends exactly between two facets, or a line has four
-  numbers and one is missing, nothing in it is visibly damaged. The same goes for a few files written on
-  one line, where a corner without numbers looks like part of the solid's name. They open as in v0.2.0,
-  without a notice.
+  numbers and one is missing, nothing in it is visibly damaged. The same goes for numbers that a name
+  gives after "vertex" where the line does not read as a `solid` line (`Solid vertex 90 2 -300`,
+  `solid facet normal vertex 1 2 3`), and for a corner without numbers in a file written on one line.
+  Such a project opens as in v0.2.0, without a notice.
 - **PR 3 depends on issue 132.** Its swap must also work from stored text and for several faces.
 - **No 3MF mirrored in a real program's window was tried.** PrusaSlicer's command line, given a
   mirrored 3MF, wrote one with the corners already moved and no mirror left, which reads right.
