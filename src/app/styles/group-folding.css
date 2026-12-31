@@ -4,6 +4,10 @@
 fieldset.group.folded>.row,fieldset.group.folded>.objects,fieldset.group.folded>.underprint{display:none}
 fieldset.group.folded{padding:4px 10px}
 fieldset.group.folded .transform{margin:0}
+fieldset.group .editText{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+fieldset.group .editText .hint{flex:1 1 12rem;margin:0}
+/* A folded card that cannot be edited explains itself once opened or active. */
+fieldset.group.folded:not(.active) .editText.blocked{display:none}
 fieldset.group .fold{width:1.5rem;height:1.5rem;padding:0;font-size:.85rem;line-height:1;flex:none}
 fieldset.group .fold::before{content:"▸"}
 fieldset.group.expanded .fold::before,fieldset.group:not(.folded) .fold::before{content:"▾"}

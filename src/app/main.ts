@@ -26,6 +26,7 @@ import { History } from '../core/history';
 import {
   activeFace, addArtwork, addFace, captureLayout, faceAt, faceTarget, generateBodies, importArtwork, pasteLayout,
   prepareArtworkCopy, regroupObjects, removeArtwork, removeFace, resetGroupPlacement, restoreWorkspace, snapshot,
+  textRunsOffFace,
 } from '../core/workspace';
 import type { CopiedLayout, FaceWork, Generated, Workspace } from '../core/workspace';
 import { sourceBodies } from '../core/mesh';
@@ -949,7 +950,7 @@ const viewport = new Viewport(get('view'), {
     updateHandleSummary();
     queuePreview({ exact: false });
   },
-  onDragEnd: () => { lastScaleFactor = 1; seal(); queuePreview(); },
+  onDragEnd: () => { lastScaleFactor = 1; seal(); textPanel.sync(); queuePreview(); },
   onScale: (factor) => {
     const placement = activePlacement();
     if (!placement) return;
@@ -1755,6 +1756,7 @@ function groupRowContext(): GroupRowContext {
   return {
     face, colors, syncBulk, clusters: () => clustersOf(face),
     checkpoint: (key = null) => checkpoint(key),
+    editText: (id) => textPanel.edit(id),
     renderFaces,
     renderGroups,
     queuePreview: () => queuePreview(),
@@ -1820,6 +1822,7 @@ function slotEditorContext(): SlotEditorContext {
 }
 
 function renderGroups(): void {
+  textPanel.sync();
   assignSlots(state);
   colors.close();
   syncBulk();
@@ -2567,7 +2570,10 @@ const textPanel = wireTextPanel(get<HTMLDetailsElement>('textSection'), {
     invalidate();
     syncHistoryButtons();
   },
+  runsOffFace: (face, group) => textRunsOffFace(source!, face, group),
   refresh: () => {
+    // A saved edit keeps its group id, so a cached draft mesh would still draw the old letters.
+    draftMeshes.clear(); draftShape.clear();
     syncTransformInputs();
     renderFaces();
     renderGroups();

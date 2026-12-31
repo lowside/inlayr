@@ -11,12 +11,12 @@
 
 import { selectFace } from './faces.js';
 import type { FaceSelection } from './faces.js';
-import { clipBand, kernelReady, manifoldKernel, planOutlines, solidFromMesh } from './geometry.js';
+import { clipBand, kernelReady, manifoldKernel, planOutlines, runsOffFace, solidFromMesh } from './geometry.js';
 import type { Frame } from './geometry.js';
 import {
-  createGroup, defaultPlacement, directionOf, effectivePlacement, excludedObjects, exportsGroup, faceExtent, fitScale,
-  flattenGroups, centerArtwork, copyFaceLayout, groupsFromSvg, inDrawingOrder, mirrorPlacement, pasteFaceLayout, regroupKeepingScale,
-  relativePlacement, scaleKey,
+  artworkBounds, createGroup, defaultPlacement, directionOf, effectivePlacement, excludedObjects, exportsGroup, faceExtent, fitScale,
+  flattenGroups, centerArtwork, copyFaceLayout, groupsFromSvg, inDrawingOrder, mirrorPlacement, pasteFaceLayout, placeContour,
+  regroupKeepingScale, relativePlacement, scaleKey, toLayerUnits,
 } from './groups.js';
 import type { ExportGroup, FaceLayout, FilamentSlot, Group, Placement, Scale } from './groups.js';
 import { sourceBodies } from './mesh.js';
@@ -552,6 +552,79 @@ export function addText(face: FaceWork, font: TextFont, params: TextParams): Add
   face.groups = [...face.groups, group];
   face.selectedGroupIds = [group.id];
   return { group, dropped };
+}
+
+/**
+ * The text whose letters are exactly what `group` holds; why it cannot be edited
+ * when the group holds letters but not exactly one text's; null when it holds none.
+ */
+export function textOfGroup(face: FaceWork, group: Group): FaceText | string | null {
+  const members = new Set(group.objects);
+  const texts = face.texts.filter((entry) => entry.objects.some((object) => members.has(object)));
+  if (!texts.length) return null;
+  const [text] = texts;
+  const own = new Set(text.objects);
+  if (texts.length > 1 || group.objects.some((object) => !own.has(object))) {
+    return 'Cannot edit: letters are merged with other text or artwork here. Move the rest to another group.';
+  }
+  if (text.objects.some((object) => !members.has(object))) {
+    return 'Cannot edit: some letters of this text are in another group or deleted. Move them all back here.';
+  }
+  return text;
+}
+
+/**
+ * Re-renders a group's text in place (spec 0049). The group keeps its settings,
+ * and the edge the alignment names and the first baseline stay where they were.
+ * Replaces objects and lists rather than mutating them, so a snapshot keeps the
+ * old text; a failure leaves the face untouched.
+ */
+export function editText(
+  face: FaceWork, groupId: string, fonts: (id: string) => TextFont | undefined, params: TextParams,
+): AddedText {
+  const group = face.groups.find((entry) => entry.id === groupId);
+  const text = group && textOfGroup(face, group);
+  if (typeof text === 'string') throw new Error(text);
+  if (!group || !text) throw new Error('This text is no longer on the face.');
+  const oldFont = fonts(text.params.fontId), font = fonts(params.fontId);
+  if (!oldFont || !font) throw new Error('The font for this text is not loaded, so nothing changed.');
+  const { objects, dropped, baseline } = renderText(font, params);
+  if (!objects.length) {
+    throw new Error(`Nothing to save${dropped.length ? `: ${dropped.join('; ')}` : ': the text has no visible glyphs'}`);
+  }
+
+  const anchor = (glyphs: Artwork[], y: number): Vec2 => {
+    const { min, max } = artworkBounds(glyphs);
+    return [params.align === 'left' ? min[0] : params.align === 'right' ? max[0] : (min[0] + max[0]) / 2, y];
+  };
+  const before = anchor(text.objects, renderText(oldFont, text.params).baseline);
+  const after = anchor(objects, baseline);
+  // The shift in the text's own frame, carried through rotation and scale into the group's units.
+  const [[du, dv]] = placeContour(
+    [[before[0] - after[0], before[1] - after[1]]], { ...effectivePlacement(group.placement, face.shared), x: 0, y: 0 },
+  );
+  const [dx, dy] = toLayerUnits(face.shared, 'group', du, dv);
+
+  const next: Group = {
+    ...group,
+    objects,
+    name: group.name === textName(text.params.text) ? textName(params.text) : group.name,
+    placement: { ...group.placement, x: group.placement.x + dx, y: group.placement.y + dy },
+  };
+  // Same position among the face's objects, which decides overlaps and saved indexes.
+  const start = face.objects.indexOf(text.objects[0]);
+  face.objects = [...face.objects.slice(0, start), ...objects, ...face.objects.slice(start + text.objects.length)];
+  face.texts = face.texts.map((entry) => (entry === text ? { ...entry, params, objects } : entry));
+  face.groups = face.groups.map((entry) => (entry === group ? next : entry));
+  return { group: next, dropped };
+}
+
+/** True when any letter of the group reaches past the face it exports to. */
+export function textRunsOffFace(source: MeshData, face: FaceWork, group: Group): boolean {
+  const placement = effectivePlacement(group.placement, face.shared);
+  const regions = group.objects.flatMap((object) => (object.regions ?? [object.contours])
+    .map((region) => region.map((contour) => placeContour(contour, placement))));
+  return runsOffFace(faceTarget(source, face).contours, regions);
 }
 
 /**

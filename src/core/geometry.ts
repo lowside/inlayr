@@ -204,6 +204,18 @@ function supportSection(m: ManifoldToplevel, faceContours: Vec2[][]): CrossSecti
   return section;
 }
 
+/** True when any of the placed regions reaches past the face or into a hole in it. */
+export function runsOffFace(faceContours: Vec2[][], regions: Vec2[][][]): boolean {
+  const m = manifoldKernel();
+  const sections = regions.map((contours) => m.CrossSection.nonZero(contours));
+  const section = m.CrossSection.union(sections);
+  const outside = section.subtract(supportSection(m, faceContours));
+  // Slivers where a letter touches the edge exactly are not an overhang.
+  const off = outside.area() > 0.01;
+  for (const value of [...sections, section, outside]) value.delete();
+  return off;
+}
+
 /** True when a placed group box cannot touch the face box; skips all boolean work. */
 function offFace(contours: Vec2[][], faceContours: Vec2[][]): boolean {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
