@@ -1,18 +1,18 @@
 # Slicer compatibility evidence
 
-**Status: CLI observations only; multipart GUI compatibility unresolved.**
-The runs below do not establish alignment, colour mapping, repair behaviour or
-printability. The older Bambu Studio 2.9.2.65 observation belongs to different,
-unidentified exports and is not evidence for these hashes. Spec
-[0009](specs/0009-material-mapping.md) AC10 and AC11 were not tested on these
-files. These captures predate the print-slot writer. Re-capture and inventory
-the current exports before drawing conclusions about their slicer behaviour.
+**Status: command-line observations only; no GUI result for the current files.**
+Nothing here establishes alignment, colour mapping, repair behaviour or
+printability in any slicer window. Spec
+[0009](specs/0009-material-mapping.md) AC10 and AC11 are untested on these
+files. An older Bambu Studio 2.9.2.65 observation recorded in that spec belongs
+to different exports and is not evidence for these hashes. The
+[hand check](#hand-check-about-ten-minutes) is the next step.
 
 ## Capture: isolated, reproducible app workflow
 
 From the repository root, with dependencies and Playwright Chromium already
-installed, choose a **new empty local directory** (the capture overwrites the two
-names below). The command starts its own Vite server and temporary Chromium
+installed, choose a **new empty local directory** (the capture overwrites the
+four names below). The command starts its own Vite server and temporary Chromium
 context; it does not use an existing browser profile or user projects. It drives
 inlayr's real controls and saves actual Export 3MF downloads, not synthetic 3MF
 writer output. No slicer or printer is launched.
@@ -24,29 +24,27 @@ node scripts/slicer-fixtures.mjs "$PWD/.tmp/slicer-run-01" > .tmp/slicer-run-01/
 ```
 
 A failed capture is not a compatibility result. Resolve the failure before
-using any partially written files; do not reuse an old inventory. The capture
-creates:
+using any partially written files; do not reuse an old inventory. All exports
+are pocketed. The capture creates:
 
-- `example.3mf`: bundled slab and six-group logo, pocketed, defaults.
-- `coupon.3mf`: synthetic 40 × 40 × 10 mm box; inward red square ring with
-  a square hole and a default white 0.4 mm underprint on Face 1; outward
-  `BO` text, 0.5 mm, on the opposite face. Default source grey and text black
-  make at most four colours. Counter holes are a second hole check. The box
-  is offset from the origin; both faces must remain aligned with the source.
+| File | Contents | Bodies / colours |
+|---|---|---|
+| `example.3mf` | Bundled 60 × 25 × 6 mm slab and six-group logo, defaults. For colour-to-filament mapping. | 7 / 7 |
+| `example-4-slots.3mf` | The same job after merging slot 7 into 4, 6 into 3 and 5 into 2 (spec 0038). | 7 / 4 |
+| `coupon.3mf` | Synthetic 40 × 40 × 10 mm box, offset from the origin. Face 1: inward 0.5 mm red square ring with a square hole over a white 0.4 mm underprint. Face 2, opposite: `BO` text raised 0.5 mm, with counter holes. | 4 / 4 |
+| `hollow.3mf` | Synthetic 40 × 30 × 10 mm box with a sealed cavity and 2 mm walls; the same ring, inward, with a 0.4 mm white outline band. Three slots. | 3 / 3 |
 
 `inventory.jsonl` records SHA-256, byte count, object count, unique-colour count
-and declared colours from the exact files. The inventory command fails unless
-the example has seven objects and seven distinct colours and the coupon has
-four objects and four distinct colours. These are archive observations only. Preserve both
-files unchanged and use **the same bytes**, verified by hash, in every slicer.
-Record the app commit and any local changes; hashes can vary between captures.
-If the capture does not produce the described coupon, record it as a capture
-failure rather than substituting a hand-created file.
+and declared colours from the exact files, and fails unless the counts match the
+table. These are archive observations only. Preserve the files unchanged and use
+**the same bytes**, verified by hash, in every slicer. Record the app commit and
+any local changes; hashes vary between captures.
 
 ## Automated check: OrcaSlicer in CI
 
-`.github/workflows/slicer.yml` captures both files as above, slices them with
-OrcaSlicer 2.5.4 on Linux and compares the result with
+`.github/workflows/slicer.yml` captures the four files as above, slices
+`example.3mf` and `coupon.3mf` with OrcaSlicer 2.5.4 on Linux and compares the
+result with
 `test/slicer-gate/expected.json`. It is **advisory**: a failure shows as a red
 `slicer-gate` check with a warning, but the check is not required and the
 workflow does not fail. The download is pinned by SHA-256 and cached.
@@ -82,6 +80,52 @@ After an intended change to the example, the coupon, the profile or the
 OrcaSlicer version, add `--record` with the pinned version to rewrite
 `expected.json`. Explain every changed volume in the PR.
 
+## Hand check (about ten minutes)
+
+<!-- hand-check:start -->
+Do all four files in **Bambu Studio**, then files 1 and 3 in **OrcaSlicer**.
+Do not print, connect a printer or save over a project of yours.
+
+**For every file**
+
+1. Start a new, empty project. Use File > Import for 3MF files (not Open
+   Project).
+2. If it asks whether to load the file as **one object with multiple parts**,
+   answer **Yes**. Note every question it asks and what you answered.
+3. If a colour or filament matching window opens, note how many colours it
+   lists, then accept what it proposes without editing. If none opens, note that.
+4. Check the parts list, then the colours and positions on the model. Each
+   insert must sit in its pocket on the face named below, not dropped to the
+   bed or moved aside. Moving the whole model to mid-plate is fine.
+5. Click **Slice plate** and look at Preview. Note any warning.
+
+| # | Open | You should see |
+|---|---|---|
+| 1 | `example.3mf` | A flat 60 × 25 × 6 mm bar with a logo flush in the top. 7 parts: `Model` (light blue-grey) and `Face 1:` `cube-top`, `cube-left`, `cube-right` (three dark greys), `inlay-top`, `inlay-side` (two limes), `wordmark` (near black). 7 different filaments. |
+| 2 | `example-4-slots.3mf` | The same shape and 7 part names in only **4 filaments**, no lime: bar light blue-grey; `cube-top` + `inlay-top` one grey; `cube-left` + `inlay-side` a darker grey; `cube-right` + `wordmark` the darkest. |
+| 3 | `coupon.3mf` | A 40 × 40 mm box, 10.5 mm tall with the text. 4 parts, grey, red, white, black. Top: red square ring, grey showing in its hole. In Preview the ring is red for the top 0.5 mm and white for the 0.4 mm below it. Underside: black `BO` standing out 0.5 mm, readable (not mirrored), holes in B and O open. The box rests on the letters, so a support or floating warning is about that. |
+| 4 | `hollow.3mf` | A closed hollow 40 × 30 × 10 mm box. 3 parts, grey, red, white. Top: red ring with a thin white border along both its outer edge and the edge of its square hole. Drag the layer slider to the middle: only a 2 mm wall, **empty inside**, no infill. A warning about the unsupported cavity roof is expected geometry. |
+
+**If something differs:** write it in the table, and take a screenshot of the
+window (with the parts list visible) into the folder that holds the files. Do
+not correct it in the slicer first.
+
+| | Bambu 1 | Bambu 2 | Bambu 3 | Bambu 4 | Orca 1 | Orca 3 |
+|---|---|---|---|---|---|---|
+| Questions asked, answers | | | | | | |
+| Colour window: shown? colours listed | | | | | | |
+| Part names and count right? | | | | | | |
+| Colours / filaments right without editing? | | | | | | |
+| Positions right? | | | | | | |
+| Preview right? Warnings | | | | | | |
+
+Bambu Studio version: ______ OrcaSlicer version: ______ Printer chosen: ______
+<!-- hand-check:end -->
+
+A blank cell means untested, not passed. PrusaSlicer is not part of this check
+and is untested on these files. Roadmap row S also asks for the fuller record
+below.
+
 ## Slicer run protocol
 
 The operator must first arrange a separate clean session with disposable
@@ -95,33 +139,24 @@ to the user's profile. Capture screenshots of dialogs, object list, aligned
 parts and slice preview with the file name and hash associated in the notes.
 
 For each application (Bambu Studio, OrcaSlicer, PrusaSlicer), separately, and
-for each captured file:
+for each captured file, follow the hand check above and also record:
 
-1. Start with an empty isolated session. Import the file once using the normal
-   geometry import path. Record the exact menu choice, all dialog wording and
-   answers, including whether multiple parts become one object or separate
-   objects. Do not accept an automatic rearrangement as alignment evidence;
-   record whether it occurred.
-2. Record any repair prompts and choice; retain pre-repair evidence when
-   possible. Report no prompt only when actually observed. Inspect source and
-   insert alignment from both faces, and the hole and text counters; record
-   part names, count, recognised colours and whether they match the inventory.
-3. Record whether a colour-mapping dialog appears, its discovered colours,
-   mappings and each manual filament assignment needed. Imported display
-   colours alone do not prove extruder or filament assignment. For the example,
-   record any filament-count limitation; the separate coupon is at most four
-   colours, not a replacement for the example.
-4. Slice only in this isolated session, without printing. Record the exact
-   settings and any warnings. In layer preview capture layer numbers and Z
-   heights below, through and above the ring's 0.4 mm white base and 0.5 mm
-   red insert; also capture layers through the raised text and its counters.
-   Actual discretisation depends on layer height and slicing settings. Inspect
-   the opposite-face layout and report any missing, shifted or overlapping
-   areas; do not claim success from the object list or a single screenshot.
-5. If the export is refused or a check cannot be made, record the reason and
-   mark the remaining observations untested, not passed. Reproduce an apparent
-   product failure on the same hash in a fresh session before escalation; retain
-   prompts, settings and screenshots.
+- the exact menu choice and all dialog wording; whether multiple parts become
+  one object or separate objects, and whether it rearranged them;
+- any repair prompt and the choice made, keeping pre-repair evidence when
+  possible. Report no prompt only when observed;
+- the colours the mapping window discovers, the mappings it proposes, every
+  manual filament assignment needed and any filament-count limitation. Imported
+  display colours alone do not prove extruder or filament assignment;
+- the slice settings and warnings, and layer numbers and Z heights below,
+  through and above the white base, the red insert and the raised text,
+  including layers through the text's counters.
+
+Do not claim success from the object list or a single screenshot. If the export
+is refused or a check cannot be made, record the reason and mark the remaining
+observations untested, not passed. Reproduce an apparent product failure on the
+same hash in a fresh session before escalation; retain prompts, settings and
+screenshots.
 
 ## Slicer-authored 3MF input (separate check)
 
@@ -138,42 +173,63 @@ is not one of the two common exports and is not evidence that arbitrary slicer
 projects or their colours/settings are preserved; inlayr merges imported
 meshes. If isolation or a native test input is unavailable, mark it untested.
 
-## Observed results, 2026-12-21
+## Command-line observations, 2026-12-31
 
-macOS 27.2.1 arm64; app base
-`77368a135cf619a6959a29c2249c3852a271fd0b` with local capture changes. The
-opt-in app export case passed. Each CLI used isolated `HOME`, `TMPDIR`,
-`CFFIXED_USER_HOME`, a separate `--datadir` per input and blocked network; no
-writes were made outside disposable profiles. The same files were used for
-all three slicers:
+macOS 27.2.1 arm64; app from `next` at `9b1b627` (no app source changes).
+Each run used its own temporary `HOME` and `--datadir`.
 
-| File | SHA-256 | Bytes | Archive objects / declared distinct colours |
-|---|---|---:|---|
-| example.3mf | `dedfe8e140fc02a9e23328ec9349221880aece7618657a0de4d05e0e2ad69e00` | 90314 | 7 / 7 |
-| coupon.3mf | `da508a56406cf9908dd2758edbaaceeb732eab9714fa8a8563bd7d2ff3ba07cb` | 7753 | 4 / 4 |
+| File | SHA-256 | Bytes |
+|---|---|---:|
+| example.3mf | `2009052013ebaa668ec119fe6cc9d36bf76eea1a41682d00040c8eaff96b0c54` | 91008 |
+| example-4-slots.3mf | `8b6e81a9262e5fd98733a6f33ebbd176fcacbd6e2aa826a529c64db000da6a2a` | 90929 |
+| coupon.3mf | `7cf9971ef39a0a1b5528bbc6fdf578857ff1693db9615f471bc08e2e97285fe7` | 7833 |
+| hollow.3mf | `536244ec16b10b137b68fd0181a88defd66081ead65d068266b8beab9cfdac8d` | 3415 |
 
-All three `--info` calls reported seven example entries and four coupon entries,
-each `manifold = yes`. These are per-entry CLI reports, not evidence that the
-parts are aligned or treated as a single multipart object.
+**Files themselves** (read with inlayr's own reader): every body is closed; the
+source volume plus the inward bodies equals the uncut solid (example 9000 mm³,
+coupon 16000 mm³, hollow box 6384 mm³); part names, filament colours and the
+legend match the table above.
 
-| Slicer | Example and coupon CLI results |
-|---|---|
-| Bambu Studio 02.09.02.65 | `--arrange 0 --orient 0 --slice 0 --outputdir DIR --export-3mf NAME-sliced.3mf INPUT` returned 155: G-code path conflict between Source and `Face 1: cube-top` (example) or `Face 1: ring` (coupon). Both repeated with fresh data. |
-| OrcaSlicer 2.3.2 | The same command returned 205 on both inputs: the disposable profile failed relative-extruder addressing validation, requesting `G92 E0` in `layer_gcode`. Both repeated with fresh data. This is profile validation, not a GUI repair prompt or a diagnosis of the export. |
-| PrusaSlicer 2.6.0+MacOS-arm64-202306191404 | `--export-gcode --output OUT INPUT` returned success for both with defaults: 0.4 mm nozzle, 0.35 mm first layer, then 0.3 mm layers. Example: 20 layers, last Z 6.05 mm; coupon: 33 layers, last Z 9.95 mm. G-code creation and these heights do not demonstrate intended multipart registration, including the coupon's intended 10.5 mm overall extent. |
+**Unmodified files**, Bambu Studio 02.09.02.65 and OrcaSlicer 2.5.4:
 
-Additional Bambu Studio and OrcaSlicer `--assemble` experiments with arrangement
-0 and 1 did not succeed and are not workarounds. PrusaSlicer's alternative
-`--dont-arrange --merge` reported path conflicts and returned 139 for both
-files. These observations do not establish an inlayr defect or promise
-compatibility: first inspect the unchanged inputs as multipart models in clean
-GUI sessions using the protocol above.
+- `--info` reports each body as manifold, 7 / 7 / 4 / 3 entries.
+- `--arrange 0 --orient 0 --slice 0` fails on all four: Bambu Studio returns 155
+  (G-code path conflict between the source and an insert). OrcaSlicer returns
+  205 with the command line's invalid default profile and, with the
+  `test/slicer-gate/` profile, the same 155.
+- `--export-3mf` shows the command-line loader makes each body a **separate
+  object and drops it to the plate**: top-face inserts end at Z 0, inside the
+  source. A window that does the same would put every insert in the wrong place,
+  which is why the hand check asks about the multiple-parts question.
+- In the same conversions Bambu Studio assigned filament *n* to the body with
+  material *n*. OrcaSlicer assigned every body to filament 1. Neither carried the
+  colours into its project settings. The windows may behave differently.
 
-For all three applications, GUI import choices, repair prompts, part names,
-alignment, recognised colours, colour-matching and manual filament steps
-remain **untested**. No layer-preview evidence of the underprint, text or holes,
-and no actual print, was obtained. The CLI validation messages must not be
-described as GUI prompts.
+**Wrapped as one multi-part object** with a filament per material, as the CI
+gate does, OrcaSlicer 2.5.4 sliced all four with the `test/slicer-gate/`
+profile. Every filament received plastic (four only for the merged file), and
+printed volume was within 0.7% of the files' total. A middle layer of the hollow
+box has 25.7 mm³ against 120 mm³ for a solid one, so the cavity stays empty.
+This says nothing about colour mapping or the window import.
+
+### Why the unmodified files fail: evidence for multi-part export
+
+Found in the review of this check and reproduced. inlayr writes one build
+`<item>` per body, and the command line loads each as a separate object dropped
+to the plate, so inserts collide with the source. The meshes are not the cause.
+Changing only the build to one object made of `<components>` (standard 3MF, no
+slicer metadata, no filament assignment), placed at 100, 100:
+
+- Bambu Studio 02.09.02.65, default profile: all four slice (exit 0).
+- OrcaSlicer 2.5.4, `test/slicer-gate/` profile: all four slice (exit 0).
+
+This supports the proposed multi-part export work. It is command-line evidence
+only and **unobserved in the windows**, and it says nothing about colour mapping.
+From reading slicer source (`looks_like_multipart_object`, not observed), the
+windows can merge our separate objects where the command line does not: Bambu
+Studio 02.09.02.65 without asking, OrcaSlicer 2.5.4 only on a Yes.
+
+All window behaviour remains **untested** until the hand check is filled in.
 
 ### Slicer-authored input
 
@@ -186,5 +242,5 @@ re-exported a pocketed 3MF. The inlayr workflow screenshot is `S-native.jpg`
 in the run evidence. This is a slicer-authored slab export, not a native cube
 or evidence for arbitrary slicer projects.
 
-Spec 0009's three-slot AC10 and private-metadata AC11 need their own applicable
-fixtures and observations; these current colour exports do not implement slots.
+For spec 0009 AC10, `hollow.3mf` is a three-slot export. AC11's private metadata
+is not in any app export and needs the developer probe.
