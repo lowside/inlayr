@@ -1,7 +1,7 @@
 # 0036 — Physical placement dimensions, fit-with-margin, and centering
 
 **Status:** implemented (D1: core logic + control module; D2: main.ts wiring, e2e tests) · **Horizon:** P1.7 ·
-**Decision:** this spec; no ADR is recorded (`docs/decisions.md` ends at ADR-0040) ·
+**Decision:** this spec; no ADR is recorded ·
 **Owner need:** "Scale 250 %" is opaque on a physical part; a maker with calipers
 wants "25 mm wide" and a one-click fit that fills the face.
 
@@ -71,10 +71,13 @@ Mirrored placements (`scaleX < 0`) show positive dimensions.
 Follows the existing scope radio (All groups / Active group):
 
 - **All groups** (`scope === 'all'`): pass `face.shared` as the placement and
-  **exported groups' objects only** (groups where `exportsGroup(g)` is true —
-  visible and non-zero depth) as the object array. This matches the canvas frame,
-  which also surrounds only exported groups (finding 7 owner decision; amended
-  2026-12-25). Editing changes `face.shared.scaleX`/`scaleY`.
+  `groupsBox(exported, face.shared)` as the object array: the box of the
+  **exported groups only** (`exportsGroup(g)` — visible and non-zero depth), each
+  under its own group placement (spec 0034). This matches the canvas frame, which
+  also surrounds only exported groups (finding 7 owner decision; amended
+  2026-12-25). Editing changes `face.shared.scaleX`/`scaleY`. Fit uses
+  `fitGroups`, which applies the rule below to that box and then moves the shared
+  placement so the box, not its origin, is centred.
 - **Active group** (`scope === 'group'`): pass `effectivePlacement(group.placement,
   shared)` as the placement and `group.objects` as the array for display. For
   editing, the UI converts the target effective scale back to `group.placement`
@@ -87,6 +90,12 @@ When locked, changing width adjusts height proportionally, preserving
 `|scaleY / scaleX|`. When unlocked, each axis is independent. The control starts
 locked. Locking after a stretch does not snap; it only governs the next typed
 value. Zero scaleX leaves scaleY unchanged on a width change.
+
+On **All groups**, a rotated group ties the placed width to both scales, so an
+unlocked edit uses `sizeGroups`, which finds the one scale that gives the typed
+size. The other scale stays, so the other dimension can still change. A size
+smaller than what the other scale alone spans cannot be reached and is refused,
+like an invalid entry.
 
 ### Fit with margin
 
@@ -103,22 +112,35 @@ An empty or fully degenerate object list returns the placement unchanged.
 
 ### Centre
 
-`centerPlacement(placement)` returns `{...placement, x: 0, y: 0}`.
+`centerPlacement(placement)` returns `{...placement, x: 0, y: 0}`. **Active group**
+uses it. **All groups** uses `centerGroups(shared, exported)`, which centres what
+the exported groups cover, the same place **Fit to face** puts them: after Fit,
+Centre changes nothing and adds no undo step.
 
 ## `src/core/dimensions.ts` exports
 
 ```ts
 export interface ArtworkDimensions { width: number; height: number }
 
+/** All groups: the placed groups as one box, and the fit that centres it. */
+export function groupsBox(groups: Group[], shared: Placement): Pick<Artwork, 'bounds'>[]
+export function fitGroups(shared: Placement, groups: Group[], faceBox: { width: number; height: number }, margin?: number): Placement
+
+/** All groups: the shared x/y that centre the placed groups, scale and rotation unchanged. */
+export function centerGroups(shared: Placement, groups: Group[]): Placement
+
+/** All groups: shared scale factors for a typed width (axis 0) or height (axis 1). Null when it cannot be reached. */
+export function sizeGroups(shared: Placement, groups: Group[], axis: 0 | 1, size: number, locked: boolean): Scale | null
+
 /** Pre-rotation local dimensions: |scaleX|×svgWidth, |scaleY|×svgHeight. */
-export function artworkDimensions(placement: Placement, objects: Artwork[]): ArtworkDimensions
+export function artworkDimensions(placement: Placement, objects: Pick<Artwork, 'bounds'>[]): ArtworkDimensions
 
 /**
  * Returns new scale factors to achieve a target face-plane width, preserving
  * mirrors. Null when the input width is invalid or the objects have zero span.
  */
 export function widthToScale(
-  objects: Artwork[],
+  objects: Pick<Artwork, 'bounds'>[],
   width: number,
   currentScaleX: number,
   currentScaleY: number,
@@ -127,7 +149,7 @@ export function widthToScale(
 
 /** Same as widthToScale but targets a face-plane height. */
 export function heightToScale(
-  objects: Artwork[],
+  objects: Pick<Artwork, 'bounds'>[],
   height: number,
   currentScaleX: number,
   currentScaleY: number,
@@ -137,7 +159,7 @@ export function heightToScale(
 /** Fit-and-centre: uniform scale fitting objects in faceBox, x=0 y=0. */
 export function fitAndCenter(
   placement: Placement,
-  objects: Artwork[],
+  objects: Pick<Artwork, 'bounds'>[],
   faceBox: { width: number; height: number },
   margin?: number,
 ): Placement
@@ -186,7 +208,7 @@ export function createPlacementSizeControl(
 | Sync on restore | End of `restore()` | `sizeControl.sync(readSizeState())` |
 | Width handler | `handlers.onWidth` | `checkpoint('field:width'); const r = widthToScale(objects, mm, ...); if (r) { placement.scaleX = r.scaleX; placement.scaleY = r.scaleY; } syncTransformInputs(); updateHandleSummary(); renderGroups(); queuePreview();` |
 | Fit handler | `handlers.onFit` | `const face = current()!; face.shared = fitAndCenter(face.shared, objects, faceBox); syncTransformInputs(); ...` |
-| Center handler | `handlers.onCenter` | `placement.x = 0; placement.y = 0; syncTransformInputs(); ...` |
+| Center handler | `handlers.onCenter` | `const next = centerGroups(face.shared, exported)` or `centerPlacement(effective)`; `checkpoint('centre'); placement.x = next.x; placement.y = next.y; syncTransformInputs(); ...` |
 
 Where `readSizeState()` computes `artworkDimensions(activePlacement() ?? defaultPlacement(), scopeObjects())`.
 
@@ -202,7 +224,7 @@ Where `readSizeState()` computes `artworkDimensions(activePlacement() ?? default
 - **AC8** — `widthToScale` returns `null` for non-finite, zero or negative width, or zero svgWidth.
 - **AC9** — `fitAndCenter` on a 29×10 SVG-unit object on a 60×25 mm face gives placed width ≈ 54 mm; `fitScale(same, 30) × svgWidth ≈ 27 mm`. The difference is documented and asserted.
 - **AC10** — `fitAndCenter` returns `x = 0, y = 0` with rotation preserved.
-- **AC11** — `centerPlacement` returns `x = 0, y = 0` with scaleX, scaleY, rotation unchanged.
+- **AC11** — `centerPlacement` returns `x = 0, y = 0` with scaleX, scaleY, rotation unchanged. `centerGroups` returns the x/y that `fitGroups` leaves, scale and rotation unchanged.
 - **AC12** — Pure functions: `widthToScale`, `heightToScale`, `fitAndCenter`, `centerPlacement` do not mutate their arguments.
 - **AC13** — The control element contains labelled width, height, aspect-lock, fit and centre controls; all numeric fields are `type="number"`; all have accessible `<label>` wiring or `aria-label`.
 - **AC14** — `control.sync()` does not overwrite a field the user is currently typing into.
@@ -220,7 +242,7 @@ Where `readSizeState()` computes `artworkDimensions(activePlacement() ?? default
 
 AC1–AC3 → `test/dimensions.test.ts` `artworkDimensions` describe.
 AC4–AC8 → `test/dimensions.test.ts` `widthToScale` / `heightToScale` describe.
-AC9–AC11 → `test/dimensions.test.ts` `fitAndCenter` / `centerPlacement` describe.
+AC9–AC11 → `test/dimensions.test.ts` `fitAndCenter` / `centerPlacement` describe; `centerGroups` → `test/workspace.test.ts`.
 AC12 → `test/dimensions.test.ts` immutability cases.
 AC13–AC14 → `test/dimensions.test.ts` control-element structure assertions (no browser required; elements are created with `jsdom`).
 AC15 → `test/dimensions.test.ts` project round-trip case.

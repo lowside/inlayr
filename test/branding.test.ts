@@ -13,7 +13,7 @@ const root = fileURLToPath(new URL('..', import.meta.url));
 
 const read = (rel: string) => readFileSync(`${root}/${rel}`, 'utf8');
 const styleCss = read('src/app/style.css');
-const mainTs = read('src/app/main.ts');
+const templateTs = read('src/app/template.ts');
 const viewportTs = read('src/app/viewport.ts');
 const viewCubeTs = read('src/app/view-cube.ts');
 const indexHtml = read('index.html');
@@ -82,10 +82,10 @@ describe('the old cyan accent has no drift-back path', () => {
 });
 
 describe('header renders the logo lockup', () => {
-  it('main.ts imports and renders the lockup inside an accessible h1', () => {
-    expect(mainTs).toContain("import lockupRaw from '../assets/images/logo-lockup.svg?raw'");
-    expect(mainTs).toContain('<h1 class="app-logo" aria-label="inlayr">');
-    expect(mainTs).toContain('${lockupRaw}');
+  it('template.ts imports and renders the lockup inside an accessible h1', () => {
+    expect(templateTs).toContain("import lockupRaw from '../assets/images/logo-lockup.svg?raw'");
+    expect(templateTs).toContain('<h1 class="app-logo" aria-label="inlayr">');
+    expect(templateTs).toContain('${lockupRaw}');
   });
 
   it('the referenced lockup asset exists', () => {

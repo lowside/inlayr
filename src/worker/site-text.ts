@@ -2,16 +2,16 @@
  * The curated site text served in the Markdown variant of `/`.
  *
  * The rendered app is client-side, so the served HTML carries no product copy
- * — it lives in `src/app/main.ts` (the Welcome, Help and Privacy
+ * — it lives in `src/app/template.ts` (the Welcome, Help and Privacy
  * dialogs). This module is the agent-facing rendering of that same copy: the
  * paragraphs below are drawn from those user-facing strings, and
  * `test/markdown-negotiation.test.ts` pins each substantive sentence against
- * `main.ts` so the two cannot drift apart silently — the same contract
+ * `template.ts` so the two cannot drift apart silently — the same contract
  * `.agents/play-probes.sh` enforces for README phrases.
  *
  * What deliberately does not belong here: developer documentation, internal
  * specs, or anything a visitor cannot see in the app. If a dialog changes in
- * `main.ts`, update the matching line here in the same PR.
+ * `template.ts`, update the matching line here in the same PR.
  */
 
 /** One section of the site text: a Markdown heading plus its body lines. */
@@ -40,7 +40,7 @@ const CONCEPTS = [
   '**Underprint** — one or two base-colour layers stacked past a group\'s depth, so a translucent insert prints over a base instead of the part\'s own material.',
 ];
 const INPUTS = [
-  '**Models:** STL (binary and ASCII, assumed millimetres), 3MF (uses the file\'s own unit).',
+  '**Models:** STL (binary and ASCII, assumed millimetres), 3MF (uses the file\'s own unit). A text (ASCII) STL with negative exponents or damaged numbers is not loaded; export it as a binary STL.',
   '**Artwork:** SVG (paths, shapes, nested groups); text as SVG requires conversion to paths first, or use the built-in text tool.',
   '**Fonts:** Atkinson Hyperlegible Bold is bundled; you can also load a local .ttf or .otf.',
 ];
@@ -61,7 +61,7 @@ const PROJECT = [
 
 /**
  * The site-text sections appended after the document metadata in the Markdown
- * variant. Keep in sync with the dialogs in `src/app/main.ts`; the sync test
+ * variant. Keep in sync with the dialogs in `src/app/template.ts`; the sync test
  * fails when a pinned phrase disappears there.
  */
 export const SITE_SECTIONS: ReadonlyArray<SiteSection> = [

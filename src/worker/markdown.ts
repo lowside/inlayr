@@ -11,7 +11,7 @@
  *      free-form scraping, so an HTML restructure changes the output
  *      visibly (and the tests fail) rather than silently.
  *   2. The app's product/help content (`site-text.ts`), curated from the
- *      user-facing Welcome, Help and Privacy copy in `src/app/main.ts` and
+ *      user-facing Welcome, Help and Privacy copy in `src/app/template.ts` and
  *      pinned against it by a sync test, so the agent receives the site's
  *      real text rather than a bare shell summary.
  */

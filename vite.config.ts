@@ -101,7 +101,7 @@ export default defineConfig({
     // modulepreload natively.
     modulePreload: { polyfill: false },
   },
-  // Injected at build time (vite.define.ts); declared as `declare const` in main.ts.
+  // Injected at build time (vite.define.ts); declared as `declare const` in src/app.
   // The e2e harness uses the same map, since it starts Vite with configFile: false.
   define: buildDefines(),
   plugins: [cfHeadersPlugin(), cfAnalyticsPlugin()],
