@@ -1,3 +1,5 @@
+import { strToU8, zipSync } from 'fflate';
+
 /**
  * Binary STL writer for e2e fixtures.
  *
@@ -70,3 +72,51 @@ export const mixedSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10
   <line id="rule" x1="10" y1="80" x2="90" y2="80" stroke="#0000ff" stroke-width="4"/>
   <image id="photo" x="60" y="20" width="20" height="20" href="data:image/gif;base64,R0lGODlhAQABAAAAACw="/>
 </g></svg>`;
+
+export interface SlicerPart {
+  /** Object id inside its own model file; Bambu Studio and OrcaSlicer repeat it as the part id. */
+  id: number;
+  file: string;
+  size: [number, number, number];
+  /** Where the component puts the centred box inside its object. */
+  at?: [number, number, number];
+  /** Root object this part belongs to; parts that share one are one plate object. */
+  object: number;
+  subtype?: string;
+  name?: string;
+}
+
+/**
+ * The package layout Bambu Studio 2.9 and OrcaSlicer 2.5 save: a root model whose
+ * objects only hold `p:path` components, one mesh file per part, and
+ * `Metadata/model_settings.config` naming each part's role.
+ */
+export function slicer3mf(parts: SlicerPart[]): Uint8Array {
+  const ns = 'xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" ' +
+    'xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" requiredextensions="p"';
+  const model = (resources: string, build: string) => strToU8(
+    `<?xml version="1.0" encoding="UTF-8"?>\n<model unit="millimeter" ${ns}>\n <resources>\n${resources}\n </resources>\n ${build}\n</model>\n`);
+  const move = (at: [number, number, number]) => `1 0 0 0 1 0 0 0 1 ${at.join(' ')}`;
+  const files: Record<string, Uint8Array> = {};
+  for (const part of parts) {
+    const [w, d, h] = part.size.map((n) => n / 2);
+    const vertices = [[-w, -d, -h], [w, -d, -h], [w, d, -h], [-w, d, -h], [-w, -d, h], [w, -d, h], [w, d, h], [-w, d, h]]
+      .map(([x, y, z]) => `<vertex x="${x}" y="${y}" z="${z}"/>`).join('');
+    const triangles = [[0, 2, 1], [0, 3, 2], [4, 5, 6], [4, 6, 7], [0, 1, 5], [0, 5, 4], [1, 2, 6], [1, 6, 5], [2, 3, 7], [2, 7, 6], [3, 0, 4], [3, 4, 7]]
+      .map(([a, b, c]) => `<triangle v1="${a}" v2="${b}" v3="${c}"/>`).join('');
+    files[`3D/Objects/${part.file}`] = model(
+      `  <object id="${part.id}" type="model"><mesh><vertices>${vertices}</vertices><triangles>${triangles}</triangles></mesh></object>`, '<build/>');
+  }
+  const objects = [...new Set(parts.map((part) => part.object))];
+  const of = (object: number) => parts.filter((part) => part.object === object);
+  files['3D/3dmodel.model'] = model(
+    objects.map((object) => `  <object id="${object}" type="model"><components>${of(object).map((part) =>
+      `<component p:path="/3D/Objects/${part.file}" objectid="${part.id}" transform="${move(part.at ?? [0, 0, 0])}"/>`).join('')}</components></object>`).join('\n'),
+    `<build>${objects.map((object) => `<item objectid="${object}" printable="1"/>`).join('')}</build>`);
+  files['Metadata/model_settings.config'] = strToU8(`<?xml version="1.0" encoding="UTF-8"?>\n<config>\n${objects.map((object) =>
+    `  <object id="${object}">\n    <metadata key="name" value="part"/>\n${of(object).map((part) =>
+      `    <part id="${part.id}" subtype="${part.subtype ?? 'normal_part'}">\n      <metadata key="name" value="${part.name ?? 'part'}"/>\n    </part>`).join('\n')}\n  </object>`).join('\n')}\n</config>\n`);
+  files['_rels/.rels'] = strToU8('<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    '<Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>');
+  return zipSync(files);
+}

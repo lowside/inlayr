@@ -4,6 +4,7 @@ import { NoShapesError } from '../core/workspace';
 import type { FaceArtwork } from '../core/workspace';
 import type { ImportNote, NoteCode } from '../core/import-notes';
 import { SvgLayoutError } from '../core/svg-viewport';
+import type { LeftOutPart } from '../core/threemf';
 
 const NOTE_TEXT: Record<NoteCode, string> = {
   text: 'Text is not imported. Convert it to paths, or type it under Add text.',
@@ -30,6 +31,19 @@ const SECTIONS: { heading: string; codes: NoteCode[] }[] = [
 const NAMES_SHOWN = 5;
 
 export const plural = (count: number, noun: string): string => `${count} ${noun}${count === 1 ? '' : 's'}`;
+
+const PART_ROLES: Record<string, string> = {
+  modifier_part: 'modifier', support_blocker: 'support blocker', support_enforcer: 'support enforcer',
+};
+
+/** What a slicer project's model was read without; empty when nothing was left out. */
+export function leftOutSentence(parts: readonly LeftOutPart[]): string {
+  if (!parts.length) return '';
+  const named = parts.slice(0, NAMES_SHOWN).map(({ role, name }) =>
+    `${PART_ROLES[role] ?? role}${name ? ` “${name}”` : ''}`);
+  if (parts.length > NAMES_SHOWN) named.push(`${parts.length - NAMES_SHOWN} more`);
+  return ` Left out of the model: ${named.join(', ')}.`;
+}
 
 const differs = (affected: number): string => `${plural(affected, 'part')} differ${affected === 1 ? 's' : ''} from your file`;
 

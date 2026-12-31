@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { FileChooser, Locator } from 'playwright';
 import { startHarness, type Harness } from './harness';
-import { boxStl, oneGroupSvg, twoGroupsSvg } from './fixtures';
+import { boxStl, oneGroupSvg, slicer3mf, twoGroupsSvg } from './fixtures';
 
 let harness: Harness;
 beforeEach(async () => {
@@ -158,6 +158,18 @@ describe('load controls', () => {
       await chooseByKey(replaceModel(), 'Space');
     });
   }
+
+  it('loads a 3MF saved by Bambu Studio or OrcaSlicer, whose meshes sit in other model files', async () => {
+    const buffer = Buffer.from(slicer3mf([
+      { object: 2, id: 1, file: 'object_1.model', size: [20, 20, 10], at: [40, 25, 5] },
+      { object: 4, id: 3, file: 'object_2.model', size: [10, 10, 5], at: [65, 25, 2.5] },
+      { object: 2, id: 2, file: 'object_3.model', size: [5, 5, 20], at: [40, 25, 5], subtype: 'modifier_part', name: 'infill box' },
+    ]));
+    await (await chooseByClick(loadModel())).setFiles({ name: 'plate.3mf', mimeType: 'model/3mf', buffer });
+    await waitStatus('Left out of the model: modifier “infill box”.');
+    await addTopFace();
+    expect(harness.failures).toEqual([]);
+  });
 
   it('keeps Replace in the sidebar beside a long filename', async () => {
     await openAt(1280, 720);
