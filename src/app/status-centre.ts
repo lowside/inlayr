@@ -1,8 +1,10 @@
 /** Canvas feedback: an item's lifetime is independent of whether it fits in the list. */
-type Kind = 'error' | 'wall' | 'floor' | 'other' | 'slots' | 'export' | 'progress' | 'transient' | 'stale';
-const priority: Kind[] = ['error', 'wall', 'floor', 'other', 'slots', 'export', 'progress', 'transient', 'stale'];
+type Kind = 'error' | 'wall' | 'overlap' | 'floor' | 'other' | 'slots' | 'export' | 'progress' | 'transient' | 'stale';
+const priority: Kind[] = ['error', 'wall', 'overlap', 'floor', 'other', 'slots', 'export', 'progress', 'transient', 'stale'];
 /** A live per-group depth risk: a cut-through (spec 0016) or a thin floor (spec 0037). */
 export interface WallNotice { kind: 'wall' | 'floor'; text: string }
+/** Success, progress and the latest export. Never folded: they sit outside the risk list. */
+const outcomes: ReadonlySet<Kind> = new Set(['export', 'progress', 'transient']);
 const staleText = 'Artwork changed since the last generate — regenerate to export.';
 const lifetime = 6000;
 
@@ -55,13 +57,17 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
   centre.id = 'statusCentre';
   centre.setAttribute('aria-label', 'Feedback');
   centre.hidden = true;
-  centre.innerHTML = `<div id="statusList" tabindex="0" aria-label="Notices">
-    <button id="statusToggle" type="button" aria-controls="statusItems" aria-expanded="false" hidden></button>
-    <div id="statusItems" role="list"></div>
+  centre.innerHTML = `<div id="statusItems">
+    <div id="statusList" tabindex="0" aria-label="Notices">
+      <button id="statusToggle" type="button" aria-controls="statusRisks" aria-expanded="false" hidden></button>
+      <div id="statusRisks" role="list"></div>
+    </div>
+    <div id="statusDone" role="list" aria-label="Results"></div>
   </div>`;
   const list = centre.querySelector<HTMLElement>('#statusList')!;
   const toggle = centre.querySelector<HTMLButtonElement>('#statusToggle')!;
-  const items = centre.querySelector<HTMLElement>('#statusItems')!;
+  const risks = centre.querySelector<HTMLElement>('#statusRisks')!;
+  const done = centre.querySelector<HTMLElement>('#statusDone')!;
   // Only deltas are live. Expanding, scrolling or moving an existing notice never speaks it again.
   const polite = document.createElement('div');
   const alert = document.createElement('div');
@@ -102,11 +108,13 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     if (existing?.text === text) return existing.element;
     const element = existing?.element ?? document.createElement('div');
     if (!existing) {
-      element.className = `sc-item sc-${kind}`;
+      // Overlap is a Generate result like any other, with its own rank.
+      element.className = kind === 'overlap' ? 'sc-item sc-other sc-overlap' : `sc-item sc-${kind}`;
       element.setAttribute('role', 'listitem');
-      const next = [...items.children].find(child => priority.indexOf((child as HTMLElement).dataset.kind as Kind) > priority.indexOf(kind));
+      const home = outcomes.has(kind) ? done : risks;
+      const next = [...home.children].find(child => priority.indexOf((child as HTMLElement).dataset.kind as Kind) > priority.indexOf(kind));
       element.dataset.kind = kind;
-      items.insertBefore(element, next ?? null);
+      home.insertBefore(element, next ?? null);
       if (kind === 'export') {
         element.innerHTML = '<details class="sc-export-details"><summary>Latest export</summary><p class="sc-text"></p></details>';
       } else {
@@ -135,27 +143,32 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
   }
 
   // Measure the normal stack only when its contents change. Camera-only updates reuse it.
-  let naturalHeight = 0;
+  let listHeight = 0, doneHeight = 0;
   let summary = '';
   function layout() {
     if (centre.hidden) return;
     const width = view.clientWidth, height = view.clientHeight;
     const w = Math.min(320, width - 16);
-    const h = Math.min(192, height * 0.4, naturalHeight);
+    // The cap is the risk list's own: a success adds to it rather than squeezing a risk out.
+    const cap = Math.min(192, height * 0.4);
+    const h = Math.min(cap, listHeight) + doneHeight;
     let area = placement(width, height, w, h, obstacles, bar, drawer);
-    const compact = !expanded && area.collision;
-    if (compact) area = placement(width, height, w, 28, obstacles, bar, drawer);
-    const label = compact ? toggleLabel('Show all') : summary;
+    // Only the risk list collapses; a success stays in view.
+    const compact = !expanded && area.collision && risks.childElementCount > 0;
+    if (compact) area = placement(width, height, w, 28 + doneHeight, obstacles, bar, drawer);
+    // The collapsed button hides every risk, so it names the overlap itself.
+    const label = compact ? `${notices.has('overlap') ? 'Check overlap · ' : ''}${toggleLabel('Show all')}` : summary;
     if (toggle.textContent !== label) toggle.textContent = label;
     toggle.hidden = !compact && !summary;
-    items.hidden = compact;
+    risks.hidden = compact;
+    list.style.maxHeight = `${cap}px`;
     centre.style.right = `${width - area.right}px`;
     centre.style.bottom = `${height - area.bottom}px`;
     centre.style.width = `${area.width}px`;
     centre.style.maxHeight = `${area.height}px`;
   }
 
-  /** Only short-lived messages may be left, and they are not counted: name the action alone. */
+  /** Success and progress are not counted: with only those left, name the action alone. */
   function toggleLabel(action: string, detail = '') {
     return persistentCount ? `${persistentCount} notice${persistentCount === 1 ? '' : 's'}${detail} — ${action}` : action;
   }
@@ -163,43 +176,35 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
   function render() {
     centre.hidden = !notices.size;
     if (centre.hidden) { expanded = false; persistentCount = 0; return; }
-    let count = 0, hasHiddenDom = false, persistentHidden = 0;
-    persistentCount = 0;
-    for (const child of items.children) {
+    // The folded list shows two notices. Overlap is never the one folded away, so it holds a place.
+    const room = notices.has('overlap') ? 1 : 2;
+    let count = 0, hidden = 0;
+    for (const child of risks.children) {
       const item = child as HTMLElement;
       const kind = item.dataset.kind as Kind;
-      const isStale = kind === 'stale';
-      const isShortLived = kind === 'transient' || kind === 'progress';
-      const hide = !isStale && ++count > 2 && !expanded;
-      item.hidden = hide;
-      if (hide) hasHiddenDom = true;
-      if (!isShortLived) {
-        persistentCount++;
-        if (!isStale && hide) persistentHidden++;
-      }
+      item.hidden = !expanded && kind !== 'stale' && kind !== 'overlap' && ++count > room;
+      if (item.hidden) hidden++;
     }
-    const hidden = expanded ? 0 : persistentHidden;
-    // "Show all" appears when any DOM item is hidden (including short-lived ones),
-    // but only persistent notices are named in the parts list and the total.
-    const anyHidden = !expanded && hasHiddenDom;
+    persistentCount = risks.childElementCount;
     const parts: string[] = [];
-    let errors = 0, risks = 0;
+    let errors = 0, atRisk = 0;
     for (const { kind } of notices.values()) {
       if (kind === 'error') errors++;
-      if (kind === 'wall' || kind === 'floor' || kind === 'other' || kind === 'slots') risks++;
+      if (kind === 'wall' || kind === 'overlap' || kind === 'floor' || kind === 'other' || kind === 'slots') atRisk++;
     }
     if (errors) parts.push(`${errors} error${errors === 1 ? '' : 's'}`);
     if (notices.has('stale')) parts.push('1 stale');
-    if (risks) parts.push(`${risks} risk${risks === 1 ? '' : 's'}`);
-    if (notices.has('export')) parts.push('1 export');
+    if (atRisk) parts.push(`${atRisk} risk${atRisk === 1 ? '' : 's'}`);
     if (hidden) parts.push(`${hidden} hidden`);
-    summary = expanded || anyHidden ? toggleLabel(expanded ? 'Show less' : 'Show all', `: ${parts.join(' · ')}`) : '';
+    summary = expanded || hidden ? toggleLabel(expanded ? 'Show less' : 'Show all', `: ${parts.join(' · ')}`) : '';
     toggle.setAttribute('aria-expanded', String(expanded));
     toggle.hidden = !summary;
     toggle.textContent = summary;
-    items.hidden = false;
+    risks.hidden = false;
     centre.style.width = centre.style.maxHeight = '';
-    naturalHeight = list.scrollHeight;
+    listHeight = list.scrollHeight;
+    // Includes the 4 px between the two.
+    doneHeight = done.childElementCount ? done.scrollHeight + 4 : 0;
     layout();
   }
 
@@ -218,7 +223,7 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     }
     if (event.key.startsWith('Arrow')) event.stopPropagation();
   });
-  items.addEventListener('toggle', render, true);
+  done.addEventListener('toggle', render, true);
   // Only collapsed desktop actions overlap the canvas. Measure on layout
   // changes, not on every camera frame.
   const resize = new ResizeObserver(() => {
@@ -280,6 +285,10 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
 
   return {
     progress, clearError,
+    clearTransient() {
+      stopTimer();
+      if (remove('transient')) render();
+    },
     setError(operation: string, message: string) {
       put(`error:${operation}`, 'error', message, () => {
         clearError(operation);
@@ -304,14 +313,21 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
       remove('transient');
       put('stale', 'stale', staleText);
       for (const [key, notice] of notices) {
-        if (notice.kind === 'other') put(key, 'other', `Previous generate: ${notice.text}`);
+        if (notice.kind === 'other' || notice.kind === 'overlap') put(key, notice.kind, `Previous generate: ${notice.text}`);
       }
       render();
     },
-    setGenerated(risks: Map<string, string>) {
+    setGenerated(found: Map<string, string>) {
       remove('stale');
-      for (const [key, notice] of notices) if (notice.kind === 'other' && !risks.has(key)) remove(key);
-      for (const [key, text] of risks) put(key, 'other', text);
+      remove('overlap');
+      for (const [key, notice] of notices) if (notice.kind === 'other' && !found.has(key)) remove(key);
+      for (const [key, text] of found) put(key, 'other', text);
+      render();
+    },
+    /** Follows `setGenerated` once the check ends; empty when no artwork bodies share material. */
+    setOverlap(text: string) {
+      if (!text) return;
+      put('overlap', 'overlap', text);
       render();
     },
     setWalls(warnings: Map<string, WallNotice>) {
@@ -349,7 +365,8 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
       notices.clear();
       announcements = [];
       polite.textContent = alert.textContent = '';
-      items.replaceChildren();
+      risks.replaceChildren();
+      done.replaceChildren();
       render();
     },
   };

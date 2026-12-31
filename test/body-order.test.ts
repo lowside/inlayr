@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
-import { output } from '../src/app/export';
+import { output, overlapWarning } from '../src/app/export';
 import { assignSlots, mergeSlot, sourcePalette } from '../src/core/filaments';
 import { kernelReady, manifoldKernel } from '../src/core/geometry';
 import {
@@ -86,6 +86,13 @@ describe('body order in the exported file', () => {
     const workspace = job(['Top', layered]);
     expect(await exported(workspace)).toEqual(['Top: plate', 'Top: disc', 'Top: star']);
     expect(workspace.faces[0].groups.map((group) => group.slot)).toEqual([2, 3, 2]);
+  });
+
+  it('warns that the body later in the file prints over the earlier one, whatever their slots', async () => {
+    const workspace = job(['Top', layered]);
+    const { bodies } = await generateBodies(box, workspace.faces, workspace.slots);
+    expect(await overlapWarning(bodies)).toBe('Top: disc prints over Top: plate; Top: star prints over Top: plate; ' +
+      'Top: star prints over Top: disc. Check the shared areas in your slicer.');
   });
 
   it('keeps the order when overlapping artwork is merged onto one filament (spec 0038)', async () => {

@@ -38,7 +38,7 @@ import { depthStatus, floorHint, focusGroupDepth, nameGroup, renderGroupRows, tr
 import type { GroupRowContext } from './group-rows';
 import { renderSlotEditor, wireSlotEditor } from './slot-editor';
 import type { SlotEditorContext } from './slot-editor';
-import { download, wireExportButtons } from './export';
+import { download, overlapWarning, wireExportButtons } from './export';
 import { hasUnsavedChanges } from './dirty-state';
 import { wireRecoveryPanel } from './recovery-panel';
 import type { RecoveryPanel } from './recovery-panel';
@@ -1775,6 +1775,7 @@ function groupRowContext(): GroupRowContext {
     underprintPreset: () => getPreferences().underprintPreset,
     saveUnderprintPreset: (layers) => setPreference('underprintPreset', layers),
     slots: () => state.slots,
+    renderSlots: () => renderSlotEditor(get('slotsEditor'), slotEditorContext()),
     filaments: () => state,
   };
 }
@@ -2638,6 +2639,8 @@ wireFeedbackForm(feedbackDialog, {
 function restore(next: Workspace | null): void {
   if (!next) return;
   state = next;
+  // A confirmation on screen may describe the edit this just took back.
+  sc.clearTransient();
   invalidate();
   syncHistoryButtons();
   showActiveFace({ frame: false });
@@ -2943,6 +2946,7 @@ get('generate').onclick = async () => {
     const faces = state.faces.filter((face) => face.groups.some(exportsGroup)).length;
     finish();
     success('generate', `Generated ${count} bod${count === 1 ? 'y' : 'ies'} on ${faces} face${faces === 1 ? '' : 's'}.${closed}${note} Ready to export.`);
+    void warnOfOverlap(produced);
   } catch (err) {
     if (job !== source) return;
     invalidate();
@@ -2953,6 +2957,16 @@ get('generate').onclick = async () => {
     get<HTMLButtonElement>('generate').disabled = false;
   }
 };
+
+/** Starts after Generate shows as done, so the check never delays it (spec 0037). */
+async function warnOfOverlap(produced: Generated): Promise<void> {
+  // An edit drops the result, and the next Generate runs its own check.
+  const wanted = () => result === produced && !generating;
+  await nextPaint();
+  if (!wanted()) return;
+  const warning = await overlapWarning(produced.bodies, wanted);
+  if (wanted()) sc.setOverlap(warning);
+}
 
 get('viewResult').onclick = () => {
   if (viewMode === 'result') {

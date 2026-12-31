@@ -12,12 +12,12 @@ import {
     MAX_UNDERPRINT_LAYERS, createGroup, defaultOutline, defaultUnderLayer, directionOf, effectivePlacement,
     dominantColor, hasOutline, inDrawingOrder, moveObjects, regroupKeepingScale, stackDepth
 } from '../core/groups';
+import { paintColor, slotLabel, useSlot } from '../core/filaments';
+import type { Palette } from '../core/filaments';
 import { applyColor, SLOTS_FULL, slotWarnings } from '../core/group-colors';
 import type { ColorTarget } from '../core/group-colors';
 import { bindSwatch, colorChip } from './color-controls';
 import type { ColorControls } from './color-controls';
-import { paintColor, useSlot } from '../core/filaments';
-import type { Palette } from '../core/filaments';
 import type { FaceWork } from '../core/workspace';
 import type { Artwork } from '../core/svg-artwork';
 import { maxCountFor, snapToLayers, type DepthDisplay, type DepthForm } from '../core/depth-form';
@@ -80,6 +80,8 @@ export interface GroupRowContext {
   /** Stores a stack as the device preset: one preferences write, no undo step. */
   saveUnderprintPreset: (layers: UnderLayer[]) => void;
   slots: () => FilamentSlot[];
+  /** Redraws the slot table after an edit that leaves the cards as they are. */
+  renderSlots: () => void;
   /** Every face, so a colour edit can tell whether something else uses a slot. */
   filaments: () => Palette;
 }
@@ -472,7 +474,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
 
   const bindSlot = (select: HTMLSelectElement, paint: { color: string; slot?: number }) => {
     const slots = context.slots();
-    for (const [i, slot] of slots.entries()) select.add(new Option(`${i + 1} · ${slot.name} · ${slot.color}`, String(i + 1)));
+    for (const [i, slot] of slots.entries()) select.add(new Option(slotLabel(slot, i + 1), String(i + 1)));
     if (!paint.slot) return;
     select.value = String(paint.slot);
     select.style.borderLeft = `8px solid ${slots[paint.slot - 1].color}`;
@@ -839,7 +841,11 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     checkpoint(`outline:${group.id}`);
     group.outline = next;
     if (next && !next.slot && context.slots().length) context.renderGroups();
-    else syncOutline();
+    else {
+      syncOutline();
+      // Turning the outline off can leave its slot unused.
+      context.renderSlots();
+    }
     context.syncBulk?.();
     summaryLine();
     queuePreview();

@@ -864,7 +864,67 @@ describe('merge a filament slot (0038)', () => {
     const other = logo();
     mergeSlot(other, 3, 2);
     expect(assigned(other)).toEqual([2, 2, 3, 4, 5, 6]);
-    expect(other.slots).toEqual([...before.slice(0, 2), ...before.slice(3)]);
+    expect(other.slots).toEqual([...before.slice(0, 2), ...before.slice(3).map(({ color }, i) => ({ color, name: `Filament ${i + 3}` }))]);
+  });
+
+  it('keeps typed names, renumbers default ones and returns the target\'s new number', () => {
+    const workspace = logo();
+    workspace.slots[4].name = 'Ocean';
+    expect(mergeSlot(workspace, 2, 5)).toBe(4);
+    expect(workspace.slots.map((slot) => slot.name)).toEqual(['Filament 1', 'Filament 2', 'Filament 3', 'Ocean', 'Filament 5', 'Filament 6']);
+  });
+
+  it('never changes a typed Filament N, on project open or when its number moves', async () => {
+    const workspace = logo();
+    workspace.slots[1].name = 'Filament 3';
+    workspace.slots[4].name = 'Filament 3';
+    const names = workspace.slots.map((slot) => slot.name);
+    const model = { name: 'box.stl', bytes: new Uint8Array([1]) };
+    const restored = restoreWorkspace((await parse(await serialize({ model, ...workspace }))).project, box, options);
+    expect(restored.slots.map((slot) => slot.name)).toEqual(names);
+    expect(assigned(restored)).toEqual(assigned(workspace));
+    mergeSlot(restored, 3, 4);
+    expect(restored.slots.map((slot) => slot.name)).toEqual(['Filament 1', 'Filament 3', 'Filament 3', 'Filament 3', 'Filament 5', 'Filament 6']);
+  });
+
+  it('names the slots By fill colour creates for their numbers, through merge and Undo, and leaves typed names', () => {
+    const workspace: Workspace = { faces: [], activeFaceId: null, ...sourcePalette() };
+    const face = addFace(workspace, selectFace(box, top[0]));
+    importArtwork(face, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 2"><g id="mark">
+      <rect width="4" height="2" fill="#ff0000"/><rect x="4" width="2" height="2" fill="#00ff00"/><rect x="6" width="2" height="2" fill="#0000ff"/>
+    </g></svg>`, 'mark.svg', 'fill', options);
+    assignSlots(workspace);
+    // A later slot's default name, typed.
+    workspace.slots[1].name = 'Filament 4';
+    face.groups = regroupObjects(face, groupsByColor);
+    assignSlots(workspace);
+    const names = () => workspace.slots.map((slot) => slot.name);
+    const split = ['Filament 1', 'Filament 4', 'Filament 3', 'Filament 4'];
+    expect(face.groups.map((group) => group.slot)).toEqual([2, 3, 4]);
+    expect(names()).toEqual(split);
+
+    const history = new History<Workspace>();
+    history.record(() => snapshot(workspace));
+    expect(mergeSlot(workspace, 3, 2)).toBe(2);
+    expect(names()).toEqual(['Filament 1', 'Filament 4', 'Filament 3']);
+    expect(workspace.slots[2].color).toBe('#0000ff');
+    const restored = history.undo(workspace)!;
+    expect(restored.slots.map((slot) => slot.name)).toEqual(split);
+    expect(restored.faces[0].groups.map((group) => group.slot)).toEqual([2, 3, 4]);
+
+    // A new colour does not take over the typed spool, though nothing else uses it.
+    const [red] = face.groups = regroupObjects(face, groupsByColor);
+    assignSlots(workspace);
+    red.slot = 2;
+    applyColor(workspace, [red], 'fill', '#123456', () => {});
+    expect(workspace.slots[1]).toEqual({ color: '#ff0000', name: 'Filament 4' });
+    expect(workspace.slots[red.slot! - 1].color).toBe('#123456');
+    // Nor is the last slot dropped when a choice strands it, while its name is typed.
+    const last = red.slot!;
+    workspace.slots[last - 1].name = 'Filament 2';
+    applyColor(workspace, [red], 'fill', '#ff0000', () => {});
+    expect(red.slot).toBe(2);
+    expect(workspace.slots[last - 1]).toEqual({ color: '#123456', name: 'Filament 2' });
   });
 
   it('AC3 names and moves fills, base layers, outlines, hidden and excluded groups on every face', () => {

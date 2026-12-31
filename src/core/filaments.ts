@@ -13,9 +13,14 @@ export interface Palette {
   faces: { groups: Printable[] }[];
 }
 
+const defaultName = (slot: number) => `Filament ${slot}`;
+
 export function sourcePalette(color = DEFAULT_SOURCE_COLOR) {
-  return { slots: [{ color, name: 'Filament 1' }], sourceSlot: 1 };
+  return { slots: [{ color, name: defaultName(1) }], sourceSlot: 1 };
 }
+
+/** The one-based slot `n` as the Print slot and Merge into lists name it. */
+export const slotLabel = (slot: FilamentSlot, n: number) => `${n} · ${slot.name} · ${slot.color}`;
 
 /** Visit inserts first, in face/group order. Additional bands must not renumber them. */
 export function visitPaints(faces: Palette['faces'], visit: (paint: Paint) => void): void {
@@ -34,7 +39,7 @@ export function assignSlots({ slots, faces }: Palette): void {
     let index = slots.findIndex((entry) => entry.color.toLowerCase() === color);
     if (index < 0 && slots.length < MAX_SLOTS) {
       index = slots.length;
-      slots.push({ color, name: `Filament ${index + 1}` });
+      slots.push({ color, name: defaultName(index + 1) });
     } else if (index < 0) {
       // Keep the original artwork intact at capacity; the editor flags the limit.
       let best = Infinity;
@@ -74,11 +79,17 @@ export function slotBodies(faces: NamedFace[], slot: number): string[] {
  * removes `from` and renumbers later slots (spec 0038). `from` is never the
  * source slot, and differs from `to`. Outlines take the colour of the slot they
  * now share, as when a slot is chosen, so one shape's borders can still agree.
+ * Returns the number `to` has afterwards.
  */
-export function mergeSlot(palette: Palette, from: number, to: number): void {
+export function mergeSlot(palette: Palette, from: number, to: number): number {
   const renumber = (slot: number) => slot > from ? slot - 1 : slot;
   const target = renumber(to);
   palette.slots.splice(from - 1, 1);
+  // A name that is the default for the old number follows the new one. Any other was typed.
+  for (let i = from - 1; i < palette.slots.length; i++) {
+    const slot = palette.slots[i];
+    if (slot.name === defaultName(i + 2)) slot.name = defaultName(i + 1);
+  }
   palette.sourceSlot = renumber(palette.sourceSlot);
   const moved: Paint[] = [];
   visitPaints(palette.faces, (paint) => {
@@ -86,6 +97,7 @@ export function mergeSlot(palette: Palette, from: number, to: number): void {
     else paint.slot = renumber(paint.slot!);
   });
   useSlot(palette, moved, target);
+  return target;
 }
 
 /** The colour a paint prints in and the app shows. Its own colour only seeds the slot. */
@@ -101,8 +113,11 @@ export function useSlot({ slots, faces }: Palette, paints: Iterable<Paint>, slot
   }
 }
 
-/** The maker's named spools keep their colour; only default-named slots follow an edit. */
-const unnamed = (slot: FilamentSlot) => /^Filament \d+$/.test(slot.name);
+/**
+ * The maker's named spools keep their colour; only a slot still named for its own number
+ * follows an edit. Any other name was typed, another slot's default included.
+ */
+const unnamed = (slots: readonly FilamentSlot[], slot: number) => slots[slot - 1].name === defaultName(slot);
 
 /**
  * Prints `paints` in `color` without recolouring anything else: on a slot that already has
@@ -118,16 +133,16 @@ export function printIn(palette: Palette, paints: ReadonlySet<Paint>, color: str
   visitPaints(faces, (paint) => { if (!paints.has(paint)) kept.add(paint.slot!); });
   const own = [...left].filter((slot) => !kept.has(slot));
   const slot = slots.findIndex((entry) => entry.color.toLowerCase() === color) + 1
-    || own.find((entry) => unnamed(slots[entry - 1]))
+    || own.find((entry) => unnamed(slots, entry))
     || (slots.length < MAX_SLOTS ? slots.length + 1 : own[0]);
   if (!slot) return false;
   checkpoint();
-  if (slot > slots.length) slots.push({ color, name: `Filament ${slot}` });
+  if (slot > slots.length) slots.push({ color, name: defaultName(slot) });
   slots[slot - 1].color = color;
   useSlot(palette, paints, slot);
   // A drag that lands on another slot's colour would strand the slot it had just added.
   kept.add(slot);
-  for (let last = slots.length; left.has(last) && !kept.has(last) && unnamed(slots[last - 1]); last--) slots.pop();
+  for (let last = slots.length; left.has(last) && !kept.has(last) && unnamed(slots, last); last--) slots.pop();
   return true;
 }
 
