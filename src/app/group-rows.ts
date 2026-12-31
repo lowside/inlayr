@@ -10,7 +10,7 @@
 import type { FilamentSlot, Group, Outline, OutlineEdges, Placement, UnderLayer } from '../core/groups';
 import {
     MAX_UNDERPRINT_LAYERS, createGroup, defaultOutline, defaultUnderLayer, directionOf, effectivePlacement,
-    dominantColor, hasOutline, moveObjects, stackDepth
+    dominantColor, hasOutline, moveObjects, regroupKeepingScale, stackDepth
 } from '../core/groups';
 import { applyColor, slotWarnings } from '../core/group-colors';
 import type { ColorTarget } from '../core/group-colors';
@@ -873,7 +873,8 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     }
     target.value = '';
     nameGroup(target, 'Group', (name) => {
-      const destination = { ...createGroup(name, group.objects, dominantColor(group.objects)), slot: group.slot };
+      const [destination] = regroupKeepingScale(group.objects, [group],
+        (objects) => [{ ...createGroup(name, objects, dominantColor(objects)), slot: group.slot }]);
       move(destination, true);
       return destination.id;
     });
