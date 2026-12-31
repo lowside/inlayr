@@ -6,9 +6,10 @@ conventions; do not repeat them here.
 
 ## Verify before reporting done
 
-- Run `make check` (typecheck + unit + build) and the e2e suite
-  (`make e2e`) before reporting any change finished. Both must pass on the
-  branch you hand over.
+- Run `make check` (typecheck + unit + build) plus the e2e files your change
+  affects (`npm run test:e2e -- test/e2e/<name>.test.ts`) before reporting any
+  change finished. Both must pass on the branch you hand over.
+- The full e2e suite runs in CI and must be green.
 - `make check` is the documented pre-commit gate.
 - Install the Playwright browser once with `npx playwright install chromium`.
 

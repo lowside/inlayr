@@ -63,6 +63,10 @@ npm run build         # copy-licenses → tsc --noEmit → vite build
 npm run test:e2e      # Playwright suites (install once: npx playwright install chromium)
 ```
 
+Locally, run only the e2e files your change affects:
+`npm run test:e2e -- test/e2e/<name>.test.ts`. CI runs the full suite in four
+parallel `e2e-shard` jobs; the `e2e` job passes only if all four succeed.
+
 `main` requires the `test` and `e2e` jobs to pass on an up-to-date branch.
 
 ## Documentation phrasing that CI pins
