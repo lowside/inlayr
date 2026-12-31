@@ -70,6 +70,8 @@ export interface DragDelta {
   handle: HandleKind | null;
 }
 
+export interface ViewPose { position: THREE.Vector3; target: THREE.Vector3; up: THREE.Vector3 }
+
 export interface ViewportCallbacks {
   onObstacles(boxes: readonly Obstacle[]): void;
   /** `claimed` is true when the press started on artwork or a handle but never moved. */
@@ -888,6 +890,24 @@ export class Viewport {
     const dot = new THREE.Mesh(new THREE.SphereGeometry(length * 0.04, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffffff }));
     dot.position.copy(at);
     this.gizmo.add(dot);
+  }
+
+  /** Where the camera is now, to come back to with `setViewPose`. */
+  viewPose(): ViewPose {
+    return { position: this.camera.position.clone(), target: this.controls.target.clone(), up: this.camera.up.clone() };
+  }
+
+  setViewPose({ position, target, up }: ViewPose): void {
+    this.flight = null;
+    // Spend any orbit inertia, which would otherwise move the camera off the pose.
+    this.controls.enableDamping = false;
+    this.controls.update();
+    this.controls.enableDamping = true;
+    this.camera.up.copy(up);
+    this.camera.position.copy(position);
+    this.controls.target.copy(target);
+    this.controls.update();
+    this.dirty = true;
   }
 
   /** Places the camera looking straight at the face, up along its v axis. */

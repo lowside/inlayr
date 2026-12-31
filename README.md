@@ -88,7 +88,7 @@ shortcuts are ignored while you are typing in a field, except Save and Open.
 
 **Other**
 - **Save / open project** (`.inlayr`): embedded model, SVG, typed texts, groups, placements, depths, clearances.
-- **Undo / redo** up to 50 steps for all authoring edits.
+- **Undo / redo** up to 50 steps for all authoring edits. Undoing a face you clicked also puts the view back.
 - Text onto a face: Atkinson Hyperlegible Bold (bundled, OFL 1.1) or any local `.ttf`/`.otf`.
 - Wall thickness warnings when a pocket is deeper than the remaining material, and a thin-floor hint when an inlay leaves less than 0.4 mm under it (adjustable in Settings; 0 turns it off).
 - **Watertightness report**: canvas feedback names any open body. After edits, old trim and watertightness reports say **Previous generate**; wall warnings follow the current placement.
