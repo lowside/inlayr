@@ -1,0 +1,192 @@
+{
+  "cylinder": [
+    {"type": "Cylinder", "count": 126, "point": [0.0, 0.0, 0.0], "axis": [0.0, 0.0, 1.0], "radius": 20.0},
+    {"type": "Plane", "count": 61},
+    {"type": "Plane", "count": 61}
+  ],
+  "cup": [
+    {"type": "Cylinder", "count": 176, "point": [0.0, 0.0, 0.0], "axis": [0.0, 0.0, 1.0], "radius": 20.0},
+    {"type": "Toroid", "count": 1600},
+    {"type": "Cylinder", "count": 98, "point": [0.0, 0.0, 25.0], "axis": [1.0, 0.0, 0.0], "radius": 4.0},
+    {"type": "Plane", "count": 61},
+    {"type": "Plane", "count": 119},
+    {"type": "Cylinder", "count": 168, "point": [0.0, 0.0, 3.0], "axis": [0.0, 0.0, 1.0], "radius": 17.0},
+    {"type": "Plane", "count": 56}
+  ],
+  "cup-tilted": [
+    {"type": "Cylinder", "count": 176, "point": [80.0, -35.0, 12.0], "axis": [0.544484789129946, -0.22429846838575698, 0.808224295283136], "radius": 20.0},
+    {"type": "Toroid", "count": 1600},
+    {"type": "Cylinder", "count": 98, "point": [93.61211972824864, -40.60746170964393, 32.2056073820784], "axis": [0.8369906509906656, 0.20803708655131048, -0.5061296481865731], "radius": 4.0},
+    {"type": "Plane", "count": 61},
+    {"type": "Plane", "count": 119},
+    {"type": "Cylinder", "count": 168, "point": [81.63345436738985, -35.67289540515727, 14.424672885849407], "axis": [0.544484789129946, -0.22429846838575698, 0.808224295283136], "radius": 17.0},
+    {"type": "Plane", "count": 56}
+  ],
+  "cup-coarse": [
+    {"type": "Cylinder", "count": 132, "point": [80.0, -35.0, 12.0], "axis": [0.544484789129946, -0.22429846838575698, 0.808224295283136], "radius": 20.0},
+    {"type": "Toroid", "count": 871},
+    {"type": "Cylinder", "count": 82, "point": [93.61211972824864, -40.60746170964393, 32.2056073820784], "axis": [0.8369906509906656, 0.20803708655131048, -0.5061296481865731], "radius": 4.0},
+    {"type": "Plane", "count": 43},
+    {"type": "Plane", "count": 85},
+    {"type": "Cylinder", "count": 126, "point": [81.63345436738985, -35.67289540515727, 14.424672885849407], "axis": [0.544484789129946, -0.22429846838575698, 0.808224295283136], "radius": 17.0},
+    {"type": "Plane", "count": 39}
+  ],
+  "rounded-slab": [
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 22},
+    {"type": "Cylinder", "count": 20, "point": [52.1, 0.0, 7.899999999999999], "axis": [-0.0, 1.0, 0.0], "radius": 7.9},
+    {"type": "Cylinder", "count": 20, "point": [52.1, 0.0, 8.100000000000001], "axis": [-0.0, 1.0, 0.0], "radius": 7.9},
+    {"type": "Plane", "count": 22},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 2}
+  ],
+  "rounded-corners": [
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 38},
+    {"type": "Cylinder", "count": 18, "point": [83.91187064106423, -29.199534198139528, 10.974395510429648], "axis": [0.544484789129946, -0.22429846838575698, 0.808224295283136], "radius": 5.0},
+    {"type": "Cylinder", "count": 18, "point": [82.27337495772966, -0.6378519835160077, 20.004658018604722], "axis": [0.544484789129946, -0.22429846838575698, 0.808224295283136], "radius": 5.0},
+    {"type": "Plane", "count": 38},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 2},
+    {"type": "Cylinder", "count": 18, "point": [125.76140319059752, -18.797679870574004, -14.33208689889901], "axis": [0.544484789129946, -0.22429846838575698, 0.808224295283136], "radius": 5.0},
+    {"type": "Cylinder", "count": 18, "point": [124.12290750726294, 9.764002344049516, -5.301824390723933], "axis": [0.544484789129946, -0.22429846838575698, 0.808224295283136], "radius": 5.0},
+    {"type": "Plane", "count": 2}
+  ],
+  "boss": [
+    {"type": "Cylinder", "count": 224, "point": [80.0, -35.0, 12.0], "axis": [0.544484789129946, -0.22429846838575698, 0.808224295283136], "radius": 15.0},
+    {"type": "Toroid", "count": 1370},
+    {"type": "Cylinder", "count": 110, "point": [63.60203709635917, -44.82988809071143, 40.11547817012737], "axis": [0.8369906509906656, 0.20803708655131048, -0.5061296481865731], "radius": 5.0},
+    {"type": "Toroid", "count": 1491},
+    {"type": "Plane", "count": 49},
+    {"type": "Plane", "count": 64},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 2}
+  ],
+  "hole-fillet": [
+    {"type": "Cylinder", "count": 169, "point": [80.0, -35.0, 12.0], "axis": [0.544484789129946, -0.22429846838575698, 0.808224295283136], "radius": 15.0},
+    {"type": "BSplineSurface", "count": 457},
+    {"type": "Plane", "count": 53},
+    {"type": "Plane", "count": 59},
+    {"type": "BSplineSurface", "count": 494},
+    {"type": "Cylinder", "count": 94, "point": [90.88969578259892, -39.48596936771514, 28.16448590566272], "axis": [0.8369906509906656, 0.20803708655131048, -0.5061296481865731], "radius": 5.0},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 34},
+    {"type": "Plane", "count": 2}
+  ],
+  "d-shaft": [
+    {"type": "Cylinder", "count": 106, "point": [80.0, -35.0, 12.0], "axis": [0.544484789129946, -0.22429846838575698, 0.808224295283136], "radius": 10.0},
+    {"type": "Plane", "count": 7},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 7},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 81},
+    {"type": "Plane", "count": 2},
+    {"type": "Cylinder", "count": 96, "point": [80.0, -35.0, 12.0], "axis": [0.544484789129946, -0.22429846838575698, 0.808224295283136], "radius": 6.0},
+    {"type": "Plane", "count": 9},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 9},
+    {"type": "Plane", "count": 34},
+    {"type": "Plane", "count": 43}
+  ],
+  "oblique": [
+    {"type": "Cylinder", "count": 103, "point": [80.0, -35.0, 12.0], "axis": [0.544484789129946, -0.22429846838575698, 0.808224295283136], "radius": 12.0},
+    {"type": "Plane", "count": 52},
+    {"type": "Plane", "count": 47}
+  ],
+  "steep-cut": [
+    {"type": "Cylinder", "count": 101, "point": [80.0, -35.0, 12.0], "axis": [0.544484789129946, -0.22429846838575698, 0.808224295283136], "radius": 12.0},
+    {"type": "Plane", "count": 31},
+    {"type": "Plane", "count": 24},
+    {"type": "Plane", "count": 46}
+  ],
+  "oval": [
+    {"type": "Cylinder", "count": 42, "point": [80.0, -35.0, 12.000000000000002], "axis": [-0.544484789129946, 0.22429846838575698, -0.808224295283136], "radius": 20.0},
+    {"type": "Cylinder", "count": 14, "point": [84.45435235164044, -23.857720531619282, 12.091396804849278], "axis": [-0.544484789129946, 0.22429846838575698, -0.808224295283136], "radius": 8.000000000000007},
+    {"type": "Cylinder", "count": 42, "point": [90.04388781188798, -32.503554961384275, 5.926444221761121], "axis": [-0.544484789129946, 0.22429846838575698, -0.808224295283136], "radius": 20.0},
+    {"type": "Cylinder", "count": 14, "point": [85.58953546024755, -43.645834429765, 5.835047416911841], "axis": [-0.544484789129946, 0.22429846838575698, -0.808224295283136], "radius": 8.0},
+    {"type": "Plane", "count": 54},
+    {"type": "Plane", "count": 54}
+  ],
+  "capsule": [
+    {"type": "Cylinder", "count": 90, "point": [80.0, -35.0, 12.0], "axis": [0.544484789129946, -0.22429846838575698, 0.808224295283136], "radius": 10.0},
+    {"type": "Sphere", "count": 1047},
+    {"type": "Sphere", "count": 1047}
+  ],
+  "capsule-low": [
+    {"type": "Cylinder", "count": 90, "point": [80.0, -35.0, 12.0], "axis": [0.544484789129946, -0.22429846838575698, 0.808224295283136], "radius": 10.0},
+    {"type": "Sphere", "count": 1047},
+    {"type": "Sphere", "count": 1047}
+  ],
+  "oval-close": [
+    {"type": "Cylinder", "count": 38, "point": [80.0, -35.0, 12.0], "axis": [-0.544484789129946, 0.22429846838575698, -0.808224295283136], "radius": 22.0},
+    {"type": "Cylinder", "count": 28, "point": [80.99233707220768, -33.27391814704288, 11.810504427454209], "axis": [-0.544484789129946, 0.22429846838575698, -0.808224295283136], "radius": 19.999999999999986},
+    {"type": "Cylinder", "count": 38, "point": [82.15202887952108, -34.46510535363812, 10.69866453300265], "axis": [-0.544484789129946, 0.22429846838575698, -0.808224295283136], "radius": 22.000000000000004},
+    {"type": "Cylinder", "count": 28, "point": [81.15969180731341, -36.19118720659523, 10.88816010554845], "axis": [-0.544484789129946, 0.22429846838575698, -0.808224295283136], "radius": 20.0},
+    {"type": "Plane", "count": 64},
+    {"type": "Plane", "count": 64}
+  ],
+  "narrow-flat": [
+    {"type": "Cylinder", "count": 124, "point": [80.0, -35.0, 12.0], "axis": [0.544484789129946, -0.22429846838575698, 0.808224295283136], "radius": 20.0},
+    {"type": "Plane", "count": 61},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 61}
+  ],
+  "cone": [
+    {"type": "Cone", "count": 880},
+    {"type": "Plane", "count": 73},
+    {"type": "Plane", "count": 61}
+  ],
+  "draft": [
+    {"type": "Cone", "count": 576},
+    {"type": "Plane", "count": 61},
+    {"type": "Plane", "count": 61}
+  ],
+  "sphere": [
+    {"type": "Sphere", "count": 2996}
+  ],
+  "sphere-belt": [
+    {"type": "Sphere", "count": 206},
+    {"type": "Plane", "count": 53},
+    {"type": "Plane", "count": 53}
+  ],
+  "ellipse": [
+    {"type": "SurfaceOfExtrusion", "count": 140},
+    {"type": "Plane", "count": 68},
+    {"type": "Plane", "count": 68}
+  ],
+  "ellipse-near-round": [
+    {"type": "SurfaceOfExtrusion", "count": 126},
+    {"type": "Plane", "count": 61},
+    {"type": "Plane", "count": 61}
+  ],
+  "spline": [
+    {"type": "SurfaceOfExtrusion", "count": 1374},
+    {"type": "Plane", "count": 103},
+    {"type": "Plane", "count": 103}
+  ],
+  "hexagon": [
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 4},
+    {"type": "Plane", "count": 4}
+  ],
+  "box": [
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 2},
+    {"type": "Plane", "count": 2}
+  ]
+}
