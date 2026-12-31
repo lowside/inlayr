@@ -163,9 +163,10 @@ describe('load controls', () => {
     const buffer = Buffer.from(slicer3mf([
       { object: 2, id: 1, file: 'object_1.model', size: [20, 20, 10], at: [40, 25, 5] },
       { object: 4, id: 3, file: 'object_2.model', size: [10, 10, 5], at: [65, 25, 2.5] },
+      { object: 2, id: 2, file: 'object_3.model', size: [5, 5, 20], at: [40, 25, 5], subtype: 'modifier_part', name: 'infill box' },
     ]));
     await (await chooseByClick(loadModel())).setFiles({ name: 'plate.3mf', mimeType: 'model/3mf', buffer });
-    await waitStatus('Loaded plate.3mf');
+    await waitStatus('Left out of the model: modifier “infill box”.');
     await addTopFace();
     expect(harness.failures).toEqual([]);
   });

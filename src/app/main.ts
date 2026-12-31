@@ -7,7 +7,8 @@ declare const SHOW_SOURCE_LINK: boolean;
 
 import { checkFeatures, readBrowserEnv } from './feature-detect';
 import { parseStl } from '../core/stl';
-import { parse3mf, mergeMeshes } from '../core/threemf';
+import { read3mf, mergeMeshes } from '../core/threemf';
+import type { LeftOutPart } from '../core/threemf';
 import { selectFace } from '../core/faces';
 import { edgeCounts, groupRisk, kernelModuleReady, kernelReady, manifoldKernel, outlineClusters, outlineErases, planOutlines, previewArtwork, solidFromMesh, wallFootprint } from '../core/geometry';
 import type { Artwork, StrokeMode } from '../core/svg-artwork';
@@ -57,7 +58,7 @@ import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
 import { colorsNear } from '../core/color';
 import type { TransformHandles } from './viewport';
 import { createStatusCentre } from './status-centre';
-import { importError, notesPointer, plural, renderImportNotes } from './import-notes';
+import { importError, leftOutSentence, notesPointer, plural, renderImportNotes } from './import-notes';
 import './style.css';
 
 /**
@@ -2273,15 +2274,21 @@ async function replaceJob(control: string, loading: string, action: string, prep
   }
 }
 
+function readModelFile(name: string, buffer: ArrayBuffer): { mesh: MeshData; leftOut: LeftOutPart[] } {
+  if (name.toLowerCase().endsWith('.stl')) return { mesh: parseStl(buffer), leftOut: [] };
+  const { bodies, leftOut } = read3mf(buffer);
+  return { mesh: mergeMeshes(bodies.map((body) => body.mesh)), leftOut };
+}
+
 /** Replaces the job with a model file, chosen or dropped. */
 function loadModelFile(file: File, afterSuccess?: () => void): void {
   void replaceJob('model', 'Loading model…', 'load this model', async () => {
     const buffer = await file.arrayBuffer();
-    const mesh = file.name.toLowerCase().endsWith('.stl') ? parseStl(buffer) : mergeMeshes(parse3mf(buffer).map((body) => body.mesh));
+    const { mesh, leftOut } = readModelFile(file.name, buffer);
     if (!mesh.triVerts.length) throw new Error('No model triangles found');
     return {
       mesh, bytes: new Uint8Array(buffer), name: file.name, workspace: newWorkspace(),
-      message: `Loaded ${file.name}. Click a flat face to add it.`,
+      message: `Loaded ${file.name}. Click a flat face to add it.${leftOutSentence(leftOut)}`,
     };
   }, '', afterSuccess);
 }
@@ -3665,9 +3672,7 @@ async function prepareProject(
   origin: string, read: () => Promise<string>, projectName: string | null, restoredKey?: string,
 ): Promise<PreparedJob> {
   const { project, modelBytes: bytes, fonts: embedded } = await parseProject(await read(), getPreferences().sourceColor);
-  const model = project.model.name.toLowerCase().endsWith('.stl')
-    ? parseStl(bytes.buffer as ArrayBuffer)
-    : mergeMeshes(parse3mf(bytes.buffer as ArrayBuffer).map((body) => body.mesh));
+  const { mesh: model, leftOut } = readModelFile(project.model.name, bytes.buffer as ArrayBuffer);
   if (!model.triVerts.length) throw new Error('Project model has no triangles');
   await bundledFont;
   const projectFonts = new Map(embedded.map((entry) => [entry.id, loadFont(entry.bytes, entry.id, true)]));
@@ -3690,7 +3695,7 @@ async function prepareProject(
   return {
     mesh: model, bytes, name: project.model.name, workspace, projectName: projectName ?? undefined, embeddedFonts: projectFonts,
     restoredKey,
-    message: `Opened ${origin}: ${workspace.faces.length} face${workspace.faces.length === 1 ? '' : 's'}, ${groups} group${groups === 1 ? '' : 's'}. Generate bodies to export.`,
+    message: `Opened ${origin}: ${workspace.faces.length} face${workspace.faces.length === 1 ? '' : 's'}, ${groups} group${groups === 1 ? '' : 's'}. Generate bodies to export.${leftOutSentence(leftOut)}`,
   };
 }
 

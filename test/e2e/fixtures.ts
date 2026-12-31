@@ -83,6 +83,7 @@ export interface SlicerPart {
   /** Root object this part belongs to; parts that share one are one plate object. */
   object: number;
   subtype?: string;
+  name?: string;
 }
 
 /**
@@ -114,7 +115,7 @@ export function slicer3mf(parts: SlicerPart[]): Uint8Array {
     `<build>${objects.map((object) => `<item objectid="${object}" printable="1"/>`).join('')}</build>`);
   files['Metadata/model_settings.config'] = strToU8(`<?xml version="1.0" encoding="UTF-8"?>\n<config>\n${objects.map((object) =>
     `  <object id="${object}">\n    <metadata key="name" value="part"/>\n${of(object).map((part) =>
-      `    <part id="${part.id}" subtype="${part.subtype ?? 'normal_part'}">\n      <metadata key="name" value="part"/>\n    </part>`).join('\n')}\n  </object>`).join('\n')}\n</config>\n`);
+      `    <part id="${part.id}" subtype="${part.subtype ?? 'normal_part'}">\n      <metadata key="name" value="${part.name ?? 'part'}"/>\n    </part>`).join('\n')}\n  </object>`).join('\n')}\n</config>\n`);
   files['_rels/.rels'] = strToU8('<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
     '<Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>');
   return zipSync(files);
