@@ -731,7 +731,7 @@ description, canonical, og image) via `@mixmark-io/domino`, followed by the
 curated site text in `src/worker/site-text.ts` — the app's product/help copy
 (About, Quick start, Key concepts, Supported inputs, Limitations, Saving your
 work, Privacy), taken from the Welcome, Help and Privacy dialogs in
-`src/app/main.ts` and pinned to them by a sync test. Every other request gets
+`src/app/template.ts` and pinned to them by a sync test. Every other request gets
 the HTML asset response unchanged. Both variants carry `Vary: Accept`; the
 Markdown carries `text/markdown; charset=utf-8` and `no-store`. No
 Cloudflare paid Markdown for Agents / `content_converter` setting is involved
@@ -741,7 +741,7 @@ anywhere.
 single-page client whose body is an empty mount point — a DOM→Markdown
 conversion of the served body yields an empty page, and metadata alone does
 not give an agent the site's real content. The product copy exists in the app
-(`src/app/main.ts`), so the Markdown re-renders exactly that, anchored by
+(`src/app/template.ts`), so the Markdown re-renders exactly that, anchored by
 tests so the two cannot drift; copy is never invented and developer docs are
 never served. Scoping conversion to the one document route and to `text/html`
 asset responses keeps assets, the JSON API and every other path on the free

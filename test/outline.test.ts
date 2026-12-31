@@ -23,6 +23,7 @@ import createManifold from 'manifold-3d';
 import { clipArtwork, cutPockets, edgeCounts, outlineClusters, outlineErases, planOutlines } from '../src/core/geometry';
 import { createGroup, defaultPlacement, flattenGroups } from '../src/core/groups';
 import { applyColor, extendOutlines } from '../src/core/group-colors';
+import { mergeSlot } from '../src/core/filaments';
 import { write3mf } from '../src/core/threemf';
 import { generateBodies } from '../src/core/workspace';
 import type { FaceWork } from '../src/core/workspace';
@@ -604,4 +605,18 @@ describe('outlineErases — the card refuses a width that would erase the shape'
     expect(outlineErases(flatOf([groups[0]!]), groups[0]!.id, outline('inner', 0.3))).toBe(false);
     expect(outlineErases(flatOf(groups), groups[0]!.id, outline('inner', 0.3))).toBe(true);
   });
+});
+
+it('keeps one shared band when its outline slot is merged away (spec 0038 AC7)', async () => {
+  const a = makeGroup('A', [rect(-6, -3, 0, 3)], { ...outline('outer'), slot: 4 });
+  const b = makeGroup('B', [rect(0, -3, 6, 3)], { ...outline('outer'), slot: 4 });
+  a.slot = 2;
+  b.slot = 3;
+  const before = await generate([a, b]);
+  mergeSlot({ slots: Array.from({ length: 4 }, (_, i) => ({ name: `Filament ${i + 1}`, color: '#ffffff' })), sourceSlot: 1, faces: [{ groups: [a, b] }] }, 4, 2);
+  expect([a.outline!.slot, b.outline!.slot]).toEqual([2, 2]);
+  const after = await generate([a, b]);
+  expect(after).toEqual(before);
+  expect(after.names).toEqual(['A', 'A outline', 'B']);
+  expect(after.notes).toEqual([]);
 });

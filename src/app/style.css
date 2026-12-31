@@ -74,10 +74,17 @@ input[type=color]{padding:2px;height:32px}
 .transform .grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
 .transform input{width:100%;padding:5px 6px}
 #slotsEditor{min-width:0;border:1px solid var(--cube-top);border-radius:5px;display:grid;gap:8px}
-.slotRow{display:grid;grid-template-columns:1.4rem 2.6rem minmax(0,1fr) 3.5rem;align-items:center;gap:6px;margin:5px 0}
+.slotRow{display:grid;grid-template-columns:1.4rem 2.6rem minmax(0,1fr) 6.5rem;align-items:center;gap:6px;margin:5px 0}
 .slotRow input,.group select,#sourceSlot{width:100%;min-width:0}
 .slotTag,.slotNum{font-size:.8rem;color:var(--accent)}
+.slotActions{display:flex;align-items:center;gap:4px}
+.slotMergeBtn{padding:4px 6px;font-size:.8rem}
 .slotDelete{padding:4px}
+.slotMerge{grid-column:1/-1;display:grid;gap:6px;border:1px solid var(--cube-top);border-radius:4px;padding:8px}
+.slotMerge select{width:100%;min-width:0}
+.slotMergeSummary{margin:0;overflow-wrap:anywhere}
+.slotMergeSummary:empty{display:none}
+.slotMergeButtons{display:flex;gap:6px}
 #slotsWarning{color:#ffd479}
 /* Per-face artwork list (spec 0034 C2) */
 .artwork-list{display:flex;flex-direction:column;gap:4px;margin-bottom:4px}
@@ -300,6 +307,8 @@ fieldset.group.folded>.outlineFields{display:none}
 fieldset.group.outlineOff .outlineFields{display:none}
 fieldset.group .outlineDefault{font-size:.82rem;padding:4px 8px}
 /* Settings: the outline preset editor (spec 0026), a template a card applies. */
+#settingsSection .minFloor{display:block;line-height:2.2}
+#settingsSection .minFloor input{width:5em;line-height:1.4}
 #settingsSection .outlinePreset{display:grid;gap:8px;border:1px solid var(--cube-right);border-radius:5px;padding:8px 10px;margin:0}
 #settingsSection .outlinePreset legend{font-size:.8rem;color:#9fb0c6;padding:0 4px}
 #settingsSection .outlinePreset .hint{margin:0}
@@ -348,7 +357,7 @@ body:has(#viewport-notice) #viewResult.result-chip{top:42px}
 .sc-transient,.sc-progress{color:#9fe3b0;border-left-color:#3f6b52}
 .sc-stale{color:#c5cfdd;border-left-color:#728098}
 .sc-error{color:#ff9a8a;border-left-color:#a04a3a;background:rgba(36,27,27,.9)}
-.sc-wall,.sc-other,.sc-slots{color:#ffd479;border-left-color:#a07820}
+.sc-wall,.sc-floor,.sc-other,.sc-slots{color:#ffd479;border-left-color:#a07820}
 /* Dismiss button (errors) and Go to group button (wall risks) */
 .sc-dismiss,.sc-action{align-self:flex-end;font-size:.75rem;padding:2px 7px;border:1px solid var(--cube-top);border-radius:3px;background:var(--cube-left);color:inherit;cursor:pointer;margin-top:2px}
 .sc-dismiss:hover,.sc-action:hover{background:var(--cube-right)}

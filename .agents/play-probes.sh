@@ -57,7 +57,7 @@ check 'CONTRIBUTING exists'            "test -f CONTRIBUTING.md"
 # Spec 0042: signed counts, direction dropdown removed, Include checkbox; project version from spec 0039.
 check 'spec 0042 exists'               "test -f docs/specs/0042-depth-direction-scope.md"
 check 'direction dropdown removed'     "! grep -q 'class=\"direction\"' src/app/group-rows.ts"
-check 'no window.prompt for naming'    "! grep -q 'window.prompt' src/app/main.ts"
+check 'no window.prompt for naming'    "! grep -rq 'window.prompt' src/app"
 check 'Include in export checkbox'     "grep -q 'class=\"include\"' src/app/group-rows.ts"
 check 'restoredDepth in Group type'    "grep -q 'restoredDepth' src/core/groups.ts"
 check 'project version 14'            "grep -q 'PROJECT_VERSION = 14' src/core/project.ts"

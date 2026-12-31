@@ -1,8 +1,7 @@
 # 0038 — Merge one filament slot into another
 
-**Status:** decided by the owner on 2026-12-25 as **"Merge slot into…" only**, and not implemented
-on staging `c07ac9d`; not a launch gate ·
-**Amends when built:** [0009](0009-material-mapping.md) slot removal ·
+**Status:** decided by the owner on 2026-12-25 as **"Merge slot into…" only**; implemented ·
+**Amends:** [0009](0009-material-mapping.md) slot removal ·
 **Touches:** [0016](0016-wall-thickness-warnings.md) feedback list, [0029](0029-group-colour-editing.md)
 
 The owner narrowed this spec on 2026-12-25: the only new control is merging one filament slot into
@@ -38,6 +37,8 @@ One operation, `mergeSlot(from, to)`, replaces the ✕ behaviour in the slot tab
 - Each slot row except the source has **Merge…**. It opens one inline form under the row, with a
   **Merge into** list of the other slots, no slot preselected, and **Merge** and **Cancel**. Merge
   stays disabled until a slot is chosen.
+- The open form keeps its two slots, not their numbers: it follows them when another removal
+  renumbers the list, and closes if either goes. Undo, Redo and opening another project close it.
 - Once a slot is chosen, the form names what moves: "Moves Face 1: Yellow, Face 1: Yellow base 1
   and Face 2: Star (hidden) to slot 2 · Filament 2. Slots 6–7 become 5–6."
 - If the target is the source slot, it adds "This is the model's colour, so these will not show."
