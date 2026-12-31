@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  copyFaceLayout, createGroup, defaultPlacement, effectivePlacement, mirrorPlacement, pasteFaceLayout, relativePlacement,
+  copyFaceLayout, createGroup, defaultPlacement, effectivePlacement, mirrorPlacement, pasteFaceLayout, placeContour, relativePlacement,
 } from '../src/core/groups';
 import type { FaceLayout, Group, Placement } from '../src/core/groups';
 
@@ -246,10 +246,31 @@ describe('pasteFaceLayout with mirror', () => {
     expect(target.shared).toEqual({ x: 1, y: -2, rotation: -30, scaleX: 1.5, scaleY: -0.8 });
   });
 
+  it.each([
+    ['plain', {}],
+    ['turned and mirrored', { x: 3, y: -2, rotation: 37, scaleX: -4.43, scaleY: 4.43 }],
+    ['stretched one way', { x: -1, y: 4, rotation: -20, scaleX: 4.43, scaleY: 1.2 }],
+  ] as const)('AC10 — a group with its own angle lands as its mirror image, face layout %s', (_name, shared) => {
+    const own = p({ x: 6, y: -2.5, rotation: 30, scaleX: 1.4, scaleY: -0.7 });
+    const source = makeFace([makeGroup('Turned', own)], shared);
+    const marks: [number, number][] = [[0, 0], [5, 0], [0, 3], [-4, 7]];
+    const placed = (face: { groups: Group[]; shared: Placement }) =>
+      placeContour(marks, effectivePlacement(face.groups[0]!.placement, face.shared));
+    const before = placed(source);
+    for (const axis of ['x', 'y'] as const) {
+      const target = makeFace([makeGroup('Turned')]);
+      pasteFaceLayout(target, copyFaceLayout(source), axis);
+      placed(target).forEach(([u, v], i) => {
+        expect(u).toBeCloseTo(axis === 'x' ? -before[i]![0] : before[i]![0], 9);
+        expect(v).toBeCloseTo(axis === 'y' ? -before[i]![1] : before[i]![1], 9);
+      });
+    }
+  });
+
   it('layout object is not mutated by paste+mirror', () => {
     const layout: FaceLayout = {
       shared: p({ x: 5, rotation: 20 }),
-      groups: [{ name: 'A', placement: p({ x: 2 }), depth: -1, clearance: 0, visible: true, fillRule: 'evenodd' }],
+      groups: [{ name: 'A', placement: p({ x: 2, rotation: 15 }), depth: -1, clearance: 0, visible: true, fillRule: 'evenodd' }],
     };
     const originalSharedX = layout.shared.x;
     const originalGroupX = layout.groups[0]!.placement.x;
@@ -257,5 +278,6 @@ describe('pasteFaceLayout with mirror', () => {
     pasteFaceLayout(target, layout, 'x');
     expect(layout.shared.x).toBe(originalSharedX);
     expect(layout.groups[0]!.placement.x).toBe(originalGroupX);
+    expect(layout.groups[0]!.placement.rotation).toBe(15);
   });
 });

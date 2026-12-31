@@ -95,6 +95,11 @@ when the top is. Group outlines and handles stay visible through the part.
 - **Click selects.** Press and release within 4 px on artwork sets
   `selectedGroupIds = [topmost id]` and does not pick a face. Shift/⌘/Ctrl-click
   toggles the id in the selection, as a row click does.
+- **A click edits nothing.** A press on artwork moves or rotates nothing and adds no
+  undo step until the pointer is more than 4 px from where it went down. The artwork
+  then catches up with the pointer. Once it has started, the drag stays a drag even
+  if the pointer comes back. This applies in both scopes. A press on a handle edits
+  at once, because it can only mean an edit.
 - **Click-and-hold opens a picker** when more than one group is under the pointer,
   the way Fusion's Select Other works. It is the discoverable answer to "the group
   I want is underneath this one", which an Alt-click cycle is not: the cycle gives
@@ -155,6 +160,9 @@ when the top is. Group outlines and handles stay visible through the part.
 - **Press-drag in Active group scope selects, then drags** the group under the
   pointer in one gesture. In All groups scope a press-drag moves everything, as
   today, and leaves the selection alone.
+- **⇧ waits for the outcome.** ⇧ means "add to the selection" on a click and "keep to
+  one axis" on a drag, so a ⇧-press selects nothing yet. Released as a click, it
+  toggles the group. Past 4 px, it makes the group active and moves it along one axis.
 - **Selection is not an undo step**, as row clicks are not today. It is still
   part of the snapshot, so undoing restores the selection that went with the
   edit.
@@ -276,6 +284,13 @@ All browser ACs use `boxStl()` from `test/e2e/fixtures.ts` and a new
   resolves to a row inside it, and closing returns focus to the element that had it
   (when that element is still connected). A listbox that never took focus would make
   the activedescendant an inert claim.
+- **AC17** — Pressing on artwork, slipping 3 px and releasing is a click: no placement
+  changes and undo has no new step. It holds in All groups scope, with one group
+  selected, with several, and for ⌘/Ctrl, which would rotate.
+- **AC18** — In Active group scope with A active, ⇧-click on B on the model selects both
+  and keeps A active; a second ⇧-click removes B. ⇧-drag on B instead makes B the only
+  selected group and moves it along one axis in one undo step, and it stays selected
+  if the pointer returns to where it went down.
 
 ## Test mapping
 
@@ -289,7 +304,8 @@ three ranks" block, using the `activeOutlineDrawn`, `selectionOutlineIds` and
 whose jsdom harness already renders real group cards and now also mounts the real
 picker: they cover the empty-selection rank, one-active-one-dashed, focus
 returning to the second underprint layer's own control, and the picker's
-menu/focus/activedescendant contract.
+menu/focus/activedescendant contract. AC17 and AC18 are the "a click on the model is
+not a drag" block in `test/e2e/selection.test.ts`.
 
 ## Non-goals
 
