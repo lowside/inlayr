@@ -16,8 +16,8 @@
  * No DOM, no preferences, no manifold. Pure functions.
  */
 
-import { artworkBounds, fitScaleInBox, placedBounds } from './groups.js';
-import type { Group, Placement } from './groups.js';
+import { artworkBounds, defaultPlacement, effectivePlacement, fitScaleInBox, placeContour, placedBounds } from './groups.js';
+import type { Group, Placement, Scale } from './groups.js';
 import type { Artwork } from './svg-artwork.js';
 
 /** Face-plane millimetres, pre-rotation, always non-negative. */
@@ -150,6 +150,49 @@ export function groupsBox(groups: Group[], shared: Placement): Pick<Artwork, 'bo
   const { min, max } = placedBounds(groups, { ...shared, x: 0, y: 0, rotation: 0 });
   const x = Math.abs(shared.scaleX), y = Math.abs(shared.scaleY);
   return [{ bounds: { min: [min[0] / x, min[1] / y], max: [max[0] / x, max[1] / y] } }];
+}
+
+/**
+ * The shared scale that makes the placed groups `size` wide (`axis` 0) or high (1).
+ *
+ * Unlocked, a rotated group's extent does not shrink in proportion to one axis'
+ * scale: each corner moves linearly with it from an offset set by the other axis.
+ * The extent is then a maximum of lines, so Newton steps from above land on the
+ * size exactly. Null when the other axis alone already spans more than `size`.
+ */
+export function sizeGroups(shared: Placement, groups: Group[], axis: 0 | 1, size: number, locked: boolean): Scale | null {
+  const resize = axis === 0 ? widthToScale : heightToScale;
+  const proportional = resize(groupsBox(groups, shared), size, shared.scaleX, shared.scaleY, locked);
+  if (!proportional || locked) return proportional;
+
+  const key = axis === 0 ? 'scaleX' : 'scaleY';
+  const sign = shared[key] < 0 ? -1 : 1;
+  const corners = (layer: Placement) => groups.flatMap((group) => {
+    const placement = effectivePlacement(group.placement, layer);
+    return group.objects.flatMap(({ bounds: { min, max } }) =>
+      placeContour([min, max, [min[0], max[1]], [max[0], min[1]]], placement).map((point) => point[axis]));
+  });
+  const slopes = corners({ ...defaultPlacement(), scaleX: 0, scaleY: 0, [key]: sign });
+  const offsets = corners({ ...shared, x: 0, y: 0, rotation: 0, [key]: 0 });
+  const span = (values: number[]) => values.reduce((top, v) => Math.max(top, v), -Infinity) - values.reduce((low, v) => Math.min(low, v), Infinity);
+
+  let scale = (size + span(offsets)) / span(slopes);
+  while (scale > 0 && Number.isFinite(scale)) {
+    let low = 0, high = 0;
+    const at = (i: number) => slopes[i] * scale + offsets[i];
+    for (let i = 1; i < slopes.length; i++) {
+      if (at(i) < at(low)) low = i;
+      if (at(i) > at(high)) high = i;
+    }
+    const excess = at(high) - at(low) - size;
+    const slope = slopes[high] - slopes[low];
+    if (excess > size * 1e-9 && !(slope > 0)) return null;
+    const next = scale - excess / slope;
+    // The second test ends a step too small to change the number.
+    if (excess <= size * 1e-9 || next === scale) return { ...proportional, [key]: sign * scale };
+    scale = next;
+  }
+  return null;
 }
 
 /**

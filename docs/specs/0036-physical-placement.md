@@ -91,6 +91,12 @@ When locked, changing width adjusts height proportionally, preserving
 locked. Locking after a stretch does not snap; it only governs the next typed
 value. Zero scaleX leaves scaleY unchanged on a width change.
 
+On **All groups**, a rotated group ties the placed width to both scales, so an
+unlocked edit uses `sizeGroups`, which finds the one scale that gives the typed
+size. The other scale stays, so the other dimension can still change. A size
+smaller than what the other scale alone spans cannot be reached and is refused,
+like an invalid entry.
+
 ### Fit with margin
 
 `fitAndCenter(placement, objects, faceBox, margin = 0.9)` returns a new placement
@@ -116,6 +122,9 @@ export interface ArtworkDimensions { width: number; height: number }
 /** All groups: the placed groups as one box, and the fit that centres it. */
 export function groupsBox(groups: Group[], shared: Placement): Pick<Artwork, 'bounds'>[]
 export function fitGroups(shared: Placement, groups: Group[], faceBox: { width: number; height: number }, margin?: number): Placement
+
+/** All groups: shared scale factors for a typed width (axis 0) or height (axis 1). Null when it cannot be reached. */
+export function sizeGroups(shared: Placement, groups: Group[], axis: 0 | 1, size: number, locked: boolean): Scale | null
 
 /** Pre-rotation local dimensions: |scaleX|×svgWidth, |scaleY|×svgHeight. */
 export function artworkDimensions(placement: Placement, objects: Pick<Artwork, 'bounds'>[]): ArtworkDimensions

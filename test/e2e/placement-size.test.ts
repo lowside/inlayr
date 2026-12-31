@@ -259,6 +259,29 @@ describe('a second SVG', () => {
     await waitStatus(/Made 2 “Badge” groups/);
     expect(await width()).toBeCloseTo(18, 1);
   }, 240_000);
+
+  it('keeps its size on Reset after All groups Fit, and an unlocked width is reached with it rotated', async () => {
+    await setUp();
+    const size = () => harness.page.evaluate(() => window.inlayr.placementSizeState().dimensions);
+    await harness.page.click('.fitBtn');
+    await harness.page.setInputFiles('#svg', {
+      name: 'wide.svg', mimeType: 'image/svg+xml',
+      buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4000 2000"><rect width="4000" height="2000" fill="#0000ff"/></svg>'),
+    });
+    await waitStatus(/Loaded wide\.svg/);
+    await harness.page.click('input[name=scope][value=group]');
+    const added = await size();
+    await harness.page.click('#reset');
+    expect((await size()).width).toBeCloseTo(added.width, 6);
+
+    await typeField('#rotation', '35');
+    await harness.page.click('input[name=scope][value=all]');
+    await harness.page.click('.lockInput');
+    for (const [field, key] of [['.widthInput', 'width'], ['.heightInput', 'height']] as const) {
+      await typeField(field, '16');
+      expect((await size())[key]).toBeCloseTo(16, 4);
+    }
+  }, 240_000);
 });
 
 // ── Fit to face ───────────────────────────────────────────────────────────────

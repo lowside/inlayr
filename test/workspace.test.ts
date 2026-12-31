@@ -4,9 +4,10 @@ import { JSDOM } from 'jsdom';
 import { selectFace } from '../src/core/faces';
 import { cutPockets, solidFromMesh } from '../src/core/geometry';
 import {
-  createGroup, defaultOutline, defaultPlacement, defaultUnderLayer, deleteGroup, groupsByColor, mergeGroups, placedBounds, regroupKeepingScale,
+  copyFaceLayout, createGroup, defaultOutline, defaultPlacement, defaultUnderLayer, deleteGroup, effectivePlacement, groupsByColor, mergeGroups,
+  pasteFaceLayout, placedBounds, regroupKeepingScale,
 } from '../src/core/groups';
-import { artworkDimensions, fitGroups, groupsBox, widthToScale } from '../src/core/dimensions';
+import { artworkDimensions, fitGroups, groupsBox, sizeGroups, widthToScale } from '../src/core/dimensions';
 import { applyColor, paletteOf, replaceColor } from '../src/core/group-colors';
 import { assignSlots, sourcePalette } from '../src/core/filaments';
 import { write3mf } from '../src/core/threemf';
@@ -15,7 +16,7 @@ import { signedVolume } from '../src/core/mesh';
 import type { MeshData } from '../src/core/mesh';
 import { parse, serialize } from '../src/core/project';
 import {
-  activeFace, addArtwork, addFace, faceAt, generateBodies, importArtwork, prepareArtworkCopy, removeArtwork, removeFace,
+  activeFace, addArtwork, addFace, faceAt, generateBodies, importArtwork, prepareArtworkCopy, readOwnScales, removeArtwork, removeFace,
   resetGroupPlacement, restoreWorkspace, snapshot,
 } from '../src/core/workspace';
 import type { Workspace } from '../src/core/workspace';
@@ -370,6 +371,116 @@ describe('each SVG keeps its own scale (0034)', () => {
     mixed.groups = [{ ...small, objects: [...small.objects, ...big.objects] }];
     mixed.groups[0].placement.scaleX = 0.5;
     expect(resetGroupPlacement(mixed, mixed.groups[0]).scaleX).toBe(0.5);
+  });
+
+  /** Two groups in one file, `size` units across. */
+  const twoPart = (size: number) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}">
+    <g id="left ${size}"><rect width="${size / 4}" height="${size}" fill="#ff0000"/></g>
+    <g id="right ${size}"><rect x="${size / 2}" width="${size / 2}" height="${size}" fill="#0000ff"/></g></svg>`;
+  const thick = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 8"><path d="M1 1h10v6h-10z" fill="#00ff00" stroke="#000000" stroke-width="4"/></svg>';
+  const reopen = async (workspace: Workspace) => restoreWorkspace(
+    (await parse(await serialize({ model: { name: 'box.stl', bytes: new Uint8Array([1]) }, ...workspace }))).project, box, options);
+  type Face = Workspace['faces'][number];
+  /** Resets every group and expects none of them to change on the face. */
+  const expectResetKeeps = (target: Face) => {
+    for (const group of target.groups) {
+      const before = effectivePlacement(group.placement, target.shared);
+      const after = effectivePlacement(resetGroupPlacement(target, group), target.shared);
+      for (const key of ['x', 'y', 'rotation', 'scaleX', 'scaleY'] as const) expect(after[key]).toBeCloseTo(before[key], 9);
+    }
+  };
+
+  it.each<[string, (target: Face) => void]>([
+    ['All groups Fit to face', (target) => { target.shared = fitGroups(target.shared, target.groups, faceBox); }],
+    ['a typed All groups width', (target) => { Object.assign(target.shared, sizeGroups(target.shared, target.groups, 0, 4, true)); }],
+    ['a paste mirrored on X', (target) => { pasteFaceLayout(target, copyFaceLayout(target), 'x'); readOwnScales(target); }],
+  ])('Reset placement leaves untouched groups alone when an SVG is added after %s', async (_, change) => {
+    const { workspace, face: target } = face();
+    addArtwork(target, twoPart(12), 'a.svg', 'fill', options);
+    addArtwork(target, twoPart(300), 'b.svg', 'fill', options);
+    change(target);
+    addArtwork(target, twoPart(4000), 'c.svg', 'fill', options);
+    // The newcomer has its own size and reads the right way round.
+    const added = effectivePlacement(target.groups[4].placement, target.shared);
+    expect(added.scaleX).toBeCloseTo(fitted / 4000, 9);
+    expect(added.scaleY).toBeCloseTo(fitted / 4000, 9);
+    expectResetKeeps(target);
+    expectResetKeeps((await reopen(workspace)).faces[0]);
+    importArtwork(target, sized(50), 'd.svg', 'fill', options);
+    expectResetKeeps(target);
+    removeArtwork(target, 0);
+    expectResetKeeps(target);
+    expectResetKeeps((await reopen(workspace)).faces[0]);
+  });
+
+  it('Reset placement leaves untouched groups alone after the first SVG switches to its outline', async () => {
+    const { workspace, face: target } = face();
+    addArtwork(target, thick, 'thick.svg', 'fill', options);
+    addArtwork(target, twoPart(4000), 'b.svg', 'fill', options);
+    importArtwork(target, thick, 'thick.svg', 'stroke', options);
+    expectResetKeeps(target);
+    expectResetKeeps((await reopen(workspace)).faces[0]);
+  });
+
+  it('Reset placement leaves the groups of an applied or pasted layout alone', () => {
+    const workspace = twoFaces();
+    const [target, source] = workspace.faces;
+    source.shared = fitGroups(source.shared, source.groups, faceBox);
+    addArtwork(source, twoPart(4000), 'b.svg', 'fill', options);
+    expectResetKeeps(prepareArtworkCopy(workspace, target.id, 'x', options).replacement);
+    importArtwork(target, wolf, 'wolf.svg', 'fill', options);
+    addArtwork(target, twoPart(4000), 'b.svg', 'fill', options);
+    pasteFaceLayout(target, copyFaceLayout(source));
+    readOwnScales(target);
+    expectResetKeeps(target);
+  });
+
+  it('From selection makes one group of one SVG’s groups after a save, reopen and Reset', async () => {
+    const { workspace, face: target } = face();
+    addArtwork(target, sized(4000), 'a.svg', 'fill', options);
+    addArtwork(target, twoPart(12), 'b.svg', 'fill', options);
+    // A resized group resets to the scale its untouched sibling still has.
+    target.groups[1].placement.scaleX *= 2;
+    const [restored] = (await reopen(workspace)).faces;
+    const [, left, right] = restored.groups;
+    left.placement = resetGroupPlacement(restored, left);
+    expect(left.placement.scaleX).toBeCloseTo(right.placement.scaleX, 6);
+    expect(mergeGroups(restored.groups, [left.id, right.id], 'Badge')).toHaveLength(2);
+
+    // Scales a file cannot tell apart are one scale, wherever the difference came from.
+    left.placement.scaleX += 1e-9;
+    expect(mergeGroups(restored.groups, [left.id, right.id], 'Badge')).toHaveLength(2);
+  });
+
+  it('Reset placement restores a resized first SVG after a reopen, and never guesses for a later one', async () => {
+    const { workspace, face: target } = pair(20, 600);
+    target.shared = fitGroups(target.shared, target.groups, faceBox);
+    addArtwork(target, twoPart(4000), 'c.svg', 'fill', options);
+    for (const group of [target.groups[0], target.groups[2]]) Object.assign(group.placement, { scaleX: group.placement.scaleX * 2 });
+    const [restored] = (await reopen(workspace)).faces;
+    expect(resetGroupPlacement(restored, restored.groups[0]).scaleX).toBe(1);
+    // Neither group of c.svg is at a known scale, so the untouched one must not move.
+    expect(resetGroupPlacement(restored, restored.groups[3]).scaleX).toBe(restored.groups[3].placement.scaleX);
+  });
+
+  it('an unlocked All groups width or height reaches the typed value with a rotated group', () => {
+    const { face: target } = pair(20, 600);
+    Object.assign(target.groups[1].placement, { rotation: 35, x: 4 });
+    Object.assign(target.shared, { rotation: 20, scaleX: -target.shared.scaleX });
+    const measure = () => artworkDimensions(target.shared, groupsBox(target.groups, target.shared));
+    for (const [axis, key] of [[0, 'width'], [1, 'height'], [0, 'width']] as const) {
+      for (const size of [30, 12]) {
+        const other = axis === 0 ? target.shared.scaleY : target.shared.scaleX;
+        Object.assign(target.shared, sizeGroups(target.shared, target.groups, axis, size, false));
+        expect(measure()[key]).toBeCloseTo(size, 6);
+        expect(axis === 0 ? target.shared.scaleY : target.shared.scaleX).toBe(other);
+      }
+    }
+    expect(target.shared.scaleX).toBeLessThan(0);
+    // The rotated group's height alone is wider than this, whatever scaleX is.
+    expect(sizeGroups(target.shared, target.groups, 0, 1, false)).toBeNull();
+    Object.assign(target.shared, sizeGroups(target.shared, target.groups, 0, 1, true));
+    expect(measure().width).toBeCloseTo(1, 6);
   });
 });
 

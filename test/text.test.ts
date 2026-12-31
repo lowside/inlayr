@@ -10,7 +10,7 @@ import type { MeshData } from '../src/core/mesh';
 import { parse, serialize } from '../src/core/project';
 import { BUNDLED_FONT_ID, fontIdOf, loadFont, renderText, signedArea } from '../src/core/text';
 import type { TextFont, TextParams } from '../src/core/text';
-import { addArtwork, addFace, addText, generateBodies, importArtwork, prepareArtworkCopy, removeArtwork, restoreWorkspace, snapshot } from '../src/core/workspace';
+import { addArtwork, addFace, addText, generateBodies, importArtwork, prepareArtworkCopy, removeArtwork, resetGroupPlacement, restoreWorkspace, snapshot } from '../src/core/workspace';
 import { sourcePalette } from '../src/core/filaments';
 import type { FaceWork, Workspace } from '../src/core/workspace';
 import type { Vec2 } from 'manifold-3d';
@@ -36,6 +36,15 @@ const bundled = loadFont(new Uint8Array(readFileSync('src/assets/fonts/AtkinsonH
 
 const params = (text: string, over: Partial<TextParams> = {}): TextParams => ({
   text, fontId: BUNDLED_FONT_ID, size: 8, spacing: 0, align: 'center', ...over,
+});
+
+it('Reset placement returns moved text to the centre at the size it has', () => {
+  const face = addFace({ faces: [], activeFaceId: null, ...sourcePalette() }, selectFace(box, topTriangle));
+  importArtwork(face, '<svg xmlns="http://www.w3.org/2000/svg"><rect width="5" height="6"/></svg>', 'shape.svg', 'fill', options);
+  const { group } = addText(face, bundled, params('A'));
+  Object.assign(group.placement, { x: 3, rotation: 20 });
+  const reset = effectivePlacement(resetGroupPlacement(face, group), face.shared);
+  expect(reset).toEqual({ x: 0, y: 0, rotation: 0, scaleX: expect.closeTo(1), scaleY: expect.closeTo(1) });
 });
 
 it('applies only source SVG members and keeps target text in place, even inside mixed groups', () => {

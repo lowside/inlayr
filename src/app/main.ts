@@ -31,7 +31,7 @@ import { createColorControls } from './color-controls';
 import { History } from '../core/history';
 import {
   activeFace, addArtwork, addFace, addText, faceAt, faceTarget, generateBodies, importArtwork,
-  prepareArtworkCopy, removeArtwork, removeFace, resetGroupPlacement, restoreWorkspace, snapshot,
+  prepareArtworkCopy, readOwnScales, removeArtwork, removeFace, resetGroupPlacement, restoreWorkspace, snapshot,
 } from '../core/workspace';
 import type { FaceWork, Generated, Workspace } from '../core/workspace';
 import { sourceBodies } from '../core/mesh';
@@ -51,7 +51,7 @@ import { createDepthEntry } from './depth-entry';
 import { depthDisplay, layerText, setDepthForm, setGroupDepth } from './depth-display';
 import { sameDepth, snapToLayers, type DepthForm } from '../core/depth-form';
 import { convertStep, formatField, formatSummary, toMillimetres, unitSuffix } from '../core/units';
-import { artworkDimensions, centerPlacement, fitAndCenter, fitGroups, groupsBox, heightToScale, widthToScale } from '../core/dimensions';
+import { artworkDimensions, centerPlacement, fitAndCenter, fitGroups, groupsBox, heightToScale, sizeGroups, widthToScale } from '../core/dimensions';
 import { createPlacementSizeControl } from './placement-size';
 import type { PlacementSizeControl, PlacementSizeState } from './placement-size';
 import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
@@ -1599,8 +1599,9 @@ sizeControl = createPlacementSizeControl(readSizeState, {
     const group = activeGroup();
     if (!face || (groupScope === 'group' && !group)) return;
     const placement = groupScope === 'all' ? face.shared : effectivePlacement(group!.placement, face.shared);
-    const objects = scopeObjects();
-    const r = widthToScale(objects, mm, placement.scaleX, placement.scaleY, aspectLocked);
+    const r = groupScope === 'all'
+      ? sizeGroups(placement, face.groups.filter(exportsGroup), 0, mm, aspectLocked)
+      : widthToScale(group!.objects, mm, placement.scaleX, placement.scaleY, aspectLocked);
     if (!r || (r.scaleX === placement.scaleX && r.scaleY === placement.scaleY)) return;
     checkpoint('field:width');
     if (groupScope === 'all') {
@@ -1621,8 +1622,9 @@ sizeControl = createPlacementSizeControl(readSizeState, {
     const group = activeGroup();
     if (!face || (groupScope === 'group' && !group)) return;
     const placement = groupScope === 'all' ? face.shared : effectivePlacement(group!.placement, face.shared);
-    const objects = scopeObjects();
-    const r = heightToScale(objects, mm, placement.scaleX, placement.scaleY, aspectLocked);
+    const r = groupScope === 'all'
+      ? sizeGroups(placement, face.groups.filter(exportsGroup), 1, mm, aspectLocked)
+      : heightToScale(group!.objects, mm, placement.scaleX, placement.scaleY, aspectLocked);
     if (!r || (r.scaleX === placement.scaleX && r.scaleY === placement.scaleY)) return;
     checkpoint('field:height');
     if (groupScope === 'all') {
@@ -1840,6 +1842,7 @@ function applyLayout(faceId: string, mirror?: 'x' | 'y'): void {
   }
   checkpoint();
   const matched = pasteFaceLayout(face, layoutClipboard, mirror);
+  readOwnScales(face);
   const unmatched = layoutClipboard.groups
     .map((entry) => entry.name)
     .filter((name) => !face.groups.some((group) => group.name === name));

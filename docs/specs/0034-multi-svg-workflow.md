@@ -85,16 +85,27 @@ drawing units never carry over from one file to another.
 - A stroke-mode change, saved projects and recovery drafts keep stored scales,
   including the inherited ones written before this rule.
 - **By fill colour**, **One per object** and **From selection** keep each scale.
-  A group has one scale, so objects at two scales make two groups.
+  A group has one scale, so objects at two scales make two groups. Scales a
+  project file stores as the same number (six decimals) count as one.
 - **All groups** Width, Height and **Fit to face** measure the placed, exported
   groups, as the canvas frame does. Fit changes only the shared placement, so
   relative sizes and layout hold, and centres the result.
+- An SVG's **own scale** is the group scale it was added at, relative to the
+  shared placement and including any mirroring that cancels a mirrored layout.
+  Resizing or fitting **All groups** and switching the stroke mode leave it as is.
 - **Reset placement** on a group returns it to the shared position and rotation
-  at its own SVG's size. A group holding SVGs of different sizes keeps its
+  at its SVG's own scale, so it never resizes or mirrors an untouched group. A
+  group without one own scale (typed text, or SVGs of different sizes) keeps its
   scale. On **All groups** it clears the shared placement; the groups' own
   scales stay.
-- The shared scale is in the first SVG's units. Removing or replacing the first
-  of several SVGs restates it without moving or resizing anything.
+- The shared scale is in the first SVG's units, so the first SVG's own scale is
+  always 1. Removing or replacing the first of several SVGs restates the shared
+  scale without moving or resizing anything.
+- The project file does not record own scales. After a reopen or **Paste layout**,
+  the first SVG's is 1 and any other's is the scale its groups share. If they
+  differ, a group still at the scale the SVG would be added at decides; otherwise
+  Reset keeps each group's scale. So a later SVG whose groups were all resized
+  before saving resets to that saved size.
 - Moving an object to another group applies the destination's scale.
 
 **AC7** — A small and a large SVG added to one face, in either order, each fit

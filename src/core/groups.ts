@@ -144,6 +144,10 @@ export interface Placement {
 
 export const defaultPlacement = (): Placement => ({ x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 });
 
+export type Scale = Pick<Placement, 'scaleX' | 'scaleY'>;
+
+/** Equal for scales a project file cannot tell apart: it stores six decimals. */
+export const scaleKey = ({ scaleX, scaleY }: Scale): string => `${Math.round(scaleX * 1e6)} ${Math.round(scaleY * 1e6)}`;
 
 let nextGroup = 1;
 
@@ -362,10 +366,10 @@ const COLOR_NAMES: Record<string, string> = {
 export function regroupKeepingScale(objects: Artwork[], previous: Group[], build: (objects: Artwork[]) => Group[]): Group[] {
   const placements = new Map<Artwork, Placement>();
   for (const group of previous) for (const object of group.objects) placements.set(object, group.placement);
-  const buckets = new Map<string, { scaleX: number; scaleY: number; objects: Artwork[] }>();
+  const buckets = new Map<string, Scale & { objects: Artwork[] }>();
   for (const object of objects) {
     const { scaleX, scaleY } = placements.get(object) ?? defaultPlacement();
-    const key = `${scaleX} ${scaleY}`;
+    const key = scaleKey({ scaleX, scaleY });
     const bucket = buckets.get(key);
     if (bucket) bucket.objects.push(object);
     else buckets.set(key, { scaleX, scaleY, objects: [object] });
