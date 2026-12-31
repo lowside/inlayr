@@ -5,6 +5,7 @@ import { clipArtwork, cutPockets, edgeCounts } from '../src/core/geometry';
 import type { Artwork } from '../src/core/geometry';
 import type { Vec2 } from 'manifold-3d';
 import { write3mf, parse3mf, read3mf } from '../src/core/threemf';
+import type { Read3mf } from '../src/core/threemf';
 import { signedVolume } from '../src/core/mesh';
 import type { MeshData } from '../src/core/mesh';
 
@@ -244,23 +245,24 @@ describe('slicer-saved 3MF files', () => {
 
 /**
  * Saved projects hold the model file and name faces by triangle index, so a file
- * the plain reading loads must keep its triangles, their order and their winding.
+ * the plain reading loads must keep its triangles and their order. A mirrored
+ * object is turned the right way out (spec 0048).
  */
 describe('3MF files that already loaded', () => {
   const block = { ...mesh(box) };
   const move = (sign: number, x: number) => `${sign} 0 0 0 1 0 0 0 1 ${x} 0 0`;
   /** Root-model meshes: objects A (with a second component), B and C. */
-  const rootFile = (itemSign: number, config?: string, extraItem = '') => {
-    const files = unzipSync(write3mf(['a', 'b', 'c'].map((name) => ({ name, color: '#ffffff', mesh: block }))));
+  const rootFile = (itemSign: number, config?: string, extraItem = '', mesh: MeshData = block, secondSign = 1) => {
+    const files = unzipSync(write3mf(['a', 'b', 'c'].map((name) => ({ name, color: '#ffffff', mesh }))));
     const key = '3D/3dmodel.model';
     files[key] = strToU8(strFromU8(files[key])
-      .replace('</resources>', `<object id="10"><components><component objectid="2"/><component objectid="3" transform="${move(1, 100)}"/></components></object></resources>`)
+      .replace('</resources>', `<object id="10"><components><component objectid="2"/><component objectid="3" transform="${move(secondSign, 100)}"/></components></object></resources>`)
       .replace(/<build>[^]*<\/build>/, `<build><item objectid="10" transform="${move(itemSign, 0)}"/><item objectid="4" transform="${move(1, 40)}"/>${extraItem}</build>`));
     if (config) files['Metadata/model_settings.config'] = strToU8(config);
     return read3mf(zipSync(files).slice().buffer);
   };
   const moved = (sign: number, x: number) => Array.from(block.vertProperties, (value, index) => index % 3 === 0 ? sign * value + x : value);
-  const expectUntouched = (read: ReturnType<typeof rootFile>, sign: number) => {
+  const expectUntouched = (read: Read3mf, sign: number) => {
     expect(read.leftOut).toEqual([]);
     expect(read.bodies).toHaveLength(2);
     const [assembly, c] = read.bodies;
@@ -270,8 +272,33 @@ describe('3MF files that already loaded', () => {
     expect(Array.from(c.mesh.vertProperties)).toEqual(moved(1, 40));
   };
 
-  it('keeps a mirrored build item as it loaded before, inside out', () => {
-    expectUntouched(rootFile(-1), -1);
+  /** The same triangles, each written the other way round. */
+  const reversed = (mesh: MeshData): MeshData => ({ ...mesh, triVerts: Uint32Array.from(mesh.triVerts, (_, i) => mesh.triVerts[i % 3 ? i + 3 - 2 * (i % 3) : i]) });
+  const volumes = (read: Read3mf) => read.bodies.map((body) => signedVolume(body.mesh));
+
+  it('AC4: turns a mirrored build item the right way out, in place', () => {
+    const read = rootFile(-1);
+    expect(volumes(read)).toEqual([8000, 4000]);
+    expect(Array.from(read.bodies[0].mesh.vertProperties)).toEqual([...moved(-1, 0), ...moved(-1, -100)]);
+    expect(read.turned).toEqual([{ name: expect.any(String), from: 0, to: 12 }, { name: expect.any(String), from: 12, to: 24 }]);
+  });
+
+  it('AC4: turns only the mirrored component', () => {
+    const read = rootFile(1, undefined, '', block, -1);
+    expect(volumes(read)).toEqual([8000, 4000]);
+    expect(read.turned).toEqual([{ name: expect.any(String), from: 12, to: 24 }]);
+  });
+
+  it('AC4: leaves a double mirror and an already reversed object as they were', () => {
+    const twice = rootFile(-1, undefined, '', block, -1);
+    expect(volumes(twice)).toEqual([8000, 4000]);
+    // Only the first component was mirrored once.
+    expect(twice.turned).toEqual([{ name: expect.any(String), from: 0, to: 12 }]);
+    const inward = reversed(block);
+    const read = rootFile(-1, undefined, '', inward);
+    expect(signedVolume(read.bodies[0].mesh)).toBe(8000);
+    expect(Array.from(read.bodies[0].mesh.triVerts).slice(0, 36)).toEqual(Array.from(inward.triVerts));
+    expect(read.turned).toEqual([]);
   });
 
   it.each(['modifier_part', 'negative_part'])('keeps a %s listed in model_settings.config', (role) => {

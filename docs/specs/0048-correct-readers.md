@@ -1,9 +1,10 @@
 # 0048 — Read files correctly, and say what changed
 
-**Status:** proposed, revised after the first panel review. Nothing is built. ·
+**Status:** models implemented (`src/core/model-file.ts`: AC1–AC5, AC10–AC12, AC14, AC15 and AC17
+for models). The SVG reading (AC6–AC9, AC13) waits for issue 132. ·
 **Extends:** [0003](0003-project-file.md), [0017](0017-3mf-model-import.md),
 [0039](0039-svg-diagnostics.md) · **Touches:** [0040](0040-local-recovery.md),
-[0041](0041-action-bar-status-centre.md), ADR-0041 (would be superseded)
+[0041](0041-action-bar-status-centre.md) · **Decision:** [ADR-0043](../decisions.md), which supersedes ADR-0041
 
 **Charter:** principle 3 (geometry is right), 4 (older projects, best effort) and 5 (say what
 happened). Sensitive: it changes the project format, what is exported, and how old projects open.
@@ -427,6 +428,8 @@ AC17: `test/e2e/persistence.test.ts`, `status.test.ts` and `recovery.test.ts`.
   does not return, and neither does it in a draft written after opening. The model is right by then, but
   the artwork may not have been checked. Accepted under principle 4, because no field is stored for it.
 - **PR 3 depends on issue 132.** Its swap must also work from stored text and for several faces.
-- **No mirrored 3MF from a real program was tried.** PR 2 should try one from PrusaSlicer.
+- **No 3MF mirrored in a real program's window was tried.** PrusaSlicer's command line, given a
+  mirrored 3MF, wrote one with the corners already moved and no mirror left, which reads right.
 - **Reading twice slows opening.** Only older projects with a text STL are read twice. The engineer
-  measured 0.8 s for 500,000 triangles in Node; PR 2 should time a browser.
+  measured 0.8 s for 500,000 triangles in Node. In Chromium a 120 MB project of that size opened in
+  2.7 to 2.9 s with the comparison and 2.6 s without.

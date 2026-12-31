@@ -154,7 +154,7 @@ function cavityOwners(source: MeshData, byTriangle: Uint32Array, sizes: number[]
 }
 
 /** Twice the area, along the outward normal. */
-function triangleNormal(p: Float32Array, t: Uint32Array, i: number): [number, number, number] {
+export function triangleNormal(p: Float32Array, t: Uint32Array, i: number): [number, number, number] {
   const a = 3 * t[3 * i], b = 3 * t[3 * i + 1], c = 3 * t[3 * i + 2];
   const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2];
   const vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
@@ -348,18 +348,36 @@ export function scaleMesh(mesh: MeshData, s: number): MeshData {
   return { vertProperties: v, triVerts: Uint32Array.from(mesh.triVerts) };
 }
 
+/**
+ * True when a closed body is wound inward, so cutting into it leaves nothing.
+ * The wall of a sealed cavity is part of the body around it. An open surface has
+ * no inside.
+ */
+export function hasInsideOutBody(mesh: MeshData): boolean {
+  return sourceBodies(mesh).meshes.some((body) => {
+    const volume = signedVolume(body);
+    if (volume >= 0) return false;
+    const { min, max } = bounds(body);
+    // Two coincident sheets have no volume beyond rounding.
+    if (-volume < 1e-9 * Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2]) ** 3) return false;
+    return openShells(body, new Uint32Array(body.triVerts.length / 3), Float64Array.of(volume)).size === 0;
+  });
+}
+
 /** Signed volume via the divergence theorem; positive when winding is outward. */
 export function signedVolume(mesh: MeshData): number {
   const p = mesh.vertProperties;
   const t = mesh.triVerts;
   let vol = 0;
+  // Measured from the mesh itself, so a small gap far from the origin cannot flip the sign.
+  const o = 3 * (t[0] ?? 0), ox = p[o], oy = p[o + 1], oz = p[o + 2];
   for (let i = 0; i < t.length; i += 3) {
     const a = t[i] * 3;
     const b = t[i + 1] * 3;
     const c = t[i + 2] * 3;
-    const ax = p[a], ay = p[a + 1], az = p[a + 2];
-    const bx = p[b], by = p[b + 1], bz = p[b + 2];
-    const cx = p[c], cy = p[c + 1], cz = p[c + 2];
+    const ax = p[a] - ox, ay = p[a + 1] - oy, az = p[a + 2] - oz;
+    const bx = p[b] - ox, by = p[b + 1] - oy, bz = p[b + 2] - oz;
+    const cx = p[c] - ox, cy = p[c + 1] - oy, cz = p[c + 2] - oz;
     vol +=
       ax * (by * cz - bz * cy) -
       ay * (bx * cz - bz * cx) +

@@ -516,7 +516,7 @@ describe('AC12 — the underprint preset on the card', () => {
       model: { name: 'box.stl', bytes: new Uint8Array([1, 2, 3, 4]) },
       faces: [{
         id: 'face-1', label: 'Left', scope: 'owning-body' as const, triangles: [0],
-        artworks: [{ name: 'a.svg', text: '<svg/>', strokeMode: 'fill' as const }],
+        artworks: [{ name: 'a.svg', text: '<svg/>', strokeMode: 'fill' as const, parser: 3 }],
         shared: defaultPlacement(), objects: [], groups: [layered(-0.5)], texts: [],
       }],
       activeFaceId: 'face-1',
@@ -539,7 +539,7 @@ describe('AC11 — project files', () => {
     model,
     faces: [{
       id: 'face-1', label: 'Left', scope: 'owning-body' as const, triangles: [0],
-      artworks: [{ name: 'a.svg', text: '<svg/>', strokeMode: 'fill' as const }],
+      artworks: [{ name: 'a.svg', text: '<svg/>', strokeMode: 'fill' as const, parser: 3 }],
       shared: defaultPlacement(), objects: [], groups, texts: [],
     }],
     activeFaceId: 'face-1',

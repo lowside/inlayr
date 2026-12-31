@@ -808,7 +808,7 @@ edit ownership or a persisted link.
 shared state, editing semantics and project persistence; this decision does
 not implement them.
 
-## ADR-0041 — A misread text STL is refused on load, not re-read in saved projects · accepted (spec 0017)
+## ADR-0041 — A misread text STL is refused on load, not re-read in saved projects · superseded by ADR-0043 (spec 0017)
 
 The text STL reader misreads negative exponents and damaged numbers. Projects
 and drafts embed the model bytes and name faces by triangle index, so correcting
@@ -834,3 +834,22 @@ Following the wall gives every part of the artwork the same thickness of colour.
 
 *Cost of reversing:* a flat floor would need a separate cutting path. Nothing is
 stored in the project file yet, so no migration is involved.
+
+## ADR-0043 — Models have one reading, and a saved project that was misread opens corrected · accepted (spec 0048)
+
+Text STLs and mirrored 3MF objects are read as they are written, in new files and
+in saved projects alike. A project or draft from before version 15 is compared
+with the old reading once, when it opens. If the model changed, a notice says what
+was wrong and which faces to check, and a face whose triangle can no longer be
+found is left out by name, in a job with a new name. The project file does not
+record a model reading. SVGs keep theirs, because groups name shapes by index.
+
+This supersedes ADR-0041 and reverses its second half: saved work with a misread
+model does change, but never without saying so. A text STL with a damaged number
+is still refused when it is new, and still opens in a saved project.
+
+*Reason:* the old reading gave a part the wrong size or an empty pocket. Keeping
+it for saved projects keeps the fault, and a second reader, for good.
+
+*Cost of reversing:* a version 15 file has no record of the old reading, so going
+back would need a model reading number and a new format version.

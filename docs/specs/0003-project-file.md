@@ -16,12 +16,12 @@ never zipped**, which is what makes AC5's byte-identical second save possible
 compression dependency at all: `serialize()` returns
 `JSON.stringify(project, null, 2) + '\n'` and `parse()` is `JSON.parse`.
 
-The current writer emits **version 14** (`PROJECT_VERSION`, `src/core/project.ts`).
+The current writer emits **version 15** (`PROJECT_VERSION`, `src/core/project.ts`).
 This is a real `serialize()` output, elided only in the two base64 blobs:
 
 ```jsonc
 {
-  "version": 14,
+  "version": 15,
   "model": {
     "name": "scales.stl",
     "data": "…base64 of the model file…",
@@ -33,7 +33,7 @@ This is a real `serialize()` output, elided only in the two base64 blobs:
       "label": "Face 1",
       "triangle": 4021,               // the picked face's first triangle
       "scope": "owning-body",         // or "whole-source"
-      "artworks": [{ "name": "ruby.svg", "text": "<svg …>", "strokeMode": "fill" }],
+      "artworks": [{ "name": "ruby.svg", "text": "<svg …>", "strokeMode": "fill", "parser": 3 }],
       "shared": { "x": 0, "y": 0, "rotation": 0, "scaleX": 1.2, "scaleY": 1.2 },
       "groups": [
         {
@@ -155,6 +155,12 @@ app does not know is refused.
 **Version 14** ([0039](0039-svg-diagnostics.md) Part 2) adds no field. `ARTWORK_PARSER` is now 3, which
 leaves out shapes the SVG does not show, so migration writes `parser: 2` on every version 13 entry that
 omitted it. Those projects keep the objects, groups and visibility they were saved with.
+
+**Version 15** ([0048](0048-correct-readers.md)) means that the model was read correctly when the project
+was saved. An older project whose text STL or mirrored 3MF was misread opens corrected, with a notice
+(ADR-0043). `artworks[].parser` is now always written: migration writes `parser: 3` where version 14
+omitted it, and a version 15 file without it is refused. A `parser` above the newest one the app knows
+is refused as a project from a newer version.
 
 ## Acceptance criteria
 

@@ -23,7 +23,7 @@ Where the project is going: [product charter](docs/charter.md) and [roadmap](doc
 ## Features
 
 **Loading models**
-- Load STL (binary and ASCII) and 3MF models, including files saved by Bambu Studio or OrcaSlicer, with a full 3D viewport (orbit, zoom, pan). A text STL with negative exponents (`5.000000e-01`) or damaged numbers is not loaded, because it would read at the wrong size or shape: export it as a binary STL. Projects already saved with such a model open as before.
+- Load STL (binary and ASCII) and 3MF models, including files saved by Bambu Studio or OrcaSlicer, with a full 3D viewport (orbit, zoom, pan). A text STL with a damaged number is not loaded, because it could have the wrong size or shape: export it as a binary STL. A project whose model an earlier version read at the wrong size, or inside out, opens corrected, with a notice that says what to check.
 - Drop an STL, 3MF or SVG anywhere on the page to load it as **Load model** and **Add SVG** do.
 - Try either example from Welcome or Help. Both load a slab with the artwork already placed.
 

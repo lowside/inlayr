@@ -4,14 +4,14 @@ declare const __GIT_SHA__: string;
 declare const __BUILD_DATE__: string;
 
 import { checkFeatures, readBrowserEnv } from './feature-detect';
-import { parseStl, type StlOptions } from '../core/stl';
-import { read3mf, mergeMeshes } from '../core/threemf';
-import type { LeftOutPart } from '../core/threemf';
+import { parseStl } from '../core/stl';
+import { openProject, readNewModel } from '../core/model-file';
+import type { ModelNotice } from '../core/model-file';
 import { selectFace } from '../core/faces';
 import { edgeCounts, groupRisk, kernelModuleReady, kernelReady, manifoldKernel, outlineClusters, outlineErases, planOutlines, previewArtwork, solidFromMesh, wallFootprint } from '../core/geometry';
 import type { Artwork, StrokeMode } from '../core/svg-artwork';
 import { parse as parseProject, serialize as serializeProject } from '../core/project';
-import { fileStem, safeStem } from '../core/file-name';
+import { correctedName, fileStem, safeStem } from '../core/file-name';
 import { loadFont } from '../core/text';
 import type { TextFont } from '../core/text';
 import type { Band, ExportGroup, Group, Outline, OutlineEdges, Placement } from '../core/groups';
@@ -25,8 +25,7 @@ import { createColorControls } from './color-controls';
 import { History } from '../core/history';
 import {
   activeFace, addArtwork, addFace, captureLayout, faceAt, faceTarget, generateBodies, importArtwork, pasteLayout,
-  prepareArtworkCopy, regroupObjects, removeArtwork, removeFace, resetGroupPlacement, restoreWorkspace, snapshot,
-  textRunsOffFace,
+  prepareArtworkCopy, regroupObjects, removeArtwork, removeFace, resetGroupPlacement, snapshot, textRunsOffFace,
 } from '../core/workspace';
 import type { CopiedLayout, FaceArtwork, FaceWork, Generated, Workspace } from '../core/workspace';
 import { replaceArtwork } from '../core/replace-artwork';
@@ -505,6 +504,8 @@ document.body.classList.toggle('draft', draft);
 /** Model bytes and name, kept so a project can embed the model. */
 let modelBytes: Uint8Array | null = null;
 let modelName = 'model.stl';
+/** What to check about the open model; stays until another job is loaded (spec 0048). */
+let modelNotices: ModelNotice[] = [];
 /**
  * The opened project's file name without its extension; null when the work did
  * not come from a project file. Loading a model on its own closes the project.
@@ -572,6 +573,9 @@ function syncOpenState(): void {
   const modelLoaded = get('modelLoaded');
   modelLoaded.textContent = source ? modelName : 'None loaded';
   modelLoaded.title = source ? modelName : '';
+  const modelNote = get('modelNote');
+  modelNote.textContent = modelNotices.map((notice) => notice.text).join('\n');
+  modelNote.hidden = !modelNotices.length;
   const modelBtn = get<HTMLButtonElement>('replaceModelBtn');
   modelBtn.textContent = source ? 'Replace' : 'Load model';
   modelBtn.setAttribute('aria-label', source ? 'Replace model' : 'Load model (STL or 3MF)');
@@ -1672,6 +1676,12 @@ function activateFace(id: string): void {
   status(`${face.label} active (${bodyLabel(face)}): ${face.groups.length ? `${face.groups.length} groups from ${face.artworks.map((a) => a.name).join(', ') || 'artwork'}` : 'load artwork for it'}.`);
 }
 
+/** A model notice's button; its face can have been removed since. */
+function goToFace({ id, label }: { id: string; label: string }): void {
+  if (state.faces.some((face) => face.id === id)) activateFace(id);
+  else status(`${label} is no longer in this job.`);
+}
+
 /**
  * Redraws everything that depends on which face is active: the highlighted face,
  * the camera, the cached previews (they belong to the previous face), inputs and
@@ -1852,6 +1862,9 @@ interface PreparedJob {
   workspace: Workspace;
   projectName?: string;
   embeddedFonts?: Map<string, TextFont>;
+  notices?: ModelNotice[];
+  /** The job no longer holds all its file does, so nothing saved matches it. */
+  corrected?: boolean;
   /** A restored draft is already persisted but has no saved-file baseline. */
   restoredKey?: string;
   message: string;
@@ -1908,12 +1921,14 @@ async function replaceJob(control: string, loading: string, action: string, prep
     source = next.mesh;
     modelBytes = next.bytes;
     modelName = next.name;
+    modelNotices = next.notices ?? [];
     projectName = next.projectName ?? null;
     state = next.workspace;
     // A restored draft has no saved baseline, even if it contains only a palette.
-    savedState = next.restoredKey ? null : snapshot(state);
+    savedState = next.restoredKey || next.corrected ? null : snapshot(state);
     result = null;
     sc.clearAll();
+    sc.setModelNotices(modelNotices, goToFace);
     resultIsStale = false;
     lastError = '';
     hideHoldHint();
@@ -1938,20 +1953,13 @@ async function replaceJob(control: string, loading: string, action: string, prep
   }
 }
 
-function readModelFile(name: string, buffer: ArrayBuffer, stl?: StlOptions): { mesh: MeshData; leftOut: LeftOutPart[] } {
-  if (name.toLowerCase().endsWith('.stl')) return { mesh: parseStl(buffer, stl), leftOut: [] };
-  const { bodies, leftOut } = read3mf(buffer);
-  return { mesh: mergeMeshes(bodies.map((body) => body.mesh)), leftOut };
-}
-
 /** Replaces the job with a model file, chosen or dropped. */
 function loadModelFile(file: File, afterSuccess?: () => void): void {
   void replaceJob('model', 'Loading model…', 'load this model', async () => {
     const buffer = await file.arrayBuffer();
-    const { mesh, leftOut } = readModelFile(file.name, buffer, { refuseMisread: true });
-    if (!mesh.triVerts.length) throw new Error('No model triangles found');
+    const { mesh, leftOut, notices } = readNewModel(file.name, buffer);
     return {
-      mesh, bytes: new Uint8Array(buffer), name: file.name, workspace: newWorkspace(),
+      mesh, bytes: new Uint8Array(buffer), name: file.name, workspace: newWorkspace(), notices,
       message: `Loaded ${file.name}. Click a flat face to add it.${leftOutSentence(leftOut)}`,
     };
   }, '', afterSuccess);
@@ -3081,7 +3089,8 @@ wireExportButtons(get('export3mf'), {
   begin: () => sc.progress(get('export3mf'), 'Building the 3MF…'),
   nextPaint,
   onError: message => statusError('export', message),
-  onExportComplete: text => {
+  onExportComplete: summary => {
+    const text = [summary, ...modelNotices.map((notice) => notice.text)].join(' ');
     sc.setLatestExport(text);
     success('export', `Exported ${text} Open it in your slicer.`);
   },
@@ -3137,13 +3146,12 @@ get('open').onclick = () => get<HTMLInputElement>('projectFile').click();
 async function prepareProject(
   origin: string, read: () => Promise<string>, projectName: string | null, restoredKey?: string,
 ): Promise<PreparedJob> {
-  const { project, modelBytes: bytes, fonts: embedded } = await parseProject(await read(), getPreferences().sourceColor);
-  const { mesh: model, leftOut } = readModelFile(project.model.name, bytes.buffer as ArrayBuffer);
-  if (!model.triVerts.length) throw new Error('Project model has no triangles');
+  const parsed = await parseProject(await read(), getPreferences().sourceColor);
   await textPanel.ready;
-  const projectFonts = new Map(embedded.map((entry) => [entry.id, loadFont(entry.bytes, entry.id, true)]));
+  const projectFonts = new Map(parsed.fonts.map((entry) => [entry.id, loadFont(entry.bytes, entry.id, true)]));
   // Rebuild every face before touching app state, so a bad file changes nothing.
-  const workspace = restoreWorkspace(project, model, { fonts: (id) => textPanel.fonts.get(id) ?? projectFonts.get(id) });
+  const { mesh, leftOut, workspace, notices, corrected } = openProject(parsed, { fonts: (id) => textPanel.fonts.get(id) ?? projectFonts.get(id) });
+  const { name } = parsed.project.model;
   // Restore resolves the references, but malformed values can still fail
   // while formatting a card. Reject those before disposing the old job.
   const validPlacement = (p: Placement) => Number.isFinite(p.x) && Number.isFinite(p.y)
@@ -3159,8 +3167,10 @@ async function prepareProject(
   }
   const groups = workspace.faces.reduce((total, face) => total + face.groups.length, 0);
   return {
-    mesh: model, bytes, name: project.model.name, workspace, projectName: projectName ?? undefined, embeddedFonts: projectFonts,
-    restoredKey,
+    mesh, bytes: parsed.modelBytes, name, workspace, embeddedFonts: projectFonts, notices, corrected,
+    // A corrected job gets its own name and draft, so the file and the draft it came from stay whole.
+    projectName: corrected ? correctedName(projectName ?? fileStem(name)) : projectName ?? undefined,
+    restoredKey: corrected ? undefined : restoredKey,
     message: `Opened ${origin}: ${workspace.faces.length} face${workspace.faces.length === 1 ? '' : 's'}, ${groups} group${groups === 1 ? '' : 's'}. Generate bodies to export.${leftOutSentence(leftOut)}`,
   };
 }

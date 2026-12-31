@@ -27,6 +27,7 @@ export function pageTemplate(appVersion: string): string {
       <button type="button" class="source-action empty" id="replaceModelBtn" aria-label="Load model (STL or 3MF)">Load model</button>
       <input id="model" type="file" accept=".stl,.3mf" class="hidden-picker" tabindex="-1" aria-hidden="true">
     </div>
+    <p id="modelNote" class="inline-notice notice-warning" hidden></p>
     <div class="compact-source svg-source" id="svgSource">
       <span class="source-label" id="svgFaceCount" hidden></span>
       <span class="loaded reason inline-notice notice-warning" id="svgLoaded"></span>
@@ -263,7 +264,7 @@ export function pageTemplate(appVersion: string): string {
     <section>
       <h3>Supported inputs</h3>
       <ul>
-        <li><strong>Models:</strong> STL (binary and ASCII, assumed millimetres), 3MF (uses the file's own unit). A text (ASCII) STL with negative exponents or damaged numbers is not loaded; export it as a binary STL.</li>
+        <li><strong>Models:</strong> STL (binary and ASCII, assumed millimetres), 3MF (uses the file's own unit). A text (ASCII) STL with a damaged number is not loaded; export it as a binary STL. If an earlier version read the model in your project wrongly, it opens corrected, and a notice says which faces to check.</li>
         <li><strong>Artwork:</strong> SVG (paths, shapes, nested groups). Text as SVG requires conversion to paths first, or use the built-in Add text section.</li>
         <li><strong>Fonts:</strong> Atkinson Hyperlegible Bold is bundled; you can also load a local <code>.ttf</code> or <code>.otf</code>.</li>
       </ul>

@@ -5,6 +5,13 @@
  * `Ruby: v2/final` must not produce a path separator or a name Windows refuses.
  */
 
+const CORRECTED = ' (corrected)';
+
+/** The name of a job opened without all the faces its file has, so a save or draft keeps the original. */
+export function correctedName(stem: string): string {
+  return safeStem(stem).slice(0, MAX_STEM - CORRECTED.length).trimEnd() + CORRECTED;
+}
+
 /** Characters no common filesystem accepts in a name, plus control characters. */
 const UNSAFE = /[\\/:*?"<>|\u0000-\u001f\u007f]/g;
 /** Device names Windows reserves with or without an extension. */
