@@ -91,6 +91,31 @@ describe('guided sidebar sections', () => {
     expect(await page.locator('#sidebarContent').evaluate(element => element.scrollTop)).toBe(scroll);
   }, 180_000);
 
+  for (const input of ['mouse', 'keyboard'] as const) {
+    it(`keeps Faces open and focused when Edit reaches a face with artwork (${input})`, async () => {
+      const { page } = harness;
+      await model();
+      await face();
+      await artwork();
+      await page.evaluate(() => window.inlayr.setView('bottom'));
+      await page.waitForTimeout(500);
+      const box = (await page.evaluate(() => window.inlayr.modelScreenBox()))!;
+      // Off centre: Face 1's handles sit over the middle of the part.
+      await page.mouse.click(box.x + box.width * 0.15, box.y + box.height * 0.15);
+      await status('Added Face 2');
+      expect(await open('#facesSection')).toBe(true);
+      const edit = page.locator('#faces .face[aria-label="Face 1"] .activate');
+      if (input === 'mouse') await edit.click();
+      else {
+        await edit.focus();
+        await page.keyboard.press('Enter');
+      }
+      await status('Face 1 active');
+      expect(await open('#facesSection')).toBe(true);
+      expect(await page.locator('#faces .face.active').evaluate(el => document.activeElement === el && el.getAttribute('aria-label'))).toBe('Face 1');
+    }, 180_000);
+  }
+
   it('restores a draft in the working layout', async () => {
     const { page } = harness;
     await model();

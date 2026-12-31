@@ -2047,12 +2047,13 @@ function showActiveFace({ frame = true }: { frame?: boolean } = {}): void {
   get<HTMLInputElement>('svg').disabled = !face;
   // Artwork belongs to a face, typed or imported.
   for (const id of ['textValue', 'textFont', 'textSize', 'textSpacing', 'textAlign', 'addText']) get<HTMLInputElement>(id).disabled = !face;
+  // Before the lists are redrawn: that drops the focused button, and a section holding focus must not fold.
+  syncGuidedSections();
   renderArtworkList();
   syncTransformInputs();
   syncOpenState();
   renderFaces();
   renderGroups();
-  syncGuidedSections();
   queuePreview();
 }
 
