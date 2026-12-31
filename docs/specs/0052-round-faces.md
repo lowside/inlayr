@@ -1,6 +1,7 @@
 # 0052 — Put artwork on a round wall
 
-**Status:** approved. PR 1 of 5, the cut, is built and not reachable from the app. ·
+**Status:** approved, and stopped at PR 2 for a decision. PR 1 of 5, the cut, is built. PR 2, the search, is built but
+[missed its limits](#what-pr-2-measured) on parts it had not seen. Neither is reachable from the app. ·
 **Extends:** [0003](0003-project-file.md) ·
 **Changes:** [0047](0047-wrap-onto-cylinder.md) (which artwork keeps shared material) ·
 **Would replace:** spec 0046 on [PR 87](https://github.com/lowside/inlayr/pull/87), which is not merged ·
@@ -32,18 +33,60 @@ the strip's edges. Cutting round a wall already works (spec 0047), but nothing i
 
 ## Evidence
 
-From throwaway prototypes run in Node, and clickable mock-ups for the screens. **None of it is product code,
-and nobody has used this on a real part.**
+From throwaway prototypes run in Node, and clickable mock-ups for the screens. **None of this table is product
+code, and nobody has used this on a real part.** The built search is [measured below](#what-pr-2-measured).
 
 | Question | Measured |
 |---|---|
 | Does one click find the wall? | 68 downloaded round walls, 800 clicks. The search answered 763 and missed 2 walls. PR 87 answered 577 and missed 19. |
 | Is the area right? | 690 of the 763 exactly. The rest are under [Known faults](#known-faults). |
-| Does a flat face stay flat? | Of 4,488 clicks over 449 downloads, none read a flat face as a round wall. Of 1,694 clicks on larger flats, the 3 mm rule [below](#the-click) refused 20. |
+| Does a flat face stay flat? | Not always. This table first said that no click read a flat face as round, which was wrong: PR 2 found flats cut in two by a slot or a thin strip that did, on these 449 downloads and on new ones. Of 1,694 clicks on larger flats, the 3 mm rule [below](#the-click) refused 20. |
 | Do strips cut properly as part of the wall? | Yes, where the artwork folds along the model's own facets. Elsewhere it is thinner by up to the depth of the strip: at most 0.17 mm on 73 downloaded walls, and over 0.1 mm on 1 of them. |
 | Can the cut-off part be known before Generate? | It agreed with the generated bodies at all 49 positions tried on 7 parts, with volume within 1.7%, in 6 ms or less. |
 | Do round and flat pockets fit on one body? | Yes, in 9 cases on 3 cylinders. |
 | How long does a click take? | On the 449 downloads, 1.2 s at worst for the first and 0.15 s after that. |
+
+### What PR 2 measured
+
+The search was changed three times after its first measurement, each time because a flat face or a cone read as
+round. It was then frozen, and run once on 450 downloads that had played no part in it. **It missed two limits
+there, and the work stopped.** The search was not changed after that.
+
+| | Limit | Known, 449 parts | First new set, 450 | Last new set, 450 |
+|---|---|---|---|---|
+| Clicks on round walls answered | 750 of 800; 90% on new parts | 763 of 800 | 482 of 516, 93.4% | **570 of 636, 89.6%** |
+| Walls, and walls never found | | 68, 2 | 43, 2 | 53, 3 |
+| Exactly the wall | | 690 | 370 | 472 |
+| Under 90% of the wall | | 21 | 32 | 44 |
+| Walls with extra area | the 3 known | 3 | 7 | 4 |
+| Flats 5 mm or wider refused | 0 | 0 of 1,765 | 0 of 1,955 | **1 of 2,020** |
+| Flats 5 mm or wider read as round | 0 | 0 | 0 | 0 |
+| Larger flats refused, over 100 mm² | 25 of 1,694 | 18 of 1,677 | 9 of 1,817 | 18 of 1,925 |
+| Slowest first click | 1.5 s | 0.76 to 1.0 s | 0.45 s | 0.64 s |
+| Slowest later click | 0.3 s | **0.34 to 0.51 s** | 0.20 s | 0.07 s |
+
+A click on a real wall of even facets 5 mm or wider does not count as a flat read as round: 6, 7 and 1 of them.
+The first new set led to the first of the three changes, so only the last one is proof. What failed:
+
+- **Too many clicks unanswered.** Of the 66, 56 are lost to one check: that a small area holds 85% of the smooth
+  surface round the click. It keeps cones from reading as round. Of 53 of those clicks looked at, the area it
+  turned away was exactly the wall on 32, and part of the wall or more than it on 21. Applying the check to
+  every small area, the second change, cost 10 of the 56. Without that change 580 would be answered, 91.2%.
+- **A flat refused.** A flat ring of 341 mm² on part 42186 is held together by triangles too thin to tell which
+  way they face. Today's click goes through them. The search does not, and sees one narrow piece of the ring.
+- **A slow click.** One later click on part 940414, of 1.2 million triangles, takes 0.34 to 0.51 s. The same 85%
+  check walks a very large smooth surface there. It was as slow before the three changes.
+- **The wide-flat rule on a round wall.** On part 52409 the wall has facets from 0.9 to 8.8 mm wide, and 4 of 12
+  clicks landed on wide ones and gave a flat. [When the work stops](#pull-requests) says to drop the rule then.
+  That is not done, because the search was frozen.
+
+The generated wall of 100,000 triangles meets AC9: 0.12 s for the first click, 0.08 to 0.12 s for later ones and
+0.13 s to lay out.
+
+**Where extra area is taken, it is as round as the wall.** On all 14 such walls, no extra piece lies further
+inside the curve than the wall's own facets do, 0.17 mm at most. The "shallower" note covers it like the
+rest of the wall: it shows on the 3 walls where a facet costs more than 0.1 mm, and two more follow their facets
+and lose no depth. So the maker gets more surface than expected, not a bad cut.
 
 ## The click
 
@@ -66,9 +109,16 @@ the 158 areas the prototype found, some facets were over twice as wide as the re
 round wall had a true flat on it, so PR 2 tests the rule itself. If it does not hold up, every click on the wall
 takes the whole wall, and one Undo removes it.
 
-**What is never a wall.** An area is not a round wall if a single flat makes up more than half of it.
-Otherwise the side of a box with rounded edges reads as one. A flat that takes up more than about 30° of the
-way round, 21 mm on an 80 mm wall, is not part of the wall either.
+**What is never a wall.** A flat that takes up more than about 30° of the way round, 21 mm on an 80 mm wall, is
+not part of the wall. Nor is an area a round wall if:
+
+- **A single flat makes up more than half of it.** Otherwise the side of a box with rounded edges reads as one.
+  Pieces of one flat count together, also with a slot or a strip between them.
+- **It has fewer than four strips facing different ways.** This number is fixed. Three strips cannot prove a
+  wall: a side of a box and the one facet on each side of it always fit a cylinder exactly. The cost is that a
+  real round piece made of only three strips is not found. None turned up in 10,717 clicks.
+- **It reaches no more than 30° round and holds under 85% of the smooth surface round the click.** A few facets
+  of a cone fit a tilted cylinder. The cost is that some real walls are missed, as [measured](#what-pr-2-measured).
 
 ```ts
 type WallAnswer =
@@ -78,7 +128,8 @@ type WallAnswer =
 ```
 
 **One list everywhere.** The tint, the wrapping, the project file and the export all use the search's
-`triangles`, which always holds the clicked one. `unrollCylinder` takes the list, as a `RoundWall`, in place
+`triangles`, which always holds the clicked one. Slivers on the wall that rounding has turned away from it are left
+off, because they cannot be laid out; they are too thin to see. `unrollCylinder` takes the list, as a `RoundWall`, in place
 of its own search, which on a cup used 552 triangles where the wall has 178.
 
 ## Screens and wording
@@ -181,12 +232,17 @@ the cut matches the tint.
 | Case | How often | What the maker gets |
 |---|---|---|
 | **A narrow flat refused** | 20 of 1,694 clicks on larger downloaded flats, all strips narrower than 3 mm | The refusal |
+| **A flat ring or plate held together by very thin triangles** | 1 of 2,020 clicks on wide flats of new downloads | The refusal, where today gives the flat |
+| **A real wall not found** | 7 of 164 walls on the three sets, and some clicks on others | The refusal, or one flat facet as today |
+| **A short arc beside flats** | 36 triangles of `six-flats`, and a real 15° arc on part 67929 | The refusal, or one flat facet as today |
+| **Uneven bars with one large bevel at each corner** | 4 of 27,293 sides of random shapes with 3 to 8 sides | A false round wall: corners up to 1 mm inside the curve |
+| **Regular bars of 7 or 8 sides with even bevels** | 51 of the same 27,293 sides | A round wall. This is true, not a fault: all 14 or 16 sides lie on one cylinder. |
 | **A curved surface with wide facets** | Coarse models | One flat facet with no message, as today |
-| **Part of a wall, or a little more than it** | Part: 21 of 763 clicks. More: 3 of 68 walls | Under 90% of the wall, or 3 to 25% extra |
+| **Part of a wall, or a little more than it** | Part: 97 of 1,815 clicks on the three sets. More: 14 of 164 walls | Under 90% of the wall, or 3 to 45% extra, all of it [as round as the wall](#what-pr-2-measured) |
 | **An oval wrapped as if it were round** | A true oval, 30 × 22 mm, on 1 of 80 clicks. One made of round arcs, on nearly every click | A band that fits to 0.011 mm, or the one arc that was clicked |
 | **A slight taper or barrel** | On test parts: a cone of 0.95° on 28 of 80 clicks, a slight draft on 49 of 60, a barrel on 4 of 80 | A round piece of it, often only a band, that fits to 0.011 mm |
 | **The rounded edge of a mug handle** | 24 of 960 clicks on rounded edges | A small area that is not the wall |
-| **A wall of more than about 600 facets round** | No download had one | The refusal. Help says to export it coarser. |
+| **A wall of more than about 600 facets round** | No download had one | The refusal. Help says to export it coarser. The limit is for triangles that point up and down in turn; where each facet is a plain rectangle it is about 1,200. |
 | **A very large wall** | No download had one | The page stands still: at 1 million triangles, 1.9 s to find the wall and 3.1 s to lay it out, and the layout again on opening the project |
 
 ## Backing out
