@@ -354,8 +354,9 @@ function rendered(group: Group, preferences: PreferencesStore = createPreference
   const checkpoints: string[] = [];
   const messages: string[] = [];
   const context: GroupRowContext = {
-    face: { groups: [group], shared: defaultPlacement(), label: 'Face 1', selectedGroupIds: [] } as unknown as FaceWork,
+    face: { groups: [group], texts: [], shared: defaultPlacement(), label: 'Face 1', selectedGroupIds: [] } as unknown as FaceWork,
     checkpoint: (key?: string | null) => { checkpoints.push(key ?? ''); },
+    editText: () => {},
     renderFaces: () => {},
     renderGroups: () => renderGroupRows(list, context),
     queuePreview: () => {},
@@ -640,7 +641,7 @@ describe('AC15 — the card carries the right rank and keeps the exact control',
   function twoGroups(selected: string[]) {
     const groups = [layered(-0.5, [], 'Alpha'), layered(-0.5, [], 'Beta')];
     const face_: FaceWork = {
-      groups, shared: defaultPlacement(), label: 'Face 1', selectedGroupIds: selected,
+      groups, texts: [], shared: defaultPlacement(), label: 'Face 1', selectedGroupIds: selected,
     } as unknown as FaceWork;
     const list = document.createElement('div');
     const context = {
@@ -707,7 +708,7 @@ describe('AC15 — the card carries the right rank and keeps the exact control',
     // jsdom only moves activeElement to a node that is in the document.
     dom.window.document.body.appendChild(list);
     const face_: FaceWork = {
-      groups: [group], shared: defaultPlacement(), label: 'Face 1', selectedGroupIds: [group.id],
+      groups: [group], texts: [], shared: defaultPlacement(), label: 'Face 1', selectedGroupIds: [group.id],
     } as unknown as FaceWork;
     const context = {
       face: face_,

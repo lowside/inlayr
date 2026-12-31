@@ -81,6 +81,7 @@ export interface Group {
   id: string;
   name: string;
   color: string;
+  /** Replaced, never mutated, once the group is drawn: the viewport's outline cache keys on the array. */
   objects: Artwork[];
   /**
    * Millimetres along the face normal, signed: positive extrudes outward from the
