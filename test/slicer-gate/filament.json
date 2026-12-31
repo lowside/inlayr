@@ -1,0 +1,6 @@
+{
+  "type": "filament",
+  "name": "inlayr gate filament",
+  "from": "User",
+  "filament_diameter": ["1.75"]
+}

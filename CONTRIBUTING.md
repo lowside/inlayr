@@ -90,6 +90,10 @@ parallel `e2e-shard` jobs; the `e2e` job passes only if all four succeed.
 
 `main` requires the `test` and `e2e` jobs to pass on an up-to-date branch.
 
+`.github/workflows/slicer.yml` also slices two exports with OrcaSlicer. It is
+advisory: a red `slicer-gate` does not block a merge, but read its warning. See
+[slicer compatibility](docs/slicer-compatibility.md#automated-check-orcaslicer-in-ci).
+
 ## Documentation phrasing that CI pins
 
 `.agents/play-probes.sh` runs inside the `test` job and fails the build when a
