@@ -58,13 +58,13 @@ export function sourceBodies(source: MeshData): SourceBodies {
     }
     return i;
   };
-  const edges = new Map<string, number>();
-  const t = source.triVerts;
+  const edges = new Map<number, number>();
+  const t = source.triVerts, stride = vertexCount(source);
   for (let i = 0; i < count; i++) {
     parent[i] = i;
     for (let j = 0; j < 3; j++) {
       const a = t[3 * i + j], b = t[3 * i + (j + 1) % 3];
-      const key = a < b ? `${a}:${b}` : `${b}:${a}`;
+      const key = a < b ? a * stride + b : b * stride + a;
       const other = edges.get(key);
       if (other === undefined) edges.set(key, i);
       else parent[root(i)] = root(other);
