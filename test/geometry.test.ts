@@ -44,6 +44,14 @@ describe('clipped surface bodies', () => {
     const imported=parse3mf(bytes.buffer as ArrayBuffer)[0].mesh;
     expect(Math.max(...imported.vertProperties)).toBeCloseTo(254,4);
   });
+  // Saved projects embed the model file, so this also covers reopening them.
+  it('loads an export made under the old svg-to-3mf name as it loads a new one', () => {
+    const current = write3mf([{name:'source',color:'#aab5c4',mesh:mesh(box)}]);
+    const files=unzipSync(current), key='3D/3dmodel.model';
+    files[key]=strToU8(strFromU8(files[key]).replaceAll('>inlayr</metadata>','>svg-to-3mf</metadata>'));
+    expect(strFromU8(files[key]).match(/>svg-to-3mf</g)).toHaveLength(2);
+    expect(load(zipSync(files))).toEqual(load(current));
+  });
   it('resolves nested component transforms and rejects cycles', () => {
     const original=write3mf([{name:'source',color:'#ffffff',mesh:mesh(box)}]);
     const files=unzipSync(original), key='3D/3dmodel.model';

@@ -205,7 +205,8 @@ describe('explicit filament materials (spec 0009)', () => {
     }
     const { files, xml } = inspect(writeFilament3mf(bodies, slots, 'extruders').bytes);
     expect(xml).toBe(inspect(writeFilament3mf(bodies, slots).bytes).xml);
-    expect(xml).toContain('<metadata name="Application">svg-to-3mf</metadata>');
+    expect(xml).toContain('<metadata name="Title">inlayr</metadata>');
+    expect(xml).toContain('<metadata name="Application">inlayr</metadata>');
     const config = child(parseXml(strFromU8(files['Metadata/model_settings.config'])), 'config')!;
     expect(children(config, 'object').map((o) => {
       const { key, value } = child(o, 'metadata')!.attrs;
