@@ -10,6 +10,12 @@ updates:
     schedule:
       interval: "weekly"
     target-branch: "staging"
+    # three 0.188 reads SVGs differently and changes saved geometry; see "Why three stays on 0.187" in docs/specs/0039-svg-diagnostics.md.
+    ignore:
+      - dependency-name: "three"
+        update-types: ["version-update:semver-minor"]
+      - dependency-name: "@types/three"
+        update-types: ["version-update:semver-minor"]
     groups:
       npm_and_yarn:
         patterns: ["*"]
