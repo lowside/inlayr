@@ -65,7 +65,9 @@ space. Only at export, check the clipped artwork bodies across all faces,
 including base layers and outlines. Check real 3D intersections, not just
 overlapping bounds or paths. Report the first pair found, not an exhaustive
 list. If the check fails, say so without failing the download. Never change
-paint order, trim one colour against another or infer which colour should win.
+paint order, trim one colour against another or infer which colour should win. Bodies are
+written in drawing order ([0009](0009-material-mapping.md), Body order), so a slicer that prints
+the later body shows the shape drawn on top.
 The advisory compares artwork with artwork, not with `Model`.
 
 The regression checks read the written 3MF back. For the flush example slab,

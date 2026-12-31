@@ -148,9 +148,9 @@ describe('the outline block', () => {
     await click('right', '.outlineOn');
     const built = await generate();
     expect(built).not.toMatch(/has none/);
-    // The shared white band prints on the slot after the three group colours.
+    // The shared band follows the first group of its shape, whatever slot it prints on.
     expect(built).toMatch(/Generated 4 bod/);
-    expect(await exportNames()).toEqual(['Model', 'Face 1: left', 'Face 1: right', 'Face 1: mark', 'Face 1: left outline']);
+    expect(await exportNames()).toEqual(['Model', 'Face 1: left', 'Face 1: left outline', 'Face 1: right', 'Face 1: mark']);
     await change('right', '.outlineSlot', '2');
     // The refusal names what each border prints in, as their swatches show.
     expect(await generate()).toContain('left has outline colour #ffffff but right has #ff0000');

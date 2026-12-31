@@ -120,9 +120,24 @@ interface Group {
   pocket splits, overlap and near-colour warnings until the next successful export
   or job change. It is independent of the six-second export confirmation. A slot that
   still has its default name is written once: `Filament 1: Model · #888888.` (spec 0045).
-- **Body order.** All source objects first, then inserts by slot ascending, keeping today's
-  order within a slot. A slicer's object list then shows each filament's bodies
-  together. Body names are unchanged (spec 0004 AC3).
+- **Body order.** All source objects first, then inserts in drawing order, first drawn
+  first: face by face, then group by group, each insert followed by its base layers. A
+  shared outline band follows the first group of its shape.
+  **Reason:** where two bodies overlap, a slicer prints the one later in the file. Sorting
+  inserts by slot, as this spec first asked, put a background after the shape drawn on
+  it, and the shape got no plastic. Only the filament list and the legend follow slots.
+  Body names are unchanged (spec 0004 AC3).
+  - The face's group list is the order. Import, adding, replacing or removing an SVG,
+    applying artwork to another face, splits, merges and moves put a group drawn entirely
+    before another ahead of it.
+  - **Interleaved groups** (each has a shape drawn before a shape of the other) have no single
+    drawing order, because a group is one body. They keep the order 0.1.3 gave them. **By fill
+    colour** and **One per object** go by each group's first shape. Shapes outside every `<g>`
+    come after the `<g>` groups, and an outer `<g>` before an inner one. A merged group comes
+    before the groups it interleaves with, a **New group…** after them, and moving shapes to
+    an existing group leaves it in its place.
+  - Opening a project and exporting never reorder: a saved project keeps its order until
+    its groups are next changed.
 - **Ambiguity warning.** If two used slots have colours closer than a fixed
   threshold (RGB Euclidean distance < 32 of 441), export still completes and the
   export report names both slots: a colour-matching slicer may put them on one
@@ -146,8 +161,9 @@ interface Group {
 - **AC4** — The model's `Description` metadata lists every used slot with the
   names of the bodies on it and the slot colour, in slot order. Latest export
   keeps the same text after confirmation expires.
-- **AC5** — Body order is source, then slot ascending, then existing order;
-  names are unchanged.
+- **AC5** — Body order is source, then drawing order, whatever the slots; the filament
+  list stays in slot order and names are unchanged. A white star on a dark disc comes
+  after the disc, both split by fill colour and as layers over a white plate.
 - **AC6** — Two used slots whose colours are within the threshold produce a
   warning naming both. Two that are not produce none. The comparison is a call
   into the shared distance helper of ADR-0035, the same one spec 0028 AC6 uses.
@@ -197,7 +213,8 @@ numbers. The recorded verdict is in ADR-0018. No further owner test requested.
 ## Test mapping
 
 AC1, AC2, AC4, AC5, AC6 and AC9 extend `test/group-export.test.ts`: parse
-`3D/3dmodel.model` from `writeFilament3mf` with the existing `xml.ts` helpers. AC3
+`3D/3dmodel.model` from `writeFilament3mf` with the existing `xml.ts` helpers. AC5's
+drawing order is in `test/body-order.test.ts` and `test/e2e/export-overlap.test.ts`. AC3
 is a before/after colour-set comparison in the same file. AC7 extends
 `test/project.test.ts` (round-trip and migration). AC8 runs in Chromium in
 `test/e2e/units-colour.test.ts`. AC10 and AC11 are manual: their result is

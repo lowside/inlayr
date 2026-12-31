@@ -10,7 +10,7 @@
 import type { FilamentSlot, Group, Outline, OutlineEdges, Placement, UnderLayer } from '../core/groups';
 import {
     MAX_UNDERPRINT_LAYERS, createGroup, defaultOutline, defaultUnderLayer, directionOf, effectivePlacement,
-    dominantColor, hasOutline, moveObjects, regroupKeepingScale, stackDepth
+    dominantColor, hasOutline, inDrawingOrder, moveObjects, regroupKeepingScale, stackDepth
 } from '../core/groups';
 import { applyColor, SLOTS_FULL, slotWarnings } from '../core/group-colors';
 import type { ColorTarget } from '../core/group-colors';
@@ -870,7 +870,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     const move = (destination: Group, isNew: boolean) => {
       checkpoint();
       const next = isNew ? [...face.groups, destination] : face.groups;
-      face.groups = moveObjects(next, destination, group.objects);
+      face.groups = inDrawingOrder(moveObjects(next, destination, group.objects), face.objects);
       face.selectedGroupIds = [destination.id];
       context.renderGroups();
       context.syncTransformInputs();
@@ -949,7 +949,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     const from = face.groups.find((other) => other.id === event.dataTransfer?.getData('text/plain'));
     if (!from || from.id === group.id || !from.objects.length) return;
     checkpoint();
-    face.groups = moveObjects(face.groups, group, from.objects);
+    face.groups = inDrawingOrder(moveObjects(face.groups, group, from.objects), face.objects);
     face.selectedGroupIds = [group.id];
     context.renderGroups();
     context.syncTransformInputs();

@@ -294,6 +294,25 @@ function translateObjects(objects: Artwork[], dx: number, dy: number): void {
   }
 }
 
+/**
+ * Puts a group drawn entirely before another ahead of it. Groups that interleave in the
+ * drawing keep their list order. Bodies export in this order, and a slicer prints the
+ * later of two that overlap (spec 0009). `objects` is the face's artwork as drawn.
+ */
+export function inDrawingOrder(groups: Group[], objects: Artwork[]): Group[] {
+  const drawn = new Map(objects.map((object, i) => [object, i]));
+  const waiting = groups.map((group) => {
+    const at = group.objects.map((object) => drawn.get(object)!).sort((a, b) => a - b);
+    return { group, first: at[0] ?? 0, last: at.at(-1) ?? Infinity };
+  });
+  const ordered: Group[] = [];
+  while (waiting.length) {
+    const end = waiting.reduce((least, { last }) => Math.min(least, last), Infinity);
+    ordered.push(waiting.splice(waiting.findIndex(({ first }) => first <= end), 1)[0].group);
+  }
+  return ordered;
+}
+
 export function groupsFromSvg(objects: Artwork[], order: string[], offCanvas: string[] = [], canvas?: Bounds2 | null): Group[] {
   const byName = new Map<string, Artwork[]>();
   for (const object of objects) {
@@ -334,7 +353,7 @@ export function groupsFromSvg(objects: Artwork[], order: string[], offCanvas: st
   for (const group of groups) {
     if (offCanvas.includes(group.name) && !(canvas && reference.length)) group.visible = false;
   }
-  return groups;
+  return inDrawingOrder(groups, objects);
 }
 
 /** Groups objects by fill colour, leaving objects of single-colour groups alone. */

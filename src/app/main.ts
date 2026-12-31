@@ -22,7 +22,7 @@ import appIconUrl from '../assets/images/app-icon.svg?url';
 import type { Band, ExportGroup, Group, Outline, OutlineEdges, Placement } from '../core/groups';
 import {
   bandShapeId, bandsOf, contoursBounds, createGroup, defaultOutline, defaultPlacement, deleteGroup, effectivePlacement,
-  toLayerUnits, directionOf, exportsGroup, fitScaleInBox, flattenGroups, groupsAt, groupsByColor, hasOutline, localBounds,
+  toLayerUnits, directionOf, exportsGroup, fitScaleInBox, flattenGroups, groupsAt, groupsByColor, hasOutline, inDrawingOrder, localBounds,
   mergeGroups, placeContour, placedBounds, relativePlacement, stackDepth,
 } from '../core/groups';
 import { createGroupPicker } from './group-picker';
@@ -366,7 +366,7 @@ root.innerHTML = `
         <dt>Clearance</dt><dd>An optional per-group offset in <span class="helpUnit">mm</span>. Positive grows the insert for a looser fit; negative shrinks it for a tighter one.</dd>
         <dt>Outline</dt><dd>A solid border of a width you choose, in the chosen units, around the <strong>whole shape</strong> a group belongs to: groups whose regions touch or overlap are one shape and get one border, so the seam between two adjacent colours stays a seam and never grows a second band. Groups in one shape must agree on width, colour, edges and depth, or the border is left out and the message says so. The width does not scale with the artwork.</dd>
         <dt>One body per group</dt><dd>All objects inside a group are unioned into one body. Use separate groups for separate colours in the slicer. All model bodies use the project’s source slot.</dd>
-        <dt>Overlapping artwork</dt><dd>Export names a pair of artwork bodies that share volume. Check the shared area in the slicer. The file still downloads, and neither body is trimmed against the other.</dd>
+        <dt>Overlapping artwork</dt><dd>Export names a pair of artwork bodies that share volume. Bodies are listed in drawing order, because slicers print the later one where two overlap. Check the shared area in the slicer. The file still downloads, and neither body is trimmed against the other.</dd>
         <dt>Underprint</dt><dd>One or two base-colour layers stacked past a group's depth, so a translucent insert prints over white instead of the part's own material. Each layer is its own body with its own colour, and the pocket is cut to the whole stack — the group card states the total depth.</dd>
       </dl>
     </section>
@@ -3400,7 +3400,7 @@ get('merge').onclick = () => {
   nameGroup(get('merge'), activeGroup()?.name ?? 'Group', (name) => {
     const merged = mergeGroups(face.groups, face.selectedGroupIds, name);
     const parts = merged.filter((group) => !face.groups.includes(group));
-    regroup(merged, parts.map((group) => group.id));
+    regroup(inDrawingOrder(merged, face.objects), parts.map((group) => group.id));
     if (parts.length > 1) status(`Made ${parts.length} “${name}” groups, one per SVG scale: a group holds one scale.`);
     return parts[0].id;
   });
