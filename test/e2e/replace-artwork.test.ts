@@ -148,15 +148,18 @@ describe('swapping a drawing', () => {
       `<rect x="${i * 2}" y="${i * 2}" width="${100 - i * 4}" height="${100 - i * 4}" fill="${i % 2 ? '#0000ff' : '#ff0000'}"/>`).join(''));
     const warning = 'Some shapes will be hidden by others. Showing them all takes more than 8 extra groups, so each colour has one group. ' +
       'If this is a traced picture, trace it again without stacking the colours.';
-    /** Whether every line of the warning is on screen, not covered, folded or scrolled away. */
+    /** Whether every word of the warning is on screen, not covered, folded or scrolled away. */
     const readable = () => page.locator('.sc-report .sc-text').evaluate((element, text) => {
       const node = element.firstChild!, start = node.textContent!.indexOf(text);
       if (start < 0) return `not in: ${node.textContent}`;
       const range = document.createRange();
-      range.setStart(node, start);
-      range.setEnd(node, start + text.length);
-      return [...range.getClientRects()].every((line) =>
-        [line.left + 1, line.right - 1].every((x) => element.contains(document.elementFromPoint(x, line.top + line.height / 2))));
+      // By word: the space that ends a wrapped line hangs outside the box.
+      return [...text.matchAll(/\S+/g)].every((word) => {
+        range.setStart(node, start + word.index);
+        range.setEnd(node, start + word.index + word[0].length);
+        const box = range.getBoundingClientRect();
+        return [box.left + 1, box.right - 1].every((x) => element.contains(document.elementFromPoint(x, box.top + box.height / 2)));
+      });
     }, warning);
 
     await page.setViewportSize({ width: 1280, height: 720 });
@@ -186,6 +189,8 @@ describe('swapping a drawing', () => {
     await replace('eleven.svg', `${'a long file name '.repeat(8)}.svg`, nested(12));
     await waitStatus('Kept settings for Red and Blue.');
     await expect.poll(readable).toBe(true);
+    // The button that dismisses it is on screen too, however long the report.
+    await expect.poll(() => page.locator('.sc-report .sc-dismiss').evaluate((button) => button.getBoundingClientRect().bottom <= innerHeight)).toBe(true);
     expect(await groups()).toEqual([['Red', 'Blue']]);
     expect(harness.failures).toEqual([]);
   }, 240_000);
