@@ -66,13 +66,27 @@ function quantize(v: number): number {
  * that lacks one does not swallow the corner after it.
  */
 const CORNER = /^[ \t]*(?:end)?solid\b(?:.*?(?=\bfacet[ \t]+(?:normal|outer)\b)|.*)|vertex(?=\s|$)(?=(?:\s+(\S+))?(?:\s+(\S+))?(?:\s+(\S+))?)/gm;
-const FACET = /\b(?:facet\s+normal|outer\s+loop)\b[^]*?(?:\bend(?:loop|facet)\b|$)/gi;
+/** One facet's corners, also in a file that spells the keywords its own way or never closes a facet. */
+const FACET = /(?<!end[\s_-]?)(?:facet\s+(?:normal|outer|loop|vertex\s+\S*\d)|outer[\s_-]?loop)[^]*?(?=end[\s_-]?(?:facet|loop)|facet\s+(?:normal|outer|loop|vertex\s+\S*\d)|$)/gi;
 const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const lineOf = (text: string, index: number): number => text.slice(0, index).split(/\r\n|\r|\n/).length;
 const isMissing = (token: string | undefined) => token === undefined || token === 'endloop' || token === 'vertex';
 const isDamaged = (token: string) => !NUMBER.test(token) || !Number.isFinite(Number(token));
-/** `parseFloat` gets a value from it, as it did for v0.2.0, which skipped a corner without three. */
+/** `parseFloat` gets a value from it. */
 const STARTS_AS_NUMBER = /^[+-]?\.?\d/;
+
+/**
+ * How v0.2.0 and earlier found a corner. It cut negative exponents short, or lost
+ * the corner, and it also read the name on a `solid` line.
+ */
+const OLD_VERTEX = /vertex\s+(-?[\d.eE+]+)\s+(-?[\d.eE+]+)\s+(-?[\d.eE+]+)/g;
+const OLD_VERTEX_HERE = new RegExp(OLD_VERTEX, 'y');
+
+/** What v0.2.0 made of the corner that starts at `index`, if it saw one. */
+function oldCorner(text: string, index: number): string[] | undefined {
+  OLD_VERTEX_HERE.lastIndex = index;
+  return OLD_VERTEX_HERE.exec(text)?.slice(1);
+}
 
 /**
  * Where the damaged corners start. A facet with three sound corners has them all,
@@ -80,12 +94,15 @@ const STARTS_AS_NUMBER = /^[+-]?\.?\d/;
  */
 function damagedCorners(text: string): Set<number> {
   const damaged = new Set<number>();
+  const corners = text.matchAll(CORNER);
+  let found = corners.next().value;
   for (const facet of text.matchAll(FACET)) {
+    const end = facet.index + facet[0].length;
     const suspects: number[] = [];
     let sound = 0;
-    for (const found of facet[0].matchAll(CORNER)) {
-      if (found[0] !== 'vertex') continue;
-      if ([found[1], found[2], found[3]].some(isDamaged)) suspects.push(facet.index + found.index);
+    for (; found && found.index < end; found = corners.next().value) {
+      if (found[0] !== 'vertex' || found.index < facet.index) continue;
+      if ([found[1], found[2], found[3]].some(isDamaged)) suspects.push(found.index);
       else sound++;
     }
     if (sound < 3) for (const index of suspects) damaged.add(index);
@@ -102,9 +119,10 @@ interface TextStl {
 }
 
 /**
- * The one reading of a text STL. A file loaded now is refused when a number is
- * damaged. A saved project keeps opening: its number is read up to the damage, and
- * a corner without one is skipped.
+ * The reading of a text STL. A file loaded now is refused when a number is damaged.
+ * In a saved project a damaged number is read up to the damage. If nothing is there
+ * to read, the corner stays whatever v0.2.0 made of it, so the corners after it keep
+ * their place.
  */
 function readTextStl(text: string, saved: boolean, exponents: boolean): TextStl {
   const refuse = (index: number, problem: string): never => {
@@ -116,7 +134,7 @@ function readTextStl(text: string, saved: boolean, exponents: boolean): TextStl 
   let damagedAt: number | undefined;
   for (const found of text.matchAll(CORNER)) {
     if (found[0] !== 'vertex') continue;
-    const tokens = [found[1], found[2], found[3]];
+    let tokens = [found[1], found[2], found[3]];
     if (!saved) {
       if (tokens.some(isMissing)) refuse(found.index, 'has a vertex with fewer than three numbers');
       const bad = tokens.find(isDamaged);
@@ -125,18 +143,20 @@ function readTextStl(text: string, saved: boolean, exponents: boolean): TextStl 
       if (small !== undefined) refuse(found.index, `writes “${small}”, a negative exponent that inlayr would read wrongly`);
     } else if (tokens.some(isDamaged)) {
       damaged ??= damagedCorners(text);
-      if (!damaged.has(found.index)) continue;
-      damagedAt ??= found.index;
-      if (!tokens.every((token) => STARTS_AS_NUMBER.test(token))) continue;
+      const plainText = !damaged.has(found.index);
+      if (!plainText) damagedAt ??= found.index;
+      if (plainText || !tokens.every((token) => STARTS_AS_NUMBER.test(token))) {
+        const old = oldCorner(text, found.index);
+        if (!old) continue;
+        damagedAt ??= found.index;
+        tokens = old;
+      }
     }
     corners.push(found.index);
     weld.corner(parseFloat(tokens[0]), parseFloat(tokens[1]), parseFloat(tokens[2]));
   }
   return { mesh: weld.mesh(), corners, damagedLine: damagedAt === undefined ? undefined : lineOf(text, damagedAt) };
 }
-
-/** How projects from before version 15 found a corner. It cut negative exponents short, or lost the corner. */
-const OLD_VERTEX = /vertex\s+(-?[\d.eE+]+)\s+(-?[\d.eE+]+)\s+(-?[\d.eE+]+)/g;
 
 /** What a project from before version 15 made of a text STL that now reads differently. */
 export interface OldStl {
@@ -156,7 +176,10 @@ function compareOld(text: string, { mesh, corners }: TextStl): OldStl | undefine
   values.length -= values.length % 9;
   const { triVerts, vertProperties } = mesh;
   if (values.length === triVerts.length * 3
-    && values.every((value, i) => Math.fround(value) === vertProperties[3 * triVerts[(i / 3) | 0] + i % 3])) return undefined;
+    && values.every((value, i) => {
+      const now = vertProperties[3 * triVerts[(i / 3) | 0] + i % 3];
+      return Math.fround(value) === now || Number.isNaN(value) && Number.isNaN(now);
+    })) return undefined;
   const min: Vec3 = [Infinity, Infinity, Infinity], max: Vec3 = [-Infinity, -Infinity, -Infinity];
   values.forEach((value, i) => {
     const axis = i % 3;
@@ -194,6 +217,25 @@ export interface SavedStl {
   damagedLine?: number;
   /** Set when a project from before version 15 read the file differently. */
   old?: OldStl;
+}
+
+/**
+ * Exactly the model v0.2.0 made of the file. Its damaged line is the first damaged
+ * number, also behind a solid's name, or else the first negative exponent, which
+ * that release cut short.
+ */
+export function readStlAsV020(buffer: ArrayBuffer): SavedStl {
+  const file = openStl(buffer);
+  if (typeof file !== 'string') return { mesh: file };
+  const weld = welder();
+  for (const [, x, y, z] of file.matchAll(OLD_VERTEX)) weld.corner(parseFloat(x), parseFloat(y), parseFloat(z));
+  const cut = file.search(/vertex(?:\s+\S+){0,2}\s+[+-]?[\d.]*[1-9][\d.]*e-0*[1-9]/i);
+  return withTriangles({
+    mesh: weld.mesh(),
+    damagedLine: readTextStl(file, true, true).damagedLine
+      ?? readTextStl(file.replace(/\bsolid\b/gi, ''), true, true).damagedLine
+      ?? (cut < 0 ? undefined : lineOf(file, cut)),
+  });
 }
 
 /** Reads the file a project or draft holds; `compare` for one from before version 15. */

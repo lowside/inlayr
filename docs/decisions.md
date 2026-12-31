@@ -841,15 +841,22 @@ Text STLs and mirrored 3MF objects are read as they are written, in new files an
 in saved projects alike. A project or draft from before version 15 is compared
 with the old reading once, when it opens. If the model changed, a notice says what
 was wrong and which faces to check, and a face whose triangle can no longer be
-found is left out by name, in a job with a new name. The project file does not
-record a model reading. SVGs keep theirs, because groups name shapes by index.
+found is left out by name, in a job with a new name. SVGs keep their reading,
+because groups name shapes by index.
+
+There is one exception, so that no project stops opening. If the corrected model
+of a text STL cannot be used, the project keeps the model v0.2.0 made of it. The
+file then records `model.reading: "v0.2.0"`, because its faces are numbered by
+that reading. A new file is never read this way.
 
 This supersedes ADR-0041 and reverses its second half: saved work with a misread
 model does change, but never without saying so. A text STL with a damaged number
 is still refused when it is new, and still opens in a saved project.
 
 *Reason:* the old reading gave a part the wrong size or an empty pocket. Keeping
-it for saved projects keeps the fault, and a second reader, for good.
+it for saved projects keeps the fault. The old reader stays for the exception
+only, a few lines: text STLs can be odd in more ways than anyone can list, and two
+reviews each found one that had stopped a project from opening.
 
-*Cost of reversing:* a version 15 file has no record of the old reading, so going
-back would need a model reading number and a new format version.
+*Cost of reversing:* a corrected version 15 file has no record of the old reading,
+so going back would need one for every file and a new format version.

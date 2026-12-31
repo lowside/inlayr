@@ -135,6 +135,12 @@ export function faceTarget(source: MeshData, face: FaceWork): { mesh: MeshData; 
   return { mesh: meshes[body], contours, body };
 }
 
+/** The mesh the active face's previews and cuts work on; a job opens only if it is a solid. */
+export function jobTarget(source: MeshData, workspace: Workspace): MeshData {
+  const face = activeFace(workspace);
+  return face ? faceTarget(source, face).mesh : source;
+}
+
 /** "Face N" with the lowest N not already taken, so default labels stay short and distinct. */
 export function nextLabel(faces: FaceWork[]): string {
   const taken = new Set(faces.map((face) => face.label));

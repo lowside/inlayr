@@ -11,6 +11,7 @@ import { selectFace } from '../core/faces';
 import { edgeCounts, groupRisk, kernelModuleReady, kernelReady, manifoldKernel, outlineClusters, outlineErases, planOutlines, previewArtwork, solidFromMesh, wallFootprint } from '../core/geometry';
 import type { Artwork, StrokeMode } from '../core/svg-artwork';
 import { parse as parseProject, serialize as serializeProject } from '../core/project';
+import type { ModelReading } from '../core/project';
 import { correctedName, fileStem, safeStem } from '../core/file-name';
 import { loadFont } from '../core/text';
 import type { TextFont } from '../core/text';
@@ -24,7 +25,7 @@ import { createGroupPicker } from './group-picker';
 import { createColorControls } from './color-controls';
 import { History } from '../core/history';
 import {
-  activeFace, addArtwork, addFace, captureLayout, faceAt, faceTarget, generateBodies, importArtwork, pasteLayout,
+  activeFace, addArtwork, addFace, captureLayout, faceAt, faceTarget, generateBodies, importArtwork, jobTarget, pasteLayout,
   prepareArtworkCopy, regroupObjects, removeArtwork, removeFace, resetGroupPlacement, snapshot, textRunsOffFace,
 } from '../core/workspace';
 import type { CopiedLayout, FaceArtwork, FaceWork, Generated, Workspace } from '../core/workspace';
@@ -509,6 +510,8 @@ document.body.classList.toggle('draft', draft);
 /** Model bytes and name, kept so a project can embed the model. */
 let modelBytes: Uint8Array | null = null;
 let modelName = 'model.stl';
+/** Set when the open job stands on an older reading of its model, which a save has to record. */
+let modelReading: ModelReading | undefined;
 /** What to check about the open model; stays until another job is loaded (spec 0048). */
 let modelNotices: ModelNotice[] = [];
 /**
@@ -1866,6 +1869,7 @@ interface PreparedJob {
   mesh: MeshData;
   bytes: Uint8Array;
   name: string;
+  reading?: ModelReading;
   workspace: Workspace;
   projectName?: string;
   embeddedFonts?: Map<string, TextFont>;
@@ -1906,8 +1910,7 @@ async function replaceJob(control: string, loading: string, action: string, prep
     if (request !== pendingLoad) return;
     sourceBodies(next.mesh);
     assignSlots(next.workspace);
-    const face = activeFace(next.workspace);
-    const target = face ? faceTarget(next.mesh, face).mesh : next.mesh;
+    const target = jobTarget(next.mesh, next.workspace);
     const solid = solidFromMesh(manifoldKernel(), target);
     // A label or material field may have received focus during the read.
     if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
@@ -1928,6 +1931,7 @@ async function replaceJob(control: string, loading: string, action: string, prep
     source = next.mesh;
     modelBytes = next.bytes;
     modelName = next.name;
+    modelReading = next.reading;
     modelNotices = next.notices ?? [];
     projectName = next.projectName ?? null;
     state = next.workspace;
@@ -3108,7 +3112,7 @@ wireExportButtons(get('export3mf'), {
 
 /** The text a Save of `work` writes; a recovery draft holds exactly these bytes. */
 function serializeJob(work: Workspace): Promise<string> {
-  return serializeProject({ ...work, model: { name: modelName, bytes: modelBytes! }, fonts: textPanel.embeddedFonts() });
+  return serializeProject({ ...work, model: { name: modelName, bytes: modelBytes!, reading: modelReading }, fonts: textPanel.embeddedFonts() });
 }
 
 get('save').onclick = async () => {
@@ -3156,9 +3160,10 @@ async function prepareProject(
 ): Promise<PreparedJob> {
   const parsed = await parseProject(await read(), getPreferences().sourceColor);
   await textPanel.ready;
+  await kernelReady;
   const projectFonts = new Map(parsed.fonts.map((entry) => [entry.id, loadFont(entry.bytes, entry.id, true)]));
   // Rebuild every face before touching app state, so a bad file changes nothing.
-  const { mesh, leftOut, workspace, notices, corrected } = openProject(parsed, { fonts: (id) => textPanel.fonts.get(id) ?? projectFonts.get(id) });
+  const { mesh, leftOut, workspace, notices, corrected, reading } = openProject(parsed, { fonts: (id) => textPanel.fonts.get(id) ?? projectFonts.get(id) });
   const { name } = parsed.project.model;
   // Restore resolves the references, but malformed values can still fail
   // while formatting a card. Reject those before disposing the old job.
@@ -3175,7 +3180,7 @@ async function prepareProject(
   }
   const groups = workspace.faces.reduce((total, face) => total + face.groups.length, 0);
   return {
-    mesh, bytes: parsed.modelBytes, name, workspace, embeddedFonts: projectFonts, notices, corrected,
+    mesh, bytes: parsed.modelBytes, name, reading, workspace, embeddedFonts: projectFonts, notices, corrected,
     // A corrected job gets its own name and draft, so the file and the draft it came from stay whole.
     projectName: corrected ? correctedName(projectName ?? fileStem(name)) : projectName ?? undefined,
     restoredKey: corrected ? undefined : restoredKey,

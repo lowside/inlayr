@@ -25,7 +25,8 @@ The two differ for one reason. Correcting a model leaves its triangles in place 
 that exists, and what it replaces was not usable. Correcting an SVG can shift its shape numbers, and
 then groups silently take the wrong shapes.
 
-- There is one model reading. No reader number is stored for models.
+- There is one model reading, with one exception: a project whose text STL only works as v0.2.0 read it
+  keeps that model. What v0.2.0 opened, this opens.
 - three's `SVGLoader` stays at 0.187. Its mistakes are corrected around it, so there is one loader.
 - Backing out never locks anyone out of a project. See [Backing out](#backing-out).
 
@@ -127,6 +128,7 @@ damaged, or is inside out. Names and sizes come from the file.
 | Mirrored 3MF | "Plate in box.3mf is mirrored, and was read inside out before. It is now read correctly, so artwork on Top has moved to the other side of that face. Check its placement and depth before you export." | Go to Top |
 | A face that no longer matches | "Side was left out with logo.svg, because that part of box.stl was misread before. Click the face on the model and add the artwork again. The project you opened is unchanged." | None |
 | Damaged numbers | "box.stl has a damaged number on line 12, so its size or shape may be wrong. Export it again as a binary STL and load it with Replace. That starts a new job." | None |
+| Text STL whose corrected model cannot be used | The damaged-number notice, on the line that v0.2.0 misread. The model and every face stay as they were. | None |
 | Body inside out | "A body in box.stl is inside out, so inlays in it come out empty. Repair it in your slicer or CAD program and load it with Replace. That starts a new job." | None |
 | SVG on an old reading | "logo.svg on Top and Left is not drawn as in the file: #badge and polygon 2 are wrong. It is kept as you saved it." | Correct drawing |
 
@@ -163,10 +165,15 @@ discarded.
 
 ```ts
 interface ProjectArtworkEntry { /* … */ parser: number }   // was optional; 4 is new
+interface ProjectModel { /* … */ reading?: 'v0.2.0' }      // new; absent in almost every project
 ```
 
-- **Version 15 means the model was read correctly.** Nothing is stored about the model. An older version
-  is what tells inlayr to compare.
+- **Version 15 means the model was read correctly**, unless `model.reading` says otherwise. An older
+  version is what tells inlayr to compare.
+- **`model.reading: "v0.2.0"`** is written only for a project that kept the old model, see
+  [below](#how-each-file-is-read). Its faces are numbered by that model, so each later open has to read
+  the file the same way, whatever faces the job has by then. Any other value is refused with "saved by a
+  newer inlayr".
 - **`parser` is always written.** Today it is left out when current, so its meaning moves with each new
   reading. Writing it needs no new version: today's build already reads an explicit 3.
 - **Migration 14 → 15** writes `parser: 3` where there is none.
@@ -184,15 +191,30 @@ Drafts hold the same bytes as a saved file and open through the same code, so al
 **Text STL.** The reader and the load check become one step, so they cannot disagree. It reads every
 well-formed number, including negative exponents, and skips `solid` lines. In a new file a damaged or
 missing number is refused with today's message. A saved project that v0.2.0 opens is never refused for
-one: a damaged number is read up to the damage, and a corner with no number to read is skipped, both as
-v0.2.0 does and with the damaged-number notice. The word "vertex" outside a facet, or in a facet that has
-three sound corners, is plain text such as a comment. It adds no corner and gives no notice.
+one. A damaged number is read up to the damage. If there is nothing to read, the corner stays what v0.2.0
+made of it: usually nothing, so it is skipped, but `vertex 1 2` before `endloop` and `vertex 1 2 e5` keep
+their place without a value. Both give the damaged-number notice. The word "vertex" outside a facet, or
+in a facet that has three sound corners, is plain text such as a comment. It adds no corner that v0.2.0
+did not read, and gives no notice.
+
+**When the corrected model cannot be used.** No list of odd files is complete, so this rule does not
+depend on one. A text STL from before version 15 that reads differently now is checked before the job
+opens. The project keeps the model v0.2.0 made of it, with all its faces and the damaged-number notice, if
+
+- the corrected reading fails, for example because it finds no triangles;
+- the active face's part, or the whole model without a face, is not a closed solid; or
+- the corrected model has more edges that do not join two triangles than the old one, or as many and
+  fewer triangles. That would trade a good part for a broken one.
+
+There is no notice when nothing in the file is damaged. That is so for some files written on a single
+line, where the corrected reading takes everything for the solid's name. A file loaded now is never read
+the old way. It is refused as before.
 
 **Comparing an older text STL.** For projects before version 15, the old pattern runs once more to find
 the old size and the first corner it lost, or counted when it was not there. Faces picked before that
 corner keep their number and stay. A later face is left out and named. A corner whose value only
 changed, as in the 0.8 mm plate, leaves every face in place. This belongs to the migration, like the
-version 1 steps, and is not a reading anything is saved with.
+version 1 steps. A corrected project is not saved with it.
 
 **3MF.** A mirrored component or build item is turned the right way out when it comes out with a
 negative volume. This holds for plain and slicer files alike and replaces the slicer-only rule of 0017
@@ -367,6 +389,13 @@ fixture. The fixtures are:
   still refused.
 - **AC19** — A restored draft from before version 15 is stored unchanged, and shows its notice again after a
   reload, until something in the job changes. That change is then written.
+- **AC20** — Every project that v0.2.0 opens, opens. A generated set from a fixed seed mixes keywords
+  written in other ways, units and signs around numbers, missing, extra and unreadable numbers, "vertex"
+  and "facet" in names and comments, one-line files and files cut short, with a face that cuts its own
+  body or the whole model. Each file that v0.2.0 opens is opened, saved, reopened with the same model and
+  saved again to the same bytes. Where v0.2.0 read the part that was meant, every corner is the same, and
+  there is no notice unless a number is damaged. A project that keeps the old model does so after its
+  faces change. New files with damaged numbers are still refused.
 
 **Backing out**
 
@@ -384,7 +413,7 @@ fixture. The fixtures are:
 | PR | Content | Ends with |
 |---|---|---|
 | 1 | Recorded fixtures. `parser` always written. The two SVG constants. Format stays at 14 and nothing reads differently. | AC9 for readings 1 to 3 |
-| 2 | Models: one reading, version 15, the comparison, the notices, two switches. ADR-0043 supersedes ADR-0041. | AC1–AC5, AC10–AC12, AC14, AC15 for models, AC17–AC19 |
+| 2 | Models: one reading, version 15, the comparison, the notices, two switches. ADR-0043 supersedes ADR-0041. | AC1–AC5, AC10–AC12, AC14, AC15 for models, AC17–AC20 |
 | 3 | SVG reading 4, its notice and Correct drawing, its switch. After issue 132. | AC6–AC9, AC12–AC15 for SVGs |
 | 4 | The three upgrade. Only when the 3D view needs it. | AC16 |
 
@@ -407,7 +436,8 @@ AC1 to AC3: `test/stl-misread.test.ts` and its e2e file. AC4 and AC5: `test/geom
 `test/svg-groups.test.ts` and `test/e2e/import-notes.test.ts`; AC7 and the `<style>` rows need the
 browser. AC10, AC11, AC14 and AC15: `test/project.test.ts` and `test/recovery.test.ts`. AC12, AC13 and
 AC17: `test/e2e/persistence.test.ts`, `status.test.ts` and `recovery.test.ts`. AC18 and AC19:
-`test/saved-models.test.ts` and `test/e2e/stl-misread.test.ts`.
+`test/saved-models.test.ts` and `test/e2e/stl-misread.test.ts`. AC20: `test/odd-stl.test.ts` and
+`test/e2e/stl-misread.test.ts`.
 
 ## Seams touched
 
@@ -439,6 +469,10 @@ AC17: `test/e2e/persistence.test.ts`, `status.test.ts` and `recovery.test.ts`. A
 - **A maker misses the notice that a model was read differently, saves and comes back later.** That notice
   does not return, and neither does it in a draft written after a change. The model is right by then, but
   the artwork may not have been checked. Accepted under principle 4, because no field is stored for it.
+- **Some damage gives no notice.** When a text STL ends exactly between two facets, or a line has four
+  numbers and one is missing, nothing in it is visibly damaged. The same goes for a few files written on
+  one line, where a corner without numbers looks like part of the solid's name. They open as in v0.2.0,
+  without a notice.
 - **PR 3 depends on issue 132.** Its swap must also work from stored text and for several faces.
 - **No 3MF mirrored in a real program's window was tried.** PrusaSlicer's command line, given a
   mirrored 3MF, wrote one with the corners already moved and no mirror left, which reads right.

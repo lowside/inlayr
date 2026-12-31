@@ -290,6 +290,30 @@ describe('a project whose model was read wrongly before', () => {
     expect(harness.failures).toEqual([]);
   }, 180_000);
 
+  it('AC20: a model that only works as v0.2.0 read it opens, exports and stays that way', async () => {
+    const saved = JSON.parse(await project('v0.1.3-unit'));
+    const parts = Buffer.from(saved.model.data, 'base64').toString().split('5mm');
+    // The last corner at the top says 0.5, which leaves the box open there. v0.2.0 read 5.
+    const stl = `${parts.slice(0, -1).join('5')}5e-1${parts.at(-1)}`;
+    Object.assign(saved.model, { data: Buffer.from(stl).toString('base64'), sha256: createHash('sha256').update(stl).digest('hex') });
+    await put('#projectFile', 'keycap.inlayr', JSON.stringify(saved));
+    const line = stl.split('\n').findIndex((text) => text.includes('5e-1')) + 1;
+    await waitStatus(`box.stl has a damaged number on line ${line}, so its size or shape may be wrong.`);
+    await generate();
+    const [model, logo] = await exportBodies();
+    expect(signedVolume(model.mesh)).toBeCloseTo(1985.6, 2);
+    expect(signedVolume(logo.mesh)).toBeCloseTo(14.4, 2);
+
+    const again = await save();
+    await put('#projectFile', 'again.inlayr', again);
+    await waitStatus('Opened again.inlayr: 1 face, 1 group');
+    expect(await modelNotices().count()).toBe(1);
+    expect(await save()).toBe(again);
+    await restoreAsDraft(again);
+    await waitStatus('has a damaged number');
+    expect(harness.failures).toEqual([]);
+  }, 180_000);
+
   it('AC14: refuses a version 15 file without a known SVG reading, and keeps the job', async () => {
     await job();
     const saved = await save();

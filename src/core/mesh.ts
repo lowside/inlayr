@@ -356,7 +356,8 @@ export function scaleMesh(mesh: MeshData, s: number): MeshData {
 export function hasInsideOutBody(mesh: MeshData): boolean {
   return sourceBodies(mesh).meshes.some((body) => {
     const volume = signedVolume(body);
-    if (volume >= 0) return false;
+    // A corner that is not a number leaves no volume to judge by.
+    if (!(volume < 0)) return false;
     const { min, max } = bounds(body);
     // Two coincident sheets have no volume beyond rounding.
     if (-volume < 1e-9 * Math.max(max[0] - min[0], max[1] - min[1], max[2] - min[2]) ** 3) return false;

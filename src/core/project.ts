@@ -47,7 +47,11 @@ export interface ProjectModel {
   data: string;
   /** SHA-256 of the decoded model bytes, to detect a corrupt or edited file. */
   sha256: string;
+  /** Set when the faces stand on v0.2.0's reading of an odd text STL (spec 0048). */
+  reading?: ModelReading;
 }
+
+export type ModelReading = 'v0.2.0';
 
 /** Pre-v9 single artwork; kept for migration only. */
 interface ProjectArtwork {
@@ -164,7 +168,7 @@ export interface SerializeFace {
 }
 
 export interface SerializeInput {
-  model: { name: string; bytes: Uint8Array };
+  model: { name: string; bytes: Uint8Array; reading?: ModelReading };
   faces: SerializeFace[];
   activeFaceId: string | null;
   /** Loaded font files available to embed; only those a text uses are written. */
@@ -189,6 +193,7 @@ export async function serialize(input: SerializeInput): Promise<string> {
       name: input.model.name,
       data: base64(input.model.bytes),
       sha256: await sha256(input.model.bytes),
+      reading: input.model.reading,
     },
     faces: input.faces.map((face) => ({
       id: face.id,
@@ -526,6 +531,9 @@ export async function parse(text: string, sourceColor?: string): Promise<ParsedP
   if (stored.version < 14) data = migrateV13(data as ProjectV14);
   const project = stored.version < 15 ? migrateV14(data as ProjectV14) : data as Project;
   validateSlots(project);
+  if (project.model.reading !== undefined && project.model.reading !== 'v0.2.0') {
+    throw new Error(`Project was saved by a newer inlayr (its model uses reading ${project.model.reading})`);
+  }
   for (const face of project.faces) {
     for (const group of face.groups) validateDepthEntry(group);
     if (face.scope !== 'owning-body' && face.scope !== 'whole-source') {
