@@ -85,7 +85,10 @@ async function clearPointOn(groupId: string): Promise<{ x: number; y: number }> 
       for (let j = 0; j < steps; j++) {
         const u = -12 + (24 * (i + 0.5)) / steps;
         const v = -12 + (24 * (j + 0.5)) / steps;
-        if (window.inlayr.groupsAtPoint(u, v)[0] !== id) continue;
+        // Off the group's edge, where rounding or a slip of a few pixels would miss it.
+        const inset = 5 / pxPerMm;
+        const probes = [[0, 0], [inset, 0], [-inset, 0], [0, inset], [0, -inset]] as const;
+        if (!probes.every(([du, dv]) => window.inlayr.groupsAtPoint(u + du, v + dv)[0] === id)) continue;
         const at = screen(u, v);
         // Clear of every point handle (their grab radius is 12-14 px; keep 30).
         if (handlePoints.some((point) => Math.hypot(point.x - at.x, point.y - at.y) < 30)) continue;
@@ -630,5 +633,96 @@ describe('press-drag moves the pressed group (AC6)', () => {
     const after = await placements();
     for (const index of [0, 1, 2]) expect(after[index]).toEqual(before[index]);
     expect(await activeGroupId()).toBe(active);
+  }, 240_000);
+});
+
+describe('a click on the model is not a drag', () => {
+  const ids = () => harness.page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('#groups fieldset[data-id]')].map((row) => row.dataset.id!));
+  /** Everything a press could move: the shared layer and each group's own placement. */
+  const layout = () => harness.page.evaluate(() => {
+    const id = window.inlayr.activeFaceId()!;
+    return { shared: window.inlayr.faceShared(id), groups: window.inlayr.faces()[0]!.groups.map((name) => window.inlayr.groupPlacement(id, name)) };
+  });
+  /** Presses `groupId`, moves by `dx`, `dy` pixels and releases, with `modifier` held throughout. */
+  async function press(groupId: string, dx = 0, dy = 0, modifier?: 'Shift' | 'ControlOrMeta'): Promise<void> {
+    const { page } = harness;
+    const at = await clearPointOn(groupId);
+    if (modifier) await page.keyboard.down(modifier);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    if (dx || dy) await page.mouse.move(at.x + dx, at.y + dy, { steps: 3 });
+    await page.mouse.up();
+    if (modifier) await page.keyboard.up(modifier);
+    await page.waitForTimeout(100);
+  }
+
+  it('a slip of 3 pixels moves nothing and adds no undo step (AC17)', async () => {
+    await setup();
+    const [a, b, c] = await ids();
+    const before = await layout(), depth = await undoDepth();
+    const unchanged = async () => {
+      expect(await layout()).toEqual(before);
+      expect(await undoDepth()).toBe(depth);
+    };
+    // All groups.
+    await press(b!, 3);
+    await unchanged();
+    // One group: the slip still selects what was clicked.
+    await harness.page.locator('input[name=scope][value=group]').check();
+    await press(c!, 0, 3);
+    await unchanged();
+    expect(await activeGroupId()).toBe(c);
+    await press(c!, 3);
+    await unchanged();
+    // Several.
+    await harness.page.locator(`#groups fieldset[data-id="${a}"]`).click({ modifiers: ['Shift'] });
+    expect(await cardRanks()).toEqual(['selected', 'idle', 'active']);
+    await press(c!, -3);
+    await unchanged();
+    // The rotate gesture waits for the same distance, and is still the click that toggles.
+    await press(c!, 3, 0, 'ControlOrMeta');
+    await unchanged();
+    expect(await cardRanks()).toEqual(['idle', 'idle', 'idle']);
+  }, 240_000);
+
+  it('⇧-click on the model adds a group and removes it again (AC18)', async () => {
+    await setup();
+    await harness.page.locator('input[name=scope][value=group]').check();
+    const [a, b] = await ids();
+    await press(a!);
+    const depth = await undoDepth();
+    await press(b!, 0, 0, 'Shift');
+    expect(await cardRanks()).toEqual(['active', 'selected', 'idle']);
+    // A slip is still the same click.
+    await press(b!, 3, 0, 'Shift');
+    expect(await cardRanks()).toEqual(['active', 'idle', 'idle']);
+    expect(await undoDepth()).toBe(depth);
+  }, 240_000);
+
+  it('⇧-drag on a group that is not selected still moves that group, along one axis (AC18)', async () => {
+    await setup();
+    await harness.page.locator('input[name=scope][value=group]').check();
+    const [a, b] = await ids();
+    await press(a!);
+    const before = await layout(), depth = await undoDepth();
+    await press(b!, 60, 12, 'Shift');
+    const after = await layout();
+    expect(await cardRanks()).toEqual(['idle', 'active', 'idle']);
+    expect(after.groups[1]!.x).toBeGreaterThan(before.groups[1]!.x);
+    expect(after.groups[1]!.y).toBeCloseTo(before.groups[1]!.y, 6);
+    for (const index of [0, 2]) expect(after.groups[index]).toEqual(before.groups[index]);
+    expect(await undoDepth()).toBe(depth + 1);
+
+    // Dragged out and back to where it was pressed: a drag, not the click that toggles.
+    const { page } = harness, at = await clearPointOn(a!);
+    await page.keyboard.down('Shift');
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x + 40, at.y, { steps: 3 });
+    await page.mouse.move(at.x, at.y, { steps: 3 });
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    expect(await cardRanks()).toEqual(['active', 'idle', 'idle']);
   }, 240_000);
 });

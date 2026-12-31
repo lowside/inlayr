@@ -52,7 +52,8 @@ a group; by default it is the first with the same name.
 
 1. `target.shared` ← `layout.shared` (direct copy), then mirror if requested.
 2. For each group in `target.groups` whose name appears in `layout.groups`: copy
-   `placement`, `depth`, `clearance`, `visible`, `fillRule`.
+   `placement`, `depth`, `clearance`, `visible`, `fillRule`. If mirroring, negate the
+   placement's own `rotation` (see Two-layer mirror accuracy).
 3. Groups on the target that have no name match in the layout keep their current
    placement unchanged.
 4. Groups in the layout not found on the target are silently ignored.
@@ -120,16 +121,13 @@ sign down to the minimum magnitude of 0.1%, including a text group's compensatin
 scale when its face is mirrored.
 
 **Two-layer mirror accuracy.** The copy/paste operation preserves the
-source's two-layer structure (shared + per-group placement). Mirroring the
-shared layer propagates correctly through `effectivePlacement` for all groups —
-the effective face-plane position and scale are both sign-flipped on the right
-axis. The effective *rotation* of a group with a non-zero per-group rotation is
-**not** flipped by this operation; the shared rotation is negated but the
-per-group rotation adds on top unchanged. For the common workflow (All groups
-scope throughout; individual group placements at their zero-rotation defaults)
-the mirror is exact. Groups with individually set rotations may need a manual
-rotation adjustment on the target face; this is a known limitation documented
-in the status bar message.
+source's two-layer structure (shared + per-group placement). `effectivePlacement`
+runs a group's position through the shared placement and multiplies the scales, so
+mirroring the shared layer already flips both. It adds the two rotations, so a
+group's own rotation is negated as well (`placementUnderMirror`); its own position
+and scales are copied unchanged. The pasted artwork is then the exact mirror image
+of the source, whatever the group's own angle and size. Applying artwork to another
+face mirrored ([0033](0033-apply-artwork-to-face.md)) uses the same rule.
 
 **Depth and direction** are copied as-is. An inward pocket on the source face
 stays inward on the target face; the face geometry determines where "inward"
@@ -215,12 +213,17 @@ field shortcuts and are only blocked when the target is an editable field
 - **AC8** — The clipboard survives an undo and redo: it holds the layout that was
   copied, not whatever the face looks like after the subsequent undo.
 - **AC9** — The Copy layout button on a face with no groups is disabled.
+- **AC10** — A group with its own angle, position and uneven, signed scales, pasted
+  with Mirror X or Mirror Y, lands as the mirror image of the source on a face layout
+  that is plain, turned and mirrored, or stretched one way. Applying artwork to
+  another face mirrored gives the same result.
 
 ## Test mapping
 
-AC1–AC3 are unit tests in `test/copy-paste.test.ts`, exercising `copyFaceLayout`,
+AC1–AC3 and AC10 are unit tests in `test/copy-paste.test.ts`, exercising `copyFaceLayout`,
 `pasteFaceLayout` and `mirrorPlacement` directly. Faces with several SVGs are
-covered in `test/workspace.test.ts` and `test/e2e/copy-paste.test.ts`.
+covered in `test/workspace.test.ts` and `test/e2e/copy-paste.test.ts`; the
+former also holds AC10's case for applying artwork to another face.
 AC4, AC5, AC6, AC7 and AC8 are e2e tests in `test/e2e/copy-paste.test.ts`,
 driven through the page buttons and keyboard shortcuts via `window.inlayr`.
 

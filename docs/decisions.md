@@ -243,8 +243,9 @@ hover, click and the picker answer "which group" with the tighter point-in-regio
 test. The two answer different questions and are allowed to differ on that gap —
 hovering there shows one group while the drag still grabs the bounding box. In
 Active-group scope the divergence is invisible in practice, because a move-press
-on artwork makes the pressed group active before the drag is built (spec 0011
-AC6), so the drag always moves the group `groupsAt` named.
+on artwork makes the pressed group active before anything moves (spec 0011 AC6;
+with ⇧ held, when the press becomes a drag, AC18), so the drag always moves the
+group `groupsAt` named.
 
 Choosing among overlapping groups is a **click-and-hold picker at the pointer**, not
 a modal and not a modifier cycle: one press becomes drag (moved >4 px), picker

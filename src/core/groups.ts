@@ -843,6 +843,16 @@ export function mirrorPlacement(p: Placement, axis: 'x' | 'y'): Placement {
 }
 
 /**
+ * A group's own placement for a face whose shared placement is mirrored.
+ *
+ * The shared layer flips the group's position and scales, but the two layers'
+ * angles add up, so the group's own angle has to be reversed here (spec 0014).
+ */
+export function placementUnderMirror(p: Placement): Placement {
+  return p.rotation ? { ...p, rotation: -p.rotation } : { ...p };
+}
+
+/**
  * Captures the authoring layout of a face as a clipboard-ready snapshot.
  *
  * Pure: no side-effects.
@@ -868,7 +878,8 @@ export function copyFaceLayout(face: { groups: Group[]; shared: Placement }): Fa
  *
  * - `target.shared` receives `layout.shared`, then mirrored when `mirror` is set.
  * - Each group in `target.groups` whose name appears in `layout.groups` receives
- *   that group's placement, depth, clearance, visible and fillRule.
+ *   that group's placement, depth, clearance, visible and fillRule. Its own angle
+ *   is reversed when `mirror` is set.
  * - Groups on the target with no name match keep their current placement unchanged.
  * - Groups in the layout not found on the target are silently ignored.
  *
@@ -885,7 +896,7 @@ export function pasteFaceLayout(
   for (const group of target.groups) {
     const source = match(group);
     if (!source) continue;
-    group.placement = { ...source.placement };
+    group.placement = mirror ? placementUnderMirror(source.placement) : { ...source.placement };
     group.depth = source.depth;
     group.depthForm = source.depthForm;
     group.layerHeight = source.layerHeight;
