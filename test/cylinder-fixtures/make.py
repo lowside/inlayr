@@ -99,8 +99,34 @@ def capsule(height):
 
 save('capsule', tilt(capsule(40)))
 
-# Walls that one click cannot prove: low, nearly the same radius as the next one,
-# or with a flat hardly wider than a facet.
+# Ordinary printed parts, exported the way FreeCAD does unless told otherwise.
+mug = cyl(40, 95).cut(cyl(36, 95, V(0, 0, 4)))
+mug = mug.fuse(Part.makeTorus(26.6, 5, V(40, 0, 47.5), V(0, 1, 0)).cut(cyl(39.5, 190, V(0, 0, -47.5)))).removeSplitter()
+save('mug', tilt(mug.makeFillet(1.5, rim(mug, 40, 95) + rim(mug, 40, 0))), 0.1, 0.5)
+holder = cyl(35, 90).cut(cyl(32.5, 90, V(0, 0, 2.5)))
+for k in range(6):
+    window = box(70, 15, 50, V(0, -7.5, 20))
+    window = window.makeFillet(3, [e for e in window.Edges if e.BoundBox.XLength > 35])
+    holder = holder.cut(window.rotate(V(0, 0, 0), V(0, 0, 1), 60 * k + 11))
+save('pen-holder', tilt(holder), 0.1, 0.5)
+save('keyed-shaft', tilt(cyl(10, 60).cut(box(4.5, 6, 25, V(6.5, -3, 20)))), 0.1, 0.5)
+
+
+def tapered(radius, height, distance, degrees):
+    """A flat along the shaft, `distance` from the axis half way up and leaning out."""
+    flat = box(4 * radius, 8 * radius, 4 * height, V(0, -4 * radius, -2 * height))
+    flat.rotate(V(0, 0, 0), V(0, 1, 0), degrees)
+    flat.translate(V(distance, 0, height / 2))
+    return cyl(radius, height).cut(flat)
+
+
+# The flat covers one facet of the wall at one end and several at the other.
+save('taper-r5', tilt(tapered(5, 10, 4.875, 0.25)), 0.1, 0.5)
+save('taper-r5-steeper', tilt(tapered(5, 10, 4.9, 0.5)), 0.1, 0.5)
+save('taper-r10', tilt(tapered(10, 30, 9.8, 0.25)), 0.3, 0.5)
+save('taper-r20', tilt(tapered(20, 30, 19.5, 0.25)), 0.3, 0.5)
+
+# Low, nearly the same radius as the next one, or with a flat hardly wider than a facet.
 save('capsule-low', tilt(capsule(3)))
 save('oval-close', tilt(oval(22, 20, 50)))
 save('narrow-flat', tilt(cyl(20, 30).cut(box(5, 40, 40, V(20 * math.cos(math.radians(4.5)), -20, -1)))))

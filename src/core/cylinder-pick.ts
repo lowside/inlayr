@@ -2,14 +2,14 @@
  * Recognise the cylindrical wall under a click.
  *
  * A CAD export keeps every vertex of a wall on the true cylinder; only the
- * facets between them are flat. So a wall is found by its vertices, to a tight
- * tolerance, and never by how sharply its edges turn: a tangent fillet leaves
- * the wall more gently than the wall's own facets turn.
+ * facets between them are flat. So a wall is the connected set of facets whose
+ * vertices lie on one cylinder, to a tight tolerance.
  *
- * Fitting a cylinder is not proof that there is one. A few facets of an ellipse,
- * a cone or a sphere fit one too. A region is only returned when every edge of
- * it shows that the cylinder really ends there; otherwise the answer is a
- * request for a second click, never a guess.
+ * A flat or a filled recess can have all its vertices there too. What tells it
+ * apart is the error the mesh itself makes: the exporter splits an arc evenly,
+ * so the run of equal chords along the edge of a wall shows how far its facets
+ * stray from the true surface. A facet whose own chord strays further than that
+ * was not made by faceting the wall.
  */
 import type { Vec3 } from './geometry';
 import type { MeshData } from './mesh';
@@ -23,36 +23,30 @@ export interface CylinderSurface {
   radius: number;
 }
 
-export type CylinderPick =
-  | { status: 'selected'; surface: CylinderSurface; /** Ascending. */ triangles: number[] }
-  /** Curved here, but one click does not prove which surface. Ask for another on the same wall. */
-  | { status: 'second-click' }
-  /** Not a cylinder: a flat face, or two clicks that no single wall explains. */
-  | { status: 'none' };
+export interface CylinderPick { surface: CylinderSurface; /** Ascending. */ triangles: number[] }
 
-/** Facets of one curved surface never turn by more than this; CAD exports default to 28.6 degrees or less. */
-const MAX_TURN = Math.PI / 6;
-/** An edge turning more than this was cut into the surface. */
-const CUT_TURN = Math.PI * 5 / 18;
+/** Facets of one curved surface never turn by more than this. CAD exports turn 28.65 degrees at most, and a polygon with 12 sides 30. */
+const MAX_TURN = 29 * Math.PI / 180;
 /** Facets turning less than this are one flat piece as far as finding an axis goes. */
 const MIN_TURN = 5e-3;
-/** A flat piece this many times wider than the wall's facets is a cut across the wall. */
-const FLAT_CUT = 2;
-/** Facets of one wall are equally wide, to this fraction, except beside a hole. */
-const SAME_WIDTH = 0.02;
-/** Where holes leave no two equal facets side by side, the widths still run on without a jump larger than this. */
-const WIDTH_JUMP = 0.05;
-/** A region reaching this far round its axis cannot be a patch of something curved both ways. */
+/** Chords of one even run are equally wide to this fraction. */
+const EVEN = 0.05;
+/** The error of a chord goes with the square of its width. */
+const DEEPER = (1 + EVEN) ** 2;
+/** A single chord this many times deeper than the mesh's own error is a flat. */
+const FLAT = 3;
+/** Vertices seen from the end of the axis that a wall needs at least: any four lie close to some cylinder. */
+const MIN_COLUMNS = 5;
+/** How many times higher than its neighbour's facets a wall must be where it runs smoothly into something else at both ends; half that at one end. */
+const STRAIGHT = 3;
+/** A region reaching this far round its axis cannot be a patch of an ellipse or a spline. */
 const WIDE_ARC = Math.PI / 2;
-/** Curvature must change by this fraction where the wall runs smoothly into something else. */
-const CURVATURE_STEP = 0.3;
-/** Groups of facets tried as the start of a fit before giving up. */
+/** What lies beside a region must leave the cylinder at once by this many times what the region is off. */
+const CLEAR = 20;
+/** In tolerances: a triangle thinner than this may face any way. */
+const NEEDLE = 10;
+/** Pairs of facets tried as the start of a fit before giving up. */
 const MAX_SEEDS = 48;
-
-/** What a region must show before it counts as a wall. `straight`: height over the depth of a neighbour. */
-interface Proof { columns: number; straight: number }
-const ONE_CLICK: Proof = { columns: 5, straight: 3 };
-const TWO_CLICKS: Proof = { columns: 4, straight: 1.5 };
 
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const along = (a: Vec3, b: Vec3, s: number): Vec3 => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
@@ -61,119 +55,93 @@ const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0
 const unit = (a: Vec3): Vec3 => { const l = Math.hypot(a[0], a[1], a[2]); return [a[0] / l, a[1] / l, a[2] / l]; };
 const turnOf = (a: Vec3, b: Vec3): number => { const c = cross(a, b); return Math.atan2(Math.hypot(c[0], c[1], c[2]), dot(a, b)); };
 
-/** Connected coplanar triangles: one facet of a wall, or a whole flat face. */
-interface Patch { triangles: number[]; vertices: number[]; normal: Vec3; area: number }
-
 interface Topology {
   point(vertex: number): Vec3;
   tris: Uint32Array;
-  /** Null for a triangle without area. */
+  /** Null for a needle too thin to tell which way it faces. */
   normals: (Vec3 | null)[];
-  /** Triangles across each of the three edges, `-1` where the edge is open or shared by more than two. */
-  across: Int32Array;
-  patchOf: Int32Array;
-  patches: Patch[];
-  /** How far a vertex may sit from the plane of its flat piece. */
-  flat: number;
+  areas: Float64Array;
+  /** Per triangle edge, the next triangle edge between the same two corners; itself when there is no other. */
+  ring: Int32Array;
   /** How far a vertex may sit from the surface it was exported from. */
   tolerance: number;
 }
 
 const topologies = new WeakMap<MeshData, Topology>();
 
+/** Some programs write 6 digits, or a few decimals. The step between the numbers they can write, or 0 when they wrote all. */
+function writtenStep(coordinates: Float32Array, scale: number): number {
+  const values = new Set<number>(), stride = Math.ceil(coordinates.length / 6000);
+  for (let i = 0; i < coordinates.length; i += stride) values.add(coordinates[i]);
+  const survive = (write: (value: number) => string) => {
+    let kept = 0;
+    for (const value of values) if (Math.fround(Number(write(value))) === value) kept++;
+    return kept > values.size * 0.9;
+  };
+  if (survive((value) => value.toFixed(3))) return 1e-3;
+  return survive((value) => value.toPrecision(6)) ? 10 ** (Math.floor(Math.log10(scale)) - 5) : 0;
+}
+
 /** Source meshes are immutable, so this is worked out once per model. */
 function topologyOf(mesh: MeshData): Topology {
-  const cached = topologies.get(mesh);
-  if (cached) return cached;
+  const known = topologies.get(mesh);
+  if (known) return known;
   const p = mesh.vertProperties, tris = mesh.triVerts;
   const count = tris.length / 3, vertexCount = p.length / 3;
   const point = (v: number): Vec3 => [p[v * 3], p[v * 3 + 1], p[v * 3 + 2]];
 
   let scale = 1;
   for (const coordinate of p) scale = Math.max(scale, Math.abs(coordinate));
+  const tolerance = 2e-5 + scale * 1e-6 + writtenStep(p, scale) * 0.75;
 
-  const normals: (Vec3 | null)[] = [];
-  const areas = new Float64Array(count);
-  const across = new Int32Array(count * 3).fill(-1);
+  const normals: (Vec3 | null)[] = [], areas = new Float64Array(count), ring = new Int32Array(count * 3);
   const edges = new Map<number, number>();
   for (let i = 0; i < count; i++) {
-    const a = point(tris[i * 3]);
-    const n = cross(sub(point(tris[i * 3 + 1]), a), sub(point(tris[i * 3 + 2]), a));
+    const a = point(tris[i * 3]), ab = sub(point(tris[i * 3 + 1]), a), ac = sub(point(tris[i * 3 + 2]), a);
+    const n = cross(ab, ac), longest = Math.sqrt(Math.max(dot(ab, ab), dot(ac, ac), dot(sub(ab, ac), sub(ab, ac))));
     areas[i] = Math.hypot(n[0], n[1], n[2]) / 2;
-    normals.push(areas[i] > 1e-12 ? unit(n) : null);
-    for (let j = 0; j < 3; j++) {
-      const x = tris[i * 3 + j], y = tris[i * 3 + (j + 1) % 3];
-      const key = x < y ? x * vertexCount + y : y * vertexCount + x;
-      const other = edges.get(key);
-      if (other === undefined) edges.set(key, i * 3 + j);
-      else if (other >= 0) {
-        across[other] = i;
-        across[i * 3 + j] = Math.floor(other / 3);
-        edges.set(key, -1 - other);
-      } else {
-        // A third triangle: no two of them are neighbours in particular.
-        const first = -1 - other, second = across[first];
-        if (second >= 0) for (let k = 0; k < 3; k++) if (across[second * 3 + k] === Math.floor(first / 3)) across[second * 3 + k] = -1;
-        across[first] = -1;
-      }
+    normals.push(areas[i] * 2 > NEEDLE * tolerance * longest ? unit(n) : null);
+    for (let j = i * 3; j < i * 3 + 3; j++) {
+      const x = tris[j], y = tris[j % 3 === 2 ? j - 2 : j + 1];
+      const key = x < y ? x * vertexCount + y : y * vertexCount + x, other = edges.get(key);
+      ring[j] = j;
+      if (other === undefined) edges.set(key, j);
+      else { ring[j] = ring[other]; ring[other] = j; }
     }
   }
+  const topo = { point, tris, normals, areas, ring, tolerance };
+  topologies.set(mesh, topo);
+  return topo;
+}
 
-  // Largest first, so a flat piece takes its plane from its best-defined triangle.
-  const patchOf = new Int32Array(count).fill(-1), patches: Patch[] = [];
-  const flat = 5e-6 + scale * 1e-7;
-  for (const seed of Array.from(areas.keys()).sort((a, b) => areas[b] - areas[a] || a - b)) {
-    if (patchOf[seed] >= 0) continue;
-    const normal = normals[seed], origin = point(tris[seed * 3]), triangles = [seed];
-    patchOf[seed] = patches.length;
-    let area = areas[seed];
-    if (normal) for (const i of triangles) for (let j = 0; j < 3; j++) {
-      const next = across[i * 3 + j];
-      if (next < 0 || patchOf[next] >= 0) continue;
-      const n = normals[next];
-      if (!n || dot(n, normal) < 0.99) continue;
-      if ([0, 1, 2].some((k) => Math.abs(dot(sub(point(tris[next * 3 + k]), origin), normal)) > flat)) continue;
-      patchOf[next] = patches.length;
-      triangles.push(next);
-      area += areas[next];
+interface Edge { from: number; to: number; triangle: number; /** The triangles across it, which run along it the other way: none where the mesh is open, several where parts touch. */ beyond: number[] }
+
+function edgeOf({ tris, ring }: Topology, triangle: number, corner: number): Edge {
+  const start = triangle * 3 + corner, beyond: number[] = [];
+  for (let edge = ring[start]; edge !== start; edge = ring[edge]) if (tris[edge] !== tris[start]) beyond.push(Math.floor(edge / 3));
+  return { from: tris[start], to: tris[triangle * 3 + (corner + 1) % 3], triangle, beyond };
+}
+
+const edgesOf = (topo: Topology, triangle: number): Edge[] => [edgeOf(topo, triangle, 0), edgeOf(topo, triangle, 1), edgeOf(topo, triangle, 2)];
+
+const cornersOf = ({ tris }: Topology, triangle: number): number[] => [tris[triangle * 3], tris[triangle * 3 + 1], tris[triangle * 3 + 2]];
+
+const pointsOf = (topo: Topology, triangles: Iterable<number>): Vec3[] => {
+  const seen = new Set<number>();
+  for (const triangle of triangles) for (const v of cornersOf(topo, triangle)) seen.add(v);
+  return Array.from(seen, topo.point);
+};
+
+/** Whether the surface carries on from one facet to the next without a crease. A needle does not say. */
+const smooth = (a: Vec3 | null, b: Vec3 | null): boolean => !a || !b || turnOf(a, b) <= MAX_TURN;
+
+function smoothNeighbours({ normals, ring, tris }: Topology, triangle: number): number[] {
+  const out: number[] = [];
+  for (let start = triangle * 3; start < triangle * 3 + 3; start++) {
+    for (let edge = ring[start]; edge !== start; edge = ring[edge]) {
+      const next = Math.floor(edge / 3);
+      if (tris[edge] !== tris[start] && smooth(normals[triangle], normals[next])) out.push(next);
     }
-    const vertices = [...new Set(triangles.flatMap((i) => [tris[i * 3], tris[i * 3 + 1], tris[i * 3 + 2]]))];
-    patches.push({ triangles, vertices, normal: normal ?? [0, 0, 0], area });
-  }
-
-  const topology = { point, tris, normals, across, patchOf, patches, flat, tolerance: 2e-5 + scale * 1e-6 };
-  topologies.set(mesh, topology);
-  return topology;
-}
-
-interface Edge { from: number; to: number; triangle: number; next: number }
-
-/** Edges leaving a patch, with the triangle on each side. `next` is -1 on an open edge. */
-function* edgesOf(topo: Topology, patch: number): Generator<Edge> {
-  const { tris, across, patchOf, patches } = topo;
-  for (const triangle of patches[patch].triangles) for (let j = 0; j < 3; j++) {
-    const next = across[triangle * 3 + j];
-    if (next >= 0 && patchOf[next] === patch) continue;
-    yield { from: tris[triangle * 3 + j], to: tris[triangle * 3 + (j + 1) % 3], triangle, next };
-  }
-}
-
-/** Neighbouring patches that carry on without a crease. */
-function smoothNeighbours(topo: Topology, patch: number): number[] {
-  const out = new Set<number>(), normal = topo.patches[patch].normal;
-  for (const { next } of edgesOf(topo, patch)) {
-    const n = next < 0 ? null : topo.normals[next];
-    if (n && turnOf(n, normal) <= MAX_TURN) out.add(topo.patchOf[next]);
-  }
-  return [...out];
-}
-
-/** Vertices on an open edge of the patch, or on the edge of a cut. Not `MAX_TURN`: slivers inside a fillet exceed that. */
-function cutVertices(topo: Topology, patch: number): Set<number> {
-  const out = new Set<number>();
-  for (const { from, to, next } of edgesOf(topo, patch)) {
-    const n = next < 0 ? null : topo.normals[next];
-    if (!n || turnOf(n, topo.patches[patch].normal) > CUT_TURN) out.add(from).add(to);
   }
   return out;
 }
@@ -255,12 +223,16 @@ function polish(start: Fit, points: Vec3[]): Fit {
   return fit;
 }
 
-const pointsOf = (topo: Topology, patches: Iterable<number>): Vec3[] => {
-  const seen = new Set<number>();
-  for (const id of patches) for (const v of topo.patches[id].vertices) seen.add(v);
-  return Array.from(seen, topo.point);
-};
 const worst = (fit: Fit, points: Vec3[]): number => points.reduce((most, q) => Math.max(most, Math.abs(offset(fit, q))), 0);
+/** Angle between two points as seen from the axis. */
+const spanOf = (fit: Fit, a: Vec3, b: Vec3): number => turnOf(radial(fit, a).out, radial(fit, b).out);
+
+/** How far inside the cylinder the straight line between two points runs. */
+function depthOf(fit: Fit, a: Vec3, b: Vec3): number {
+  const p = radial(fit, a).out, d = sub(radial(fit, b).out, p), l = dot(d, d);
+  const s = l > 0 ? Math.max(0, Math.min(1, -dot(p, d) / l)) : 0, m = along(p, d, s);
+  return fit.radius - Math.hypot(m[0], m[1], m[2]);
+}
 
 /**
  * Fit a cylinder to two neighbouring facets, then to more, one at a time and
@@ -268,21 +240,20 @@ const worst = (fit: Fit, points: Vec3[]): number => points.reduce((most, q) => M
  * the start was wrong, nothing else fits and the seed dies here.
  */
 function fitSeed(topo: Topology, a: number, b: number): Fit | null {
-  const turn = cross(topo.patches[a].normal, topo.patches[b].normal);
   let points = pointsOf(topo, [a, b]);
-  const guess = circleAlong(unit(turn), points);
+  const guess = circleAlong(unit(cross(topo.normals[a]!, topo.normals[b]!)), points);
   if (!guess) return null;
   let fit = polish(guess, points);
   if (worst(fit, points) > topo.tolerance) return null;
 
   const used = new Set([a, b]), blocked = new Set<number>(), frontier = new Set<number>();
-  const open = (id: number) => { for (const next of smoothNeighbours(topo, id)) if (!used.has(next) && !blocked.has(next)) frontier.add(next); };
+  const open = (triangle: number) => { for (const next of smoothNeighbours(topo, triangle)) if (!used.has(next) && !blocked.has(next)) frontier.add(next); };
   open(a); open(b);
-  while (used.size < 14 && frontier.size && blocked.size < 24) {
+  while (used.size < 28 && frontier.size && blocked.size < 24) {
     let next = -1, least = Infinity;
-    for (const id of frontier) {
-      const error = topo.patches[id].vertices.reduce((most, v) => Math.max(most, Math.abs(offset(fit, topo.point(v)))), 0);
-      if (error < least) { least = error; next = id; }
+    for (const triangle of frontier) {
+      const error = worst(fit, pointsOf(topo, [triangle]));
+      if (error < least) { least = error; next = triangle; }
     }
     frontier.delete(next);
     const more = pointsOf(topo, [...used, next]);
@@ -290,401 +261,286 @@ function fitSeed(topo: Topology, a: number, b: number): Fit | null {
     if (!(worst(tried, more) <= topo.tolerance)) { blocked.add(next); continue; }
     fit = tried; points = more; used.add(next); open(next);
   }
-  return used.size >= 4 && points.length >= 8 ? polish(fit, points) : null;
-}
-
-/** Angle a patch spans round the axis, and how far its plane leans along it. */
-function shapeOn(topo: Topology, fit: Fit, id: number): { span: number; lean: number } {
-  const { vertices, normal } = topo.patches[id];
-  const first = radial(fit, topo.point(vertices[0])).out;
-  let low = 0, high = 0;
-  for (const v of vertices) {
-    const { out } = radial(fit, topo.point(v));
-    const angle = Math.atan2(dot(cross(first, out), fit.axis), dot(first, out));
-    low = Math.min(low, angle); high = Math.max(high, angle);
-  }
-  return { span: high - low, lean: Math.abs(Math.asin(Math.max(-1, Math.min(1, dot(normal, fit.axis))))) };
-}
-
-/** `step`: the angle the wall's own facets span. `doubtful`: some facet may be a flat, and nothing here can tell. */
-interface Region { fit: Fit; patches: Set<number>; step: number; doubtful: boolean }
-
-/** The usual span, by area so slivers beside a hole do not count. */
-function usualSpan(topo: Topology, pieces: { patches: number[]; span: number }[]): number {
-  const areaOf = ({ patches }: { patches: number[] }): number => patches.reduce((sum, id) => sum + topo.patches[id].area, 0);
-  const byWidth = [...pieces].sort((a, b) => a.span - b.span);
-  let half = byWidth.reduce((sum, piece) => sum + areaOf(piece), 0) / 2;
-  for (const piece of byWidth) { half -= areaOf(piece); if (half <= 0) return piece.span; }
-  return 0;
-}
-
-/** Does this edge run along the axis? */
-function isAxial(topo: Topology, fit: Fit, { from, to }: Edge): boolean {
-  const edge = sub(topo.point(to), topo.point(from)), rise = dot(edge, fit.axis), side = along(edge, fit.axis, -rise);
-  return Math.hypot(side[0], side[1], side[2]) <= 4 * topo.tolerance && Math.abs(rise) > 200 * topo.tolerance;
-}
-
-/** Angle between the two lines where a facet's plane, parallel to the axis, meets the cylinder. */
-const chordSpan = (topo: Topology, fit: Fit, { vertices, normal }: Patch): number =>
-  2 * Math.acos(Math.min(1, Math.abs(dot(sub(topo.point(vertices[0]), fit.origin), normal)) / fit.radius));
-
-/**
- * Where a hole was cut into the mesh rather than into the CAD shape, its corners
- * are on the flat facet, slightly inside the true surface. What is left still
- * reaches the cylinder along both sides, and only the cut itself runs inside.
- * The first facet of a tangent arc dips inside too, but reaches it on one side.
- */
-function isCutFacet(topo: Topology, fit: Fit, id: number, step: number): boolean {
-  const { vertices, normal, area } = topo.patches[id];
-  if (!area) return false;
-  const heights = vertices.map((v) => dot(sub(topo.point(v), fit.origin), fit.axis));
-  // Parallel to the axis as exactly as the file can say.
-  if (Math.abs(dot(normal, fit.axis)) * (Math.max(...heights) - Math.min(...heights)) > topo.flat) return false;
-  if (chordSpan(topo, fit, topo.patches[id]) > step * (1 + SAME_WIDTH) + 4 * topo.tolerance / fit.radius) return false;
-  const inside = new Set<number>();
-  let left = false, right = false;
-  for (const v of vertices) {
-    const { out, distance } = radial(fit, topo.point(v));
-    if (distance - fit.radius > topo.tolerance) return false;
-    if (distance - fit.radius < -topo.tolerance) inside.add(v);
-    else if (dot(cross(normal, out), fit.axis) > 0) left = true;
-    else right = true;
-  }
-  if (!left || !right) return false;
-  for (const { from, to, next } of edgesOf(topo, id)) {
-    const n = next < 0 ? null : topo.normals[next];
-    if (n && turnOf(n, normal) <= CUT_TURN && (inside.has(from) || inside.has(to))) return false;
-  }
-  return true;
-}
-
-/** Every connected facet whose vertices are on the cylinder, refitted until nothing changes. */
-function growRegion(topo: Topology, seed: Fit, starts: number[]): Region | null {
-  let fit = seed, region = new Set<number>(), step = 0;
-  const pieces: { patches: number[]; span: number }[] = [];
-  for (let round = 0; round < 8; round++) {
-    pieces.length = 0;
-    const fits = (id: number): boolean => {
-      if (!topo.patches[id].vertices.every((v) => Math.abs(offset(fit, topo.point(v))) <= topo.tolerance)) return isCutFacet(topo, fit, id, step);
-      if (!topo.patches[id].area) return true;
-      const { span, lean } = shapeOn(topo, fit, id);
-      // A plane cutting the wall at a slant also has every corner on the cylinder.
-      if (span > 2 * MAX_TURN || lean > (topo.patches[id].triangles.length > 1 ? 0.01 : 0.15)) return false;
-      pieces.push({ patches: [id], span });
-      return true;
-    };
-    const next = new Set<number>(), seen = new Set(starts), queue = [...starts];
-    for (const id of queue) {
-      if (!fits(id)) continue;
-      next.add(id);
-      for (const other of smoothNeighbours(topo, id)) if (!seen.has(other)) { seen.add(other); queue.push(other); }
-    }
-    if (!next.size) return null;
-    step = usualSpan(topo, pieces);
-    const settled = next.size === region.size && [...next].every((id) => region.has(id));
-    region = next;
-    if (settled) break;
-    fit = polish(fit, pointsOf(topo, region).filter((q) => Math.abs(offset(fit, q)) <= topo.tolerance));
-  }
-
-  const { flats, step: own, doubtful } = findFlats(topo, fit, region);
-  if (!flats.size) return { fit, patches: region, step: own, doubtful };
-  const start = starts.find((id) => region.has(id) && !flats.has(id));
-  if (start === undefined) return null;
-  const kept = new Set([start]);
-  for (const id of kept) for (const other of smoothNeighbours(topo, id)) if (region.has(other) && !flats.has(other)) kept.add(other);
-  const rest = findFlats(topo, fit, kept);
-  return { fit, patches: kept, step: rest.step, doubtful: rest.doubtful || rest.flats.size > 0 };
-}
-
-/** Where round the axis the wall is open between its two ends. */
-function holesIn(topo: Topology, fit: Fit, region: Set<number>, angleOf: (q: Vec3) => number, low: number, high: number): { middle: number; span: number }[] {
-  const next = new Map<number, number[]>(), margin = 0.01 * (high - low);
-  const between = (v: number): boolean => { const { height } = radial(fit, topo.point(v)); return height > low + margin && height < high - margin; };
-  for (const id of region) for (const edge of edgesOf(topo, id)) {
-    if (edge.next >= 0 && region.has(topo.patchOf[edge.next])) continue;
-    if (!between(edge.from) || !between(edge.to)) continue;
-    for (const [a, b] of [[edge.from, edge.to], [edge.to, edge.from]]) next.set(a, [...next.get(a) ?? [], b]);
-  }
-  const holes: { middle: number; span: number }[] = [], seen = new Set<number>();
-  for (const start of next.keys()) {
-    if (seen.has(start)) continue;
-    seen.add(start);
-    // Followed from corner to corner, so a hole all the way round is measured in full.
-    const at = new Map([[start, angleOf(topo.point(start))]]);
-    for (const [v, angle] of at) for (const other of next.get(v)!) {
-      if (seen.has(other)) continue;
-      seen.add(other);
-      const turn = angleOf(topo.point(other)) - angle;
-      at.set(other, angle + Math.atan2(Math.sin(turn), Math.cos(turn)));
-    }
-    const angles = [...at.values()], from = Math.min(...angles), to = Math.max(...angles);
-    holes.push({ middle: (from + to) / 2, span: to - from });
-  }
-  return holes;
-}
-
-/**
- * A flat milled along the wall has its edges on the cylinder, but is not wall.
- * One such facet looks like any other, so the wall has to show how wide its own
- * facets are: by two equal ones side by side. How much of the wall a width
- * covers says nothing; on a hexagonal bar the flats cover most of it.
- */
-function findFlats(topo: Topology, fit: Fit, region: Set<number>): { flats: Set<number>; step: number; doubtful: boolean } {
-  const slack = 4 * topo.tolerance / fit.radius;
-  let low = Infinity, high = -Infinity;
-  for (const q of pointsOf(topo, region)) { const { height } = radial(fit, q); low = Math.min(low, height); high = Math.max(high, height); }
-
-  const [x, y] = sideways(fit.axis);
-  const bearing = (out: Vec3): number => Math.atan2(dot(out, y), dot(out, x));
-
-  // Rounding in the file can split one flat piece; its parts are measured together.
-  interface Panel { patches: number[]; middle: number; span: number; strip: boolean }
-  const panels: Panel[] = [], panelOf = new Map<number, Panel>();
-  for (const seed of region) {
-    if (panelOf.has(seed) || !topo.patches[seed].area) continue;
-    const panel: Panel = { patches: [seed], middle: 0, span: 0, strip: false };
-    panelOf.set(seed, panel);
-    const sides: number[] = [], first = radial(fit, topo.point(topo.patches[seed].vertices[0])).out;
-    const angleOf = (v: number): number => { const { out } = radial(fit, topo.point(v)); return Math.atan2(dot(cross(first, out), fit.axis), dot(first, out)); };
-    let from = Infinity, to = -Infinity;
-    for (const id of panel.patches) {
-      for (const v of topo.patches[id].vertices) {
-        const angle = angleOf(v);
-        from = Math.min(from, angle); to = Math.max(to, angle);
-      }
-      for (const edge of edgesOf(topo, id)) {
-        if (isAxial(topo, fit, edge)) { sides.push(angleOf(edge.from)); continue; }
-        const next = edge.next < 0 ? -1 : topo.patchOf[edge.next];
-        if (next < 0 || !region.has(next) || panelOf.has(next) || !topo.patches[next].area || turnOf(topo.patches[id].normal, topo.patches[next].normal) > 1e-3) continue;
-        panelOf.set(next, panel); panel.patches.push(next);
-      }
-    }
-    panel.span = to - from;
-    panel.strip = sides.some((a) => a - from <= slack) && sides.some((a) => to - a <= slack);
-    panel.middle = bearing(first) + (from + to) / 2;
-    panels.push(panel);
-  }
-
-  const same = (a: number, b: number): boolean => Math.abs(a - b) <= SAME_WIDTH * Math.max(a, b) + slack;
-  let step = 0;
-  for (const panel of panels) if (panel.strip && panel.span > step) for (const id of panel.patches) for (const edge of edgesOf(topo, id)) {
-    const other = edge.next < 0 ? undefined : panelOf.get(topo.patchOf[edge.next]);
-    if (other && other !== panel && other.strip && same(other.span, panel.span) && isAxial(topo, fit, edge)) step = panel.span;
-  }
-  // The corners of a hole start narrower facets, but only beside it.
-  const holes = holesIn(topo, fit, region, (q) => bearing(radial(fit, q).out), low, high);
-  const besideHole = ({ middle, span }: Panel): boolean => holes.some((hole) => hole.span > span && !same(hole.span, span) &&
-    Math.abs(Math.atan2(Math.sin(middle - hole.middle), Math.cos(middle - hole.middle))) < (hole.span + span) / 2 + step);
-  // A flat has two sides along the axis, so its triangles come in pairs.
-  const isLoneTriangle = ({ patches, span, strip }: Panel): boolean =>
-    !strip && patches.length === 1 && topo.patches[patches[0]].vertices.length === 3 && span <= step * FLAT_CUT;
-  const flats = new Set<number>();
-  let doubtful = false;
-  if (step) for (const panel of panels) {
-    if (panel.strip && panel.span > step * FLAT_CUT) for (const id of panel.patches) flats.add(id);
-    else if (same(panel.span, step) || besideHole(panel) && (panel.span < step || isLoneTriangle(panel))) continue;
-    else if (panel.strip || panel.span > step) doubtful = true;
-  } else {
-    step = usualSpan(topo, panels);
-    let widest = step;
-    for (const { patches, span, strip } of [...panels].sort((a, b) => a.span - b.span)) {
-      if (strip && span > step * FLAT_CUT) for (const id of patches) flats.add(id);
-      else if (span > step * FLAT_CUT || strip && span > widest * (1 + WIDTH_JUMP) + slack) doubtful = true;
-      else widest = Math.max(widest, span);
-    }
-  }
-  return { flats, step, doubtful };
-}
-
-/** Could this facet be what is left of a wall facet after something was cut out of it? */
-function isRemnant(topo: Topology, { fit, step }: Region, id: number): boolean {
-  const { vertices, normal } = topo.patches[id];
-  const deepest = -fit.radius * (1 - Math.cos(step / 2)) - topo.tolerance;
-  return Math.abs(dot(normal, fit.axis)) < 0.15 && vertices.every((v) => { const d = offset(fit, topo.point(v)); return d <= topo.tolerance && d >= deepest; });
-}
-
-/** Does the cylinder end, visibly, at every edge of the region? */
-function proven(topo: Topology, region: Region, proof: Proof): boolean {
-  const { fit, patches, step } = region, { point, tolerance } = topo;
-  if (region.doubtful || !(step > 0)) return false;
-
-  let low = Infinity, high = -Infinity;
-  const angles: number[] = [], [x, y] = sideways(fit.axis);
-  for (const q of pointsOf(topo, patches)) {
-    const { height, out } = radial(fit, q);
-    low = Math.min(low, height); high = Math.max(high, height);
-    angles.push(Math.atan2(dot(out, y), dot(out, x)));
-  }
-  // Three positions round the axis always fit a circle; more are evidence.
-  angles.sort((a, b) => a - b);
-  let columns = 0, last = -Infinity;
-  for (const angle of angles) if (angle - last > step / 2) { columns++; last = angle; }
-  if (columns < proof.columns) return false;
-  let gap = angles[0] + 2 * Math.PI - angles[angles.length - 1];
-  for (let i = 1; i < angles.length; i++) gap = Math.max(gap, angles[i] - angles[i - 1]);
-  const wideArc = 2 * Math.PI - gap >= WIDE_ARC;
-
-  // The remnant of a slanted facet with a hole cut in it is still wall. The first
-  // facet of a fillet or a tangent arc can lie as close, but it carries on: past an
-  // edge along the axis that is inside the cylinder, or smoothly to well below it.
-  const departs = (start: number): boolean => {
-    const close = new Set([start]);
-    let leaves = false, cut = false;
-    for (const id of close) {
-      cut ||= cutVertices(topo, id).size > 0;
-      for (const edge of edgesOf(topo, id)) {
-        const n = edge.next < 0 ? null : topo.normals[edge.next];
-        if (!n || turnOf(n, topo.patches[id].normal) > MAX_TURN) continue;
-        if (offset(fit, point(edge.from)) < -tolerance && offset(fit, point(edge.to)) < -tolerance && isAxial(topo, fit, edge)) return true;
-        const other = topo.patchOf[edge.next];
-        if (patches.has(other)) continue;
-        if (isRemnant(topo, region, other)) close.add(other);
-        else leaves = true;
-      }
-    }
-    return leaves && !cut;
-  };
-
-  for (const id of patches) for (const edge of edgesOf(topo, id)) {
-    const { from, to, triangle, next } = edge;
-    if (next < 0 || patches.has(topo.patchOf[next])) continue;
-    const mine = topo.normals[triangle], theirs = topo.normals[next];
-    if (!theirs) return false;
-    if (!mine) continue;
-    if (turnOf(mine, theirs) > MAX_TURN) {
-      // A face further from the axis than this facet, yet with every corner on the cylinder, is the shelf where a short flat ends.
-      const corners = topo.patches[topo.patchOf[next]].vertices.map(point), start = point(from);
-      const outward = Math.sign(dot(radial(fit, start).out, mine));
-      if (corners.every((q) => Math.abs(offset(fit, q)) <= tolerance) && corners.some((q) => dot(sub(q, start), mine) * outward > tolerance)) return false;
-      continue;
-    }
-    // Smooth: the neighbour must bend differently, by more than the mesh could hide.
-    const tip = topo.tris.subarray(next * 3, next * 3 + 3).find((v) => v !== from && v !== to)!;
-    if (topo.patches[topo.patchOf[next]].vertices.every((v) => Math.abs(offset(fit, point(v))) <= tolerance)) {
-      // Every corner on the cylinder and still left out: a cut, if it is wide enough to be one.
-      if (shapeOn(topo, fit, topo.patchOf[next]).span < step * FLAT_CUT) return false;
-      continue;
-    }
-    if (isRemnant(topo, region, topo.patchOf[next]) && !departs(topo.patchOf[next])) return false;
-    const start = point(from), { height: level } = radial(fit, start);
-    const line = unit(sub(point(to), start)), side = sub(point(tip), start);
-    const away = along(side, line, -dot(side, line)), depth = Math.hypot(away[0], away[1], away[2]);
-    const rise = dot(away, fit.axis);
-    // A wall runs out along its axis or level round it. A small patch of a barrel
-    // can fit a cylinder at some odd angle, but its edges do not.
-    const isRing = Math.abs(radial(fit, point(to)).height - level) <= 4 * tolerance;
-    if (!wideArc && !isRing && !isAxial(topo, fit, edge)) return false;
-    // A facet this shallow would seem to be on the cylinder even if it belonged to the neighbour.
-    const depthHere = Math.max(...topo.patches[id].vertices.map((v) => { const d = sub(point(v), start), a = along(d, line, -dot(d, line)); return Math.hypot(a[0], a[1], a[2]); }));
-    if (Math.abs(offset(fit, point(tip))) * (depthHere / depth) ** 2 < 2 * tolerance) return false;
-    if (Math.abs(rise) > depth * Math.SQRT1_2) {
-      // Along the axis. One ring of a sphere is a cylinder too, as tall as the
-      // next ring is deep; a wall is straight for longer than that.
-      // Measured over every facet at this edge: one sliver says nothing.
-      const behind = rise > 0 ? level - low : high - level, fan = new Set([topo.patchOf[next]]);
-      let reach = 0;
-      for (const id of fan) {
-        const { vertices } = topo.patches[id];
-        if (!vertices.includes(from) && !vertices.includes(to)) continue;
-        for (const v of vertices) reach = Math.max(reach, (radial(fit, point(v)).height - level) * Math.sign(rise));
-        for (const other of smoothNeighbours(topo, id)) if (!patches.has(other)) fan.add(other);
-      }
-      if (behind < reach * proof.straight) return false;
-    } else {
-      // Round the axis. An ellipse drifts off the circle; a flat or a fillet leaves it.
-      const tangent = Math.hypot(fit.radius, depth) - fit.radius;
-      if (Math.abs(offset(fit, point(tip))) - tolerance < tangent * CURVATURE_STEP) return false;
-    }
-  }
-  return true;
+  return points.length >= 8 ? polish(fit, points) : null;
 }
 
 /** Pairs of neighbouring facets to start from: around the click first, then the largest within reach. */
 function* seedsNear(topo: Topology, start: number): Generator<[number, number]> {
-  const seen = new Set([start]), reached: number[] = [], tried = new Set<string>();
-  let id = start;
+  const { normals, areas } = topo, seen = new Set([start]), reached: number[] = [], tried = new Set<string>();
+  let triangle = start;
   for (;;) {
-    for (const next of smoothNeighbours(topo, id)) {
+    for (const next of smoothNeighbours(topo, triangle)) {
       if (!seen.has(next)) { seen.add(next); reached.push(next); }
-      const key = id < next ? `${id}:${next}` : `${next}:${id}`;
-      if (tried.has(key) || turnOf(topo.patches[id].normal, topo.patches[next].normal) < MIN_TURN) continue;
+      const key = triangle < next ? `${triangle}:${next}` : `${next}:${triangle}`;
+      const a = normals[triangle], b = normals[next];
+      if (tried.has(key) || !a || !b || turnOf(a, b) < MIN_TURN) continue;
       tried.add(key);
-      yield [id, next];
+      yield [triangle, next];
     }
     if (!reached.length) return;
     let largest = 0;
-    for (let i = 1; i < reached.length; i++) if (topo.patches[reached[i]].area > topo.patches[reached[largest]].area) largest = i;
-    [id] = reached.splice(largest, 1);
+    for (let i = 1; i < reached.length; i++) if (areas[reached[i]] > areas[reached[largest]]) largest = i;
+    [triangle] = reached.splice(largest, 1);
   }
 }
 
-/** A flat face with rounded edges, rather than one facet of something curved. */
-function isFlatFace(topo: Topology, clicked: number): boolean {
-  // Rounding in the file can split slivers off a flat face; they are judged with it.
-  const inPlane = (v: number, { normal, vertices }: Patch): boolean => Math.abs(dot(sub(topo.point(v), topo.point(vertices[0])), normal)) <= 4 * topo.flat;
-  let face = topo.patches[clicked];
-  for (const { next } of edgesOf(topo, clicked)) {
-    const other = next < 0 ? face : topo.patches[topo.patchOf[next]];
-    if (other.area > face.area && topo.patches[clicked].vertices.every((v) => inPlane(v, other))) face = other;
-  }
-  const { vertices, normal } = face, id = topo.patchOf[face.triangles[0]];
-  for (const { from, to, next } of edgesOf(topo, id)) {
-    const theirs = next < 0 ? null : topo.normals[next];
-    if (!theirs || turnOf(theirs, normal) > MAX_TURN) continue;
-    const start = topo.point(from), edge = unit(sub(topo.point(to), start)), inward = cross(normal, edge);
-    const mine = Math.max(...vertices.map((v) => dot(sub(topo.point(v), start), inward)));
-    const tip = topo.tris.subarray(next * 3, next * 3 + 3).find((v) => v !== from && v !== to)!;
-    if (inPlane(tip, face)) continue;
-    const side = sub(topo.point(tip), start), away = along(side, edge, -dot(side, edge));
-    if (mine < Math.hypot(away[0], away[1], away[2]) * ONE_CLICK.straight) return false;
+const edgeDepths = (topo: Topology, fit: Fit, triangle: number): number[] =>
+  edgesOf(topo, triangle).map(({ from, to }) => depthOf(fit, topo.point(from), topo.point(to)));
+
+/** The deepest any facet of this cylinder can run: that of the widest one there is. */
+const deepest = (fit: Fit): number => fit.radius * (1 - Math.cos(MAX_TURN / 2 * (1 + EVEN)));
+
+/** How far a triangle strays inside the cylinder it could be a facet of; -1 when it could not. */
+function strayOf(topo: Topology, fit: Fit, triangle: number): number {
+  const { point, normals, tolerance } = topo, normal = normals[triangle];
+  const offsets = cornersOf(topo, triangle).map((v) => offset(fit, point(v)));
+  if (offsets.some((o) => o > tolerance)) return -1;
+  const stray = Math.max(0, ...edgeDepths(topo, fit, triangle));
+  // Wider than any facet, or tipped over: a chamfer or an end that happens to have its corners here.
+  if (stray > deepest(fit) || (normal && Math.abs(dot(normal, fit.axis)) > 0.5)) return -1;
+  return offsets.every((o) => o >= -tolerance) || cutFacet(topo, fit, triangle) ? stray : -1;
+}
+
+/**
+ * A hole cut into the finished mesh leaves corners on the facets, inside the
+ * true surface. The facet is still upright, and wherever it no longer reaches
+ * the surface it ends in a crease. It may be split into several triangles.
+ */
+function cutFacet(topo: Topology, fit: Fit, start: number): boolean {
+  const { point, normals, tolerance } = topo, normal = normals[start], low = -deepest(fit);
+  if (!normal || Math.abs(dot(normal, fit.axis)) > 0.15) return false;
+  const facet = new Set([start]);
+  for (const triangle of facet) {
+    for (const { from, to, beyond } of edgesOf(topo, triangle)) {
+      const a = offset(fit, point(from)), b = offset(fit, point(to));
+      if (a > tolerance || a < low) return false;
+      for (const next of beyond) {
+        const other = normals[next];
+        if (!other || turnOf(other, normal) < MIN_TURN) facet.add(next);
+        else if ((a < -tolerance || b < -tolerance) && turnOf(other, normal) <= MAX_TURN) return false;
+      }
+    }
   }
   return true;
 }
 
-/**
- * The whole cylindrical wall under `picked`, or under both clicks when `second`
- * is given. Flat faces are `selectFace`'s business and come back as `none`.
- */
-export function pickCylinder(mesh: MeshData, picked: number, second?: number): CylinderPick {
-  const topo = topologyOf(mesh);
-  for (const i of [picked, second ?? picked]) if (!(Number.isInteger(i) && i >= 0 && i * 3 < mesh.triVerts.length)) throw new Error('Invalid face index');
-  const clicks = [...new Set([picked, second ?? picked].map((i) => topo.patchOf[i]))];
-  // Two clicks on one facet say no more than one.
-  const proof = clicks.length > 1 ? TWO_CLICKS : ONE_CLICK;
+/** Triangles on the cylinder connected to `start`, each with how far it strays. */
+function flood(topo: Topology, fit: Fit, start: number, foreign: ReadonlySet<number>): Map<number, number> {
+  const members = new Map<number, number>(), seen = new Set([start]);
+  for (const triangle of seen) {
+    const stray = foreign.has(triangle) ? -1 : strayOf(topo, fit, triangle);
+    if (stray < 0) continue;
+    members.set(triangle, stray);
+    for (const next of smoothNeighbours(topo, triangle)) seen.add(next);
+  }
+  return members;
+}
 
-  const rejected: Set<number>[] = [];
-  let curved = false;
-  for (const start of clicks) {
-    let tries = 0;
-    for (const [a, b] of seedsNear(topo, start)) {
-      if (++tries > MAX_SEEDS) break;
-      // The same two facets would only grow the same region again.
-      if (rejected.some((region) => region.has(a) && region.has(b))) continue;
-      const fit = fitSeed(topo, a, b);
-      const region = fit && growRegion(topo, fit, [a, b]);
-      if (!region) continue;
-      const covers = clicks.every((id) => region.patches.has(id));
-      if (!covers || !proven(topo, region, proof)) {
-        rejected.push(region.patches);
-        curved ||= covers || clicks.every((id) => region.patches.has(id) || isRemnant(topo, region, id));
-        continue;
+function flatWith({ normals }: Topology, a: number, b: number): boolean {
+  const n = normals[a], m = normals[b];
+  return !n || !m || turnOf(n, m) < MIN_TURN;
+}
+
+/** Edges on the outline of a region. */
+function* outlineOf(topo: Topology, members: ReadonlyMap<number, number>): Generator<Edge> {
+  for (const triangle of members.keys()) for (const edge of edgesOf(topo, triangle)) if (!edge.beyond.some((next) => members.has(next))) yield edge;
+}
+
+/**
+ * The error the mesh makes on this wall, from the longest even run of chords
+ * along its outline, and the triangles whose chord there strays further. Null
+ * when the outline does not settle it.
+ */
+function ownError(topo: Topology, fit: Fit, members: ReadonlyMap<number, number>): { error: number; foreign: number[] } | null {
+  interface Chord { ends: [number, number]; triangle: number; span: number; depth: number; run: number }
+  const chords: Chord[] = [], at = new Map<number, Chord[]>();
+  for (const { from, to, triangle } of outlineOf(topo, members)) {
+    const a = topo.point(from), b = topo.point(to), span = spanOf(fit, a, b);
+    if (span * fit.radius < CLEAR * topo.tolerance) continue;
+    const chord: Chord = { ends: [from, to], triangle, span, depth: depthOf(fit, a, b), run: -1 };
+    chords.push(chord);
+    for (const v of chord.ends) { const here = at.get(v); if (here) here.push(chord); else at.set(v, [chord]); }
+  }
+  // Equal widths side by side, or, round a hole, widths that change steadily:
+  // no wider than the average of the two beside it.
+  const beside = (chord: Chord, end: number) => at.get(chord.ends[end])!.filter((other) => other !== chord);
+  const joined = (a: Chord, b: Chord): boolean => {
+    const [wide, narrow] = a.span > b.span ? [a, b] : [b, a];
+    if (wide.span <= narrow.span * (1 + EVEN)) return true;
+    const far = wide.ends[0] === narrow.ends[0] || wide.ends[0] === narrow.ends[1] ? 1 : 0;
+    return beside(wide, far).some((other) => wide.span <= (narrow.span + other.span) / 2 * (1 + EVEN));
+  };
+  const runs: { count: number; cover: number; depth: number }[] = [];
+  for (const first of chords) {
+    if (first.run >= 0) continue;
+    const run = { count: 0, cover: 0, depth: 0 }, queue = [first];
+    first.run = runs.length;
+    for (const chord of queue) {
+      run.count++; run.cover += chord.span; run.depth = Math.max(run.depth, chord.depth);
+      for (const end of [0, 1]) for (const other of beside(chord, end)) if (other.run < 0 && joined(chord, other)) { other.run = runs.length; queue.push(other); }
+    }
+    runs.push(run);
+  }
+  const even = runs.filter(({ count }) => count > 1), cover = Math.max(0, ...even.map((run) => run.cover));
+  if (!cover) return null;
+  const main = Math.max(...even.filter((run) => run.cover >= 0.8 * cover).map(({ depth }) => depth));
+  // A hole through a curved wall has no single width; a longer run a little wider is still faceting.
+  const error = Math.max(main, ...even.filter(({ count, depth }) => count >= 4 && depth < 2 * main).map(({ depth }) => depth));
+  const deeper = chords.filter(({ depth }) => depth > error * DEEPER);
+  // Two different even runs: either could be the wall.
+  if (deeper.some(({ run }) => runs[run].count > 1)) return null;
+  // A single wide chord may be the odd one the exporter left round a hole.
+  if (deeper.some(({ depth }) => depth < error * FLAT)) return null;
+  return { error, foreign: deeper.map(({ triangle }) => triangle) };
+}
+
+/** Which way the wall faces at `at`, as near to `like` as either side of it allows. */
+function facing(fit: Fit, at: Vec3, like: Vec3 | null): Vec3 {
+  const out = unit(radial(fit, at).out);
+  return like && dot(out, like) < 0 ? [-out[0], -out[1], -out[2]] : out;
+}
+
+/** Whether `next` could be the other half of a facet of the wall, or one that lost a corner: upright, turned no further than one, and as deep at most. */
+function likeOwnFacet(topo: Topology, fit: Fit, { from, to, triangle }: Edge, next: number, error: number, step: number): boolean {
+  const a = topo.point(from), b = topo.point(to), normal = topo.normals[next], own = topo.normals[triangle];
+  if (Math.abs(dot(sub(b, a), fit.axis)) < fit.radius * spanOf(fit, a, b)) return false;
+  if (normal && Math.abs(dot(normal, fit.axis)) > 0.02) return false;
+  const turn = normal && own ? turnOf(normal, own) : 0;
+  if (normal && own && turn < MIN_TURN) return true;
+  if (turn > step * (1 + EVEN)) return false;
+  return cornersOf(topo, next).every((v) => { const o = offset(fit, topo.point(v)); return o <= topo.tolerance && o >= -error * DEEPER; });
+}
+
+/** Which end of the wall `edge` is at, and the height of the facets it runs into there. */
+function beyondEnd(topo: Topology, fit: Fit, members: ReadonlyMap<number, number>, { from, to, triangle: last }: Edge, next: number): { reach: number; onwards: number } {
+  const level = (radial(fit, topo.point(from)).height + radial(fit, topo.point(to)).height) / 2, fan = new Set([next]);
+  const rises = cornersOf(topo, last).map((v) => radial(fit, topo.point(v)).height - level);
+  const onwards = Math.max(...rises) > -Math.min(...rises) ? -1 : 1;
+  let reach = 0;
+  for (const triangle of fan) {
+    const corners = cornersOf(topo, triangle);
+    if (!corners.includes(from) && !corners.includes(to)) continue;
+    for (const v of corners) reach = Math.max(reach, onwards * (radial(fit, topo.point(v)).height - level));
+    for (const other of smoothNeighbours(topo, triangle)) if (!members.has(other)) fan.add(other);
+  }
+  return { reach, onwards };
+}
+
+interface Region { fit: Fit; triangles: number[]; proven: boolean }
+
+/** The region round `start` on the cylinder of `seed`, and whether it is proven to be a wall. */
+function wallFrom(topo: Topology, seed: Fit, start: number): Region {
+  let fit = seed, members = new Map<number, number>();
+  const unproven = (region = members): Region => ({ fit, triangles: [...region.keys()], proven: false });
+  for (let round = 0; round < 8; round++) {
+    const next = flood(topo, fit, start, new Set());
+    if (!next.size) return { fit, triangles: [], proven: false };
+    const settled = next.size === members.size && [...next.keys()].every((triangle) => members.has(triangle));
+    members = next;
+    if (settled) break;
+    fit = polish(fit, pointsOf(topo, members.keys()).filter((q) => Math.abs(offset(fit, q)) <= topo.tolerance));
+  }
+
+  // A flat ends somewhere, and there its full width is a chord of the outline.
+  const foreign = new Set<number>();
+  let error: number;
+  for (;;) {
+    const own = ownError(topo, fit, members);
+    if (!own) return unproven();
+    error = own.error;
+    if (!own.foreign.length) break;
+    const flat = new Set(own.foreign);
+    for (const triangle of flat) {
+      foreign.add(triangle);
+      for (const next of smoothNeighbours(topo, triangle)) {
+        if ((members.get(next) ?? 0) > error * DEEPER && flatWith(topo, triangle, next)) flat.add(next);
       }
-      return { status: 'selected', ...describe(topo, region) };
+    }
+    const whole = members;
+    members = flood(topo, fit, start, foreign);
+    if (!members.size) return unproven(whole);
+  }
+
+  // Beside a hole the exporter joins corners of the outline with wider facets.
+  // One with a corner in the middle of the wall is a recess filled up to it.
+  const outline = [...outlineOf(topo, members)], corners = new Set(outline.flatMap(({ from, to }) => [from, to]));
+  for (const [triangle, stray] of members) {
+    if (stray > error * DEEPER + topo.tolerance && !cornersOf(topo, triangle).every((v) => corners.has(v))) return unproven();
+  }
+
+  const [x, y] = sideways(fit.axis), angles: number[] = [];
+  let low = Infinity, high = -Infinity, scatter = 0;
+  for (const q of pointsOf(topo, members.keys())) {
+    const { height, out, distance } = radial(fit, q), off = Math.abs(distance - fit.radius);
+    if (off <= topo.tolerance) scatter = Math.max(scatter, off);
+    low = Math.min(low, height); high = Math.max(high, height);
+    angles.push(Math.atan2(dot(out, y), dot(out, x)));
+  }
+  angles.sort((a, b) => a - b);
+  const step = 2 * Math.acos(1 - error / fit.radius);
+  let columns = 0, last = -Infinity, gap = angles[0] + 2 * Math.PI - angles[angles.length - 1];
+  angles.forEach((angle, i) => {
+    if (i) gap = Math.max(gap, angle - angles[i - 1]);
+    if (angle - last > step / 2) { columns++; last = angle; }
+  });
+  if (columns < MIN_COLUMNS) return unproven();
+  const arc = 2 * Math.PI - gap, wide = arc >= WIDE_ARC;
+  // Too shallow for the file's accuracy to tell its radius, or a flat, from noise.
+  if (fit.radius * (1 - Math.cos(Math.min(arc, Math.PI) / 2)) < CLEAR * topo.tolerance) return unproven();
+
+  const curving = new Set<number>();
+  for (const edge of outline) {
+    const { from, to, triangle } = edge;
+    for (const next of edge.beyond) {
+      if (foreign.has(next)) continue;
+      if (!smooth(topo.normals[triangle] ?? facing(fit, topo.point(from), topo.normals[next]), topo.normals[next])) continue;
+      const off = worst(fit, pointsOf(topo, [next]));
+      // A flat too wide to be a facet: it ends the wall, as one with a chord of its own does.
+      if (off <= topo.tolerance && Math.max(...edgeDepths(topo, fit, next)) > error * DEEPER) continue;
+      const a = topo.point(from), b = topo.point(to), rise = Math.abs(dot(sub(b, a), fit.axis)), round = fit.radius * spanOf(fit, a, b);
+      // Placed like one of the wall's own facets, only cut short: the wall may well go on.
+      if (likeOwnFacet(topo, fit, edge, next, error, step)) return unproven();
+      // Whatever only curves nearly like this drifts away: it leaves by little more
+      // than the region itself is off. Beside a narrow arc, an ellipse or a spline
+      // may do so after a perfect fit, so there the file's own accuracy counts.
+      if (off < CLEAR * (rise > round && !wide ? topo.tolerance : scatter)) return unproven();
+      // Smooth across it: a barrel's middle band has the next one beside it, about as high as itself.
+      if (round > 1e-3 * rise && (rise < round || !wide)) {
+        const { reach, onwards } = beyondEnd(topo, fit, members, edge, next);
+        if (high - low < STRAIGHT * reach) curving.add(onwards);
+        if (curving.size > 1 || high - low < STRAIGHT / 2 * reach) return unproven();
+      }
     }
   }
-  return { status: second === undefined && (curved || !isFlatFace(topo, clicks[0])) ? 'second-click' : 'none' };
+  return { fit, triangles: [...members.keys()], proven: true };
 }
 
 /** The same wall reads the same whichever facet was clicked. */
-function describe(topo: Topology, { fit, patches }: Region): { surface: CylinderSurface; triangles: number[] } {
+function describe(topo: Topology, { fit, triangles }: Region): CylinderPick {
   const [x, y, z] = fit.axis;
   const lead = Math.abs(z) > 1e-6 ? z : Math.abs(y) > 1e-6 ? y : x;
   const axisDir: Vec3 = lead < 0 ? [-x, -y, -z] : fit.axis;
   let low = Infinity, high = -Infinity;
-  for (const q of pointsOf(topo, patches)) { const { height } = radial(fit, q); low = Math.min(low, height); high = Math.max(high, height); }
+  for (const q of pointsOf(topo, triangles)) { const { height } = radial(fit, q); low = Math.min(low, height); high = Math.max(high, height); }
   return {
     surface: { kind: 'cylinder', axisPoint: along(fit.origin, fit.axis, (low + high) / 2), axisDir, radius: fit.radius },
-    triangles: Array.from(patches).flatMap((id) => topo.patches[id].triangles).sort((a, b) => a - b),
+    triangles: triangles.sort((a, b) => a - b),
   };
+}
+
+/** The cylindrical wall under a click on `triangle`, or null when the mesh does not prove that there is one. */
+export function pickCylinder(mesh: MeshData, triangle: number): CylinderPick | null {
+  if (!(Number.isInteger(triangle) && triangle >= 0 && triangle * 3 < mesh.triVerts.length)) throw new Error('Invalid face index');
+  const topo = topologyOf(mesh);
+  // Any other start on a region already turned down would only find it again.
+  const refused = new Set<number>();
+  let tries = 0;
+  for (const [a, b] of seedsNear(topo, triangle)) {
+    if (refused.has(a) && refused.has(b)) continue;
+    if (++tries > MAX_SEEDS) break;
+    const fit = fitSeed(topo, a, b), region = fit && wallFrom(topo, fit, triangle);
+    if (region?.proven) return describe(topo, region);
+    for (const member of region?.triangles ?? []) refused.add(member);
+  }
+  return null;
 }
