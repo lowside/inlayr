@@ -313,6 +313,8 @@ export function removeArtwork(face: FaceWork, artworkIndex: number): void {
   face.objects = [...face.objects.slice(0, start), ...face.objects.slice(start + count)];
   face.artworks = face.artworks.filter((_, i) => i !== artworkIndex);
 
+  // Removing the selected artwork moves the selection on; a cleared one stays cleared.
+  if (!face.selectedGroupIds.length) return;
   const groupIds = new Set(face.groups.map((g) => g.id));
   face.selectedGroupIds = face.selectedGroupIds.filter((id) => groupIds.has(id));
   if (!face.selectedGroupIds.length && face.groups.length) face.selectedGroupIds = [face.groups[0].id];

@@ -171,6 +171,7 @@ root.innerHTML = `
     </div>
     <details id="filesSection" class="sidebar-section" open>
       <summary>Files <span id="filesCount" class="section-count"></span></summary>
+      <p id="filesHint" class="hint">SVGs you add to the active face are listed here.</p>
       <div id="artworkList" class="artwork-list"></div>
     </details>
     <div class="toolbar history">
@@ -906,6 +907,7 @@ function syncGuidedSections(): void {
   get('groupsHint').textContent = face?.groups.length ? '' : 'Add artwork first';
   get<HTMLElement>('transform').querySelector<HTMLElement>('.transform-content')!.hidden = !face?.groups.length;
   get('filesCount').textContent = face?.artworks.length ? `(${face.artworks.length})` : '';
+  get('filesHint').hidden = Boolean(face?.artworks.length);
   if (step !== guidedStep) {
     guidedStep = step;
     const defaults: Record<string, boolean> = {
@@ -1466,8 +1468,11 @@ function syncTransformInputs(): void {
   const noSelection = face !== null && face.groups.length > 0 && face.selectedGroupIds.length === 0;
   const needsSelection = noSelection && groupScope === 'group';
   get('placementHint').hidden = !needsSelection;
-  get('placementControls').hidden = needsSelection;
-  get('selectionHint').hidden = !noSelection;
+  // Draft preview stays usable without a selection; only the group's own fields go.
+  get('placementControls').classList.toggle('needs-selection', needsSelection);
+  get<HTMLButtonElement>('reset').disabled = needsSelection;
+  // Placement shows the same line in Active-group scope, so say it once.
+  get('selectionHint').hidden = !noSelection || needsSelection;
   const group = activeGroup();
   const placement = activePlacement();
   if (!placement || (groupScope === 'group' && !group)) {
@@ -1482,7 +1487,7 @@ function syncTransformInputs(): void {
   const totalGroups = groups.length;
   get('depthScope').textContent = groupScope === 'all' ? depthScopeText(groups) : group!.name;
   // Transform fields show the same scope tag (all vs single-group).
-  const xyScopeTag = groupScope === 'all' ? `all ${totalGroups}` : group!.name;
+  const xyScopeTag = groupScope !== 'all' ? group!.name : totalGroups > 1 ? `all ${totalGroups}` : '';
   for (const id of ['xScope', 'yScope', 'rotationScope', 'scaleXScope', 'scaleYScope']) get(id).textContent = xyScopeTag;
   get<HTMLInputElement>('x').value = formatField(placement.x, getPreferences().units);
   get<HTMLInputElement>('y').value = formatField(placement.y, getPreferences().units);
@@ -2770,7 +2775,10 @@ function focusSkipLink(): void {
  */
 get<HTMLDialogElement>('welcome').addEventListener('close', () => {
   if (get<HTMLInputElement>('welcomeDismiss').checked) setPreference('welcomeDismissed', true);
-  focusSkipLink();
+  // "Learn more" hands off to Help, which returns focus itself; a skip-link focus
+  // deferred from here can land after Help closes and take it away. The return value
+  // says so even when this event arrives only after Help has already closed.
+  if (get<HTMLDialogElement>('welcome').returnValue !== 'help') focusSkipLink();
 });
 
 get<HTMLButtonElement>('welcomeExample').addEventListener('click', () => {
@@ -2784,7 +2792,7 @@ get<HTMLButtonElement>('welcomeIntro').addEventListener('click', () => {
 });
 
 get<HTMLButtonElement>('welcomeHelp').addEventListener('click', () => {
-  get<HTMLDialogElement>('welcome').close();
+  get<HTMLDialogElement>('welcome').close('help');
   // The welcome button is hidden once closed, and so is the drawer's own Help, so
   // focus returns to the button that opens the drawer.
   openDialog('help', get('moreBtn'));
