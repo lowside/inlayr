@@ -9,8 +9,8 @@ welcome. This page covers what CI runs and how change reaches production.
 - Node 24 ([`.nvmrc`](.nvmrc)); `package.json`'s `engines` also accepts 22.22+
   and 26+.
 - `npm ci` once, then `npm run dev` for the app at <http://127.0.0.1:5173/>.
-- Read the spec your change touches: `docs/specs/0001`…`0027` are the acceptance
-  criteria, and `docs/decisions.md` records the architecture decisions that must
+- Read the spec your change touches: [`docs/specs/`](docs/specs/) holds the
+  acceptance criteria, and `docs/decisions.md` records the architecture decisions that must
   not be re-litigated silently.
 
 ## Branch model

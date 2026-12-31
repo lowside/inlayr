@@ -18,10 +18,8 @@ Deploy command and serves the production custom domain. Every other branch
 (including `staging`) builds a Preview instead.
 
 - **`main`** — production. By policy the only thing that merges into it is a
-  `staging` release PR. GitHub protection on `main` requires the `test` and
-  `e2e` checks and an up-to-date branch; it does **not** require a pull request
-  or a review, so a direct push by anyone with write access deploys to
-  production unchecked (see "Main branch protection"). Set `main` as the
+  `staging` release PR. GitHub requires the `test`, `e2e` and `release-order`
+  checks on `main` (see "Main branch protection"). Set `main` as the
   Worker's Builds → Production branch setting.
 - **`staging`** — the integration branch every feature PR targets. Pushing to it
   (or opening a PR against it) produces a Preview, which the custom-domain
@@ -47,12 +45,16 @@ As configured today (`branches/main/protection`):
   up to date** on.
 - **No pull-request requirement and no review requirement.**
 
-That is the entire gate for a production deploy, which is also the whole safety
-argument for `auto_merge` below: auto-merge is not a review step, so whatever
-`main` requires is all that stands between an unreviewed branch state and
-production. Enabling **Require a pull request before merging** on `main` closes
-the direct-push path and makes the policy above the only route; until then the
-merge-only rule is a convention every writer has to keep.
+A separate ruleset, "main requires release order", also requires
+`release-order` from GitHub Actions, with no bypass. CI issues that check only
+on pull requests into `main`, and it passes only when the head is this
+repository's `staging` branch (`scripts/stack-order.mjs`). Required checks
+apply to direct pushes too, so a commit that has not passed them is rejected.
+
+Those three checks are the entire gate for a production deploy, which is also
+the whole safety argument for `auto_merge` below: auto-merge is not a review
+step. Merging with a merge commit remains a convention: none of these checks
+enforces it.
 
 ## `next` branch protection
 
@@ -196,9 +198,9 @@ reconstructing intent from editable PR text. A full promotion queue (100
 pending runs) also needs a cancelled run retried. Promotion does not prove
 that Cloudflare deployed successfully.
 
-`auto_merge` is only safe while `main` requires the `test` and `e2e` checks and
-requires branches to be up to date: auto-merge is not a review step, so whatever
-`main` requires is the entire gate. Remove those requirements and a release run
+`auto_merge` is only safe while `main` requires the `test`, `e2e` and
+`release-order` checks and requires branches to be up to date: auto-merge is not
+a review step, so whatever `main` requires is the entire gate. Remove those requirements and a release run
 with `auto_merge` merges `staging` into production unchecked.
 
 The merge must be a **merge commit, not a squash or a rebase**. The workflow
