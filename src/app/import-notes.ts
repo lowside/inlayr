@@ -79,9 +79,10 @@ export function replacedMessage(
     RULE_TEXT[report.rule],
     `Size ${size(report.size)} (was ${size(report.was)}).`,
     report.byHand
-      ? 'Group settings were not kept: the groups had been merged or split by hand.'
+      ? 'Group settings were not kept: the groups had been merged or split by hand, or with One per object.'
       : `Kept settings for ${listed(report.kept)}. New: ${listed(report.added)}. Gone: ${listed(report.gone)}.`,
   ];
+  if (report.recoloured) sentences.push('Matched groups keep their colours, not the new ones in the file.');
   if (report.separateLost) sentences.push('A colour you had moved, turned or sized on its own is back with the rest.');
   if (others.length) sentences.push(`${listed(others)} still ${others.length === 1 ? 'uses' : 'use'} ${from}.`);
   const notes = notesPointer({ name: to, affected: report.parsed.affected });

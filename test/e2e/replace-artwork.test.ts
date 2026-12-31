@@ -75,6 +75,46 @@ describe('swapping a drawing', () => {
     expect(harness.failures).toEqual([]);
   }, 240_000);
 
+  it('outlines the new shapes when page, shape count and centre are unchanged', async () => {
+    const { page } = harness;
+    const shape = (d: string) => svg(`<g id="Body"><path d="${d}" fill="#ff0000"/></g>`);
+    const drawn = () => page.evaluate(() => window.inlayr.activeOutlineSegments());
+    await addFaceWithDrawing();
+    await replace('cup.svg', 'logo.svg', shape('M10 10H90V90H10Z'));
+    await expect.poll(drawn).toBe(4);
+    // The outline traces one segment per point, so eight means the octagon and not the square.
+    await replace('logo.svg', 'logo-v2.svg', shape('M30 10H70L90 30V70L70 90H30L10 70V30Z'));
+    await expect.poll(drawn).toBe(8);
+    await page.click('#undo');
+    await expect.poll(drawn).toBe(4);
+    expect(harness.failures).toEqual([]);
+  }, 240_000);
+
+  it('swaps on a face with edited text, which can still be edited', async () => {
+    const { page } = harness;
+    await addFaceWithDrawing();
+    await page.locator('details.text summary').click();
+    await page.locator('#textValue').fill('Jahn');
+    await page.locator('#textSize').fill('3');
+    await page.locator('#addText').click();
+    await waitStatus('Added "Jahn"');
+    const edit = async (from: string, to: string) => {
+      await openSection(page, 'facesSection');
+      await page.locator('#groups .editTextButton').click();
+      expect(await page.locator('#textValue').inputValue()).toBe(from);
+      await page.locator('#textValue').fill(to);
+      await page.locator('#addText').click();
+      await waitStatus(`Saved "${to}"`);
+    };
+    await edit('Jahn', 'John');
+    await replace('cup.svg', 'cup-v2.svg', cupWithHandle);
+    await waitStatus('Kept settings for Body and Lid. New: Handle. Gone: none.');
+    expect(await groups()).toEqual([['Body', 'Lid', 'Handle', 'John']]);
+    await edit('John', 'Joan');
+    expect(await groups()).toEqual([['Body', 'Lid', 'Handle', 'Joan']]);
+    expect(harness.failures).toEqual([]);
+  }, 240_000);
+
   it('refuses a file with no shapes', async () => {
     const { page } = harness;
     await addFaceWithDrawing();

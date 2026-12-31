@@ -315,12 +315,14 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
       list.scrollTop = 0;
       render();
     },
-    setTransient(message: string, preview?: 'draft' | 'exact') {
+    /** `full` lifts the two-line cap, for a message that ends in a warning. */
+    setTransient(message: string, preview?: 'draft' | 'exact', full = false) {
       if (busy.size) return;
       stopTimer();
       const el = put('transient', 'transient', message);
       if (preview) el.dataset.preview = preview;
       else delete el.dataset.preview;
+      el.toggleAttribute('data-full', full);
       remaining = lifetime;
       render();
       updateTimer();

@@ -49,7 +49,7 @@ export function pageTemplate(appVersion: string): string {
       <div id="faces"></div>
     </details>
     <details id="textSection" class="text sidebar-section" aria-label="Text">
-      <summary>Add text <span class="loaded" id="textLoaded"></span> <span id="textHint" class="section-hint"></span></summary>
+      <summary><span id="textTitle">Add text</span> <span class="loaded" id="textLoaded"></span> <span id="textHint" class="section-hint"></span></summary>
       <label>Text for the active face <textarea id="textValue" rows="2" placeholder="Name or number" disabled></textarea></label>
       <div class="grid">
         <label class="wide">Font <select id="textFont" disabled></select></label>
@@ -62,7 +62,11 @@ export function pageTemplate(appVersion: string): string {
         </select></label>
       </div>
       <label>Load a font (.ttf, .otf) <span class="picker"><input id="fontFile" type="file" accept=".ttf,.otf"></span></label>
-      <button id="addText" type="button" disabled>Add text</button>
+      <p id="textNote" class="hint" hidden></p>
+      <div class="textActions">
+        <button id="addText" type="button" disabled>Add text</button>
+        <button id="cancelText" type="button" hidden>Cancel</button>
+      </div>
     </details>
     <details id="transform" class="transform sidebar-section">
       <summary>Placement <span id="transformFor"></span> <span id="placementUnlockHint" class="section-hint"></span></summary>
@@ -250,6 +254,11 @@ export function pageTemplate(appVersion: string): string {
       <h3>Apply artwork to another face</h3>
       <p>Open <strong>Layout actions</strong> on the active face. Choose another face with at least one group, then apply as-is, mirrored left to right (X) or top to bottom (Y). This replaces its SVG list and grouping, keeping its own colours, print assignments and typed text. The two faces stay independent. Undo restores the previous artwork.</p>
       <p>Use <strong>Copy layout</strong> and <strong>Paste layout</strong> instead to keep the other SVG and match groups by name. If several share a name, each takes the settings from the same SVG.</p>
+    </section>
+    <section>
+      <h3>Change text you have placed</h3>
+      <p>Click <strong>Edit text</strong> on the text's group card, change the words, font, size, spacing or alignment, then <strong>Save text</strong>. The text stays where it is, with its rotation, colour, depth, clearance and outline. Left-aligned text keeps its left edge, right-aligned its right edge, centred its middle, and the first line keeps its baseline. <strong>Size</strong> is the capital height as it measures on the face. Undo restores the old words.</p>
+      <p>The letters must still be together in their own group: text split across groups, or merged with other artwork, cannot be edited until you move the letters back. Each face has its own text, so edit each side separately: applying artwork to another face does not copy text.</p>
     </section>
     <section>
       <h3>Supported inputs</h3>

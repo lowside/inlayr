@@ -13,7 +13,9 @@ import type { MeshData } from '../src/core/mesh';
 import { parse, serialize } from '../src/core/project';
 import { replaceArtwork } from '../src/core/replace-artwork';
 import { BUNDLED_FONT_ID, loadFont } from '../src/core/text';
-import { addArtwork, addFace, addText, regroupObjects, resetGroupPlacement, restoreWorkspace, snapshot } from '../src/core/workspace';
+import {
+  addArtwork, addFace, addText, editText, regroupObjects, resetGroupPlacement, restoreWorkspace, snapshot, textOfGroup,
+} from '../src/core/workspace';
 import type { FaceWork, Workspace } from '../src/core/workspace';
 import type { StrokeMode } from '../src/core/svg-artwork';
 
@@ -256,6 +258,34 @@ it('keeps place and size only after a hand split', () => {
   expect(report).toMatchObject({ byHand: true, kept: [] });
   expect(face.groups.map((group) => [group.name, group.depth])).toEqual([['Body', -0.5]]);
   expectUnmoved(before, positions(face));
+});
+
+it('says the file\'s new colour was not used on a matched group', () => {
+  const { face } = setup();
+  expect(replaceArtwork(face, 0, cup, 'same.svg', options).recoloured).toBe(false);
+  const report = replaceArtwork(face, 0, cup.replace('#0000ff', '#00ffff'), 'v2.svg', options);
+  expect(report).toMatchObject({ kept: ['Body', 'Lid'], recoloured: true });
+  expect(groupNamed(face, 'Lid').color).toBe('#0000ff');
+});
+
+it('keeps an edited text in place and editable, through save and reopen', async () => {
+  const { workspace, face } = setup();
+  const params = { text: 'Jahn', fontId: BUNDLED_FONT_ID, size: 3, spacing: 0, align: 'center' as const };
+  const added = addText(face, font, params).group;
+  const fonts = () => font;
+  const edited = editText(face, added.id, fonts, { ...params, text: 'John' }).group;
+  const letters = positions(face);
+  const names = edited.objects.map((object) => object.name);
+  replaceArtwork(face, 0, cupWithHandle, 'v2.svg', options);
+  expectUnmoved(letters, positions(face), names);
+  expect(textOfGroup(face, groupNamed(face, 'John'))).toBe(face.texts[0]);
+
+  const saved = await serialize({ ...workspace, model: { name: 'box.stl', bytes: new Uint8Array([1]) } });
+  const reopened = restoreWorkspace((await parse(saved)).project, box, { ...options, fonts }).faces[0];
+  expectUnmoved(positions(face), positions(reopened));
+  const again = editText(reopened, groupNamed(reopened, 'John').id, fonts, { ...params, text: 'Joan' }).group;
+  expect(again.name).toBe('Joan');
+  expect(reopened.groups.map((group) => group.name)).toEqual(['Body', 'Lid', 'Handle', 'Joan']);
 });
 
 it('keeps the old stroke mode', () => {

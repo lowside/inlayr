@@ -58,9 +58,9 @@ A group that was deleted comes back as a new one if the file still has it.
 
 ## Message
 
-Which of the three rules placed the drawing; the new and old size in the chosen
-unit; the groups whose settings were kept, the new ones and the gone ones; other
-faces still using the old file.
+Which of the three rules placed the drawing; the new and old size in the chosen unit; the groups whose settings were kept, the new ones and the gone ones; that
+a matched group kept its colour when the file changed it; other faces still using the
+old file.
 
 ## Reset placement
 

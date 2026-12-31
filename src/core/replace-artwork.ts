@@ -28,6 +28,8 @@ export interface Replacement {
   gone: string[];
   /** Groups had been merged or split by hand, so only place and size carried over. */
   byHand: boolean;
+  /** The file changed the colour of a matched group, which keeps its own. */
+  recoloured: boolean;
   /** A colour moved, turned or sized on its own is back with the rest. */
   separateLost: boolean;
   parsed: ParsedArtwork;
@@ -114,6 +116,7 @@ export function replaceArtwork(face: FaceWork, index: number, text: string, name
     added: match.groups.flatMap(([group, kept]) => (kept ? [] : group.name)),
     gone: oldGroups.filter((group) => !matched.has(group)).map((group) => group.name),
     byHand: match.byHand,
+    recoloured: match.groups.some(([group, kept]) => kept !== undefined && dominantColor(group.objects) !== dominantColor(kept.objects)),
     separateLost: (match.byHand || rule !== 'lined-up') && own.some((group) => !samePlacement(group.placement, own[0].placement)),
     parsed: next.parsed,
   };

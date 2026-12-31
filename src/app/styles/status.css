@@ -8,6 +8,7 @@
 #statusDone .sc-export-details .sc-text{max-height:6.75em}
 /* A report is read once, then dismissed: show all of an ordinary one. */
 #statusDone .sc-report .sc-text{max-height:12em}
+#statusDone [data-full] .sc-text{max-height:10.8em}
 #statusList:focus-visible,#statusCentre :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #statusToggle,.sc-item{pointer-events:auto}
 #statusToggle{width:100%;font-size:.75rem;line-height:1.3;color:#e9eef6;background:rgba(30,32,37,.95);padding:4px 7px;text-align:left;white-space:normal;overflow-wrap:anywhere}

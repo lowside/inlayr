@@ -18,6 +18,7 @@ import { applyColor, SLOTS_FULL, slotWarnings } from '../core/group-colors';
 import type { ColorTarget } from '../core/group-colors';
 import { bindSwatch, colorChip } from './color-controls';
 import type { ColorControls } from './color-controls';
+import { textOfGroup } from '../core/workspace';
 import type { FaceWork } from '../core/workspace';
 import type { Artwork } from '../core/svg-artwork';
 import { maxCountFor, snapToLayers, type DepthDisplay, type DepthForm } from '../core/depth-form';
@@ -33,6 +34,8 @@ export interface GroupRowContext {
   syncBulk?: () => void;
   /** Records the state before an edit; the key lets continuous edits coalesce. */
   checkpoint: (key?: string | null) => void;
+  /** Opens the text form on the text this group holds (spec 0049). */
+  editText: (groupId: string) => void;
   renderFaces: () => void;
   renderGroups: () => void;
   queuePreview: () => void;
@@ -379,10 +382,15 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     : selected && face.groups.length > 1
       ? '<p class="activeTag also"><span class="rankGlyph" aria-hidden="true"></span>Also selected · ⇧/⌘-click to add or remove</p>'
       : '';
+  const text = textOfGroup(face, group);
+  const editText = text === null ? '' : typeof text === 'string'
+    ? `<div class="editText blocked"><button class="editTextButton" type="button" disabled>Edit text</button><span class="hint">${escapeHtml(text)}</span></div>`
+    : '<div class="editText"><button class="editTextButton" type="button">Edit text</button></div>';
   row.draggable = true;
   row.innerHTML = `
     <legend><input class="name" type="text" aria-label="Group name"><span class="count">${index + 1} · ${group.objects.length} object${group.objects.length === 1 ? '' : 's'}</span>${context.summaryOnly ? `<button class="fold" type="button" title="Show this group's depth, clearance and move controls" aria-expanded="${expandedView}"></button>` : ''}</legend>
     ${activeTag}<p class="stateLine" hidden><span class="stateBadge"></span></p><p class="transform"><span class="depthSwatch" aria-hidden="true"></span><span class="summaryText">${escapeHtml(transformSummary(group, face.shared))}</span></p>
+    ${editText}
     ${originals.size > 1 ? `<p class="hint inline-notice oneColour">Its ${originals.size} artwork colours print in one. To print each in its own, use <strong>By fill colour</strong> above, which regroups this whole face.</p>` : ''}
     <div class="row">
       <label title="The colour this group prints in">Colour <input class="color" type="color"></label>
@@ -907,6 +915,10 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
       return destination.id;
     });
   };
+
+  if (typeof text === 'object' && text) {
+    row.querySelector<HTMLButtonElement>('.editTextButton')!.onclick = () => context.editText(group.id);
+  }
 
   row.querySelector<HTMLButtonElement>('.delete')!.onclick = () => {
     const names = group.objects.map((object: Artwork) => object.name).join(', ');
