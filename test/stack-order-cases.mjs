@@ -117,6 +117,45 @@ describe('stack order', () => {
     expect(() => run(middle)).toThrow(/Stale/);
   });
 
+  it('gives next its own context and never swaps it with staging', () => {
+    const { root, run } = fixture();
+    expect(() => run(root, 'next-order')).toThrow(/Unexpected/);
+    root.baseRefName = 'next';
+    expect(run(root, 'next-order')).toContain('0 parent(s) on next');
+    expect(() => run(root, 'stack-order')).toThrow(/Unexpected/);
+    expect(() => run(root, 'release-order')).toThrow(/Only staging/);
+  });
+
+  it('does not treat next as a missing parent, for retargeted or batch PRs', () => {
+    const { root, pulls, event, run } = fixture();
+    root.timelineItems.nodes = [{ previousRefName: 'next' }];
+    const payload = event(root);
+    payload.changes = { base: { ref: { from: 'next' } } };
+    expect(run(root, 'stack-order', payload)).toContain('0 parent');
+    const batch = pull(60, 'next', 'staging');
+    pulls.push(batch);
+    expect(run(batch)).toContain('0 parent');
+  });
+
+  it('holds stacked children of next to the same parent rules', () => {
+    const { root, middle, merge, run } = fixture();
+    middle.baseRefName = 'next';
+    expect(() => run(middle, 'next-order')).toThrow(/#45/);
+    merge(root);
+    root.baseRefName = 'next';
+    expect(run(middle, 'next-order')).toContain('1 parent');
+  });
+
+  it('accepts a parent merged into next on staging only once its merge result is there', () => {
+    const { root, middle, merge, run } = fixture();
+    root.state = 'MERGED';
+    root.baseRefName = 'next';
+    root.mergeCommit = { oid: 'squash-45' };
+    expect(() => run(middle)).toThrow(/predates parent #45/);
+    merge(root);
+    expect(run(middle)).toContain('1 parent');
+  });
+
   it('keeps release checks separate and refuses a child redirected to main', () => {
     const { top, run } = fixture();
     top.baseRefName = 'main';
