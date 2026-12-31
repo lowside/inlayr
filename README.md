@@ -6,6 +6,8 @@
 
 Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, coloured inlay bodies ready to slice — entirely in your browser. Your models and artwork never leave your browser; only feedback you choose to send does.
 
+Where the project is going: [product charter](docs/charter.md) and [roadmap](docs/roadmap.md).
+
 **Author:** Lloyd Engebretsen ([GitHub: lowside](https://github.com/lowside))
 
 ## What's new
@@ -51,20 +53,22 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 - **Export:** one body per visible, non-zero-depth group on every face; objects inside a group union into one body.
 
 **Filaments and export**
-- Artwork fills seed the **print slots** on groups, underprint layers and outlines. Choosing a colour uses the slot that has it, or adds one, and leaves other groups as they are. You can also select a slot directly. **Settings → Filament slots** names and recolours spools across all faces. The source slot controls every source body; the device model colour seeds new or migrated projects only. **Merge…** beside a slot moves every fill, base layer and outline on it to another slot, removes it and renumbers the later ones, in one Undo step; when a job has more than four slots, the canvas notice’s **Open filament slots** goes there.
+- Artwork fills seed the **print slots** on groups, underprint layers and outlines. Choosing a colour uses the slot that has it, or adds one, and leaves other groups as they are. You can also select a slot directly. **Settings → Filament slots** names and recolours spools across all faces. The source slot controls every source body; the device model colour seeds new or migrated projects only. **Merge…** beside a slot moves every fill, base layer and outline on it to another slot, removes it and renumbers the later ones, in one Undo step (a slot still named `Filament` plus its own number takes the new number; any other name stays); when a job has more than four slots, the canvas notice’s **Open filament slots** goes there.
 - The project holds up to 16 slots. At the limit, check the closest-colour assignments. Each used slot exports as one standard material, with a body legend in the file and export status. Review assignments in the slicer: similar colours may map to one filament, and standard 3MF cannot enforce AMS slot numbers.
 - **Generate bodies** clips every visible non-zero-depth group at its depth across every face, then switches the viewport to the generated bodies.
 - **Inspect the result** — the canvas button switches between **Edit placement** and **View result** without losing Export. Editing artwork or switching faces makes the result stale. Generate again to export.
-- **Canvas feedback** — choose **Show all** and scroll for more notices. **Go to group** opens the affected depth editor. **Latest export** keeps body names, filament colours, pocket splits and overlap warnings until another export or job change.
+- **Canvas feedback** — choose **Show all** and scroll for more notices; progress, success and **Latest export** always show below them. **Go to group** opens the affected depth editor. **Latest export** keeps body names, filament colours, pocket splits and overlap warnings until another export or job change.
 - Press and hold overlapping artwork to choose a group. A hint appears on the first such press each session; Escape dismisses it.
 - **Pocketed export** (default): each source body is a separate 3MF object, with its inward inserts cut out. Generate names artwork trimmed to its body; export reports any body split by a cut. **Raw export** keeps the original model in one untouched object for slicers that use negative parts.
 - One body per group; named `Face label: group` and unique. 3MF download named after the open project or model.
 - Bodies are listed in drawing order: where two overlap, slicers print the later one, so the shape drawn on top shows.
-- If artwork bodies overlap, export names each overlapping pair (five at most, then a count) without blocking the download. Check the shared areas in your slicer. Contact alone is not overlap.
+- If artwork bodies overlap, Generate and export name each overlapping pair and which one prints on top (five pairs at most, then a count), without blocking either. Check the shared areas in your slicer. Contact alone is not overlap.
 
 **Keyboard shortcuts**
 | Key | Action |
 |---|---|
+| ⌘/Ctrl+S | Save project |
+| ⌘/Ctrl+O | Open project |
 | ⌘/Ctrl+Z | Undo |
 | ⌘/Ctrl+⇧+Z or Ctrl+Y | Redo |
 | Arrow keys | Nudge 0.1 mm (⇧ = 1 mm) |
@@ -78,7 +82,7 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 The **Help dialog** in the app is the authoritative list of shortcuts: it also
 covers hold-⇧ (constrain movement, 15° rotation snap), hold-Alt (per-axis stretch
 on an edge square), Esc/↑/↓/Enter in the group picker, and the rule that
-shortcuts are ignored while you are typing in a field.
+shortcuts are ignored while you are typing in a field, except Save and Open.
 
 **Other**
 - **Save / open project** (`.inlayr`): embedded model, SVG, typed texts, groups, placements, depths, clearances.
@@ -115,66 +119,17 @@ latest changes. On return, choose **Restore** or **Discard** if offered a draft.
 
 ## Project structure
 
-```
-inlayr/
-├── src/
-│   ├── app/
-│   │   ├── main.ts          # App entry: UI, state, file loading, keyboard shortcuts
-│   │   ├── template.ts      # Static page markup: sidebar, action bar, dialogs
-│   │   ├── viewport.ts      # Three.js 3D viewport: orbit, face picking, handles
-│   │   ├── style.css        # Stylesheet entry: imports styles/ in cascade order
-│   │   ├── styles/          # App styles by surface (dark theme, brand tokens in base.css)
-│   │   ├── feature-detect.ts# Browser feature detection (WebGL2, WASM, Fetch)
-│   │   ├── export.ts        # 3MF download and export button wiring
-│   │   ├── group-rows.ts    # Group card UI builder
-│   │   ├── group-picker.ts  # Click-and-hold group picker
-│   │   ├── planar-regions.ts# Coplanar region extraction for face picking
-│   │   └── view-cube.ts     # Orientation nav cube
-│   ├── core/
-│   │   ├── geometry.ts      # manifold-3d booleans, face clipping, preview
-│   │   ├── groups.ts        # Group state: placement, depth, contours, bounds
-│   │   ├── workspace.ts     # Face list, body generation, project snapshots
-│   │   ├── stl.ts           # Binary/ASCII STL parser
-│   │   ├── threemf.ts       # 3MF reader and writer
-│   │   ├── xml.ts           # Minimal XML parser shared by the 3MF reader
-│   │   ├── svg-artwork.ts   # SVG path → polygon flattening, group import
-│   │   ├── svg-viewport.ts  # SVG viewBox and width/height resolution
-│   │   ├── text.ts          # opentype.js glyph layout and flattening
-│   │   ├── project.ts       # .inlayr project file serialisation and migration
-│   │   ├── faces.ts         # Coplanar face selection from triangle index
-│   │   ├── file-name.ts     # Download-name stems and safe filenames
-│   │   ├── history.ts       # Bounded snapshot undo stack
-│   │   └── mesh.ts          # MeshData type and mesh utilities
-│   ├── assets/
-│   │   ├── fonts/           # Atkinson Hyperlegible Bold (OFL 1.1)
-│   │   └── images/          # Logo SVGs (bundled)
-│   └── worker/
-│       ├── index.ts         # Worker entry: POST /api/feedback, asset pass-through
-│       ├── feedback.ts      # Feedback route: Turnstile + honeypot + GitHub issue
-│       └── security-headers.ts  # CSP + base headers, shared with dist/_headers
-├── public/
-│   ├── examples/            # Bundled example model (slab.stl) and artwork (inlayr-lockup.svg)
-│   ├── licenses/            # Third-party license texts served at /licenses/
-│   └── *.svg *.png *.ico    # Favicons, app icons, OG image, site manifest
-├── test/
-│   ├── e2e/                 # Playwright browser tests (npm run test:e2e)
-│   └── *.test.ts            # Vitest unit tests (npm test)
-├── docs/
-│   ├── specs/               # Testable acceptance criteria per feature (0001–0014, 0016–0027)
-│   ├── decisions.md         # Architecture decisions (ADRs)
-│   ├── roadmap.md           # Planned and deferred work
-│   ├── branding.md          # Visual identity, colour tokens, logo assets
-│   ├── deploy.md            # Cloudflare Workers setup, CSP, repository visibility
-│   └── history/             # Spent one-off plans, kept for reference
-├── scripts/
-│   └── copy-licenses.mjs    # Copies license texts into public/licenses/ at build time
-├── vite.config.ts           # Build config: CSP headers plugin, analytics plugin, defines
-├── vite.define.ts           # Build-time constants shared with the e2e harness
-├── vitest.e2e.config.ts     # Vitest config for the Playwright suites
-├── wrangler.jsonc           # Worker config: static assets, run_worker_first
-├── index.html
-└── package.json
-```
+| Path | Contents |
+|---|---|
+| `src/app/` | Browser UI: page markup, state, 3D viewport, panels and styles |
+| `src/core/` | Geometry, model, SVG and text import, and project files |
+| `src/worker/` | Cloudflare Worker: feedback endpoint, response headers and static-asset handling |
+| `src/assets/` | Bundled font and logo images |
+| `public/` | Files served as they are: examples, license texts, icons |
+| `test/` | Vitest unit tests; Playwright browser tests in `test/e2e/` |
+| `scripts/` | Build, release and slicer-check scripts |
+| [`docs/specs/`](docs/specs/) | Testable acceptance criteria per feature |
+| [`docs/`](docs/) | Product charter, roadmap, architecture decisions, branding and deployment |
 
 ## Run locally
 

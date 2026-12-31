@@ -62,7 +62,7 @@ A project-level slot table, and a slot on every group and on the source:
 ```ts
 interface FilamentSlot {
   color: string;   // '#rrggbb'; what the 3MF's displaycolor says for this slot
-  name: string;    // free text, e.g. 'PLA Black'; default `Filament N`
+  name: string;    // free text, e.g. 'PLA Black'; default `Filament N`, which follows the slot's number (0038)
 }
 
 interface Workspace {
@@ -86,7 +86,8 @@ interface Group {
   outline, by any control, is the colour it prints in:
   1. a slot that already has the colour is reused;
   2. otherwise its own slot changes colour, if nothing else uses it, it is not the
-     source slot and it still has its default name;
+     source slot and it still has the default name for its number (`Filament 3` typed on slot 2
+     is a typed name);
   3. otherwise a new slot is added;
   4. with all 16 in use, its own renamed slot changes colour if nothing else uses it,
      or the edit is refused and says so.

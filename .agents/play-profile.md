@@ -45,9 +45,12 @@ Rules the app claims to follow. A violation is a finding; preference is not.
 
 Deliberate behaviour. Out of scope for a play review.
 
-- No full wrap onto cylinders or strong curvature (`docs/roadmap.md`, "Won't do").
+- Curved faces are not offered in the app yet. They are a goal, flat faces first
+  (`docs/charter.md`); cylinder wrapping is not reachable (spec 0047).
 - No mesh editing; groups are SVG-level only.
 - No hosted/multi-user service.
+- An older project that opens differently or not at all is not by itself a finding:
+  support is best effort (`docs/charter.md`). Doing so without a notice is.
 - Text is limited to left/centre/right horizontal; no RTL or text-on-path (spec 0006).
 - No clearance by default — zero is the owner's workflow (ADR-0011).
 - The view cube and bigger handles are already specified (`docs/specs/0007`, `0008`);

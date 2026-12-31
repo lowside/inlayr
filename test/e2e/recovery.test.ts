@@ -316,7 +316,7 @@ describe('recovery drafts', () => {
         ['Model', '#888888'], ['Face 1: wolf', '#888889'], ['Face 1: fox', '#ff0000'],
       ]);
       const status = await harness.text('.sc-transient');
-      expect(status).toContain('Face 1: wolf and Face 1: fox overlap');
+      expect(status).toContain('Face 1: fox prints over Face 1: wolf where they overlap');
       expect(status).toContain('Filament 2 (Silver): Face 1: wolf');
       expect(status).toContain('Filament 2 and Filament 4 are close in colour');
       expect(status).toContain('The model and Face 1: wolf share colour or a close match');
