@@ -14,7 +14,7 @@ import type { MeshData } from '../core/mesh';
 import type { FilamentSlot } from '../core/groups';
 import { printSlot } from '../core/filaments';
 import { MODEL_BODY } from '../core/group-colors';
-import { firstArtworkOverlap } from '../core/overlap';
+import { artworkOverlaps } from '../core/overlap';
 import type { Generated } from '../core/workspace';
 
 /** App state an export reads, taken fresh for every click. */
@@ -104,11 +104,18 @@ export async function output(
   };
 }
 
+/** Pairs named in the status line before the rest are only counted. */
+const NAMED_OVERLAPS = 5;
+
 /** An advisory only: failure to check must not turn a completed download into an error. */
 function overlapNotice(artwork: ExportBody[]): string {
   try {
-    const pair = firstArtworkOverlap(artwork);
-    return pair ? ` ${pair[0]} and ${pair[1]} overlap. Check which colour prints in the shared area.` : '';
+    const pairs = artworkOverlaps(artwork);
+    if (!pairs.length) return '';
+    const named = pairs.slice(0, NAMED_OVERLAPS).map(([a, b]) => `${a} and ${b}`).join('; ');
+    const rest = pairs.length - NAMED_OVERLAPS;
+    const more = rest > 0 ? `; and ${rest} more pair${rest === 1 ? '' : 's'}` : '';
+    return ` ${named}${more} overlap. Check which colour prints in the shared area${pairs.length === 1 ? '' : 's'}.`;
   } catch {
     return ' Could not check for overlapping artwork. Check the layers in your slicer.';
   }

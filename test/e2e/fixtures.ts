@@ -83,8 +83,8 @@ export const oneGroupSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-10
 </svg>`;
 
 /**
- * Imports as three shapes in one group with two differences (spec 0039): the
- * picture is left out and the unpainted background comes in as a solid.
+ * Imports as two shapes in one group with one difference (spec 0039): the picture
+ * is left out. The unpainted background was a solid until reading 3 (Part 2).
  */
 export const mixedSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><g id="art">
   <rect id="background" width="100" height="100" fill="none"/>

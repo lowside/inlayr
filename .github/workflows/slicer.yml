@@ -1,0 +1,73 @@
+name: Slicer gate
+
+# Advisory: slices real exports with OrcaSlicer. Separate from ci.yml so that it
+# cannot delay or fail the required checks. Do not make it a required check.
+
+on:
+  push:
+    # Runs on these branches seed the cache that PRs into them restore from.
+    branches: [main, staging, next]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: slicer-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # The checksum is the one GitHub publishes for the release asset. A new version
+  # also needs new expected volumes: docs/slicer-compatibility.md.
+  ORCA_URL: https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.4/OrcaSlicer_Linux_AppImage_Ubuntu2404_V2.5.4.AppImage
+  ORCA_SHA256: aea86c5739040cec064a9e39b60ed3ac2eaa9e8955d2f5a72a2dc021cb91f594
+
+jobs:
+  slicer-gate:
+    # The AppImage is built for this Ubuntu release.
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Export the example and the coupon from the app
+        run: |
+          INLAYR_SLICER_FIXTURES="$RUNNER_TEMP/exports" npm run test:e2e -- test/e2e/slicer-fixtures.test.ts
+          node scripts/slicer-fixtures.mjs "$RUNNER_TEMP/exports"
+
+      - name: Restore OrcaSlicer
+        id: orca
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/orca/OrcaSlicer.AppImage
+          key: orcaslicer-${{ env.ORCA_SHA256 }}
+      - name: Download OrcaSlicer
+        if: steps.orca.outputs.cache-hit != 'true'
+        run: curl -fsSL --retry 3 --create-dirs -o ~/orca/OrcaSlicer.AppImage "$ORCA_URL"
+      - name: Verify the checksum
+        run: echo "$ORCA_SHA256  $HOME/orca/OrcaSlicer.AppImage" | sha256sum --check --strict
+      - name: Cache OrcaSlicer
+        if: steps.orca.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/orca/OrcaSlicer.AppImage
+          key: orcaslicer-${{ env.ORCA_SHA256 }}
+      - name: Unpack OrcaSlicer and install the libraries it expects from the system
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-0 libopengl0 libegl1 libgl1 libsm6 libwayland-server0
+          chmod +x ~/orca/OrcaSlicer.AppImage
+          cd "$RUNNER_TEMP" && ~/orca/OrcaSlicer.AppImage --appimage-extract > /dev/null
+
+      - name: Slice and compare volumes
+        run: node scripts/slicer-gate.mjs "$RUNNER_TEMP/exports"
+        env:
+          ORCA_SLICER: ${{ runner.temp }}/squashfs-root/AppRun

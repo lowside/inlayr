@@ -7,14 +7,16 @@ import type { ExportBody } from './threemf';
 const VOLUME_TOLERANCE_MM3 = 1e-6;
 
 /**
- * First pair of clipped artwork bodies sharing material. Check the actual solids,
- * not their footprints: a layer below an insert can have exactly the same path.
- * Sweep boxes in X without reordering the export; build solids only for candidates.
+ * Every pair of clipped artwork bodies sharing material, in export order. Check the
+ * actual solids, not their footprints: a layer below an insert can have exactly the
+ * same path. Sweep boxes in X without reordering the export; build solids only for
+ * candidates.
  */
-export function firstArtworkOverlap(artwork: readonly ExportBody[]): [string, string] | null {
-  if (artwork.length < 2) return null;
+export function artworkOverlaps(artwork: readonly ExportBody[]): [string, string][] {
+  if (artwork.length < 2) return [];
   const kernel = manifoldKernel();
-  const boxes = artwork.map((body) => ({ body, ...bounds(body.mesh), solid: null as Manifold | null }));
+  const boxes = artwork.map((body, index) => ({ body, index, ...bounds(body.mesh), solid: null as Manifold | null }));
+  const found: [number, number][] = [];
   boxes.sort((a, b) => a.min[0] - b.min[0]);
   try {
     for (let i = 0; i < boxes.length; i++) {
@@ -30,11 +32,15 @@ export function firstArtworkOverlap(artwork: readonly ExportBody[]): [string, st
         try {
           const status = common.status();
           if (status !== 'NoError') throw new Error(`Overlap check: ${status}`);
-          if (common.volume() > VOLUME_TOLERANCE_MM3) return [a.body.name, b.body.name];
+          if (common.volume() > VOLUME_TOLERANCE_MM3) {
+            found.push(a.index < b.index ? [a.index, b.index] : [b.index, a.index]);
+          }
         } finally { common.delete(); }
       }
     }
-    return null;
+    return found
+      .sort((a, b) => a[0] - b[0] || a[1] - b[1])
+      .map(([a, b]) => [artwork[a].name, artwork[b].name]);
   } finally {
     for (const box of boxes) box.solid?.delete();
   }

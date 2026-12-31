@@ -58,7 +58,7 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 - Press and hold overlapping artwork to choose a group. A hint appears on the first such press each session; Escape dismisses it.
 - **Pocketed export** (default): each source body is a separate 3MF object, with its inward inserts cut out. Generate names artwork trimmed to its body; export reports any body split by a cut. **Raw export** keeps the original model in one untouched object for slicers that use negative parts.
 - One body per group; named `Face label: group` and unique. 3MF download named after the open project or model.
-- If artwork bodies overlap, export names a pair without blocking the download. Check the shared area in your slicer. Contact alone is not overlap.
+- If artwork bodies overlap, export names each overlapping pair (five at most, then a count) without blocking the download. Check the shared areas in your slicer. Contact alone is not overlap.
 
 **Keyboard shortcuts**
 | Key | Action |
@@ -218,7 +218,7 @@ The bundled font Atkinson Hyperlegible Bold is © Braille Institute under SIL OF
 
 ## Limitations
 
-- **SVG import differences** are listed under that SVG in the sidebar. Left out: `<text>` (convert to paths or use the Text section), pictures, links to anything outside the file, shapes with no area and the outline of a filled shape. Changed: a closed outline becomes solid unless you choose **Extrude outline**, gradients, patterns and unreadable colours turn white, clips and masks are ignored, and groups parked outside the artboard move onto it. Imported although the file does not show them: hidden and unpainted shapes, and the contents of a mask, clip or pattern outside `<defs>`.
+- **SVG import differences** are listed under that SVG in the sidebar. Left out: `<text>` (convert to paths or use the Text section), pictures, links to anything outside the file, shapes with no area and the outline of a filled shape. Changed: a closed outline becomes solid unless you choose **Extrude outline**, gradients, patterns and unreadable colours turn white, clips and masks are ignored, and groups parked outside the artboard move onto it. Shapes the file does not show are not imported and not listed: hidden and unpainted shapes, and the contents of a mask, clip or pattern. Projects saved by an earlier version keep such shapes and list them until you load the SVG again.
 - **Not listed there:** partial opacity, filters, dash patterns, markers, percentage sizes, nested `<svg>` positions, `<foreignObject>`, and CSS rules other than a single class or id. An SVG without a list can still differ from the drawing.
 - **SVGs that are refused:** a `slice` root viewBox, or a percentage width or height on the root.
 - **Text:** one font per text block, horizontal left-to-right only (no RTL, vertical text, or text on a path). Size is cap height.
