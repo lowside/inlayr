@@ -53,8 +53,8 @@ that body, not the number of bodies present at import (spec 0032).
 - **AC6** — Pockets are cut from the source only; the SVG source data is not
   modified, so toggling modes re-exports from the same state.
 - **AC7** — In either mode, when two artwork bodies share more than 1e-6 mm³,
-  the export status names a conflicting pair and asks the maker to check the
-  shared area in the slicer. The download still completes. A shared surface
+  the export status names every conflicting pair and asks the maker to check the
+  shared areas in the slicer. It names at most five pairs, then counts the rest. The download still completes. A shared surface
   alone, including a pocket wall or the boundary between layers, is not an
   overlap. The uncut source in raw mode intentionally contains the inserts.
 
@@ -63,8 +63,8 @@ that body, not the number of bodies present at import (spec 0032).
 Watertight means each mesh is closed, not that separate bodies occupy different
 space. Only at export, check the clipped artwork bodies across all faces,
 including base layers and outlines. Check real 3D intersections, not just
-overlapping bounds or paths. Report the first pair found, not an exhaustive
-list. If the check fails, say so without failing the download. Never change
+overlapping bounds or paths. Report every pair, in export order, naming the
+first five and counting the rest. If the check fails, say so without failing the download. Never change
 paint order, trim one colour against another or infer which colour should win.
 The advisory compares artwork with artwork, not with `Model`.
 
