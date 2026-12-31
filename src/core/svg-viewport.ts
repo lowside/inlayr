@@ -6,6 +6,17 @@ export class SvgLayoutError extends Error {
 }
 const SIZE_ADVICE = 'its page size is not usable. Set the width and height in px or mm, then export it again.';
 
+/**
+ * The page an SVG was drawn on: its viewBox, or its width and height without
+ * one. Two files with the same key hold their shapes in the same coordinates
+ * (spec 0050). `null` when the file states neither.
+ */
+export function documentKey(viewBox: string | null, width: string | null, height: string | null): string | null {
+  if (viewBox) return `viewBox ${viewBox.trim().split(/[\s,]+/).map(Number).join(' ')}`;
+  const length = (value: string) => value.trim().toLowerCase().replace(/px$/, '').trim();
+  return width && height ? `size ${length(width)} ${length(height)}` : null;
+}
+
 /** Maps root SVG user coordinates through its viewport and preserveAspectRatio. */
 export function viewBoxTransform(viewBox: string | null, width: string | null, height: string | null, preserve: string | null): ViewBoxTransform {
   if (!viewBox) return {x:0,y:0,sx:1,sy:1};

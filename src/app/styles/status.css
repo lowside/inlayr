@@ -6,6 +6,8 @@
 #statusDone{flex:none}
 #statusDone .sc-text{max-height:2.7em;overflow-y:auto}
 #statusDone .sc-export-details .sc-text{max-height:6.75em}
+/* A report is read once, then dismissed: show all of an ordinary one. */
+#statusDone .sc-report .sc-text{max-height:12em}
 #statusDone [data-full] .sc-text{max-height:10.8em}
 #statusList:focus-visible,#statusCentre :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #statusToggle,.sc-item{pointer-events:auto}
@@ -18,6 +20,7 @@
 .sc-stale{color:#c5cfdd;border-left-color:#728098}
 .sc-error{color:#ff9a8a;border-left-color:#a04a3a;background:rgba(36,27,27,.9)}
 .sc-wall,.sc-floor,.sc-other,.sc-slots{color:#ffd479;border-left-color:#a07820}
+.sc-report{color:#e9eef6;border-left-color:#4f86c6}
 /* Dismiss button (errors) and Go to group button (wall risks) */
 .sc-dismiss,.sc-action{align-self:flex-end;font-size:.75rem;padding:2px 7px;border:1px solid var(--cube-top);border-radius:3px;background:var(--cube-left);color:inherit;cursor:pointer;margin-top:2px}
 .sc-dismiss:hover,.sc-action:hover{background:var(--cube-right)}

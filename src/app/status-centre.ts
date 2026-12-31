@@ -1,10 +1,11 @@
 /** Canvas feedback: an item's lifetime is independent of whether it fits in the list. */
-type Kind = 'error' | 'wall' | 'overlap' | 'floor' | 'other' | 'slots' | 'export' | 'progress' | 'transient' | 'stale';
-const priority: Kind[] = ['error', 'wall', 'overlap', 'floor', 'other', 'slots', 'export', 'progress', 'transient', 'stale'];
+/** `report` is an outcome too long to time out: it stays until dismissed or superseded. */
+type Kind = 'error' | 'wall' | 'overlap' | 'floor' | 'other' | 'slots' | 'export' | 'report' | 'progress' | 'transient' | 'stale';
+const priority: Kind[] = ['error', 'wall', 'overlap', 'floor', 'other', 'slots', 'export', 'report', 'progress', 'transient', 'stale'];
 /** A live per-group depth risk: a cut-through (spec 0016) or a thin floor (spec 0037). */
 export interface WallNotice { kind: 'wall' | 'floor'; text: string }
-/** Success, progress and the latest export. Never folded: they sit outside the risk list. */
-const outcomes: ReadonlySet<Kind> = new Set(['export', 'progress', 'transient']);
+/** Success, progress, a standing report and the latest export. Never folded: they sit outside the risk list. */
+const outcomes: ReadonlySet<Kind> = new Set(['export', 'report', 'progress', 'transient']);
 const staleText = 'Artwork changed since the last generate — regenerate to export.';
 const lifetime = 6000;
 
@@ -123,9 +124,9 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
       if (action) {
         const button = document.createElement('button');
         button.type = 'button';
-        if (kind === 'error') {
+        if (kind === 'error' || kind === 'report') {
           button.className = 'sc-dismiss';
-          button.setAttribute('aria-label', 'Dismiss error');
+          button.setAttribute('aria-label', kind === 'error' ? 'Dismiss error' : 'Dismiss message');
           button.textContent = '✕';
         } else {
           button.className = 'sc-action';
@@ -288,6 +289,22 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     clearTransient() {
       stopTimer();
       if (remove('transient')) render();
+    },
+    /** Show, replace or (with `null`) drop the standing report. */
+    setReport(text: string | null) {
+      if (text === null) {
+        if (remove('report')) render();
+        return;
+      }
+      stopTimer();
+      remove('transient');
+      put('report', 'report', text, () => {
+        remove('report');
+        render();
+        if (!centre.hidden) (toggle.hidden ? list : toggle).focus();
+        else view.querySelector<HTMLElement>('canvas')?.focus();
+      });
+      render();
     },
     setError(operation: string, message: string) {
       put(`error:${operation}`, 'error', message, () => {

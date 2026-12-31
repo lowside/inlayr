@@ -178,14 +178,7 @@ export function removeFace(workspace: Workspace, id: string): void {
  * artwork already on the face does not move.
  */
 export function importArtwork(face: FaceWork, text: string, name: string, strokeMode: StrokeMode, options: ParseOptions = {}, artworkIndex = 0): ParsedArtwork {
-  const parsed = parseArtwork(text, { ...options, strokeMode });
-  if (!parsed.objects.length) throw new NoShapesError(parsed.notes);
-  // Group first: that aligns layers parked outside the artboard, so centring
-  // measures the artwork that actually composes the image.
-  const svgGroups = groupsFromSvg(parsed.objects, parsed.groups.map((g) => g.name), parsed.offCanvasGroups, parsed.viewport);
-  const visible = svgGroups.filter(exportsGroup).flatMap((g) => g.objects);
-  const fittedRef = visible.length ? visible : parsed.objects;
-  centerArtwork(parsed.objects, fittedRef);
+  const { parsed, groups: svgGroups, shown: fittedRef } = readDrawing(text, strokeMode, options);
 
   const start = face.artworks.slice(0, artworkIndex).reduce((sum, a) => sum + a.objectCount, 0);
   const old = face.artworks[artworkIndex];
@@ -237,7 +230,29 @@ export function importArtwork(face: FaceWork, text: string, name: string, stroke
   return parsed;
 }
 
-function withoutObjects(groups: Group[], removed: Set<Artwork>): Group[] {
+export interface ReadDrawing {
+  parsed: ParsedArtwork;
+  groups: Group[];
+  /** What the drawing shows: what it is fitted and centred by. */
+  shown: Artwork[];
+  /** Where that centre was in the file's mapped space. */
+  centre: Vec2;
+}
+
+/** An SVG read the way a face holds it: grouped, then centred on what it shows. */
+export function readDrawing(text: string, strokeMode: StrokeMode, options: ParseOptions = {}): ReadDrawing {
+  const parsed = parseArtwork(text, { ...options, strokeMode });
+  if (!parsed.objects.length) throw new NoShapesError(parsed.notes);
+  // Group first: that aligns layers parked outside the artboard, so centring
+  // measures the artwork that actually composes the image.
+  const groups = groupsFromSvg(parsed.objects, parsed.groups.map((g) => g.name), parsed.offCanvasGroups, parsed.viewport);
+  const visible = groups.filter(exportsGroup).flatMap((g) => g.objects);
+  const shown = visible.length ? visible : parsed.objects;
+  const centre = centerArtwork(parsed.objects, shown);
+  return { parsed, groups, shown, centre };
+}
+
+export function withoutObjects(groups: Group[], removed: Set<Artwork>): Group[] {
   return groups.flatMap((group) => {
     const objects = group.objects.filter((object) => !removed.has(object));
     return objects.length ? [{ ...group, objects }] : [];
@@ -337,7 +352,7 @@ function restateShared(face: FaceWork, groups: Group[], shared: Placement): void
 }
 
 /** Puts the shared scale back in the first SVG's units after another SVG set it. */
-function restateForFirst(face: FaceWork): void {
+export function restateForFirst(face: FaceWork): void {
   const own = face.artworks[0]?.ownScale;
   if (!own || (own.scaleX === 1 && own.scaleY === 1)) return;
   restateShared(face, face.groups, { ...face.shared, scaleX: face.shared.scaleX * own.scaleX, scaleY: face.shared.scaleY * own.scaleY });
