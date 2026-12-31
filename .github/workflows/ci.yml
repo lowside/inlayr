@@ -32,8 +32,12 @@ jobs:
       - run: npm run build
       - run: bash .agents/play-probes.sh
 
-  e2e:
+  e2e-shard:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -45,7 +49,18 @@ jobs:
       - run: npm ci
       # The browser is the only thing the suite needs beyond npm ci.
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
+      - run: npm run test:e2e -- --shard=${{ matrix.shard }}/4
+
+  # Rulesets and `order` require the check named `e2e`. It always reports: a
+  # skipped required check would count as passing.
+  e2e:
+    needs: e2e-shard
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every shard to succeed
+        if: needs.e2e-shard.result != 'success'
+        run: exit 1
 
   order:
     # Checks follow the head SHA across retargets. Never issue the staging
