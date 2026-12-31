@@ -685,4 +685,44 @@ describe('a click on the model is not a drag', () => {
     await unchanged();
     expect(await cardRanks()).toEqual(['idle', 'idle', 'idle']);
   }, 240_000);
+
+  it('⇧-click on the model adds a group and removes it again (AC18)', async () => {
+    await setup();
+    await harness.page.locator('input[name=scope][value=group]').check();
+    const [a, b] = await ids();
+    await press(a!);
+    const depth = await undoDepth();
+    await press(b!, 0, 0, 'Shift');
+    expect(await cardRanks()).toEqual(['active', 'selected', 'idle']);
+    // A slip is still the same click.
+    await press(b!, 3, 0, 'Shift');
+    expect(await cardRanks()).toEqual(['active', 'idle', 'idle']);
+    expect(await undoDepth()).toBe(depth);
+  }, 240_000);
+
+  it('⇧-drag on a group that is not selected still moves that group, along one axis (AC18)', async () => {
+    await setup();
+    await harness.page.locator('input[name=scope][value=group]').check();
+    const [a, b] = await ids();
+    await press(a!);
+    const before = await layout(), depth = await undoDepth();
+    await press(b!, 60, 12, 'Shift');
+    const after = await layout();
+    expect(await cardRanks()).toEqual(['idle', 'active', 'idle']);
+    expect(after.groups[1]!.x).toBeGreaterThan(before.groups[1]!.x);
+    expect(after.groups[1]!.y).toBeCloseTo(before.groups[1]!.y, 6);
+    for (const index of [0, 2]) expect(after.groups[index]).toEqual(before.groups[index]);
+    expect(await undoDepth()).toBe(depth + 1);
+
+    // Dragged out and back to where it was pressed: a drag, not the click that toggles.
+    const { page } = harness, at = await clearPointOn(a!);
+    await page.keyboard.down('Shift');
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    await page.mouse.move(at.x + 40, at.y, { steps: 3 });
+    await page.mouse.move(at.x, at.y, { steps: 3 });
+    await page.mouse.up();
+    await page.keyboard.up('Shift');
+    expect(await cardRanks()).toEqual(['active', 'idle', 'idle']);
+  }, 240_000);
 });

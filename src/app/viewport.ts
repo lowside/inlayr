@@ -454,6 +454,8 @@ export class Viewport {
      * click with a small slip stays a click. A handle press edits at once.
      */
     started: boolean;
+    /** The group a ⇧-press makes active if it becomes a drag; as a click it toggles instead. */
+    pressed: string | null;
     /** Pointer position (face mm) where the drag began, for Shift's dominant-axis move. */
     startU: number;
     startV: number;
@@ -1615,13 +1617,15 @@ export class Viewport {
     // keeps editing the active group, and only a plain left press selects: a
     // rotate gesture keeps the active group. It runs before the grab test, so
     // the new active group's own bounding box is what the drag is built from.
+    // A ⇧-press may be a click that adds to or removes from the selection, so it
+    // selects only once it turns into a drag.
     const plainMove = handle === null && event.button === 0 && !event.ctrlKey && !event.metaKey;
     const pressed = plainMove ? this.groupsUnderPoint(point.u, point.v)[0] ?? null : null;
-    if (pressed && this.callbacks.onPressGroup) this.callbacks.onPressGroup(pressed);
+    if (pressed && !event.shiftKey) this.callbacks.onPressGroup?.(pressed);
     // A drag only edits artwork when it starts on a handle, or on the artwork
     // itself. Anywhere else the pointer belongs to the camera, so orbiting works
     // on a trackpad and a stray drag cannot fling the artwork off the part.
-    const onArtwork = handle !== null || this.pointIsOnArtwork(event.clientX, event.clientY);
+    const onArtwork = handle !== null || pressed !== null || this.pointIsOnArtwork(event.clientX, event.clientY);
     const kind: 'move' | 'rotate' | 'scale' | null = handle
       ?? (onArtwork ? (event.button === 2 || event.ctrlKey || event.metaKey ? 'rotate' : event.button === 0 ? 'move' : null) : null);
     if (!kind) {
@@ -1668,6 +1672,7 @@ export class Viewport {
       kind,
       handle,
       started: handle !== null,
+      pressed: event.shiftKey ? pressed : null,
       startU: point.u,
       startV: point.v,
       sentU: 0,
@@ -1732,6 +1737,7 @@ export class Viewport {
       if (!left) return;
       // The first move sent is measured from the press, so the artwork catches up.
       drag.started = true;
+      if (drag.pressed) this.callbacks.onPressGroup?.(drag.pressed);
     }
     const point = this.planePoint(event);
     if (!point) return;
