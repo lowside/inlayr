@@ -46,32 +46,38 @@ fit.
 
 | Question | Measured |
 |---|---|
-| Does one click find the wall? | 68 downloaded round walls, 800 clicks. The new search answered 757 clicks and missed 3 walls. PR 87 answered 577 and missed 19. |
-| Is the area right? | 685 of the 757 exactly. 18 covered under 90% of the wall. 3 walls had extra triangles, by 3, 12 and 25%. |
-| Do real walls have flat strips? | No true flat on any downloaded round wall. The prototype marked strips as doubtful on 2 of 88 parts, and both times they were wall. |
-| Do strips cut properly if they are part of the wall? | Yes, where the artwork folds along the model's own facets: strips 0.50 mm deeper than the wall got 0.987 mm of a 1 mm inlay. |
+| Does one click find the wall? | 68 downloaded round walls, 800 clicks. The search answered 763 clicks and missed 2 walls. PR 87 answered 577 and missed 19. |
+| Is the area right? | 690 of the 763 exactly. 21 covered under 90% of the wall. 3 walls had extra triangles, by 3, 12 and 25%. |
+| Does a flat face stay flat? | 4,488 clicks spread over 449 downloads. Without the one-flat rule [below](#the-click), 23 of them read a flat face as a huge round wall, up to 1,652 mm across. With it, none of those did, and the 800 clicks above came out the same. |
+| Do strips cut properly as part of the wall? | Yes, where the artwork folds along the model's own facets: strips 0.50 mm deeper than the wall got 0.987 mm of a 1 mm inlay. No downloaded round wall had a true flat on it. |
 | And where it cannot fold there? | The inlay is thinner by up to the depth of the strip: 0.49 mm on a bar made for the test, at most 0.17 mm on 73 downloaded walls, and over 0.1 mm on 1 of them. |
 | Can the cut-off part be known before Generate? | It agreed with the generated bodies at all 49 positions tried on 7 parts, with volume within 1.7%, in 6 ms or less. |
-| How long does the search take? | 3 ms on a typical download, under 83 ms on 99% of them, 0.76 s at worst. A plain wall of 1 million triangles took 2.4 s, and 2 million took 8.5 s. |
-| Do the screens hold together? | 21 steps walked by a scripted browser at 1280×720 and 390×844, on an earlier and fuller version of this design. No real user. |
+| How long does a click take? | On the 449 downloads: 5 ms for a typical first click on a model, 1.2 s at worst, and 0.15 s at worst after that. The first click reads the whole mesh once. Adding a flat face today takes over 2 s on that same worst file (1.19 million triangles). |
+| Do the screens hold together? | The 13 steps kept here, walked by a scripted browser at 1280×720 and 390×844. No real user. |
 
 ## The click
 
 | The click lands on | Result |
 |---|---|
 | A face already in the list | That face becomes active, as today |
-| A flat face | A flat face, exactly as today |
+| A flat face | A flat face, as today |
 | The outside of a straight round wall | The whole wall, as one face |
 | Any other curved surface | No face, and one message |
 
-**Order.** A flat area that meets nothing at a gentle angle is a flat face at once, with no search. That
-is every face of a box. Otherwise the wall search runs. Only if it finds no wall is the spot checked for
-an ordinary flat face: a flat is ordinary when it is more than four times as large as its largest
-gently joined neighbour. That caught 455 of 455 flat clicks and misread none of 1,201 curved ones. Run
-before the search it would misread some facets beside a mug's handle, so it runs after.
+**Order.** The wall search runs first. If it finds no wall, the spot is checked for a flat face: a flat
+counts when it is more than four times as large as its largest gently joined neighbour. Otherwise the click
+is refused. The check runs second because run first it would misread some facets beside a mug's handle.
+
+**One flat is never a wall.** An area is not a round wall if a single flat makes up more than half of it.
+Without this rule, the side of an ordinary box with rounded edges is read as a round wall 354 mm across,
+because one flat and the first facet on each side always fit some circle.
+
+**Added only when it can be wrapped.** The wrapping code lays the wall out before the face is added. If it
+cannot, the click is refused. That happened with 1 of 82 walls found on the downloads.
 
 **Strips inside a wall belong to it.** A knob with grip flats gives one face. Artwork over a flat lies
-flat there and bends on at its edges. What is tinted is still what is cut.
+flat there and bends on at its edges. A flat counts as a strip up to about 30° of the way round, which is
+21 mm on an 80 mm wall. A wider one is a flat face of its own.
 
 **What the search returns:**
 
@@ -82,15 +88,11 @@ type WallAnswer =
   | { kind: 'refused'; stripWidth: number } // mm, for the button
 ```
 
-The triangle list always holds the clicked triangle. The search returns no doubtful parts and no scores.
+The triangle list always holds the clicked triangle.
 
 **The same list everywhere.** The tint, the wrapping, the project file and the export all use this one
 list. `unrollCylinder` takes it in place of its own search, which is one optional parameter. That matters:
 on a cup, its own search used 552 triangles where the wall has 178.
-
-**While it searches.** The search runs in a background worker, so the page stays usable. If it takes more
-than 0.3 s, "Looking for the round wall…" shows. A new click, or loading another model, ends the old
-search. No face is added until the answer arrives.
 
 **Correcting the area.** Undo, or Delete on the face. The area itself cannot be edited in this version.
 See [What was cut](#what-was-cut).
@@ -101,14 +103,13 @@ See [What was cut](#what-was-cut).
 |---|---|---|
 | Wall added | "Added Face 1, a round wall 80 mm across. Load an SVG or type text for it." | Status, as for a flat face |
 | On the face's card | "Round wall · 80 mm across · 251.3 mm once round" | Where the card names the body today |
-| Search over 0.3 s | "Looking for the round wall…" | Status, as other progress |
 | Refused | "This is not the outside of a straight round wall, so artwork cannot wrap round it yet. No face was added." with the button **Use only the flat strip I clicked (2.4 mm wide)** | Status, as an error |
 | Inlay will be thinner by more than 0.1 mm | "Band loses up to 0.2 mm of its 0.6 mm depth on part of Face 1, where the model is flatter than a true round." | With today's cut-through warnings. Warns only. |
 
 - Sizes follow the chosen unit.
 - **One refusal line** covers tapered and domed walls, most ovals, holes and walls too small to use. The
-  button gives what a click gives today, for the few who want a strip. It is also the way out if the
-  search is wrong about a flat face.
+  button gives what a click gives today. It is also the way out when a flat face is refused, which
+  [happens](#known-wrong-areas).
 - **Artwork past the edge** needs no new note. The part outside the wall is drawn faint, and after
   Generate today's "trimmed" and "Not on the face, so left out" messages name it.
 - **Cutting through** a thin cup wall gives today's warning, measured towards the middle of the wall.
@@ -170,7 +171,8 @@ the area is stored and that strips belong to the wall.
 ## What was cut
 
 The first design, agreed after the prototypes, had more in it. The owner asked for the simplest version that
-does the job. Each item below was removed because no real part showed a need for it.
+does the job. Each item below was removed because no real part showed a need for it. None of the ten slicers,
+modelling programs and browser tools we looked at marks doubt or repairs a fitted area either.
 
 | Cut | What it costs the user | What would bring it back |
 |---|---|---|
@@ -179,21 +181,14 @@ does the job. Each item below was removed because no real part showed a need for
 | Rules for a click on a strip | Clicking a grip flat gives the whole wall, not the flat alone. A small drawing placed on the flat still lies flat | Makers asking for the flat by itself |
 | The **Around (°)** field | "Opposite the handle" is typed in mm, as half of the "once round" figure, or dragged | See [the panel's question](#for-the-panel-to-decide) |
 | A reason for each refusal: tapered, domed, hole | The maker does not learn which it was | Support questions about it |
-| Separate notes for "runs off the edge", "over a gap" and "over a left-out part" | Before Generate, only the faint drawing shows it. The words come after | Makers missing it |
-| The note "The two ends are 15.3 mm apart" | A maker making a band works out the gap from the two widths | Bands being common |
-| Stopping the width at once round | They learn at Generate, not while typing | It happening often |
-| The view turning during a drag, or after typing a far X | They turn the view themselves | Slow or confused placing in the play review |
-| A Cancel button on the search | A new click is the only way to stop a slow search, and the note does not say so | Real parts taking over a second |
-| An Accept step | None found. Undo does the same | — |
+| Notes before Generate for "runs off the edge" and "over a gap", and "The two ends are 15.3 mm apart" | The faint drawing shows it. The words come after Generate | Makers missing them |
+| Stopping the width at once round, and turning the view during a drag | They learn at Generate, and turn the view themselves | Slow or confused placing in the play review |
+| A background search, with a "Looking for the round wall…" note and a way to end it | The page stands still on very large walls: [see the limit](#known-wrong-areas). The app has no worker today | Real parts where a click takes over 2 seconds |
 
-**Kept, although each is extra:**
-
-| Kept | The problem it answers |
-|---|---|
-| The strip button on a refusal | Real walls are missed (3 of 68), and a strip is something a click gives today |
-| The "thinner" note | It happened on 1 of 73 real walls. The drawing cannot show it, and staying silent would break principle 5 |
-| "Once round" on the card | It replaces the Around field and explains the width limit |
-| Fit stops at a third of the way round | A normal logo on a normal mug, on first import |
+**Kept, although each is extra:** the strip button, because some walls are missed (2 of 68) and some flat faces
+are refused; the "thinner" note, because the drawing cannot show it and silence would break principle 5;
+"once round" on the card, which replaces the Around field and explains the width limit; and Fit stopping at a
+third of the way round, which a normal logo on a normal mug needs.
 
 ## The simpler option rejected
 
@@ -219,19 +214,26 @@ PR 87 is closed, not merged, once PR 2 below has taken the kept parts.
 
 ## Known wrong areas
 
-The mesh does not hold enough to tell these apart, so nothing marks them. In each case the tint shows what
-was taken, and the cut matches the tint.
+Nothing marks these, because the mesh does not hold enough to tell them apart. In each case the tint shows
+what was taken, and the cut matches the tint.
 
 | Case | How often | What the maker gets |
 |---|---|---|
-| **An oval read as round** | 13 of 160 clicks on one test oval, 30 × 22 mm | A round piece of the oval |
-| **The rounded edge of a mug handle** | 16 of 1,920 clicks on rounded edges | A small area that is not the wall |
+| **A flat face refused** | 124 of 1,694 clicks on downloaded flats of 100 mm² or more, mostly one- or two-triangle facets of coarse models | The refusal. The button adds the face, so it costs one more click than today. |
+| **Part of a wall** | 21 of 763 clicks | Less than 90% of it |
 | **A wall with extra triangles** | 3 of 68 downloaded walls | 3 to 25% more area than the wall |
-| **Part of a wall** | 18 of 757 clicks | Less than 90% of it |
-| **A very slight barrel** | 9 of 60 clicks on one test part | A band 8 mm high, not the whole side. Artwork in it is right to 0.01 mm. |
+| **A nearly round shape** | On test parts: a cone of 0.95° on 28 of 80 clicks, a slight draft on 49 of 60, a barrel on 4 of 80 | A round piece of it, often only a band. It fits to 0.011 mm, so artwork in it comes out right. |
+| **An oval** | A true oval, 30 × 22 mm, on 1 of 80 clicks. One made of round arcs, on nearly every click | A band that fits to 0.011 mm, or the one arc that was clicked |
+| **The rounded edge of a mug handle** | 24 of 960 clicks on rounded edges | A small area that is not the wall |
 
-Also known: where the artwork cannot fold along the facets, it is thinner by up to the depth of the facets
-under it, and no note shows for 0.1 mm or less.
+**Very large walls are slow,** and the page stands still meanwhile. On plain generated walls, finding the wall
+took 0.24 s at 100,000 triangles, 1.9 s at 1 million and 3.9 s at 2 million. Laying it out took another
+3.1 s at 1 million, and happens again when the project is opened. No download had a round wall that large.
+
+**A wall with more than about 600 facets round is refused.** No download had one.
+
+Where the artwork cannot fold along the facets, it is thinner by up to the depth of the facets under it, and
+no note shows for 0.1 mm or less.
 
 ## Backing out
 
@@ -245,7 +247,7 @@ export. It is the same constant that keeps the feature off until PR 5.
 ## Acceptance criteria
 
 These keep the numbers of the 13 agreed in the design. AC3, AC4 and AC5 are rewritten, because what they
-tested was cut. AC7 to AC9 and AC12 are adjusted to match. Each names its check.
+tested was cut, and so is AC9. AC6 to AC8, AC11 and AC12 are adjusted to match. Each names its check.
 
 - **AC1 — One click.** One click on the wall of `cylinder`, `cup`, `cup-tilted` and `mug` adds the whole
   wall, with the width across right to 0.1 mm.
@@ -265,10 +267,10 @@ tested was cut. AC7 to AC9 and AC12 are adjusted to match. Each names its check.
 - **AC5 — Undo.** One Undo removes a new round face and one Redo brings it back with the same area.
   Changing, adding or deleting artwork never changes a face's area.
   *Check:* `test/workspace.test.ts`, `test/e2e/round-face.test.ts`.
-- **AC6 — Refusals.** `cone`, `sphere`, `hex-bar` and the inside of `cup` never give a round face. Where
-  nothing is added, the message is an error, the face list and Undo are unchanged,
-  and the button adds the strip a click adds today. `barrel-slight` and `draft` may give a face if its area
-  fits a round wall to 0.01 mm.
+- **AC6 — Refusals.** `cone`, `sphere`, `hex-bar` and the inside of `cup` never give a round face. On every
+  test part, a round face given for anything else fits its round wall to 0.011 mm. A wall the wrapping code
+  cannot lay out is refused. Where nothing is added, the message is an error, the face list and Undo are
+  unchanged, and the button adds the strip a click adds today.
   *Check:* `test/cylinder-pick.test.ts`, `test/e2e/round-face.test.ts`.
 - **AC7 — Warnings match the bodies.** The faint part of the preview matches what Generate cuts off, to
   0.2 mm², at 49 or more positions on 7 or more parts. The loss in the "thinner" note is within 0.05 mm of
@@ -281,24 +283,27 @@ tested was cut. AC7 to AC9 and AC12 are adjusted to match. Each names its check.
   back cannot be pressed. Import and Fit stay within a third of the way round. Artwork wider than once
   round, raised or too deep makes Generate refuse by name, with nothing to export.
   *Check:* `test/e2e/round-face.test.ts`, `test/cylinder-wrap.test.ts`.
-- **AC9 — A slow search.** With 2 million triangles, the note shows after 0.3 s, and the page is never
-  blocked for more than 0.1 s after the model is handed over. A second click, a new model and opening a
-  project each end the search, and its answer is never applied. The project and Undo are unchanged.
-  *Check:* `test/e2e/round-face.test.ts`. PR 2 has it without the click.
+- **AC9 — Speed.** On a generated wall of 100,000 triangles, the first click finds the wall in under 1 s and
+  later ones in under 0.3 s. On the 449 downloads, no first click takes over 1.5 s and no later one over
+  0.3 s.
+  *Check:* `test/cylinder-pick.test.ts` for the generated wall; the downloads by a script, with its result in
+  PR 2.
 - **AC10 — Saved work.** A project with a round and a flat face reopens with the same area and placement,
   exports the same bodies, and saves again byte for byte. So does a draft. With the search replaced by one
   that answers differently, the saved area does not change. Projects from every older version give the same
   bodies as before, including one with a strip on a curved wall. With `ROUND_FACES` off, a saved round face
   still opens, edits and exports.
   *Check:* `test/project.test.ts`, `test/recovery.test.ts`, `test/e2e/persistence.test.ts`.
-- **AC11 — Flat stays flat.** Every flat click on the test parts gives the same triangles as before. One
-  drawing on one flat face takes no extra step, and the existing browser tests for it pass **unedited**. On a
-  body with a round and a flat face, all bodies are closed, the volumes of the part and its inlays add up to
-  the model to 0.01%, and no pair overlaps.
+- **AC11 — Flat stays flat.** Every flat click on the test parts gives the same triangles as before, except
+  the strips AC3 takes in, slivers up to 0.2 mm wide, which are refused, and 5 triangles of `steep-cut` that
+  touch the wall. The test lists each exception. No side 5 mm or wider of `rounded-corners`, or of generated
+  boxes with rounded corners, gives a round face. One drawing on one flat face takes no extra step, and the
+  existing browser tests for it pass **unedited**. On a body with a round and a flat face, all bodies are
+  closed, the volumes of the part and its inlays add up to the model to 0.01%, and no pair overlaps.
   *Check:* `test/cylinder-pick.test.ts`, `test/export-regression.test.ts`, and the `multi-face`, `generate`,
   `placement-size` and `orientation-handles` browser tests.
 - **AC12 — Both sizes.** At 390×844 by touch and at 1280×720 by mouse: add a wall, place, drag, resize,
-  generate. The strip button is at least 44 px high.
+  generate. On the phone size the strip button is at least 44 px high.
   *Check:* `test/e2e/round-face.test.ts`.
 - **AC13 — A first-time maker.** Someone, or a play-review walker given only the goal, puts a logo on the
   side of a mug and exports it without help.
@@ -306,15 +311,16 @@ tested was cut. AC7 to AC9 and AC12 are adjusted to match. Each names its check.
 
 ## Pull requests
 
-The two parts nobody has proved come first. **If either fails, the work stops there**, and what has landed is
-unused code that can be reverted by itself. Each PR is one worker's job and starts after the one before.
+The two parts proved only in prototypes come first. **If either fails, the work stops there**, and what has
+landed is unused code that can be reverted by itself. Each PR is one worker's job. PRs 1 and 2 do not depend
+on each other; the rest start after the one before.
 
 | PR | Content | Ends with | Still off |
 |---|---|---|---|
 | **1. Proof: what is under the artwork** | `unrollCylinder` takes the list. A check gives the part that falls outside and the depth lost, before Generate. Lists come from `truth.json`, so no search is needed. Core only. | AC2 and AC3 for the cut, AC7 for the numbers | Everything. Nothing calls it. |
-| **2. Proof: the search** | The kept parts of PR 87, the new search and its three answers, in a background worker that can be ended. Core and worker only. | AC1, AC3, AC4 and AC6 for the answers, AC9 for timing | Everything. No click reaches it. |
+| **2. Proof: the search** | The kept parts of PR 87, the new search and its three answers. Core only. | AC1, AC3, AC4, AC6 and AC11 for the answers, AC9 | Everything. No click reaches it. |
 | **3. Saved, generated, exported** | Round faces in the project, the next version, its migration, the ADR. Generate and Export with round and flat faces on one body. The cut-through and "thinner" warnings. `ROUND_FACES`, off. | AC5, AC10, AC11 | Clicking. Only tests can add a round face. |
-| **4. Clicking and seeing** | The click, tint, card, refusal and button, the preview on the wall, typed placement, Fit | AC2, AC4, AC6 and AC9 in the app, AC8 except pointer actions | The feature for makers: artwork cannot be dragged yet |
+| **4. Clicking and seeing** | The click, tint, card, refusal and button, the preview on the wall, typed placement, Fit | AC1, AC2, AC4 and AC6 in the app, AC8 except pointer actions | The feature for makers: artwork cannot be dragged yet |
 | **5. Dragging, then on** | Dragging and handles on the wall, touch, Help and README, the play-review scenario. Last commit: `ROUND_FACES` on. | AC8, AC12, AC13 | Nothing |
 
 **What counts as failing:**
@@ -324,14 +330,8 @@ unused code that can be reverted by itself. Each PR is one worker's job and star
   was cut off, no inlay was more than 0.013 mm thinner than the worst facet of the whole wall predicts. What
   is not tried is the figure for only the facets **under the artwork**.
 - **PR 2:** fewer than 750 of the 800 downloaded clicks answered, a wrong area on more than the 3 known walls,
-  or the page blocked for more than 0.1 s. The downloaded files are not ours to commit, so their ids and the
-  script are, and the result goes in the PR.
-
-PR 2 also decides how wide a flat may be and still count as a strip, and records it in this spec. The wrapping
-code stops following the model's facets at 45° of the way round.
-
-Laying out a wall of 1 million triangles takes another 3.1 s. That belongs in the worker too, both after a
-click and when a project opens.
+  more than 130 of the 1,694 large flats refused, or AC9 missed. The downloaded files are not ours to commit,
+  so their ids and the script are, and the result goes in the PR.
 
 **PRs 3 to 5 go to `staging` in one batch.** A batch with PR 3 alone would give makers a format change with
 nothing in it.
@@ -339,19 +339,18 @@ nothing in it.
 ## Seams touched
 
 - `src/core/cylinder-wall.ts` (the list), `cylinder-wrap.ts` (one message), new `cylinder-pick.ts` and
-  `cylinder-under.ts`, and a module worker built with the app. The site's content policy allows workers from
-  its own address only, so not one made from a blob.
+  `cylinder-under.ts`.
 - `src/core/workspace.ts`: `createFace`, `importArtwork` (first size), `restoreWorkspace`, `generateBodies`.
   `src/core/project.ts`: the version, its migration and `ProjectFace`.
 - `src/app/export.ts`: `output()` cuts every inlay from the model today. With a round face it starts from the
   wrapped body.
-- `src/app/main.ts`: `pickFace` waits for an answer. `renderPreview` and `wallWarnings` use the face's own
+- `src/app/main.ts`: `pickFace` handles three answers. `renderPreview` and `wallWarnings` use the face's own
   shape.
 - `src/app/viewport.ts`: `setFace`, `setHandles`, the outlines and the pointer code assume one plane. **This is
   the largest piece of work.**
-- Specs being built now that change the same screens: [0048](0048-correct-readers.md), and 0049 (edit text),
-  0050 (swap a drawing) and 0051 (selected groups) in open PRs. All work in face millimetres, so they carry
-  over. PRs 4 and 5 must test selected groups on a round face if 0051 has landed.
+- Specs that change the same screens: [0051](0051-selected-groups.md) (selected groups), merged, and
+  [0048](0048-correct-readers.md), 0049 (edit text) and 0050 (swap a drawing), being built now. All work in
+  face millimetres, so they carry over. PRs 4 and 5 must test selected groups on a round face.
 
 ## Non-goals
 
@@ -366,18 +365,16 @@ nothing in it.
   problem there leaves the feature off and nothing for makers to lose.
 - **A wrong area cannot be corrected.** Accepted for the first version, because it is visible and Undo works.
   The cuts table says what would bring the editor back.
-- **Limits tuned on the parts they were tested on.** The four-times check was measured on generated parts only.
-  PR 2 should try parts that were not used to set it.
+- **Limits tuned on the parts they were tested on.** The one-flat rule came last and was tried on the same
+  downloads as the rest. PR 2 must also run on downloads that were not used to set any limit.
 - **Flat and round pockets on one body.** Wrapped bodies fit because both sides keep the same triangles.
   Cutting flat pockets afterwards must not disturb that. It has not been tried, and AC11 tests it.
-- **Screens not re-walked.** The mock-ups showed the fuller design. Removing things should not add problems, but
-  only AC13 will show it.
 
 ## For the panel to decide
 
 1. **An Around (°) field?** Recommended: **no, not in the first version.** It would be a third number for the
    same position. "Opposite the handle" is the one job it does better, and half of "once round" does that too.
    It can be added later without a format change.
-2. **May an oval be wrapped as if it were round?** Recommended: **yes, as a listed fault.** The mesh cannot tell
-   some ovals from round walls. Stricter limits would refuse real walls, which is what held PR 87 back. The
-   tint shows a piece of the oval, and what is cut matches it.
+2. **May an oval be wrapped as if it were round?** Recommended: **yes, as a listed fault.** It is rare on a true
+   oval, and the piece it gives is round to 0.011 mm. Many ovals are drawn as joined round arcs, and there
+   each arc is a real round wall. Stricter limits would refuse real walls, which is what held PR 87 back.
