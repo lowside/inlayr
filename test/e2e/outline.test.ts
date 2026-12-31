@@ -160,6 +160,15 @@ describe('the outline block', () => {
     expect(await exportNames()).toEqual(['Model', 'Face 1: left', 'Face 1: left outline', 'Face 1: right', 'Face 1: mark']);
   }, 240_000);
 
+  it('refuses by name when only a later group of the shape is outlined (#146)', async () => {
+    await setUp();
+    await click('right', '.outlineOn');
+    const refused = await generate();
+    expect(refused).not.toMatch(/TypeError/);
+    expect(refused).toMatch(/right has a 0\.4 mm outline but left has none/);
+    expect(await exportNames()).toEqual(['Model', 'Face 1: left', 'Face 1: right', 'Face 1: mark']);
+  }, 240_000);
+
   it('keeps a width in millimetres: a rejected edit changes nothing', async () => {
     await setUp();
     await click('left', '.outlineOn');

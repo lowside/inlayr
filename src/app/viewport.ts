@@ -1040,6 +1040,12 @@ export class Viewport {
     return this.activeOutline.object.visible;
   }
 
+  /** Line segments in the drawn active-group outline; 0 when it is hidden. */
+  activeOutlineSegments(): number {
+    const { object } = this.activeOutline;
+    return object.visible ? object.geometry.getAttribute('instanceStart').count : 0;
+  }
+
   /** Ids currently drawn with the dashed "also selected" outline, in selection order. */
   selectionOutlineIds(): string[] {
     return [...this.selectionOutlines].filter(([, outline]) => outline.object.visible).map(([id]) => id);
@@ -1052,10 +1058,16 @@ export class Viewport {
     return this.hoverGroups.find((group) => group.id === id) ?? null;
   }
 
+  /** Numbers each `Group.objects` array seen, so an outline is rebuilt when a group's shapes are swapped. */
+  private readonly shapeSets = new WeakMap<Group['objects'], number>();
+  private shapeSetCount = 0;
+
   /** Signature of everything a group's outline is built from, for the cache in `GroupOutline.show`. */
   private outlineSignature(group: Group): string {
+    let shapes = this.shapeSets.get(group.objects);
+    if (shapes === undefined) this.shapeSets.set(group.objects, shapes = ++this.shapeSetCount);
     const placement = effectivePlacement(group.placement, this.hoverShared ?? group.placement);
-    return `${group.id}:${group.objects.length}:${[placement.x, placement.y, placement.rotation, placement.scaleX, placement.scaleY].join(',')}`;
+    return `${group.id}:${shapes}:${[placement.x, placement.y, placement.rotation, placement.scaleX, placement.scaleY].join(',')}`;
   }
 
   /**
