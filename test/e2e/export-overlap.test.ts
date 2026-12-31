@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { parse3mf } from '../../src/core/threemf';
 import { boxStl, twoGroupsSvg } from './fixtures';
-import { startHarness, type Harness } from './harness';
+import { editNumber, startHarness, type Harness } from './harness';
 
 let harness: Harness;
 beforeEach(async () => { harness = await startHarness(); });
@@ -37,16 +37,60 @@ async function exportFile() {
   return { name: file.suggestedFilename(), status, bodies };
 }
 
-it('names overlapping colours only at export and still downloads both bodies', async () => {
-  await generate(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 6">
-    <g id="Ruby"><rect width="8" height="6" fill="#ff0000"/></g>
-    <g id="Jade"><rect x="4" width="8" height="6" fill="#00ff00"/></g>
-  </svg>`);
-  expect(await harness.text('#statusItems')).not.toMatch(/overlap/i);
+const overlapSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 6">
+  <g id="Ruby"><rect width="8" height="6" fill="#ff0000"/></g>
+  <g id="Jade"><rect x="4" width="8" height="6" fill="#00ff00"/></g>
+</svg>`;
+
+it('warns of overlap at Generate, ranked below a cut-through and never folded away', async () => {
+  await generate(overlapSvg);
+  const { page } = harness;
+  const overlap = page.locator('.sc-overlap');
+  const warning = 'Face 1: Jade prints over Face 1: Ruby where they overlap. Check the shared area in your slicer.';
+  await expect.poll(() => overlap.innerText()).toBe(warning);
+  const kinds = (selector: string) => page.locator(selector).evaluateAll((items) => items.map((item) => (item as HTMLElement).dataset.kind));
+
+  // Two cut-throughs would fill the folded list: overlap keeps its place, inside the visible area.
+  await editNumber(page.locator('#depth'), '-11');
+  expect(await overlap.innerText()).toBe(`Previous generate: ${warning}`);
+  await expect.poll(async () => (await kinds('.sc-item:visible')).slice(0, 2)).toEqual(['wall', 'overlap']);
+  expect(await overlap.evaluate((item) => item.getBoundingClientRect().bottom <= item.closest('#statusList')!.getBoundingClientRect().bottom)).toBe(true);
+  await page.click('#generate');
+  await expect.poll(() => overlap.innerText()).toBe(warning);
+  await expect.poll(async () => (await kinds('.sc-item')).slice(0, 5)).toEqual(['wall', 'wall', 'overlap', 'other', 'other']);
+});
+
+/** True when the element's first line can be read without a click or a scroll. */
+const inView = (selector: string) => harness.page.locator(selector).evaluate((element) => {
+  const box = element.getBoundingClientRect();
+  const at = document.elementFromPoint(box.left + 12, box.top + 10);
+  return box.height > 0 && !!at && element.contains(at);
+});
+
+it('shows the export succeeded beside an overlap and another risk, at desktop and phone size', async () => {
+  await generate(overlapSvg);
+  const { page } = harness;
+  // Both colours cut through the box: more risks than the folded list shows.
+  await editNumber(page.locator('#depth'), '-11');
+  await page.click('#generate');
+  await page.locator('.sc-wall').first().waitFor({ state: 'attached' });
+  await page.locator('.sc-overlap').filter({ hasNotText: 'Previous generate' }).waitFor();
+  await Promise.all([page.waitForEvent('download'), page.click('#export3mf')]);
+  await waitStatus('box-pocketed.3mf');
+  for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    expect(await page.locator('#statusToggle').getAttribute('aria-expanded')).toBe('false');
+    await expect.poll(() => inView('.sc-transient')).toBe(true);
+    await expect.poll(() => inView('.sc-export-details summary')).toBe(true);
+  }
+});
+
+it('keeps the overlap message at export and still downloads both bodies', async () => {
+  await generate(overlapSvg);
   const pocketed = await exportFile();
   expect(pocketed.name).toMatch(/-pocketed\.3mf$/);
   expect(pocketed.bodies.map((body) => body.name)).toEqual(['Model', 'Face 1: Ruby', 'Face 1: Jade']);
-  expect(pocketed.status).toContain('Face 1: Ruby and Face 1: Jade overlap');
+  expect(pocketed.status).toContain('Face 1: Jade prints over Face 1: Ruby where they overlap');
   expect(await harness.page.isVisible('#holdHint')).toBe(false);
   await harness.page.mouse.move(20, 20);
   await harness.page.locator('#generate').focus();
@@ -57,7 +101,17 @@ it('names overlapping colours only at export and still downloads both bodies', a
   expect(raw.name).toMatch(/-inlay\.3mf$/);
   expect(raw.status).not.toContain(pocketed.name);
   expect(raw.bodies.slice(1)).toEqual(pocketed.bodies.slice(1));
-  expect(raw.status).toContain('Face 1: Ruby and Face 1: Jade overlap');
+  expect(raw.status).toContain('Face 1: Jade prints over Face 1: Ruby where they overlap');
+});
+
+it('shortens a long list of overlapping pairs with a count', async () => {
+  const groups = ['A', 'B', 'C', 'D'].map((id, i) =>
+    `<g id="${id}"><rect x="${i}" width="8" height="6" fill="#${['ff0000', '00ff00', '0000ff', 'ffff00'][i]}"/></g>`);
+  await generate(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 11 6">${groups.join('')}</svg>`);
+  const file = await exportFile();
+  expect(file.bodies).toHaveLength(5);
+  expect(file.status).toContain('Face 1: B prints over Face 1: A; Face 1: C prints over Face 1: A; Face 1: D prints over Face 1: A; ' +
+    'Face 1: C prints over Face 1: B; Face 1: D prints over Face 1: B; and 1 more overlapping pair. Check the shared areas in your slicer.');
 });
 
 it('exports in drawing order after a colour split, a merge, a new group and undo', async () => {

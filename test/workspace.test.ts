@@ -9,7 +9,7 @@ import {
 } from '../src/core/groups';
 import { artworkDimensions, centerGroups, fitGroups, groupsBox, sizeGroups, widthToScale } from '../src/core/dimensions';
 import { applyColor, paletteOf, replaceColor } from '../src/core/group-colors';
-import { assignSlots, sourcePalette, useSlot } from '../src/core/filaments';
+import { assignSlots, removeSlot, sourcePalette, useSlot } from '../src/core/filaments';
 import { write3mf } from '../src/core/threemf';
 import { History } from '../src/core/history';
 import { signedVolume } from '../src/core/mesh';
@@ -206,6 +206,41 @@ describe('0009 — a chosen colour is what prints', () => {
     applyColor(workspace, [green], 'fill', '#222222', save);
     expect(workspace.slots.slice(0, 4)).toEqual(kept);
     expect([red.slot, green.slot]).toEqual([5, 6]);
+  });
+
+  it('counts a typed Filament N as a name, unless N is the slot\'s own number (issue 114)', () => {
+    const { workspace, red, save } = slotted();
+    workspace.slots[1].name = 'Filament 4';
+    applyColor(workspace, [red], 'fill', '#123456', save);
+    expect(workspace.slots[1]).toEqual({ color: '#ff0000', name: 'Filament 4' });
+    expect(workspace.slots[4]).toEqual({ color: '#123456', name: 'Filament 5' });
+    expect(red.slot).toBe(5);
+    // Nor is the last slot dropped when a choice strands it, while its name is typed.
+    workspace.slots[4].name = 'Filament 2';
+    applyColor(workspace, [red], 'fill', '#ff0000', save);
+    expect(red.slot).toBe(2);
+    expect(workspace.slots[4]).toEqual({ color: '#123456', name: 'Filament 2' });
+  });
+
+  it('keeps every slot name on project open', async () => {
+    const { workspace } = slotted();
+    workspace.slots[1].name = 'Filament 3';
+    workspace.slots[3].name = 'Filament 3';
+    const model = { name: 'box.stl', bytes: new Uint8Array([1]) };
+    const restored = restoreWorkspace((await parse(await serialize({ model, ...workspace }))).project, box, options);
+    expect(restored.slots).toEqual(workspace.slots);
+  });
+
+  it('removes a slot: its bodies go to the source, default names follow their numbers and typed ones stay', () => {
+    const { workspace, red, green, wolf, save } = slotted();
+    workspace.slots.push({ color: '#0000ff', name: 'Filament 3' });
+    removeSlot(workspace, 2);
+    expect([red.slot, green.slot, wolf.slot]).toEqual([1, 2, 3]);
+    expect(workspace.slots.map((slot) => slot.name)).toEqual(['Filament 1', 'Filament 2', 'Filament 3', 'Filament 3']);
+    // A slot that moved is still unnamed, so a new colour changes it instead of adding one.
+    applyColor(workspace, [green], 'fill', '#123456', save);
+    expect(workspace.slots[1]).toEqual({ color: '#123456', name: 'Filament 2' });
+    expect(workspace.slots).toHaveLength(4);
   });
 
   it('changes nothing when all 16 slots are taken, but still recolours a slot of its own', () => {

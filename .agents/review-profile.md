@@ -29,7 +29,7 @@ Skill: `adversarial-review`. Repo-specific facts only. No line numbers.
 |---|---|---|
 | export pipeline | `output`, `wireExportButtons` | `grep -rn "export async function output\|export function wireExportButtons" src/app/export.ts` |
 | geometry intersection | `cutPockets`, `clipArtwork` | `grep -rn "export function cutPockets" src/core/geometry.ts` |
-| overlap diagnostic | `firstArtworkOverlap` | `grep -rn "export function firstArtworkOverlap" src/core/overlap.ts` |
+| overlap diagnostic | `artworkOverlaps` | `grep -rn "export function artworkOverlaps" src/core/overlap.ts` |
 | project lifecycle | `replaceJob`, `syncDirtyState`, `saveProject` | `grep -rn "async function replaceJob\|function syncDirtyState" src/app/main.ts` |
 | recovery | `jobKey`, `createDraftStore`, `inspectDraft` | `grep -n "export function jobKey\\|export function createDraftStore" src/app/recovery.ts` |
 | dimensions | `artworkDimensions`, `widthToScale`, `fitAndCenter` | `grep -rn "export function artworkDimensions\|export function fitAndCenter" src/core/dimensions.ts` |
@@ -42,7 +42,7 @@ Skill: `adversarial-review`. Repo-specific facts only. No line numbers.
 | placement→clipper | `widthToScale` / `effectivePlacement` | `clipArtwork` | `grep -rn "effectivePlacement" src/core/workspace.ts` |
 | dirty state→replacement | `hasUnsavedChanges` | `replaceJob` | `grep -rn "hasUnsavedChanges(state, savedState)" src/app/main.ts` |
 | draft→project parser | `inspectDraft` | `parse` (project) | `grep -n "export function inspectDraft" src/app/recovery.ts` |
-| export bodies→overlap check | `output` | `firstArtworkOverlap` | `grep -rn "firstArtworkOverlap" src/app/export.ts` |
+| export bodies→overlap check | `output` | `overlapSearch` | `grep -rn "overlapSearch" src/app/export.ts` |
 | slot/colour→3MF materials | group colour | `write3mf` basematerials | `grep -rn "basematerials" src/core/threemf.ts` |
 
 ## Class instances
@@ -66,7 +66,7 @@ Skill: `adversarial-review`. Repo-specific facts only. No line numbers.
 
 | Commit | Symbol | What was wrong | Verified against |
 |---|---|---|---|
-| `7222faf` | `firstArtworkOverlap` | Watertightness alone was read as no overlap | spec 0002 AC7 |
+| `7222faf` | `artworkOverlaps` (then `firstArtworkOverlap`) | Watertightness alone was read as no overlap | spec 0002 AC7 |
 | `abe854f` | `jobKey` | A reload destroyed unsaved work | spec 0040 |
 | `48d7db7` | `widthToScale` | Scale percentage was the only size control | spec 0036 |
 

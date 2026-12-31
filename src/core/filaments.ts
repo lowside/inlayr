@@ -12,8 +12,10 @@ export interface Palette {
   faces: { groups: Printable[] }[];
 }
 
+const defaultName = (slot: number) => `Filament ${slot}`;
+
 export function sourcePalette(color = DEFAULT_SOURCE_COLOR) {
-  return { slots: [{ color, name: 'Filament 1' }], sourceSlot: 1 };
+  return { slots: [{ color, name: defaultName(1) }], sourceSlot: 1 };
 }
 
 /** Visit inserts first, in face/group order. Additional bands must not renumber them. */
@@ -33,7 +35,7 @@ export function assignSlots({ slots, faces }: Palette): void {
     let index = slots.findIndex((entry) => entry.color.toLowerCase() === color);
     if (index < 0 && slots.length < MAX_SLOTS) {
       index = slots.length;
-      slots.push({ color, name: `Filament ${index + 1}` });
+      slots.push({ color, name: defaultName(index + 1) });
     } else if (index < 0) {
       // Keep the original artwork intact at capacity; the editor flags the limit.
       let best = Infinity;
@@ -43,6 +45,21 @@ export function assignSlots({ slots, faces }: Palette): void {
       }
     }
     paint.slot = index + 1;
+  });
+}
+
+/** Removes slot `n`, never the source: its bodies move to the source slot and later slots renumber. */
+export function removeSlot(palette: Palette, n: number): void {
+  const { slots, faces } = palette;
+  slots.splice(n - 1, 1);
+  // A name that is the default for the old number follows the new one. Any other was typed.
+  for (let i = n - 1; i < slots.length; i++) {
+    if (slots[i].name === defaultName(i + 2)) slots[i].name = defaultName(i + 1);
+  }
+  if (palette.sourceSlot > n) palette.sourceSlot--;
+  visitPaints(faces, (paint) => {
+    if (paint.slot === n) paint.slot = palette.sourceSlot;
+    else if (paint.slot! > n) paint.slot = paint.slot! - 1;
   });
 }
 
@@ -59,8 +76,11 @@ export function useSlot({ slots, faces }: Palette, paints: Iterable<Paint>, slot
   }
 }
 
-/** The maker's named spools keep their colour; only default-named slots follow an edit. */
-const unnamed = (slot: FilamentSlot) => /^Filament \d+$/.test(slot.name);
+/**
+ * The maker's named spools keep their colour; only a slot still named for its own number
+ * follows an edit. Any other name was typed, another slot's default included.
+ */
+const unnamed = (slots: readonly FilamentSlot[], slot: number) => slots[slot - 1].name === defaultName(slot);
 
 /**
  * Prints `paints` in `color` without recolouring anything else: on a slot that already has
@@ -76,16 +96,16 @@ export function printIn(palette: Palette, paints: ReadonlySet<Paint>, color: str
   visitPaints(faces, (paint) => { if (!paints.has(paint)) kept.add(paint.slot!); });
   const own = [...left].filter((slot) => !kept.has(slot));
   const slot = slots.findIndex((entry) => entry.color.toLowerCase() === color) + 1
-    || own.find((entry) => unnamed(slots[entry - 1]))
+    || own.find((entry) => unnamed(slots, entry))
     || (slots.length < MAX_SLOTS ? slots.length + 1 : own[0]);
   if (!slot) return false;
   checkpoint();
-  if (slot > slots.length) slots.push({ color, name: `Filament ${slot}` });
+  if (slot > slots.length) slots.push({ color, name: defaultName(slot) });
   slots[slot - 1].color = color;
   useSlot(palette, paints, slot);
   // A drag that lands on another slot's colour would strand the slot it had just added.
   kept.add(slot);
-  for (let last = slots.length; left.has(last) && !kept.has(last) && unnamed(slots[last - 1]); last--) slots.pop();
+  for (let last = slots.length; left.has(last) && !kept.has(last) && unnamed(slots, last); last--) slots.pop();
   return true;
 }
 
