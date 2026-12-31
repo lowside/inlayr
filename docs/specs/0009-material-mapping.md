@@ -121,7 +121,7 @@ interface Group {
   cannot drift; neither spec owns a private copy of the constant.
 - **Tier C, private developer probe only.** The `03` sample alone includes
   `Metadata/model_settings.config` with `extruder = slot` per object.
-  `Application` stays `svg-to-3mf`.
+  `Application` stays `inlayr`.
 
 ## Acceptance criteria
 
@@ -157,7 +157,7 @@ interface Group {
   writing per-triangle `pid`/`p1` and repeat.
 - **AC11 (spike, manual)** — For the tier C developer probe, does
   BambuStudio apply `extruder` from `model_settings.config` when `Application` is
-  `svg-to-3mf`? Exact slot behaviour is unverified; do not ship this metadata.
+  `inlayr`? Exact slot behaviour is unverified; do not ship this metadata.
 
 ## Owner compatibility probe (AC10 partial, AC11 pending)
 
@@ -171,7 +171,8 @@ reported tested. App exports use the standard `01` form only.
 
 Run `node scripts/filament-probe.mjs` after `npm ci`. It prints three paths in
 a new temporary directory. These are opt-in samples, not a change to the app's
-export or project format. All identify the application as `svg-to-3mf`.
+export or project format. All identify the application as `inlayr` (files made
+before the rename say `svg-to-3mf`, including the ones reported above).
 
 | Body (height) | Object ID | Filament | Colour | `pindex` |
 |---|---|---|---|---|
