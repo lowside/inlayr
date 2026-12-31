@@ -134,7 +134,7 @@ describe('explicit filament materials (spec 0009)', () => {
     return { files, xml, bases, objects: children(resources, 'object') };
   }
 
-  it('indexes used slots, not artwork colours, and keeps the source first and ties stable', () => {
+  it('indexes used slots, not artwork colours, and keeps the source first and inserts in the order given', () => {
     const { bytes, legend, warnings } = writeFilament3mf(bodies, slots);
     const { bases, objects, xml, files } = inspect(bytes);
     expect(bases).toEqual([
@@ -143,7 +143,7 @@ describe('explicit filament materials (spec 0009)', () => {
       { name: 'Filament 4 · Grey', displaycolor: '#AAB5C4FF' },
     ]);
     expect(objects.map(({ attrs }) => [attrs.name, attrs.pid, attrs.pindex])).toEqual([
-      ['Model', '1', '2'], ['Left: <Skin>', '1', '0'], ['Right: Skin', '1', '0'], ['Border', '1', '1'],
+      ['Model', '1', '2'], ['Border', '1', '1'], ['Left: <Skin>', '1', '0'], ['Right: Skin', '1', '0'],
     ]);
     // AC3: source body is "Model"; AC4: custom slot names still shown in parens.
     expect(legend).toBe('Filament 2 (Red & gold): Left: <Skin>, Right: Skin · #ff0000. Filament 3 (Blue): Border · #0000ff. Filament 4 (Grey): Model · #aab5c4.');
@@ -152,7 +152,7 @@ describe('explicit filament materials (spec 0009)', () => {
     expect(files['Metadata/model_settings.config']).toBeUndefined();
     expect(xml).not.toContain(' p1=');
     expect(parse3mf(bytes.buffer as ArrayBuffer).map(({ name, color }) => [name, color])).toEqual([
-      ['Model', '#aab5c4'], ['Left: <Skin>', '#ff0000'], ['Right: Skin', '#ff0000'], ['Border', '#0000ff'],
+      ['Model', '#aab5c4'], ['Border', '#0000ff'], ['Left: <Skin>', '#ff0000'], ['Right: Skin', '#ff0000'],
     ]);
     expect(writeFilament3mf(bodies, slots).bytes).toEqual(bytes);
   });
@@ -190,7 +190,7 @@ describe('explicit filament materials (spec 0009)', () => {
       const { bytes, warnings } = writeFilament3mf(bodies, slots.map((s, i) => i === 2 ? { ...s, color } : s));
       const { bases, objects } = inspect(bytes);
       expect(bases.map((b) => b.displaycolor)).toEqual(['#FF0000FF', `${color.toUpperCase()}FF`, '#AAB5C4FF']);
-      expect(objects.map((o) => o.attrs.pindex)).toEqual(['2', '0', '0', '1']);
+      expect(objects.map((o) => o.attrs.pindex)).toEqual(['2', '1', '0', '0']);
       expect(warnings).toEqual(warn ? [expect.stringMatching(/Filament 2 and Filament 3/)] : []);
     },
   );
@@ -211,7 +211,7 @@ describe('explicit filament materials (spec 0009)', () => {
     expect(children(config, 'object').map((o) => {
       const { key, value } = child(o, 'metadata')!.attrs;
       return [o.attrs.id, key, value];
-    })).toEqual([['2', 'extruder', '4'], ['3', 'extruder', '2'], ['4', 'extruder', '2'], ['5', 'extruder', '3']]);
+    })).toEqual([['2', 'extruder', '4'], ['3', 'extruder', '3'], ['4', 'extruder', '2'], ['5', 'extruder', '2']]);
   });
 });
 

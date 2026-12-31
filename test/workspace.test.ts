@@ -10,7 +10,7 @@ import {
 } from '../src/core/groups';
 import { artworkDimensions, centerGroups, fitGroups, groupsBox, sizeGroups, widthToScale } from '../src/core/dimensions';
 import { applyColor, paletteOf, replaceColor } from '../src/core/group-colors';
-import { assignSlots, mergeSlot, slotBodies, sourcePalette } from '../src/core/filaments';
+import { assignSlots, mergeSlot, slotBodies, sourcePalette, useSlot } from '../src/core/filaments';
 import { write3mf } from '../src/core/threemf';
 import { History } from '../src/core/history';
 import { signedVolume } from '../src/core/mesh';
@@ -100,16 +100,16 @@ describe('0029 — colours on real faces', () => {
     const history = new History<Workspace>();
     const save = () => history.record(() => snapshot(workspace));
     const original = snapshot(workspace);
-    applyColor(face.groups, 'fill', '#ff0000', save);
+    applyColor(workspace, face.groups, 'fill', '#ff0000', save);
     const expected = snapshot(original);
     for (const group of expected.faces[0].groups) group.color = '#ff0000';
     expect(workspace).toEqual(expected);
     expect(history.depth).toBe(1);
-    const result = applyColor([a, b], 'base2', '#abcdef', save);
+    const result = applyColor(workspace, [a, b], 'base2', '#abcdef', save);
     expect(result.skipped.map((group) => group.name)).toEqual(['green']);
     expect(a.underprint.map((layer) => layer.color)).toEqual(['#ffffff', '#abcdef']);
     expect(b.underprint).toEqual([]);
-    applyColor([b], 'base1', '#123456', save);
+    applyColor(workspace, [b], 'base1', '#123456', save);
     expect(history.depth).toBe(2);
     const fills = history.undo(workspace)!;
     expect(fills).toEqual(expected);
@@ -134,7 +134,7 @@ describe('0029 — colours on real faces', () => {
     ]);
     expect([...palette.artwork]).toEqual(['#808080']);
     expect(write3mf((await generateBodies(box, workspace.faces)).bodies)).toEqual(before);
-    applyColor([wolf], 'outline', '#ffffff', () => {});
+    applyColor(workspace, [wolf], 'outline', '#ffffff', () => {});
     expect(paletteOf(workspace, '#ff0000').used.has('#000080')).toBe(false);
   });
 
@@ -155,6 +155,93 @@ describe('0029 — colours on real faces', () => {
     replaceColor(workspace, '#123456', '#123456', save);
     expect(history.depth).toBe(1);
     expect(history.undo(workspace)).toEqual(initial);
+  });
+});
+
+describe('0009 — a chosen colour is what prints', () => {
+  /** Source 1, red 2, green 3 and grey wolf 4, as an import assigns them. */
+  function slotted() {
+    const workspace = twoFaces();
+    workspace.slots = sourcePalette().slots;
+    assignSlots(workspace);
+    const [red, green] = workspace.faces[0].groups;
+    const history = new History<Workspace>();
+    const save = () => history.record(() => snapshot(workspace));
+    return { workspace, red, green, wolf: workspace.faces[1].groups[0], history, save };
+  }
+
+  it('takes a new slot instead of recolouring a group on the same one, and undoes both', async () => {
+    const { workspace, red, green, history, save } = slotted();
+    green.slot = 2;
+    const before = snapshot(workspace);
+    applyColor(workspace, [red], 'fill', '#008080', save);
+    expect([red.slot, green.slot]).toEqual([5, 2]);
+    const { bodies } = await generateBodies(box, workspace.faces, workspace.slots);
+    expect(bodies.map((body) => body.color)).toEqual(['#008080', '#ff0000', '#808080']);
+    expect(history.undo(workspace)).toEqual(before);
+  });
+
+  it('uses the slot that already has the colour, on any face', () => {
+    const { workspace, red, save } = slotted();
+    applyColor(workspace, [red], 'fill', '#808080', save);
+    expect(red.slot).toBe(4);
+    expect(workspace.slots).toHaveLength(4);
+  });
+
+  it('adds no slot per step of a drag, and drops the one a drag leaves behind', () => {
+    const { workspace, red, green, save } = slotted();
+    green.slot = 2;
+    for (const step of ['#111111', '#222222', '#333333']) applyColor(workspace, [red], 'fill', step, save);
+    expect(workspace.slots.slice(4)).toEqual([{ color: '#333333', name: 'Filament 5' }]);
+    applyColor(workspace, [red], 'fill', '#ff0000', save);
+    expect(red.slot).toBe(2);
+    expect(workspace.slots).toHaveLength(4);
+  });
+
+  it('never recolours the source or a slot the maker named', () => {
+    const { workspace, red, green, save } = slotted();
+    red.slot = 1;
+    workspace.slots[2].name = 'Ocean';
+    const kept = structuredClone(workspace.slots);
+    applyColor(workspace, [red], 'fill', '#111111', save);
+    applyColor(workspace, [green], 'fill', '#222222', save);
+    expect(workspace.slots.slice(0, 4)).toEqual(kept);
+    expect([red.slot, green.slot]).toEqual([5, 6]);
+  });
+
+  it('changes nothing when all 16 slots are taken, but still recolours a slot of its own', () => {
+    const { workspace, red, green, wolf, history, save } = slotted();
+    while (workspace.slots.length < 16) workspace.slots.push({ color: '#000000', name: 'Spool' });
+    green.slot = 2;
+    const before = snapshot(workspace);
+    expect(applyColor(workspace, [red], 'fill', '#008080', save)).toMatchObject({ changed: false, full: true });
+    expect(replaceColor(workspace, '#aab5c4', '#008080', save)).toMatchObject({ changed: false, full: false });
+    expect(workspace).toEqual(before);
+    expect(history.depth).toBe(0);
+    workspace.slots[3].name = 'Wolf grey';
+    applyColor(workspace, [wolf], 'fill', '#008080', save);
+    expect([wolf.slot, workspace.slots[3].color]).toEqual([4, '#008080']);
+  });
+
+  it('replaces what prints, not the artwork colour under it', () => {
+    const { workspace, red, green, wolf, save } = slotted();
+    wolf.slot = 2;
+    red.color = '#123456';
+    const { touched } = replaceColor(workspace, '#ff0000', '#008080', save);
+    expect([...touched]).toEqual([red, wolf]);
+    expect(workspace.slots[red.slot! - 1].color).toBe('#008080');
+    expect([wolf.slot, green.slot]).toEqual([red.slot, 3]);
+  });
+
+  it('keeps outlines on one slot in one stored colour, so their shared band still builds', () => {
+    const { workspace, red, green, save } = slotted();
+    red.outline = defaultOutline();
+    green.outline = { ...defaultOutline(), color: '#123456' };
+    assignSlots(workspace);
+    useSlot(workspace, [red.outline], green.outline.slot!);
+    expect(red.outline.color).toBe('#123456');
+    applyColor(workspace, [red, green], 'outline', '#008080', save);
+    expect(green.outline).toEqual(red.outline);
   });
 });
 
@@ -643,9 +730,9 @@ describe('apply artwork to another face (0033)', () => {
     target.groups[1].color = '#654321';
     const { replacement } = prepareArtworkCopy(workspace, target.id, undefined, options);
     expect(replacement.groups.map(({ name, color }) => [name, color])).toEqual([
-      ['Leaf', '#654321'], ['red', '#123456'],
+      ['red', '#123456'], ['Leaf', '#654321'],
     ]);
-    expect(replacement.groups[0].objects[0]).toBe(replacement.objects[1]);
+    expect(replacement.groups[1].objects[0]).toBe(replacement.objects[1]);
   });
 
   it('reports only the groups that took a colour from the target', () => {
@@ -798,6 +885,46 @@ describe('merge a filament slot (0038)', () => {
     expect(assigned(restored)).toEqual(assigned(workspace));
     mergeSlot(restored, 3, 4);
     expect(restored.slots.map((slot) => slot.name)).toEqual(['Filament 1', 'Filament 3', 'Filament 3', 'Filament 3', 'Filament 5', 'Filament 6']);
+  });
+
+  it('names the slots By fill colour creates for their numbers, through merge and Undo, and leaves typed names', () => {
+    const workspace: Workspace = { faces: [], activeFaceId: null, ...sourcePalette() };
+    const face = addFace(workspace, selectFace(box, top[0]));
+    importArtwork(face, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 2"><g id="mark">
+      <rect width="4" height="2" fill="#ff0000"/><rect x="4" width="2" height="2" fill="#00ff00"/><rect x="6" width="2" height="2" fill="#0000ff"/>
+    </g></svg>`, 'mark.svg', 'fill', options);
+    assignSlots(workspace);
+    // A later slot's default name, typed.
+    workspace.slots[1].name = 'Filament 4';
+    face.groups = regroupObjects(face, groupsByColor);
+    assignSlots(workspace);
+    const names = () => workspace.slots.map((slot) => slot.name);
+    const split = ['Filament 1', 'Filament 4', 'Filament 3', 'Filament 4'];
+    expect(face.groups.map((group) => group.slot)).toEqual([2, 3, 4]);
+    expect(names()).toEqual(split);
+
+    const history = new History<Workspace>();
+    history.record(() => snapshot(workspace));
+    expect(mergeSlot(workspace, 3, 2)).toBe(2);
+    expect(names()).toEqual(['Filament 1', 'Filament 4', 'Filament 3']);
+    expect(workspace.slots[2].color).toBe('#0000ff');
+    const restored = history.undo(workspace)!;
+    expect(restored.slots.map((slot) => slot.name)).toEqual(split);
+    expect(restored.faces[0].groups.map((group) => group.slot)).toEqual([2, 3, 4]);
+
+    // A new colour does not take over the typed spool, though nothing else uses it.
+    const [red] = face.groups = regroupObjects(face, groupsByColor);
+    assignSlots(workspace);
+    red.slot = 2;
+    applyColor(workspace, [red], 'fill', '#123456', () => {});
+    expect(workspace.slots[1]).toEqual({ color: '#ff0000', name: 'Filament 4' });
+    expect(workspace.slots[red.slot! - 1].color).toBe('#123456');
+    // Nor is the last slot dropped when a choice strands it, while its name is typed.
+    const last = red.slot!;
+    workspace.slots[last - 1].name = 'Filament 2';
+    applyColor(workspace, [red], 'fill', '#ff0000', () => {});
+    expect(red.slot).toBe(2);
+    expect(workspace.slots[last - 1]).toEqual({ color: '#123456', name: 'Filament 2' });
   });
 
   it('AC3 names and moves fills, base layers, outlines, hidden and excluded groups on every face', () => {

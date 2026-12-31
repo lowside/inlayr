@@ -145,10 +145,11 @@ export async function overlapWarning(artwork: ExportBody[], wanted = () => true)
 
 function describeOverlaps(pairs: [string, string][]): string {
   if (!pairs.length) return '';
-  const named = pairs.slice(0, NAMED_OVERLAPS).map(([a, b]) => `${a} and ${b}`).join('; ');
+  // Pairs arrive in file order, and a slicer prints the later of two bodies (spec 0009).
+  const named = pairs.slice(0, NAMED_OVERLAPS).map(([under, over]) => `${over} prints over ${under}`).join('; ');
   const rest = pairs.length - NAMED_OVERLAPS;
-  const more = rest > 0 ? `; and ${rest} more pair${rest === 1 ? '' : 's'}` : '';
-  return `${named}${more} overlap. Check which colour prints in the shared area${pairs.length === 1 ? '' : 's'}.`;
+  const more = rest > 0 ? `; and ${rest} more overlapping pair${rest === 1 ? '' : 's'}` : '';
+  return `${named}${more}${pairs.length === 1 ? ' where they overlap' : ''}. Check the shared area${pairs.length === 1 ? '' : 's'} in your slicer.`;
 }
 
 /** Wires the 3MF export button. */

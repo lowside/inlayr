@@ -375,6 +375,7 @@ function rendered(group: Group, preferences: PreferencesStore = createPreference
     saveUnderprintPreset: (layers) => preferences.setPreference('underprintPreset', layers),
     renderSlots: () => {},
     slots: () => [],
+    filaments: () => ({ faces: [], slots: [], sourceSlot: 1 }),
   };
   // main.ts re-renders on the store's change event; the test wires the same.
   preferences.onPreferencesChange(() => renderGroupRows(list, context));
@@ -664,6 +665,7 @@ describe('AC15 — the card carries the right rank and keeps the exact control',
       underprintPreset: () => [],
       saveUnderprintPreset: () => {},
       slots: () => [],
+      filaments: () => ({ faces: [], slots: [], sourceSlot: 1 }),
     } as unknown as GroupRowContext;
     renderGroupRows(list, context);
     const card = (id: string) => list.querySelector<HTMLElement>(`fieldset[data-id="${id}"]`)!;
@@ -726,6 +728,7 @@ describe('AC15 — the card carries the right rank and keeps the exact control',
       underprintPreset: () => [],
       saveUnderprintPreset: () => {},
       slots: () => [],
+      filaments: () => ({ faces: [], slots: [], sourceSlot: 1 }),
     } as unknown as GroupRowContext;
     renderGroupRows(list, context);
 

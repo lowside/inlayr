@@ -17,7 +17,7 @@ import type { TextFont } from '../core/text';
 import type { Band, ExportGroup, Group, Outline, OutlineEdges, Placement } from '../core/groups';
 import {
   bandShapeId, bandsOf, contoursBounds, createGroup, defaultOutline, defaultPlacement, deleteGroup, effectivePlacement,
-  toLayerUnits, directionOf, exportsGroup, fitScaleInBox, flattenGroups, groupsAt, groupsByColor, hasOutline, localBounds,
+  toLayerUnits, directionOf, exportsGroup, fitScaleInBox, flattenGroups, groupsAt, groupsByColor, hasOutline, inDrawingOrder, localBounds,
   mergeGroups, placeContour, placedBounds, relativePlacement, stackDepth,
 } from '../core/groups';
 import { createGroupPicker } from './group-picker';
@@ -29,7 +29,7 @@ import {
 } from '../core/workspace';
 import type { CopiedLayout, FaceWork, Generated, Workspace } from '../core/workspace';
 import { sourceBodies } from '../core/mesh';
-import { assignSlots, MAX_SLOTS, sourcePalette, printSlot } from '../core/filaments';
+import { assignSlots, MAX_SLOTS, paintColor, sourcePalette, printSlot } from '../core/filaments';
 import type { MeshData } from '../core/mesh';
 import type { Manifold as Solid, Vec2 } from 'manifold-3d';
 import * as THREE from 'three';
@@ -845,7 +845,7 @@ let wheelSeal: ReturnType<typeof setTimeout> | undefined;
  * The click-and-hold group picker. Anchored to the page, not the canvas, so a list
  * near the edge is not clipped.
  */
-const picker = createGroupPicker(document.body);
+const picker = createGroupPicker(document.body, (group) => paintColor(state.slots, group));
 
 const viewport = new Viewport(get('view'), {
   onObstacles: sc.setObstacles,
@@ -1048,7 +1048,7 @@ function handlesFor(group: Group | null): TransformHandles | null {
     if (!Number.isFinite(min[0])) return null;
     const corners: [number, number][] = [min, [max[0], min[1]], max, [min[0], max[1]]];
     const center: [number, number] = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2];
-    return { id: 'all', color: group?.color ?? exported[0].color, center, corners };
+    return { id: 'all', color: paintColor(state.slots, group ?? exported[0]), center, corners };
   }
   if (!group || !exportsGroup(group)) return null;
   const { min, max } = localBounds(group);
@@ -1057,7 +1057,7 @@ function handlesFor(group: Group | null): TransformHandles | null {
   const place = (point: Vec2) => placeContour([point], placement)[0];
   const corners = [place(min), place([max[0], min[1]]), place(max), place([min[0], max[1]])];
   const center = place([(min[0] + max[0]) / 2, (min[1] + max[1]) / 2]);
-  return { id: group.id, color: group.color, center, corners };
+  return { id: group.id, color: paintColor(state.slots, group), center, corners };
 }
 
 /* ---------- numeric transform inputs ---------- */
@@ -1705,7 +1705,9 @@ function clustersOf(face: FaceWork): Group[][] {
 }
 
 const colors = createColorControls(get('bulkColors'), get('view'), {
-  workspace: () => state, clusters: clustersOf, checkpoint, seal, status, statusError, clearError: sc.clearError,
+  workspace: () => state, clusters: clustersOf, checkpoint, status, statusError, clearError: sc.clearError,
+  // The slot lists wait for the end of a swatch drag.
+  seal: () => { seal(); renderGroups(); },
   pointAt: (x, y) => viewport.facePointAt(x, y),
   showPlacement: () => {
     picker.close();
@@ -1774,6 +1776,7 @@ function groupRowContext(): GroupRowContext {
     saveUnderprintPreset: (layers) => setPreference('underprintPreset', layers),
     slots: () => state.slots,
     renderSlots: () => renderSlotEditor(get('slotsEditor'), slotEditorContext()),
+    filaments: () => state,
   };
 }
 
@@ -2697,15 +2700,14 @@ function resetPlacement(): void {
 
 get('reset').onclick = resetPlacement;
 
-/** Replaces the active face's groups after a regrouping action and selects one of them. */
+/**
+ * Replaces the active face's groups after a regrouping action and selects one of them.
+ * A split's groups have no slot, so rendering gives each colour its own, as an import does;
+ * a merge keeps the first selected group's.
+ */
 function regroup(groups: Group[], selected: string[] = groups.slice(0, 1).map((group) => group.id)): void {
   const face = current()!;
   checkpoint();
-  // A split inherits its previous spool; a regroup takes its first object's
-  // spool. Explicit merges already carry the first selected group's slot.
-  const previous = new Map<Artwork, number>();
-  for (const group of face.groups) for (const object of group.objects) previous.set(object, group.slot!);
-  for (const group of groups) group.slot ??= previous.get(group.objects[0]);
   face.groups = groups;
   face.selectedGroupIds = selected;
   syncTransformInputs();
@@ -2714,17 +2716,26 @@ function regroup(groups: Group[], selected: string[] = groups.slice(0, 1).map((g
   queuePreview();
 }
 
+/** Past the slot limit a split colour prints in the closest slot, so say which. */
+function splitStatus(message: string): void {
+  const nearest = current()!.groups.filter((group) => paintColor(state.slots, group) !== group.color.toLowerCase());
+  status(nearest.length
+    ? `${message} All ${MAX_SLOTS} print slots are in use, so ${nearest.map((group) => group.name).join(', ')} will print in the closest slot colour.`
+    : message);
+}
+
 get('byColor').onclick = () => {
   const face = current();
   if (!face?.objects.length) return;
   regroup(regroupObjects(face, groupsByColor));
-  status(`Grouped ${face.objects.length} objects into ${face.groups.length} fill colours.`);
+  splitStatus(`Grouped ${face.objects.length} objects into ${face.groups.length} fill colours.`);
 };
 
 get('byObject').onclick = () => {
   const face = current();
   if (!face?.objects.length) return;
   regroup(regroupObjects(face, (objects) => objects.map((object) => createGroup(object.name, [object], object.color))));
+  splitStatus(`Made ${face.groups.length} groups, one per object.`);
 };
 
 get('merge').onclick = () => {
@@ -2736,7 +2747,7 @@ get('merge').onclick = () => {
   nameGroup(get('merge'), activeGroup()?.name ?? 'Group', (name) => {
     const merged = mergeGroups(face.groups, face.selectedGroupIds, name);
     const parts = merged.filter((group) => !face.groups.includes(group));
-    regroup(merged, parts.map((group) => group.id));
+    regroup(inDrawingOrder(merged, face.objects), parts.map((group) => group.id));
     if (parts.length > 1) status(`Made ${parts.length} “${name}” groups, one per SVG scale: a group holds one scale.`);
     return parts[0].id;
   });

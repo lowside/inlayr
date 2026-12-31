@@ -46,7 +46,7 @@ it('warns of overlap at Generate, ranked above thin floor and never folded away'
   await generate(overlapSvg);
   const { page } = harness;
   const overlap = page.locator('.sc-overlap');
-  const warning = 'Face 1: Ruby and Face 1: Jade overlap. Check which colour prints in the shared area.';
+  const warning = 'Face 1: Jade prints over Face 1: Ruby where they overlap. Check the shared area in your slicer.';
   await expect.poll(() => overlap.innerText()).toBe(warning);
   const shown = () => page.locator('.sc-item:visible').evaluateAll((items) => items.map((item) => (item as HTMLElement).dataset.kind));
 
@@ -93,7 +93,7 @@ it('keeps the overlap message at export and still downloads both bodies', async 
   const pocketed = await exportFile();
   expect(pocketed.name).toMatch(/-pocketed\.3mf$/);
   expect(pocketed.bodies.map((body) => body.name)).toEqual(['Model', 'Face 1: Ruby', 'Face 1: Jade']);
-  expect(pocketed.status).toContain('Face 1: Ruby and Face 1: Jade overlap');
+  expect(pocketed.status).toContain('Face 1: Jade prints over Face 1: Ruby where they overlap');
   expect(await harness.page.isVisible('#holdHint')).toBe(false);
   await harness.page.mouse.move(20, 20);
   await harness.page.locator('#generate').focus();
@@ -104,7 +104,7 @@ it('keeps the overlap message at export and still downloads both bodies', async 
   expect(raw.name).toMatch(/-inlay\.3mf$/);
   expect(raw.status).not.toContain(pocketed.name);
   expect(raw.bodies.slice(1)).toEqual(pocketed.bodies.slice(1));
-  expect(raw.status).toContain('Face 1: Ruby and Face 1: Jade overlap');
+  expect(raw.status).toContain('Face 1: Jade prints over Face 1: Ruby where they overlap');
 });
 
 it('shortens a long list of overlapping pairs with a count', async () => {
@@ -113,9 +113,56 @@ it('shortens a long list of overlapping pairs with a count', async () => {
   await generate(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 11 6">${groups.join('')}</svg>`);
   const file = await exportFile();
   expect(file.bodies).toHaveLength(5);
-  expect(file.status).toContain('Face 1: A and Face 1: B; Face 1: A and Face 1: C; Face 1: A and Face 1: D; ' +
-    'Face 1: B and Face 1: C; Face 1: B and Face 1: D; and 1 more pair overlap. Check which colour prints in the shared areas.');
+  expect(file.status).toContain('Face 1: B prints over Face 1: A; Face 1: C prints over Face 1: A; Face 1: D prints over Face 1: A; ' +
+    'Face 1: C prints over Face 1: B; Face 1: D prints over Face 1: B; and 1 more overlapping pair. Check the shared areas in your slicer.');
 });
+
+it('exports in drawing order after a colour split, a merge, a new group and undo', async () => {
+  const { page } = harness;
+  const order = async () => (await exportFile()).bodies.slice(1).map((body) => body.name.replace('Face 1: ', ''));
+  const cards = () => page.locator('#groups .name').evaluateAll((all) => all.map((el) => (el as HTMLInputElement).value));
+  const regenerate = async () => {
+    await page.click('#generate');
+    await page.waitForFunction(() => window.inlayr.viewMode() === 'result');
+  };
+  const create = async (name: string) => {
+    const dialog = page.getByRole('dialog', { name: 'New group' });
+    await dialog.getByLabel('Group name').fill(name);
+    await dialog.getByRole('button', { name: 'Create group' }).click();
+    await dialog.waitFor({ state: 'detached' });
+  };
+  // White on both sides of the dark disc in the drawing, and so in the file.
+  await generate(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+    <g id="plate"><rect width="100" height="100" fill="#ffffff"/></g>
+    <g id="disc"><circle cx="50" cy="50" r="45" fill="#111111"/></g>
+    <g id="star"><rect x="30" y="30" width="40" height="40" fill="#ffffff"/></g>
+  </svg>`);
+  expect(await order()).toEqual(['plate', 'disc', 'star']);
+
+  await page.check('input[name=scope][value=group]');
+  const rows = page.locator('#groups fieldset.group');
+  await rows.nth(1).locator('legend .count').click();
+  await rows.nth(2).locator('legend .count').click({ modifiers: ['Shift'] });
+  await page.click('#merge');
+  await create('Badge');
+  await expect.poll(cards).toEqual(['plate', 'Badge']);
+  await regenerate();
+  expect(await order()).toEqual(['plate', 'Badge']);
+
+  await page.click('#undo');
+  await expect.poll(cards).toEqual(['plate', 'disc', 'star']);
+  if (await rows.first().locator('.fold').getAttribute('aria-expanded') !== 'true') await rows.first().locator('.fold').click();
+  await rows.first().locator('.target').selectOption('__new');
+  await create('Base');
+  await expect.poll(cards).toEqual(['Base', 'disc', 'star']);
+  await regenerate();
+  expect(await order()).toEqual(['Base', 'disc', 'star']);
+
+  await page.click('#byColor');
+  await expect.poll(async () => (await cards()).length).toBe(2);
+  await regenerate();
+  expect((await exportFile()).bodies.slice(1).map((body) => body.color)).toEqual(['#ffffff', '#111111']);
+}, 120_000);
 
 it('does not warn about the intentional intersection with the uncut raw model', async () => {
   await generate(twoGroupsSvg);

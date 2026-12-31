@@ -10,10 +10,11 @@
 import type { FilamentSlot, Group, Outline, OutlineEdges, Placement, UnderLayer } from '../core/groups';
 import {
     MAX_UNDERPRINT_LAYERS, createGroup, defaultOutline, defaultUnderLayer, directionOf, effectivePlacement,
-    dominantColor, hasOutline, moveObjects, regroupKeepingScale, stackDepth
+    dominantColor, hasOutline, inDrawingOrder, moveObjects, regroupKeepingScale, stackDepth
 } from '../core/groups';
-import { slotLabel } from '../core/filaments';
-import { applyColor, slotWarnings } from '../core/group-colors';
+import { paintColor, slotLabel, useSlot } from '../core/filaments';
+import type { Palette } from '../core/filaments';
+import { applyColor, SLOTS_FULL, slotWarnings } from '../core/group-colors';
 import type { ColorTarget } from '../core/group-colors';
 import { bindSwatch, colorChip } from './color-controls';
 import type { ColorControls } from './color-controls';
@@ -81,6 +82,8 @@ export interface GroupRowContext {
   slots: () => FilamentSlot[];
   /** Redraws the slot table after an edit that leaves the cards as they are. */
   renderSlots: () => void;
+  /** Every face, so a colour edit can tell whether something else uses a slot. */
+  filaments: () => Palette;
 }
 
 /** Two stacks are the same preset when every layer's stored fields match. */
@@ -343,6 +346,9 @@ export function renderGroupRows(list: HTMLElement, context: GroupRowContext): vo
 function buildRow(index: number, group: Group, context: GroupRowContext, expandedView: boolean): HTMLElement {
   const { face, checkpoint, queuePreview, status } = context;
   const underprintPreset = context.underprintPreset();
+  const printed = (paint: { color: string; slot?: number }) => paintColor(context.slots(), paint);
+  const printedStack = () => (group.underprint ?? []).map((layer) => ({ ...layer, color: printed(layer) }));
+  const originals = new Set(group.objects.map((object) => object.color.toLowerCase()));
   const row = document.createElement('fieldset');
   row.className = 'group';
   row.dataset.id = group.id;
@@ -377,8 +383,9 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   row.innerHTML = `
     <legend><input class="name" type="text" aria-label="Group name"><span class="count">${index + 1} · ${group.objects.length} object${group.objects.length === 1 ? '' : 's'}</span>${context.summaryOnly ? `<button class="fold" type="button" title="Show this group's depth, clearance and move controls" aria-expanded="${expandedView}"></button>` : ''}</legend>
     ${activeTag}<p class="stateLine" hidden><span class="stateBadge"></span></p><p class="transform"><span class="depthSwatch" aria-hidden="true"></span><span class="summaryText">${escapeHtml(transformSummary(group, face.shared))}</span></p>
+    ${originals.size > 1 ? `<p class="hint inline-notice oneColour">Its ${originals.size} artwork colours print in one. To print each in its own, use <strong>By fill colour</strong> above, which regroups this whole face.</p>` : ''}
     <div class="row">
-      <label title="Artwork fill, independent of the print slot">Colour <input class="color" type="color"></label>
+      <label title="The colour this group prints in">Colour <input class="color" type="color"></label>
       <label>Print slot <select class="slotSelect"></select></label>
       <label class="toggle"><input class="visible" type="checkbox"> Visible</label>
       <label class="toggle"><input class="include" type="checkbox"> Include in export</label>
@@ -407,8 +414,8 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
         </div>`).join('')}
       <div class="underprintActions">
         <button class="addLayer" type="button"${(group.underprint ?? []).length >= MAX_UNDERPRINT_LAYERS ? ' disabled title="Two layers is the cap"' : ''}>+ Add layer</button>
-        ${underprintPreset.length && !sameStack(group.underprint ?? [], underprintPreset) ? `<button class="useDefault" type="button" title="Replace this group's layers with this device's default underprint">Use default</button>` : ''}
-        ${!sameStack(group.underprint ?? [], underprintPreset) ? `<button class="saveDefault" type="button" title="${(group.underprint ?? []).length ? 'Remember these layers as this device’s default underprint' : 'Forget this device’s default underprint'}">${(group.underprint ?? []).length ? 'Save as default' : 'Clear default'}</button>` : ''}
+        ${underprintPreset.length && !sameStack(printedStack(), underprintPreset) ? `<button class="useDefault" type="button" title="Replace this group's layers with this device's default underprint">Use default</button>` : ''}
+        ${!sameStack(printedStack(), underprintPreset) ? `<button class="saveDefault" type="button" title="${(group.underprint ?? []).length ? 'Remember these layers as this device’s default underprint' : 'Forget this device’s default underprint'}">${(group.underprint ?? []).length ? 'Save as default' : 'Clear default'}</button>` : ''}
       </div>
     </section>
     <div class="row">
@@ -465,7 +472,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     }
   });
 
-  const bindSlot = (select: HTMLSelectElement, paint: { slot?: number }) => {
+  const bindSlot = (select: HTMLSelectElement, paint: { color: string; slot?: number }) => {
     const slots = context.slots();
     for (const [i, slot] of slots.entries()) select.add(new Option(slotLabel(slot, i + 1), String(i + 1)));
     if (!paint.slot) return;
@@ -473,7 +480,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     select.style.borderLeft = `8px solid ${slots[paint.slot - 1].color}`;
     select.onchange = () => {
       checkpoint();
-      paint.slot = Number(select.value);
+      useSlot(context.filaments(), [paint], Number(select.value));
       context.renderGroups();
       queuePreview();
       const warnings = slotWarnings(new Set([group]), paint === group ? context.clusters?.() ?? [] : [], slots);
@@ -482,21 +489,23 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   };
   bindSlot(row.querySelector<HTMLSelectElement>('.slotSelect')!, group);
   const color = row.querySelector<HTMLInputElement>('.color')!;
-  color.value = group.color;
+  color.value = printed(group);
   const artwork = row.querySelector<HTMLElement>('.artworkColors')!;
-  const originals = new Set(group.objects.map((object) => object.color.toLowerCase()));
   const syncArtwork = () => {
-    artwork.hidden = !originals.size || (originals.size === 1 && originals.has(group.color.toLowerCase()));
+    artwork.hidden = !originals.size || (originals.size === 1 && originals.has(printed(group)));
   };
   const editColor = (target: ColorTarget, key: string) => (hex: string, continuous: boolean) => {
-    const result = applyColor([group], target, hex, () => checkpoint(continuous ? key : null));
+    const result = applyColor(context.filaments(), [group], target, hex, () => checkpoint(continuous ? key : null));
+    if (result.full) status(SLOTS_FULL);
+    // A finished pick redraws every slot list; mid-drag that would unmount the swatch.
+    if (!continuous) context.renderGroups();
     if (!result.changed) return;
     if (target === 'fill') {
-      depthSwatch.style.background = group.color;
+      depthSwatch.style.background = printed(group);
       if (name.value !== group.name) {
         name.value = group.name;
         row.setAttribute('aria-label', `${group.name}, ${active ? 'active group' : selected ? 'also selected' : 'not selected'}`);
-        for (const option of row.parentElement!.querySelectorAll<HTMLOptionElement>('.target option')) {
+        for (const option of row.parentElement?.querySelectorAll<HTMLOptionElement>('.target option') ?? []) {
           if (option.value === group.id) option.textContent = group.name;
         }
         context.syncTransformInputs();
@@ -530,7 +539,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   const stateLine = row.querySelector<HTMLElement>('.stateLine')!;
   const stateBadge = row.querySelector<HTMLElement>('.stateBadge')!;
   const depthSwatch = row.querySelector<HTMLElement>('.depthSwatch')!;
-  depthSwatch.style.background = group.color;
+  depthSwatch.style.background = printed(group);
   const summaryLine = () => {
     row.querySelector<HTMLElement>('.summaryText')!.textContent = transformSummary(group, face.shared);
   };
@@ -732,7 +741,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   // no project state, so it takes no undo step; the store's change event re-renders.
   row.querySelector<HTMLButtonElement>('.saveDefault')?.addEventListener('click', (event) => {
     event.stopPropagation();
-    const stack = copyLayers(layers());
+    const stack = copyLayers(printedStack());
     context.saveUnderprintPreset(stack);
     status(stack.length
       ? `Default underprint saved from ${group.name}: ${stack.length} layer${stack.length === 1 ? '' : 's'}, ${mm(underprintThickness(group))}.`
@@ -770,7 +779,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     bandEntry.sync();
 
     const color = element.querySelector<HTMLInputElement>('.layerColor')!;
-    color.value = layer.color;
+    color.value = printed(layer);
     bindSlot(element.querySelector<HTMLSelectElement>('.layerSlot')!, layer);
     bindSwatch(color, editColor(index === 0 ? 'base1' : 'base2', `layerColor:${group.id}:${index}`), context.colors);
 
@@ -808,7 +817,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     const width = outline?.width ?? defaultOutline().width;
     outlineWidth.value = units === 'metric' ? String(width) : formatField(width, units);
     outlineEdges.value = outline?.edges ?? 'outer';
-    outlineColor.value = outline?.color ?? defaultOutline().color;
+    outlineColor.value = outline ? printed(outline) : defaultOutline().color;
     syncOutlineName();
     outlineMaterial.value = outline?.material ?? '';
     outlineSlot.replaceChildren();
@@ -879,7 +888,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     const move = (destination: Group, isNew: boolean) => {
       checkpoint();
       const next = isNew ? [...face.groups, destination] : face.groups;
-      face.groups = moveObjects(next, destination, group.objects);
+      face.groups = inDrawingOrder(moveObjects(next, destination, group.objects), face.objects);
       face.selectedGroupIds = [destination.id];
       context.renderGroups();
       context.syncTransformInputs();
@@ -893,7 +902,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     target.value = '';
     nameGroup(target, 'Group', (name) => {
       const [destination] = regroupKeepingScale(group.objects, [group],
-        (objects) => [{ ...createGroup(name, objects, dominantColor(objects)), slot: group.slot }]);
+        (objects) => [{ ...createGroup(name, objects, group.color), slot: group.slot }]);
       move(destination, true);
       return destination.id;
     });
@@ -958,7 +967,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     const from = face.groups.find((other) => other.id === event.dataTransfer?.getData('text/plain'));
     if (!from || from.id === group.id || !from.objects.length) return;
     checkpoint();
-    face.groups = moveObjects(face.groups, group, from.objects);
+    face.groups = inDrawingOrder(moveObjects(face.groups, group, from.objects), face.objects);
     face.selectedGroupIds = [group.id];
     context.renderGroups();
     context.syncTransformInputs();

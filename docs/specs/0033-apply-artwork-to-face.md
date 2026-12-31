@@ -40,7 +40,8 @@ layout-only clipboard.
 - Import before copying the layout. Import fits the artwork; the final shared
   transform replaces that fit, with no subsequent refit. Copy group order,
   names and SVG membership by object index, including renamed, split and merged
-  groups. Unlike clipboard paste, duplicate names do not conflate placements.
+  groups. The result is put in drawing order ([0009](0009-material-mapping.md), Body
+  order). Unlike clipboard paste, duplicate names do not conflate placements.
 - Keep target colours and slot assignments by exact group name, then use remaining
   target SVG groups in order. Extra groups use their first SVG object's fill.
 - Typed text is not copied. Target text retains its face-plane placement,

@@ -60,7 +60,7 @@ describe('project files', () => {
     expect(project.slots).toEqual([slots[0], slots[1], slots[2]]);
   });
 
-  it('keeps the original SVG and mapped slots through colour edits on a migrated group', async () => {
+  it('keeps the original SVG and slot numbers through colour edits on a migrated group', async () => {
     const group = createGroup('Navy', [objects[0]], '#000080');
     group.underprint = [{ color: '#ffffff', thickness: 0.4 }];
     const job = input([group]);
@@ -76,13 +76,16 @@ describe('project files', () => {
     const migrated = project.faces[0].groups[0];
     const restored = { ...group, ...migrated, objects: group.objects };
     job.faces[0].groups = [restored];
-    applyColor([restored], 'fill', '#008000', () => {});
-    applyColor([restored], 'base1', '#123456', () => {});
-    applyColor([restored], 'outline', '#abcdef', () => {});
+    const palette = { slots: project.slots, sourceSlot: project.sourceSlot, faces: job.faces };
+    applyColor(palette, [restored], 'fill', '#008000', () => {});
+    applyColor(palette, [restored], 'base1', '#123456', () => {});
+    applyColor(palette, [restored], 'outline', '#abcdef', () => {});
     const saved = JSON.parse(await serialize({ ...job, slots: project.slots, sourceSlot: project.sourceSlot }));
     expect(saved.version).toBe(PROJECT_VERSION);
     Object.assign(original.faces[0].groups[0], { name: 'Green', color: '#008000' });
     original.faces[0].groups[0].underprint[0].color = '#123456';
+    original.slots[1].color = '#008000';
+    original.slots[2].color = '#123456';
     expect(saved).toEqual(original);
   });
 

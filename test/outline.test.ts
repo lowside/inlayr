@@ -82,16 +82,17 @@ describe('0029 — partial outline colour selections', () => {
     const c = makeGroup('C', [rect(0, -2, 4, 2)], outline('outer'));
     const d = makeGroup('D', [rect(6, -2, 8, 2)], null);
     const groups = [a, b, c, d];
+    const palette = { faces: [{ groups }], slots: [], sourceSlot: 1 };
     const clusters = outlineClusters(flatOf(groups)).map((cluster) => cluster.map((art) => art.group));
     const declined = extendOutlines([a], clusters, () => false);
-    applyColor(declined, 'outline', '#000080', () => {});
+    applyColor(palette, declined, 'outline', '#000080', () => {});
     expect((await generate(groups)).notes[0]).toContain('A has outline colour #000080 but B has #ffffff');
     const accepted = extendOutlines([a, d], clusters, (selected, others) => {
       expect(selected).toEqual([a]);
       expect(others).toEqual([b, c]);
       return true;
     });
-    expect(applyColor(accepted, 'outline', '#000080', () => {}).skipped).toEqual([d]);
+    expect(applyColor(palette, accepted, 'outline', '#000080', () => {}).skipped).toEqual([d]);
     expect(d.outline).toBeNull();
     const built = await generate(groups);
     expect(built.notes).toEqual([]);
@@ -605,6 +606,17 @@ describe('outlineErases — the card refuses a width that would erase the shape'
     expect(outlineErases(flatOf([groups[0]!]), groups[0]!.id, outline('inner', 0.3))).toBe(false);
     expect(outlineErases(flatOf(groups), groups[0]!.id, outline('inner', 0.3))).toBe(true);
   });
+});
+
+it('builds one band once a shape\'s differing outline slots are merged (spec 0038)', async () => {
+  const a = makeGroup('A', [rect(-6, -3, 0, 3)], { ...outline('outer'), color: '#ff0000', slot: 2 });
+  const b = makeGroup('B', [rect(0, -3, 6, 3)], { ...outline('outer'), color: '#0000ff', slot: 3 });
+  a.slot = b.slot = 1;
+  expect((await generate([a, b])).notes[0]).toContain('A has outline colour #ff0000 but B has #0000ff');
+  mergeSlot({ slots: ['#888888', '#ff0000', '#0000ff'].map((color, i) => ({ name: `Filament ${i + 1}`, color })), sourceSlot: 1, faces: [{ groups: [a, b] }] }, 3, 2);
+  const { names, notes } = await generate([a, b]);
+  expect(notes).toEqual([]);
+  expect(names).toEqual(['A', 'A outline', 'B']);
 });
 
 it('keeps one shared band when its outline slot is merged away (spec 0038 AC7)', async () => {

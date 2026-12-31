@@ -54,17 +54,18 @@ One operation, `mergeSlot(from, to)`, replaces the ✕ behaviour in the slot tab
   colour, never a text box, so Ctrl/⌘+Z undoes it at once. Undo and Redo dismiss the confirmation.
 - Slot scope is the only scope. For part of a slot, use the existing Print slot selectors.
 
-Artwork fills, group names, geometry, depth, visibility and outlines do not change. Artwork colours
-and print slots are separate (0029), so the card swatch keeps the artwork colour while the preview
-and 3MF use the target slot's colour.
+Group names, geometry, depth, visibility and the SVG do not change. The card swatch, the preview and
+the 3MF all show the target slot's colour (0009).
 
 **Outlines cannot start to disagree.** Bands in one shape must share a slot. A merge moves every
 band on the slot together, so bands that matched before still match. The first draft's partial
-selection conflict cannot occur.
+selection conflict cannot occur. Bands of one shape that were on different slots, and so refused,
+agree once their slots are merged: each outline takes the target slot's colour, as it does when a
+slot is chosen (0009).
 
-**Export order follows 0009:** source bodies first, then inserts by slot, keeping their order within
-a slot. A merge can therefore move a body earlier or later in the file. This replaces the first
-draft's rule that order never changes, which contradicts the shipped writer.
+**Export order follows 0009:** source bodies first, then inserts in drawing order, whatever their
+slots. A merge therefore never moves a body in the file, so it cannot change which of two overlapping
+bodies prints.
 
 ## Where it appears
 
@@ -81,8 +82,9 @@ it stale, and it would read "Previous generate: 7 slots exceed…" with four slo
 own key, recomputed when the slot table changes. It appears once a job has more than four slots, so
 the Logo inlay shows it on loading. The Simple intro does not.
 
-**Replace everywhere** looks like a way to use fewer spools, and it is not: it leaves print slots
-alone. Add to its form: "Print slots do not change. To use fewer filaments, merge slots in Settings."
+**Replace everywhere** looks like a way to use fewer spools, and it is not: it moves bodies to the
+slot with the new colour, or to a new one, and does not renumber the table (0009). Its form says: "To
+use fewer filaments, merge slots in Settings."
 
 ## Acceptance criteria
 
@@ -110,9 +112,9 @@ alone. Add to its form: "Print slots do not change. To use fewer filaments, merg
 - **AC9** — With the sidebar hidden and another face active, **Open filament slots** shows the
   sidebar and focuses the first Merge… button. The active face, selection, values and undo depth
   are unchanged.
-- **AC10** — After a merge, `group.color`, `underprint[].color` and `outline.color` are unchanged,
-  and the preview and export use the target slot's colour. Save and reopen keep the assignments at
-  an unchanged `PROJECT_VERSION`.
+- **AC10** — After a merge, `group.color` and `underprint[].color` are unchanged, outlines on the
+  target slot store its colour, and the swatches, preview and export use the target slot's colour.
+  Save and reopen keep the assignments at an unchanged `PROJECT_VERSION`.
 
 ## Test mapping
 
