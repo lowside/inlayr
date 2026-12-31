@@ -41,7 +41,8 @@ Nothing else on the face moves, whether the drawing is first, middle or only.
 ## Groups
 
 Groups are matched by name, only inside the replaced drawing. If the old groups
-are the **By fill colour** groups, the new drawing is grouped by colour first. A
+are the **By fill colour** groups, the new drawing is grouped by colour first, with
+more than one group of a colour where [0056](0056-colours-as-drawn.md) needs it. A
 group still named after its colour matches by the file's colour even after it
 was repainted.
 

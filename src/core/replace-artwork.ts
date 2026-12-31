@@ -10,6 +10,7 @@ import {
 } from './groups.js';
 import type { FilamentSlot, Group, Placement } from './groups.js';
 import { paintColor } from './filaments.js';
+import { splitCovered } from './fill-groups.js';
 import { ARTWORK_PARSER } from './svg-artwork.js';
 import type { Artwork, ParseOptions, ParsedArtwork } from './svg-artwork.js';
 import { readDrawing, restateForFirst, withoutObjects } from './workspace.js';
@@ -73,9 +74,14 @@ export function replaceArtwork(
     return relativePlacement({ x, y, rotation: at.rotation, scaleX: at.scaleX / kx, scaleY: at.scaleY / ky }, shared);
   };
   // Each new group takes its match's settings, or the drawing's first placement.
-  const groups = match.groups.map(([group, kept]): Group => kept
-    ? { ...kept, objects: group.objects, placement: lineUp(kept.placement) }
-    : Object.assign(group, { placement: lineUp(reference) }));
+  const used = new Set<Group>();
+  const groups = match.groups.map(([group, kept]): Group => {
+    if (!kept) return Object.assign(group, { placement: lineUp(reference) });
+    // A colour can need more groups than it had (spec 0056): the extra ones copy its settings.
+    const settings = used.has(kept) ? { ...structuredClone({ ...kept, objects: [] }), id: group.id } : kept;
+    used.add(kept);
+    return { ...settings, objects: group.objects, placement: lineUp(kept.placement) };
+  });
 
   let rule: ReplaceRule = from.key !== null && from.key === to.key ? 'lined-up' : 'page-differs';
   if (rule === 'lined-up' && pastEdge(groups, shared, face.contours) && !pastEdge(measured, shared, face.contours)) rule = 'past-edge';
@@ -141,8 +147,8 @@ function matchGroups(oldGroups: Group[], drawing: Set<Artwork>, next: ReadDrawin
   const identity = (group: Group): string =>
     group.name === colorName(group.color) ? colorName(dominantColor(group.objects)) : group.name;
   /** Old groups whose name the partition would give them, or -1 when they are not that partition. */
-  const score = (key: (object: Artwork) => string | null, label: (object: Artwork) => string): number => {
-    const seen = new Set<string | null>();
+  const score = (key: (object: Artwork) => unknown, label: (object: Artwork) => string): number => {
+    const seen = new Set<unknown>();
     let named = 0;
     for (const group of oldGroups) {
       const of = key(group.objects[0]);
@@ -153,22 +159,29 @@ function matchGroups(oldGroups: Group[], drawing: Set<Artwork>, next: ReadDrawin
     return named;
   };
   const byFile = score((object) => object.group, (object) => object.group ?? 'Ungrouped');
-  const byColour = score((object) => object.color, (object) => colorName(object.color));
+  let byColour = score((object) => object.color, (object) => colorName(object.color));
+  if (byColour < 0 && alone && oldGroups.every(({ objects }) => objects.every((object) => object.color === objects[0].color))) {
+    // Some colour has several groups: By fill colour made them if they are the split of spec 0056.
+    const drawn = [...drawing];
+    const parts = new Map(splitCovered(groupsByColor(drawn), drawn).flatMap((part) => part.objects.map((object) => [object, part] as const)));
+    byColour = score((object) => parts.get(object), (object) => colorName(object.color));
+  }
   const colour = byColour > 0 && byColour > byFile;
   const byHand = !colour && byFile < 0;
   let groups = next.groups;
   if (colour) {
     const hidden = next.groups.filter((group) => !group.visible).flatMap((group) => group.objects);
-    groups = inDrawingOrder(groupsByColor(next.parsed.objects, hidden), next.parsed.objects);
+    groups = splitCovered(inDrawingOrder(groupsByColor(next.parsed.objects, hidden), next.parsed.objects), next.parsed.objects);
   }
   const waiting = byHand ? [] : [...oldGroups];
-  return {
-    byHand,
-    groups: groups.map((group): [Group, Group | undefined] => {
-      const found = waiting.findIndex((candidate) => identity(candidate) === group.name);
-      return [group, found < 0 ? undefined : waiting.splice(found, 1)[0]];
-    }),
-  };
+  const pairs: [Group, Group | undefined][] = [];
+  for (const group of groups) {
+    const found = waiting.findIndex((candidate) => identity(candidate) === group.name);
+    const kept = found >= 0 ? waiting.splice(found, 1)[0]
+      : colour ? pairs.find(([earlier]) => earlier.name === group.name)?.[1] : undefined;
+    pairs.push([group, kept]);
+  }
+  return { byHand, groups: pairs };
 }
 
 /** What a set of groups shows: its exporting groups, or all of them when none export. */

@@ -9,6 +9,8 @@ import {
 } from '../src/core/groups';
 import { applyColor } from '../src/core/group-colors';
 import { assignSlots, sourcePalette } from '../src/core/filaments';
+import { splitCovered } from '../src/core/fill-groups';
+import { kernelReady } from '../src/core/geometry';
 import type { MeshData } from '../src/core/mesh';
 import { parse, serialize } from '../src/core/project';
 import { replaceArtwork } from '../src/core/replace-artwork';
@@ -19,6 +21,7 @@ import {
 import type { FaceWork, Workspace } from '../src/core/workspace';
 import type { StrokeMode } from '../src/core/svg-artwork';
 
+await kernelReady;
 const wasm = await createManifold();
 wasm.setup();
 // 20 x 20 x 10 box, top face at z = 0.
@@ -232,6 +235,33 @@ it('matches By fill colour groups after a repaint', () => {
   expect(report).toMatchObject({ kept: ['Red', 'Black'], added: ['Lime'], gone: [], byHand: false });
   expect(face.groups.map((group) => [group.name, group.depth, group.objects.length]))
     .toEqual([['Red', -2, 2], ['Black', -3, 1], ['Lime', -0.5, 1]]);
+});
+
+it('keeps the stars of a flag on top, with the settings of each group', () => {
+  const flag = (stars: string) => svg(rect('s1', 0, 0, 100, 20, '#ff0000') + rect('s2', 0, 20, 100, 20, '#ffffff')
+    + rect('s3', 0, 40, 100, 20, '#ff0000') + rect('corner', 0, 0, 50, 40, '#0000ff') + stars);
+  const star = rect('star1', 10, 25, 5, 5, '#ffffff'), more = star + rect('star2', 30, 5, 5, 5, '#ffffff');
+  const summary = (face: FaceWork) => face.groups.map((group) => [group.name, group.depth, group.objects.length]);
+  const { face } = setup(flag(star));
+  face.groups = splitCovered(regroupObjects(face, groupsByColor), face.objects);
+  face.groups.forEach((group, i) => { group.depth = -1 - i; });
+  const ids = face.groups.map((group) => group.id);
+  expect(replaceArtwork(face, 0, flag(more), 'v2.svg', options)).toMatchObject({ added: [], gone: [], byHand: false });
+  expect(summary(face)).toEqual([['Red', -1, 2], ['White', -2, 1], ['Blue', -3, 1], ['White', -4, 2]]);
+  expect(face.groups.map((group) => group.id)).toEqual(ids);
+
+  // One white group, from a drawing without stars or a project saved before spec 0056.
+  for (const old of ['', star]) {
+    const { face: whole } = setup(flag(old));
+    whole.groups = regroupObjects(whole, groupsByColor);
+    Object.assign(groupNamed(whole, 'White'), { depth: -2, slot: 3, underprint: [defaultUnderLayer()] });
+    expect(replaceArtwork(whole, 0, flag(more), 'v2.svg', options)).toMatchObject({ kept: ['Red', 'White', 'Blue'], added: [], gone: [] });
+    expect(summary(whole)).toEqual([['Red', -0.5, 2], ['White', -2, 1], ['Blue', -0.5, 1], ['White', -2, 2]]);
+    const [, stripes, , stars] = whole.groups;
+    expect(stars).toMatchObject({ slot: 3, underprint: stripes.underprint, placement: stripes.placement });
+    expect(stars.id).not.toBe(stripes.id);
+    expect(stars.underprint).not.toBe(stripes.underprint);
+  }
 });
 
 it('keeps place and size only after a hand merge, and leaves the text in the mixed group', () => {

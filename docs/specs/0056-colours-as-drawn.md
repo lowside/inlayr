@@ -33,6 +33,10 @@ is none, it starts a new group at the end.
   overlap but whose outlines do not, stay together. An overlap under 1/1000 of the smaller shape is ignored.
 - The status line says so: `Grouped 64 objects into 4 groups. White has 2, because other colours are drawn in between.`
 
+**Replacing a drawing** (spec [0050](0050-swap-drawing.md)). A drawing grouped **By fill colour** is grouped the same
+way again. Groups of one colour are matched in order, and if the new file needs more of them, each extra one copies
+the settings of the first.
+
 **Starting colour.** A group made from the artwork starts in the colour that shows the most area within that
 group: a shape covered by a later one counts only where it shows, and a hole counts as open. Equal areas go to
 the colour drawn first. **Use artwork colour** gives the same colour. Print slots are numbered in group order as
@@ -60,9 +64,20 @@ group gives the colour by area.
 
 ## Known limits
 
-- Traced artwork whose colours cover each other many times gets many groups. In a made-up worst case, 3,000
-  random blobs in 8 colours made 98 groups where they overlapped a little and 1,203 where each overlapped about a
-  hundred others. Undo takes it back.
+- **Traced artwork can get a long list, and take seconds.** Tracers that stack colours (the default in vtracer) draw
+  each colour over the one below. Undo takes it back. Tracing with cut-out colours keeps one group per colour.
+  Measured, not yet limited:
+
+  | Drawing | Shapes | One per colour | **By fill colour** | Time |
+  |---|---|---|---|---|
+  | US flag, drawn | 53 | 3 | 4 | 1 ms |
+  | Tux, drawn | 48 | 13 | 21 | 16 ms |
+  | Ghostscript tiger, drawn | 239 | 39 | 60 | 0.1 s |
+  | Tux, traced in 8 colours, stacked | 156 | 8 | 26 | 0.2 s |
+  | Tiger, traced in 8 colours, stacked | 601 | 8 | 60 | 3 s |
+  | Three photos, traced in 4 colours, stacked | 1,057 to 1,511 | 4 | 41 to 49 | 11 to 20 s |
+  | Three photos, traced in 8 colours, stacked | 1,228 to 1,856 | 8 | 75 to 82 | 6 to 14 s |
+  | The same six tracings of photos, cut out | 285 to 614 | 4 to 10 | 4 to 10 | 1 to 2 s |
 - Merging two groups of one colour by hand puts them in one body again, which can hide the shapes on top.
 - Groups made from the SVG's own `<g>` elements can still interleave (spec 0009). This changes only **By fill
   colour**.
@@ -83,8 +98,9 @@ unchanged.
 - **AC5** — The status line names each colour that has more than one group.
 - **AC6** — One large bar and two hairlines start in the bar's colour. Covered area and holes do not count.
 - **AC7** — A project saved with the old groups and colours opens with them.
+- **AC8** — Replacing a flag keeps its stars on top and each group's settings, also from one white group.
 
-AC1 to AC4, AC6 and AC7 are in `test/fill-groups.test.ts`, body order in `test/body-order.test.ts`, and AC1 and
+AC1 to AC4, AC6 and AC7 are in `test/fill-groups.test.ts`, AC8 in `test/replace-artwork.test.ts`, body order in `test/body-order.test.ts`, and AC1 and
 AC5 in the app in `test/e2e/export-overlap.test.ts`.
 
 ## Sliced once by hand
