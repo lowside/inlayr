@@ -125,8 +125,8 @@ Verified by code reading and the report's six Manifold experiments (no app run):
 
 ## Policy
 
-Questions 23 and 25 are answered in `docs/open-questions.md`. Question 27
-remains open on the wording of the per-body warning; AC6 governs its count.
+Questions 23, 25 and 27 are answered in `docs/open-questions.md`; AC6 governs
+the per-body piece count.
 
 ## Non-goals
 

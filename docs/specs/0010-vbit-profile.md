@@ -192,5 +192,5 @@ covers `geometry.ts` refusal and `project.ts` validation. AC11 extends
 - **Very fine tips.** The bottom of a V is narrower than a nozzle, so the slicer
   drops the last fraction of a millimetre. That is harmless for an engraving and
   expected for an inlay. Not a geometry problem.
-- Project version: 0008 landed and took **6**, so the next free project version
-  is **7**; 0009 rebases onto it.
+- Project version: 0008 landed and took **6**. Each later format change takes the
+  next number after `PROJECT_VERSION` in `src/core/project.ts`.

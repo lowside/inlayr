@@ -235,7 +235,7 @@ style of `test/group-export.test.ts`. AC1–AC3, AC8, AC11 and AC12 are new case
 reads labels and the status line. AC6 and AC10's round-trip half extend
 `test/e2e/persistence.test.ts` and `test/project.test.ts` respectively.
 
-## Pending change (spec 0027)
+## Layer-form display (spec 0027)
 
 Spec [0027](0027-extrusion-layer-form.md) adds a second axis to the same
 presentation-only rule: a layer height is a millimetre dimension and follows the
