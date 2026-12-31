@@ -1,14 +1,15 @@
-/** Import notes under the SVG row, and the messages that point to them (spec 0039 Part 1). */
-import { mkdir } from 'node:fs/promises';
+/** Import notes under the SVG row, and the messages that point to them (spec 0039). */
+import { mkdir, readFile } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openSection, startHarness, type Harness } from './harness';
 import { boxStl, mixedSvg, oneGroupSvg, twoGroupsSvg } from './fixtures';
+import { parse3mf } from '../../src/core/threemf';
 
 let harness: Harness;
 beforeEach(async () => { harness = await startHarness(); }, 180_000);
 afterEach(async () => { await harness?.close(); }, 60_000);
 
-const differs = '2 parts differ from your file';
+const differs = '1 part differs from your file';
 const svg = (body: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${body}</svg>`;
 const summary = () => harness.page.locator('#artworkList .artwork-notes > summary');
 const transient = (text: string) => harness.page.locator('.sc-transient').filter({ hasText: text });
@@ -57,12 +58,12 @@ async function shoot(name: string) {
 }
 
 describe('import notes', () => {
-  it('AC4, AC5: names the file once, then stays under its row through every later step', async () => {
+  it('AC4, AC5, B1: names the file once, then stays under its row through every later step', async () => {
     const { page } = harness;
     await loadBox();
     await load('mixed.svg', mixedSvg);
     const message = await harness.text('.sc-transient');
-    expect(message).toBe(`Loaded mixed.svg onto Face 1: 3 shapes in 1 group. ${differs} — open the list under mixed.svg.`);
+    expect(message).toBe(`Loaded mixed.svg onto Face 1: 2 shapes in 1 group. ${differs} — open the list under mixed.svg.`);
     const previous: string[] = [];
     const check = async () => {
       expect(await summary().innerText()).toBe(differs);
@@ -84,12 +85,15 @@ describe('import notes', () => {
     await generate();
     await check();
     for (const text of previous) expect(text).not.toMatch(/svg|differ|your file/i);
+    // B1: one body beside the model, and none of it is the background's white.
+    const [file] = await Promise.all([page.waitForEvent('download'), page.click('#export3mf')]);
+    const bytes = new Uint8Array(await readFile(await file.path()));
+    expect(parse3mf(bytes.buffer).slice(1).map(({ name, color }) => [name, color])).toEqual([['Face 1: art', '#ff0000']]);
 
     await summary().click();
-    expect(await page.locator('.artwork-notes h3').allTextContents()).toEqual(['Left out', 'Not visible in your file']);
+    expect(await page.locator('.artwork-notes h3').allTextContents()).toEqual(['Left out']);
     expect(await page.locator('.artwork-notes li').allInnerTexts()).toEqual([
       expect.stringMatching(/^Pictures are not imported\. Trace them to paths\.\s+1 part: #photo$/),
-      expect.stringMatching(/^Has no fill or stroke, but was imported as a solid\.\s+1 part: #background$/),
     ]);
     // Reading the list must survive a redraw of the row.
     await page.click('#undo');
@@ -134,6 +138,26 @@ describe('import notes', () => {
     expect(await summary().count()).toBe(0);
   });
 
+  it('B2, B4: a version 13 project keeps its invisible shapes and says so, until the SVG is loaded again', async () => {
+    const { page } = harness;
+    await harness.upload('#projectFile', 'job.inlayr', await readFile(new URL('../project-v13.inlayr', import.meta.url)));
+    await transient('job.inlayr: 1 face, 4 groups').waitFor();
+    expect((await page.evaluate(() => window.inlayr.faces()))[0].groups).toEqual(['art', 'guides', 'memo', 'Ungrouped']);
+    await openSection(page, 'filesSection');
+    expect(await summary().innerText()).toBe('5 parts differ from your file');
+    await summary().click();
+    expect(await page.locator('.artwork-notes h3').allTextContents()).toEqual(['Left out', 'Not visible in your file']);
+    expect(await page.locator('.note-names').allTextContents()).toEqual([
+      '1 part: #photo', '2 parts: #guide, #scribble', '1 part: #background', '1 part: #fogged',
+    ]);
+    await shoot('saved-project-open-1280x900');
+    await page.locator('.remove-artwork').click();
+    const { text } = JSON.parse(await readFile(new URL('../project-v13.inlayr', import.meta.url), 'utf8')).faces[0].artworks[0];
+    await load('mixed.svg', text);
+    expect((await page.evaluate(() => window.inlayr.faces()))[0].groups).toEqual(['art']);
+    expect(await summary().innerText()).toBe(differs);
+  });
+
   it('AC8: Extrude outline clears the solid-shape note and Undo brings it back', async () => {
     const { page } = harness;
     await loadBox();
@@ -156,7 +180,7 @@ describe('import notes', () => {
     await load('mixed.svg', mixedSvg);
     const listed = () => page.locator('.artwork-notes li').allTextContents();
     const source = await listed();
-    expect(source).toHaveLength(2);
+    expect(source).toHaveLength(1);
     await page.locator('.face.active .layout-row summary').click();
     await page.locator('.artwork-target').selectOption((await page.evaluate(() => window.inlayr.faces()))[1].id);
     await page.locator('.apply-artwork').click();
@@ -228,12 +252,17 @@ describe('import notes', () => {
     }
   });
 
-  it('AC12: a class fill imports in its own colour, and class rules hide shapes', async () => {
+  it('AC12, B5: a class fill imports in its own colour, and class rules hide shapes', async () => {
     await loadBox();
-    await load('styled.svg', svg('<style>.brand{fill:#12ab34} .off{display:none}</style><rect class="brand" width="40" height="40"/>'));
+    const style = '<style>.brand{fill:#12ab34} .off{display:none}</style>';
+    await load('styled.svg', svg(`${style}<rect class="brand" width="40" height="40"/><rect class="brand off" width="90" height="90"/>`));
+    expect(await harness.text('.sc-transient')).toContain('1 shape in 1 group.');
     expect(await summary().count()).toBe(0);
     expect(await harness.page.locator('#groups fieldset.group input[type=color]').first().inputValue()).toBe('#12ab34');
-    await load('guides.svg', svg('<style>.brand{fill:#12ab34} .off{display:none}</style><rect id="guide" class="brand off" width="40" height="40"/>'));
-    expect(await harness.page.locator('.artwork-notes li').textContent()).toBe('Hidden in your file, but imported.1 part: #guide');
+    await pick(['guides.svg', svg(`${style}<rect id="guide" class="brand off" width="40" height="40"/>`)]);
+    const error = harness.page.locator('.sc-error .sc-text');
+    await error.waitFor();
+    expect(await error.innerText()).toBe('guides.svg was not added: it has no shapes to inlay. Draw a filled or outlined shape, then export it again.');
+    expect(await harness.page.locator('#artworkList .artwork-entry').count()).toBe(1);
   });
 });
