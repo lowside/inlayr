@@ -18,7 +18,7 @@ export type WallAnswer =
   | { kind: 'refused' };
 
 /** Facets of one curved surface never turn by more than this. CAD exports turn 28.65 degrees at most, and a polygon with 12 sides 30. */
-const MAX_TURN = 29 * Math.PI / 180;
+const MAX_TURN = 29 * Math.PI / 180, SMOOTH = Math.cos(MAX_TURN);
 /** Facets turning less than this say nothing about where an axis is. */
 const MIN_TURN = 5e-3;
 /** How far a file's facets may vary in width. */
@@ -44,7 +44,7 @@ const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const along = (a: Vec3, b: Vec3, s: number): Vec3 => [a[0] + b[0] * s, a[1] + b[1] * s, a[2] + b[2] * s];
 const dot = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 const cross = (a: Vec3, b: Vec3): Vec3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-const length = (a: Vec3): number => Math.hypot(a[0], a[1], a[2]);
+const length = (a: Vec3): number => Math.sqrt(dot(a, a)); // Much faster than Math.hypot, and a click asks for millions.
 const unit = (a: Vec3): Vec3 => { const l = length(a); return [a[0] / l, a[1] / l, a[2] / l]; };
 const turnOf = (a: Vec3, b: Vec3): number => Math.atan2(length(cross(a, b)), dot(a, b));
 
@@ -155,7 +155,7 @@ function smoothNeighbours(topo: Topology, triangle: number): number[] {
   const own = topo.normals[triangle];
   return neighbours(topo, triangle).filter((next) => {
     const other = topo.normals[next];
-    return !own || !other || turnOf(own, other) <= MAX_TURN;
+    return !own || !other || dot(own, other) >= SMOOTH;
   });
 }
 
@@ -298,22 +298,21 @@ function fitSeed(topo: Topology, a: number, b: number): Fit | null {
 /** The deepest any facet of this cylinder can run inside it: that of the widest one there is. */
 const deepest = (fit: Fit): number => fit.radius * (1 - Math.cos(MAX_TURN / 2 * (1 + EVEN)));
 
-/** How far inside the cylinder the straight line between two points runs. */
-function depthOf(fit: Fit, a: Vec3, b: Vec3): number {
-  const p = radial(fit, a).out, d = sub(radial(fit, b).out, p), l = dot(d, d);
-  const s = l > 0 ? Math.max(0, Math.min(1, -dot(p, d) / l)) : 0;
-  return fit.radius - length(along(p, d, s));
+/** How near the axis the straight line between two points runs, both given from the axis out. */
+function nearest(p: Vec3, q: Vec3): number {
+  const d = sub(q, p), l = dot(d, d);
+  return length(along(p, d, l > 0 ? Math.max(0, Math.min(1, -dot(p, d) / l)) : 0));
 }
 
 /** Whether a triangle could be a facet of the cylinder, or a flat no wider than the widest facet. */
 function liesOn(topo: Topology, fit: Fit, triangle: number): boolean {
-  const { tolerance } = topo, normal = topo.normals[triangle];
-  const points = cornersOf(topo, triangle).map(topo.point), offsets = points.map((q) => offset(fit, q));
-  if (offsets.some((o) => o > tolerance)) return false;
+  const { tolerance, tris, normals } = topo, normal = normals[triangle], { radius } = fit;
+  const a = radial(fit, topo.point(tris[triangle * 3])), b = radial(fit, topo.point(tris[triangle * 3 + 1])), c = radial(fit, topo.point(tris[triangle * 3 + 2]));
+  if (Math.max(a.distance, b.distance, c.distance) - radius > tolerance) return false;
   // Tipped over, or wider than any facet: a chamfer or an end that happens to have its corners here.
   if (normal && Math.abs(dot(normal, fit.axis)) > 0.5) return false;
-  if (points.some((q, i) => depthOf(fit, q, points[(i + 1) % 3]) > deepest(fit))) return false;
-  return offsets.every((o) => o >= -tolerance) || cutFacet(topo, fit, triangle);
+  if (radius - Math.min(nearest(a.out, b.out), nearest(b.out, c.out), nearest(c.out, a.out)) > deepest(fit)) return false;
+  return Math.min(a.distance, b.distance, c.distance) - radius >= -tolerance || cutFacet(topo, fit, triangle);
 }
 
 /**
@@ -369,7 +368,7 @@ function gather(topo: Topology, seed: Fit, start: number): { fit: Fit; members: 
   return { fit, members };
 }
 
-interface Wall { fit: Fit; members: Set<number>; /** Its flat pieces. */ facets: Set<number>[] }
+interface Wall { fit: Fit; members: Set<number> }
 
 const areaOf = ({ areas }: Topology, triangles: Iterable<number>): number => { let sum = 0; for (const t of triangles) sum += areas[t]; return sum; };
 
@@ -391,7 +390,25 @@ function findWall(topo: Topology, start: number): Wall | null {
   return topo.normals[start] && outward(topo, found.fit, start) < 0 ? null : found;
 }
 
-/** The biggest cylinder through the click that is not mostly one flat, as the side of a box with rounded edges is. */
+/** Whether two triangles of one wall lie in the same flat, joined or not: the outside of a cylinder faces each way only once. */
+const sameWay = (a: Vec3, b: Vec3): boolean => dot(a, b) >= 1 - 1e-6;
+
+/** Whether over half the area lies in one flat, as the side of a box with rounded edges does. */
+function mostlyFlat({ normals, areas }: Topology, members: ReadonlySet<number>, area: number): boolean {
+  let flat: Vec3 = [0, 0, 0], lead = 0, sum = 0;
+  // A vote by area: a flat with over half of it always comes out in front.
+  for (const t of members) {
+    const normal = normals[t];
+    if (!normal) continue;
+    if (sameWay(flat, normal)) lead += areas[t];
+    else if (lead >= areas[t]) lead -= areas[t];
+    else { flat = normal; lead = areas[t] - lead; }
+  }
+  for (const t of members) if (normals[t] && sameWay(flat, normals[t])) sum += areas[t];
+  return sum > area / 2;
+}
+
+/** The biggest cylinder through the click that is not mostly one flat. */
 function largestThrough(topo: Topology, start: number): Wall | null {
   let best: Wall | null = null, most = 0, fits = 0, idle = 0;
   const seen = new Set<number>();
@@ -403,11 +420,9 @@ function largestThrough(topo: Topology, start: number): Wall | null {
     const { fit, members } = gather(topo, seed, start), area = areaOf(topo, members);
     if (!members.has(start)) continue;
     for (const t of members) seen.add(t);
-    if (area <= most) continue;
-    const facets = facetsOf(topo, members);
-    if (facets.some((facet) => areaOf(topo, facet) > area / 2)) continue;
+    if (area <= most || mostlyFlat(topo, members, area)) continue;
     most = area;
-    best = { fit, members, facets };
+    best = { fit, members };
   }
   return best;
 }
@@ -439,7 +454,7 @@ function flatPiece(topo: Topology, start: number, within?: ReadonlySet<number>):
   const normal = topo.normals[start]!, origin = topo.point(topo.tris[start * 3]), piece = new Set([start]);
   for (const t of piece) for (const next of neighbours(topo, t)) {
     const other = topo.normals[next];
-    if (piece.has(next) || !other || within && !within.has(next) || dot(other, normal) < 1 - 1e-6) continue;
+    if (piece.has(next) || !other || within && !within.has(next) || !sameWay(other, normal)) continue;
     if (within || cornersOf(topo, next).every((v) => Math.abs(dot(sub(topo.point(v), origin), normal)) <= topo.flatness)) piece.add(next);
   }
   return piece;
@@ -457,16 +472,16 @@ function facetsOf(topo: Topology, members: ReadonlySet<number>): Set<number>[] {
 }
 
 /** Whether the click is on a flat of the wall that a maker would see as a face of its own, such as a grip flat on a knob. */
-function onWideFlat(topo: Topology, { fit, facets }: Wall, start: number): boolean {
+function onWideFlat(topo: Topology, { fit, members }: Wall, start: number): boolean {
   const widthOf = (facet: Set<number>): number => {
     const round = unit(cross(fit.axis, topo.normals[facet.values().next().value!]!));
     let low = Infinity, high = -Infinity;
     for (const q of pointsOf(topo, facet)) { const at = dot(q, round); low = Math.min(low, at); high = Math.max(high, at); }
     return high - low;
   };
-  const own = facets.find((facet) => facet.has(start)), width = own ? widthOf(own) : 0;
+  const width = topo.normals[start] ? widthOf(flatPiece(topo, start, members)) : 0;
   if (width < WIDE) return false;
-  const widths = facets.map(widthOf).sort((a, b) => a - b), half = widths.length / 2;
+  const widths = facetsOf(topo, members).map(widthOf).sort((a, b) => a - b), half = widths.length / 2;
   return width > WIDER * (widths[Math.ceil(half) - 1] + widths[Math.floor(half)]) / 2;
 }
 

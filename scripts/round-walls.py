@@ -4,10 +4,10 @@ Shares no code or method with the picker: pairs of neighbouring facets vote for
 an axis, then for a circle seen along it, and facets near that cylinder that
 face out from it are taken. The cylinder is then refitted to what was taken.
 
-    uv run --with numpy --with scipy scripts/round-walls.py <folder>
+    uv run --with numpy --with scipy scripts/round-walls.py <folder> known|fresh|unseen
 
-Downloads the parts listed in round-walls.json into the folder, and writes
-walls.json there. Needs about 4 GB.
+Downloads that set of round-walls.json into the folder, and writes walls.json
+there. Each set needs about 1.5 GB.
 """
 import json, os, re, sys, urllib.request
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
@@ -161,11 +161,11 @@ def refit(best, vertices, facets, corners, normals, areas, a, b):
 
 
 if __name__ == '__main__':
-    folder = sys.argv[1]
+    folder, chosen = sys.argv[1:]
     os.makedirs(folder, exist_ok=True)
-    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'round-walls.json')) as file: ids = sum(json.load(file).values(), [])
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'round-walls.json')) as file: ids = json.load(file)[chosen]
     paths = [os.path.join(folder, f'{part}.stl') for part in ids]
     with ThreadPoolExecutor(8) as pool: list(pool.map(fetch, paths))
-    with ProcessPoolExecutor() as pool: walls = dict(zip(ids, pool.map(study, paths)))
+    with ProcessPoolExecutor(6) as pool: walls = dict(zip(ids, pool.map(study, paths)))
     with open(os.path.join(folder, 'walls.json'), 'w') as file: json.dump(walls, file, default=np.ndarray.tolist)
     print(len(paths), 'parts,', sum(1 for wall in walls.values() if wall), 'with an outside round wall')
