@@ -121,7 +121,8 @@ inlayr/
 │   │   ├── main.ts          # App entry: UI, state, file loading, keyboard shortcuts
 │   │   ├── template.ts      # Static page markup: sidebar, action bar, dialogs
 │   │   ├── viewport.ts      # Three.js 3D viewport: orbit, face picking, handles
-│   │   ├── style.css        # All app styles (dark theme, brand tokens)
+│   │   ├── style.css        # Stylesheet entry: imports styles/ in cascade order
+│   │   ├── styles/          # App styles by surface (dark theme, brand tokens in base.css)
 │   │   ├── feature-detect.ts# Browser feature detection (WebGL2, WASM, Fetch)
 │   │   ├── export.ts        # 3MF download and export button wiring
 │   │   ├── group-rows.ts    # Group card UI builder
