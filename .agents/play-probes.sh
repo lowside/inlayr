@@ -60,8 +60,8 @@ check 'direction dropdown removed'     "! grep -q 'class=\"direction\"' src/app/
 check 'no window.prompt for naming'    "! grep -q 'window.prompt' src/app/main.ts"
 check 'Include in export checkbox'     "grep -q 'class=\"include\"' src/app/group-rows.ts"
 check 'restoredDepth in Group type'    "grep -q 'restoredDepth' src/core/groups.ts"
-check 'project version 13'            "grep -q 'PROJECT_VERSION = 13' src/core/project.ts"
-# Spec 0039 Part 1: import notes under the SVG row.
+check 'project version 14'            "grep -q 'PROJECT_VERSION = 14' src/core/project.ts"
+# Spec 0039: import notes under the SVG row.
 check 'import notes disclosure'       "grep -q \"className = 'artwork-notes'\" src/app/import-notes.ts"
 check 'signedCountText exported'       "grep -q 'export function signedCountText' src/core/depth-form.ts"
 check 'scope radio above placement grid' "sed -n '/id=\"transform\"/,/\\/section/p' src/app/main.ts | grep -n 'name=\"scope\"\|class=\"grid\"' | head -2 | head -1 | grep -q 'name=\"scope\"'"

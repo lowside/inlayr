@@ -8,7 +8,10 @@
 
 import { Color } from 'three';
 
-/** In the order they are listed: left out, changed, not visible in the file. */
+/**
+ * In the order they are listed: left out, changed, not visible in the file.
+ * The last three come only from readings 1 and 2; reading 3 does not import those shapes.
+ */
 export const NOTE_CODES = [
   'text', 'image', 'broken-link', 'stroke-lost', 'no-area', 'stroke-dropped',
   'stroke-filled', 'paint', 'clip', 'realigned',
@@ -62,6 +65,9 @@ function paints(paint: string | undefined, opacity: number | undefined): boolean
     && !/^(transparent|(rgb|hsl)a\(.*,\s*0(\.0*)?\s*\))$/i.test(paint.trim());
 }
 
+const strokeShows = (style: PathStyle): boolean =>
+  style.strokeWidth !== 0 && paints(style.stroke, style.strokeOpacity);
+
 /** three leaves a colour white when it cannot read the value, so ask again from black. */
 const unreadable = (paint: string, color: string): boolean =>
   color === '#ffffff' && new Color(0).setStyle(paint).getHex() !== 0xffffff;
@@ -102,6 +108,18 @@ export class ImportNotes {
     if (nodes) nodes.add(node); else this.found.set(code, new Set([node]));
   }
 
+  /**
+   * True when the file does not show the loader's `index`th path. Reading 3 leaves
+   * those out without a note, except a zero-width line: someone drew that one.
+   */
+  unseen(index: number, style: PathStyle): boolean {
+    const { node, hidden, definition } = this.shapes[index];
+    if (hidden || definition) return true;
+    if (paints(style.fill, style.fillOpacity) || strokeShows(style)) return false;
+    if (paints(style.stroke, style.strokeOpacity)) this.add('stroke-lost', node);
+    return true;
+  }
+
   /** The loader's `index`th path gave no contour. */
   dropped(index: number, stroked: boolean): void {
     const { node, hidden, definition } = this.shapes[index];
@@ -112,12 +130,12 @@ export class ImportNotes {
   imported(index: number, style: PathStyle, outlined: boolean, color: string): void {
     const { node, hidden, clipped, definition } = this.shapes[index];
     const { fill = 'none', stroke = 'none' } = style;
-    const strokeShows = style.strokeWidth !== 0 && paints(stroke, style.strokeOpacity);
-    if (!strokeShows && !paints(fill, style.fillOpacity)) {
+    const stroked = strokeShows(style);
+    if (!stroked && !paints(fill, style.fillOpacity)) {
       this.add('unpainted', node);
     } else {
       const fromStroke = outlined || fill === 'none';
-      if (!outlined && strokeShows) {
+      if (!outlined && stroked) {
         if (fill === 'none') this.add('stroke-filled', node);
         else if (!hidden && !definition) this.add('stroke-dropped', node);
       }

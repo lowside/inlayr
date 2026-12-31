@@ -23,10 +23,11 @@ import { viewBoxTransform } from './svg-viewport.js';
  * How an SVG is read. A project finds group members by object index, so a change
  * in which objects an SVG yields needs a new number, and older files keep theirs.
  *
+ * 3: shapes the file does not show are left out (spec 0039 Part 2).
  * 2: a stroke imports as the area it covers (spec 0039 Part 1).
  * 1: straight and single-elbow strokes were dropped, and most others malformed.
  */
-export const ARTWORK_PARSER = 2;
+export const ARTWORK_PARSER = 3;
 
 export interface Bounds2 { min: Vec2; max: Vec2 }
 
@@ -293,6 +294,7 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
     const node = path.userData?.node as Element | undefined;
     if (!node) continue;
     const style = path.userData?.style as (PathStyle & Partial<StrokeStyle>) | undefined;
+    if (parser >= 3 && notes.unseen(index, style ?? {})) continue;
     const stroked = style?.stroke !== undefined && style.stroke !== 'none';
     const filled = (style?.fill ?? 'none') !== 'none';
     const strokeWidth = typeof style?.strokeWidth === 'number' && style.strokeWidth > 0 ? style.strokeWidth : 1;
