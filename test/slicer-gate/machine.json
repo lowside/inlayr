@@ -1,0 +1,9 @@
+{
+  "type": "machine",
+  "name": "inlayr gate printer",
+  "from": "User",
+  "printable_area": ["0x0", "200x0", "200x200", "0x200"],
+  "printable_height": "100",
+  "nozzle_diameter": ["0.4"],
+  "use_relative_e_distances": "0"
+}

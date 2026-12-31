@@ -43,6 +43,45 @@ Record the app commit and any local changes; hashes can vary between captures.
 If the capture does not produce the described coupon, record it as a capture
 failure rather than substituting a hand-created file.
 
+## Automated check: OrcaSlicer in CI
+
+`.github/workflows/slicer.yml` captures both files as above, slices them with
+OrcaSlicer 2.5.4 on Linux and compares the result with
+`test/slicer-gate/expected.json`. It is **advisory**: a failure shows as a red
+`slicer-gate` check with a warning, but the check is not required and the
+workflow does not fail. The download is pinned by SHA-256 and cached.
+
+`scripts/slicer-gate.mjs` decides on volumes, because OrcaSlicer exits 0 on
+broken files. It fails when any of these differs from the expected file:
+
+- the volume printed with each filament, by more than 1%;
+- the number of layers;
+- the volume of any layer, by more than 1%.
+
+Each run also slices four damaged copies of the coupon: a broken mesh, a missing
+body, a body shifted by 1 mm and two overlapping bodies. The check fails if the
+comparison does not notice one of them.
+
+What it does not show:
+
+- **Colour mapping.** OrcaSlicer's command line refuses our bodies as separate
+  objects, so the script wraps them, meshes unchanged, as parts of one object
+  and assigns each part its filament.
+- **A real printer.** `machine.json`, `process.json` and `filament.json` in
+  `test/slicer-gate/` were written for this check and hold only the settings it
+  needs, not a vendor profile. They print solid at 0.1 mm layers, so printed
+  volumes follow the model: within 5% of each body's mesh volume when recorded.
+
+To run it locally, capture the files, then:
+
+```sh
+ORCA_SLICER=/Applications/OrcaSlicer.app/Contents/MacOS/OrcaSlicer node scripts/slicer-gate.mjs "$PWD/.tmp/slicer-run-01"
+```
+
+After an intended change to the example, the coupon, the profile or the
+OrcaSlicer version, add `--record` with the pinned version to rewrite
+`expected.json`. Explain every changed volume in the PR.
+
 ## Slicer run protocol
 
 The operator must first arrange a separate clean session with disposable
