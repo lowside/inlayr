@@ -4,6 +4,8 @@ Rules for unattended agents working in this repo. Read CONTRIBUTING.md for the
 branch model and `.agents/play-profile.md` for app-start, fixtures and doctrine
 conventions; do not repeat them here.
 
+Product direction is in `docs/charter.md`; planned work is in `docs/roadmap.md`.
+
 ## Verify before reporting done
 
 - Run `make check` (typecheck + unit + build) plus the e2e files your change
