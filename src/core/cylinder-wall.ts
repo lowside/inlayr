@@ -10,6 +10,13 @@ export interface CylinderSurface {
   radius: number;
 }
 
+/** One round wall of a mesh: the answer picking gives, which is tinted, stored and wrapped as it is. */
+export interface RoundWall {
+  surface: CylinderSurface;
+  /** Every triangle of the wall, flat strips included, ascending. The clicked one is always among them. */
+  triangles: number[];
+}
+
 /** A line along the wall where the flat drawing folds. */
 export interface FoldLine {
   /** Position on the drawing's X axis. */
@@ -30,7 +37,7 @@ export interface CylinderWall {
   folds: FoldLine[];
   /** Shortest distance from the axis to a strip between two folds. */
   apothem: number;
-  /** How far the wall's vertices may sit off the fitted radius. */
+  /** How far the wall's vertices may sit outside the fitted radius. */
   tolerance: number;
   /**
    * True when the folds are the model's own facet edges, so sizes and depths
@@ -40,6 +47,8 @@ export interface CylinderWall {
   exact: boolean;
   /** The wall's triangles on the drawing, wound as seen from outside. */
   region: Vec2[][];
+  /** The plane each triangle of `region` lies in on the part: `normal · point = offset`. */
+  planes: { normal: Vec3; offset: number }[];
 }
 
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -50,12 +59,10 @@ const scaled = (a: Vec3, s: number): Vec3 => [a[0] * s, a[1] * s, a[2] * s];
 const unit = (a: Vec3): Vec3 => scaled(a, 1 / Math.hypot(...a));
 
 const TURN = 2 * Math.PI;
-/** Widest facet still read as part of a round wall: an eight-sided cylinder. */
+/** Widest facet a wall can have: an eight-sided cylinder. */
 const WIDEST_FACET = TURN / 8 + 1e-6;
 /** Chord error, in millimetres, of the even strips used when a wall's facets do not line up. */
 const STRIP_ERROR = 0.005;
-/** Sine of the tilt a facet may have along the axis; slivers beside a hole need some. */
-const AXIAL_TILT = 0.12;
 
 /** The angle equivalent to `a` nearest `to`. */
 const near = (a: number, to: number): number => a - Math.round((a - to) / TURN) * TURN;
@@ -63,17 +70,17 @@ const near = (a: number, to: number): number => a - Math.round((a - to) / TURN) 
 interface Facet { angles: number[]; radii: number[]; heights: number[]; mid: number; normal: Vec3 | null }
 
 /**
- * Unrolls the wall that `picked` belongs to. The picked facet's middle lands at
- * X = 0 and the middle of the wall's length at Y = 0.
+ * Unrolls a wall: its listed triangles and nothing else. The middle of the
+ * `picked` facet lands at X = 0 and the middle of the wall's length at Y = 0.
  *
  * Strips follow the model's own facets when those run edge to edge along the
  * axis, as most meshes do. A CAD wall with a hole in it often does not, and gets
  * fine even strips instead.
  */
-export function unrollCylinder(mesh: MeshData, surface: CylinderSurface, picked: number): CylinderWall {
+export function unrollCylinder(mesh: MeshData, { surface, triangles }: RoundWall, picked: number): CylinderWall {
   const { radius, axisPoint } = surface;
   if (!(radius > 0) || !Number.isFinite(radius)) throw new Error('Cylinder radius must be a positive number');
-  if (!Number.isInteger(picked) || picked < 0 || picked * 3 >= mesh.triVerts.length) throw new Error('Invalid face index');
+  if (!triangles.includes(picked)) throw new Error('That triangle is not on the wall');
   const tolerance = Math.max(3e-3, radius * 1e-4);
   const axis = unit(surface.axisDir);
   // Drawing up is world up where there is one, whichever way the fit's axis points.
@@ -99,8 +106,6 @@ export function unrollCylinder(mesh: MeshData, surface: CylinderSurface, picked:
     };
   };
   const outward = (f: Facet): number => f.normal ? dot(f.normal, along(scaled(e1, Math.cos(f.mid)), e2, Math.sin(f.mid))) : 1;
-  const span = (f: Facet): number => Math.max(...f.angles) - Math.min(...f.angles);
-  const onSurface = (f: Facet): boolean => f.radii.every((r) => Math.abs(r - radius) < tolerance);
 
   const pickedFacet = measure(picked);
   if (pickedFacet.normal && outward(pickedFacet) < -0.5) throw new Error('Wrapping works on the outside of a cylinder only');
@@ -108,51 +113,37 @@ export function unrollCylinder(mesh: MeshData, surface: CylinderSurface, picked:
   // then give the same origin.
   [e1, e2] = [along(scaled(e1, Math.cos(pickedFacet.mid)), e2, Math.sin(pickedFacet.mid)), along(scaled(e2, Math.cos(pickedFacet.mid)), e1, -Math.sin(pickedFacet.mid))];
 
+  // Triangles without area have nothing to lay out.
+  const wall = new Map<number, Facet>();
   // A corner that another feature cut into the wall can sit on a facet, inside
   // the circle by up to that facet's chord error.
   const deepest = radius * (1 - Math.cos(WIDEST_FACET / 2)) + tolerance;
-  const candidates = new Map<number, Facet>();
-  let chord = 0;
-  const vertices = p.length / 3, close = new Uint8Array(vertices);
-  for (let v = 0; v < vertices; v++) {
-    const r = Math.hypot(...radial([p[v * 3], p[v * 3 + 1], p[v * 3 + 2]]));
-    if (r <= radius + tolerance && r >= radius - deepest) close[v] = 1;
-  }
-  for (let i = 0; i < t.length / 3; i++) {
-    if (!close[t[i * 3]] || !close[t[i * 3 + 1]] || !close[t[i * 3 + 2]]) continue;
+  let highest = radius;
+  for (const i of triangles) {
     const facet = measure(i);
-    if (span(facet) > WIDEST_FACET || outward(facet) < 0.5) continue;
-    candidates.set(i, facet);
-    if (facet.normal && onSurface(facet)) chord = Math.max(chord, radius * (1 - Math.cos(span(facet) / 2)));
+    if (!facet.radii.every((r) => Math.abs(r - radius) <= deepest)) throw new Error('That wall does not fit its cylinder');
+    if (!facet.normal) continue;
+    if (Math.max(...facet.angles) - Math.min(...facet.angles) > WIDEST_FACET || outward(facet) < 0.5) throw new Error('That wall does not fit its cylinder');
+    for (const r of facet.radii) highest = Math.max(highest, r);
+    wall.set(i, facet);
   }
-  for (const [i, facet] of candidates) {
-    if (!facet.normal || onSurface(facet)) continue;
-    if (Math.abs(dot(facet.normal, up)) > AXIAL_TILT || facet.radii.some((r) => r < radius - chord - tolerance)) candidates.delete(i);
-  }
+  const facets = [...wall.values()];
 
-  // Zero-area triangles carry the flood across but are not part of the wall.
-  const edges = new Map<number, number[]>();
+  const edges = new Map<number, number[]>(), vertices = p.length / 3;
   const edge = (i: number, j: number): number => { const a = t[i * 3 + j], b = t[i * 3 + (j + 1) % 3]; return Math.min(a, b) * vertices + Math.max(a, b); };
-  for (const i of candidates.keys()) for (let j = 0; j < 3; j++) {
+  for (const i of wall.keys()) for (let j = 0; j < 3; j++) {
     const list = edges.get(edge(i, j));
     if (list) list.push(i); else edges.set(edge(i, j), [i]);
   }
-  if (!candidates.get(picked)?.normal) throw new Error('That triangle is not on the cylinder');
-  const seen = new Set([picked]), flood = [picked];
-  for (const i of flood) for (let j = 0; j < 3; j++) for (const other of edges.get(edge(i, j))!) {
-    if (!seen.has(other)) { seen.add(other); flood.push(other); }
-  }
-  const wall = flood.filter((i) => candidates.get(i)!.normal);
-  const facets = wall.map((i) => candidates.get(i)!);
 
   // Facet edges: axial, on the circle, and not inside one flat facet.
   const found: number[] = [];
-  for (const i of wall) for (let j = 0; j < 3; j++) {
-    const f = candidates.get(i)!, k = (j + 1) % 3;
+  for (const [i, f] of wall) for (let j = 0; j < 3; j++) {
+    const k = (j + 1) % 3;
     if (Math.abs(f.radii[j] - radius) > tolerance || Math.abs(f.radii[k] - radius) > tolerance) continue;
     const drift = Math.abs(f.angles[j] - f.angles[k]) * radius, length = Math.abs(f.heights[j] - f.heights[k]);
     if (drift > tolerance || length < 10 * tolerance) continue;
-    const flat = edges.get(edge(i, j))!.some((o) => { const n = candidates.get(o)!.normal; return o !== i && n && dot(n, f.normal!) > 1 - 1e-7; });
+    const flat = edges.get(edge(i, j))!.some((o) => o !== i && dot(wall.get(o)!.normal!, f.normal!) > 1 - 1e-7);
     if (!flat) found.push((f.angles[j] + f.angles[k]) / 2);
   }
   const own = foldAngles(found, radius, tolerance);
@@ -184,9 +175,11 @@ export function unrollCylinder(mesh: MeshData, surface: CylinderSurface, picked:
     return { x: x - zeroX, base: along(centre, dir, radius), lift: scaled(dir, lift) };
   });
   return {
-    up, period, folds, tolerance, exact,
+    up, period, folds, exact,
+    tolerance: Math.max(tolerance, highest - radius),
     apothem: radius * Math.cos(Math.max(...half)),
     region: facets.map((f) => f.angles.map((a, j): Vec2 => [unroll(a) - zeroX, f.heights[j] - zeroY])),
+    planes: Array.from(wall, ([i, { normal }]) => ({ normal: normal!, offset: dot(normal!, corner(i, 0)) })),
   };
 }
 

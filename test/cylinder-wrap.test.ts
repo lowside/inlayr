@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { JSDOM } from 'jsdom';
 import type { Manifold as Solid, ManifoldToplevel, Vec2 } from 'manifold-3d';
 import { unrollCylinder } from '../src/core/cylinder-wall';
-import type { CylinderSurface } from '../src/core/cylinder-wall';
+import type { CylinderSurface, RoundWall } from '../src/core/cylinder-wall';
 import { wrapInlay } from '../src/core/cylinder-wrap';
 import { edgeCounts, kernelReady, manifoldKernel, solidFromMesh } from '../src/core/geometry';
 import type { Artwork, Vec3 } from '../src/core/geometry';
@@ -37,6 +37,21 @@ function throughStl(mesh: MeshData): MeshData {
   return parseStl(view.buffer);
 }
 const cylinder = (segments: number): MeshData => throughStl(toMesh(m.Manifold.cylinder(HEIGHT, RADIUS, RADIUS, segments)));
+
+/** The triangles whose corners lie on the cylinder, or a hair inside it beside a hole, and that face outward. */
+function wallOf(mesh: MeshData, surface: CylinderSurface): RoundWall {
+  const { axisPoint, axisDir, radius } = surface;
+  const out = (q: Vec3): Vec3 => {
+    const d = q.map((c, k) => c - axisPoint[k]), h = d[0] * axisDir[0] + d[1] * axisDir[1] + d[2] * axisDir[2];
+    return d.map((c, k) => c - axisDir[k] * h) as Vec3;
+  };
+  const triangles = Array.from({ length: triangleCount(mesh) }, (_, i) => i).filter((i) => {
+    const q = triangle(mesh, i), [u, v] = [1, 2].map((j) => q[j].map((c, k) => c - q[0][k])), r = out(q[0]);
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    return q.every((c) => Math.abs(Math.hypot(...out(c)) - radius) < 0.02) && (n[0] * r[0] + n[1] * r[1] + n[2] * r[2]) > 0.5 * radius * Math.hypot(...n);
+  });
+  return { surface, triangles };
+}
 
 /** The wall triangle under a given angle and height, by containment on the cylinder; -1 when none. */
 function under(mesh: MeshData, degrees: number, z: number): number {
@@ -83,7 +98,7 @@ const total = (meshes: MeshData[]): number => meshes.reduce((sum, mesh) => sum +
 /** Unrolled at 25 mm up, on the facet just past angle zero, as a user's click would. */
 function setUp(segments: number, surface = UPRIGHT) {
   const source = cylinder(segments);
-  return { source, solid: solidFromMesh(m, source), wall: unrollCylinder(source, surface, under(source, 1, 25)) };
+  return { source, solid: solidFromMesh(m, source), wall: unrollCylinder(source, wallOf(source, surface), under(source, 1, 25)) };
 }
 /** Closed bodies that share no material and add up to the part they came from. */
 function expectPartition(source: MeshData, parts: MeshData[]): void {
@@ -175,21 +190,50 @@ describe('wrapping an inlay onto a cylinder', () => {
     }
   });
 
-  it('gives the shared area to the first of two overlapping artworks, and says so', () => {
+  it('gives the shared area to the later of two overlapping artworks, and says so', () => {
     const { source, solid, wall } = setUp(64);
     // B is drawn a turn further round, on top of A.
     const { inserts, body, notes } = wrapInlay(m, solid, wall, [art([box(10, 10)]), art([box(10, 10, wall.period + 4)], { name: 'B' })]);
     expectPartition(source, [...inserts.map((x) => x!.mesh), body.mesh]);
-    expect(notes).toEqual(['A and B overlap; A keeps the shared area']);
-    expect(signedVolume(inserts[1]!.mesh) / signedVolume(inserts[0]!.mesh)).toBeCloseTo(0.4, 2);
-    const shallow = art([box(10, 10)], { depth: 0.4 }), deep = art([box(6, 6)], { name: 'B' });
-    const under = wrapInlay(m, solid, wall, [shallow, deep]);
+    expect(notes).toEqual(['A and B overlap; B keeps the shared area']);
+    expect(signedVolume(inserts[0]!.mesh) / signedVolume(inserts[1]!.mesh)).toBeCloseTo(0.4, 2);
+    // Deeper artwork drawn first goes on under a shallower one drawn over it.
+    const deep = art([box(6, 6)]), shallow = art([box(10, 10)], { name: 'B', depth: 0.4 });
+    const under = wrapInlay(m, solid, wall, [deep, shallow]);
     expectPartition(source, [...under.inserts.map((x) => x!.mesh), under.body.mesh]);
-    expect(signedVolume(under.inserts[1]!.mesh)).toBeCloseTo(36 * 0.8 * (1 - 0.8 / RADIUS), 0);
-    const hidden = wrapInlay(m, solid, wall, [art([box(10, 10)]), deep]);
-    expect(hidden.inserts[1]).toBeNull();
-    expect(hidden.notes).toEqual(['A and B overlap; A keeps the shared area']);
+    expect(signedVolume(under.inserts[0]!.mesh)).toBeCloseTo(36 * 0.8 * (1 - 0.8 / RADIUS), 0);
+    const hidden = wrapInlay(m, solid, wall, [deep, art([box(10, 10)], { name: 'B' })]);
+    expect(hidden.inserts[0]).toBeNull();
+    expect(hidden.notes).toEqual(['A and B overlap; B keeps the shared area']);
   });
+
+  // AC14 of spec 0052. Each disc and star has a base layer, so four bodies claim the middle.
+  for (const [name, disc, star] of [['equal', 0.6, 0.6], ['a deeper disc', 1, 0.4], ['a deeper star', 0.4, 1]] as const) {
+    it(`puts a star drawn on a disc on top, whole, at ${name === 'equal' ? 'equal depths' : `different depths: ${name}`}`, () => {
+      const { source, solid, wall } = setUp(64), step = 2 * Math.PI / 64;
+      const ring = (r: number, count: number, inner = r): Vec2[] => Array.from({ length: count }, (_, i) => { const a = 2 * Math.PI * i / count, q = i % 2 ? inner : r; return [q * Math.cos(a), q * Math.sin(a)]; });
+      const round = ring(9, 96), pointed = ring(6, 10, 2.5);
+      const layers = [
+        art([round], { name: 'Disc', depth: disc }), art([round], { name: 'Disc base', depth: 0.4, offset: disc }),
+        art([pointed], { name: 'Star', depth: star }), art([pointed], { name: 'Star base', depth: 0.4, offset: star }),
+      ];
+      const { inserts, body } = wrapInlay(m, solid, wall, layers);
+      const bytes = write3mf([{ name: 'Model', color: '#808080', mesh: body.mesh }, ...inserts.flatMap((x, i) => x ? [{ name: layers[i].name, color: '#ff0000', mesh: x.mesh }] : [])]);
+      const read = parse3mf(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
+      expectPartition(source, read.map(({ mesh }) => mesh));
+      // The same star with the disc on the far side: the bend depends on the deepest layer of the call.
+      const far = [0, 1].map((i) => ({ ...layers[i], contours: layers[i].contours.map((c) => c.map(([x, y]): Vec2 => [x + wall.period / 2, y])) }));
+      const alone = wrapInlay(m, solid, wall, [...far, ...layers.slice(2)]).inserts;
+      for (const [at, label] of [[2, 'Star'], [3, 'Star base']] as const) {
+        const whole = solidFromMesh(m, alone[at]!.mesh), here = solidFromMesh(m, read.find((x) => x.name === label)!.mesh);
+        expect(whole.subtract(here).volume() + here.subtract(whole).volume()).toBeLessThan(1e-3);
+      }
+      // Straight down through the middle, the star is what is seen.
+      const middle = RADIUS * Math.cos(step / 2) - 0.01, probe = m.Manifold.sphere(0.005).translate([middle * Math.cos(step / 2), middle * Math.sin(step / 2), HEIGHT / 2]);
+      const seen = read.filter(({ mesh }) => !solidFromMesh(m, mesh).intersect(probe).isEmpty()).map((x) => x.name);
+      expect(seen).toEqual(['Star']);
+    });
+  }
 
   it('works anywhere round the part, across the seam and as a full band', () => {
     const { source, solid, wall } = setUp(64);
@@ -224,8 +268,7 @@ describe('wrapping an inlay onto a cylinder', () => {
     const axisDir: Vec3 = [0.48, 0.6, 0.64], axisPoint: Vec3 = [12, -7, 90];
     const source = throughStl(toMesh(upright.transform([0.8, 0, -0.6, 0, -0.36, 0.8, -0.48, 0, ...axisDir, 0, ...axisPoint, 1]))), solid = solidFromMesh(m, source);
     const surface: CylinderSurface = { kind: 'cylinder', axisPoint, axisDir, radius: RADIUS };
-    const picked = Array.from({ length: triangleCount(source) }, (_, i) => i).find((i) => { try { unrollCylinder(source, surface, i); return true; } catch { return false; } })!;
-    const wall = unrollCylinder(source, surface, picked);
+    const round = wallOf(source, surface), wall = unrollCylinder(source, round, round.triangles[0]);
     expect(wall.exact).toBe(true);
     const { inserts, body } = wrapInlay(m, solid, wall, [art([box(30, 12)])]);
     expectPartition(source, [inserts[0]!.mesh, body.mesh]);
@@ -236,7 +279,7 @@ describe('wrapping an inlay onto a cylinder', () => {
     // Facet edges that spiral round the part.
     const spiral = m.CrossSection.circle(RADIUS, 96).extrude(HEIGHT, 10, 37), drill = m.Manifold.cylinder(60, 4, 4, 40).rotate([0, 90, 0]).translate([0, 0, 12]);
     const source = throughStl(toMesh(spiral.subtract(drill))), solid = solidFromMesh(m, source);
-    const wall = unrollCylinder(source, UPRIGHT, under(source, 1, 30));
+    const wall = unrollCylinder(source, wallOf(source, UPRIGHT), under(source, 1, 30));
     expect(wall.exact).toBe(false);
     const { inserts, body } = wrapInlay(m, solid, wall, [art([box(30, 40)])]);
     const { mesh, trimmed } = inserts[0]!;
@@ -250,7 +293,7 @@ describe('wrapping an inlay onto a cylinder', () => {
   it('stops at the end of the wall instead of running on under a flange', () => {
     const flange = m.Manifold.cylinder(5, 30, 30, 64).translate([0, 0, -5]);
     const source = throughStl(toMesh(m.Manifold.cylinder(HEIGHT, RADIUS, RADIUS, 64).add(flange))), solid = solidFromMesh(m, source);
-    const wall = unrollCylinder(source, UPRIGHT, under(source, 1, 25));
+    const wall = unrollCylinder(source, wallOf(source, UPRIGHT), under(source, 1, 25));
     const { inserts, body } = wrapInlay(m, solid, wall, [art([box(10, 20, 0, -20)]), art([box(5, 5, 0, 40)], { name: 'Off the part' })]);
     expect(inserts[0]!.trimmed).toBe(true);
     expect(inserts[1]).toBeNull();
@@ -261,7 +304,7 @@ describe('wrapping an inlay onto a cylinder', () => {
   it('wraps the round end of a slot-shaped part without touching its flat sides', () => {
     const end = m.Manifold.cylinder(HEIGHT, RADIUS, RADIUS, 64);
     const source = throughStl(toMesh(m.Manifold.hull([end, end.translate([-60, 0, 0])]))), solid = solidFromMesh(m, source);
-    const wall = unrollCylinder(source, UPRIGHT, under(source, 1, 25));
+    const wall = unrollCylinder(source, wallOf(source, UPRIGHT), under(source, 1, 25));
     const { inserts, body } = wrapInlay(m, solid, wall, [art([box(100, 12)])]);
     expect(inserts[0]!.trimmed).toBe(true);
     expectPartition(source, [inserts[0]!.mesh, body.mesh]);
@@ -281,8 +324,8 @@ describe('wrapping an inlay onto a cylinder', () => {
     const axisDir: Vec3 = tilted ? [0.48, 0.6, 0.64] : [0, 0, 1], axisPoint: Vec3 = tilted ? [12, -7, 90] : [0, 0, 0];
     const source = read(toMesh(tilted ? solid.transform([0.8, 0, -0.6, 0, -0.36, 0.8, -0.48, 0, ...axisDir, 0, ...axisPoint, 1]) : solid));
     const surface: CylinderSurface = { kind: 'cylinder', axisPoint, axisDir, radius };
-    const picked = Array.from({ length: triangleCount(source) }, (_, i) => i).find((i) => { try { unrollCylinder(source, surface, i); return true; } catch { return false; } })!;
-    return { source, solid: solidFromMesh(m, source), wall: unrollCylinder(source, surface, picked) };
+    const round = wallOf(source, surface);
+    return { source, solid: solidFromMesh(m, source), wall: unrollCylinder(source, round, round.triangles[0]) };
   }
   function expectClean({ source, solid, wall }: ReturnType<typeof part>, artworks: Artwork[]): void {
     const { inserts, body } = wrapInlay(m, solid, wall, artworks), colours = inserts.map((x, i) => ({ name: artworks[i].name, color: '#ff0000', mesh: x!.mesh }));
@@ -323,9 +366,11 @@ describe('wrapping an inlay onto a cylinder', () => {
     expect(wrap(art([box(5, 5)], { depth: 20 }))).toThrow('A: 20 mm is too deep for this cylinder');
     expect(wrap(art([box(5, 5)]), art([box(8, 8)], { name: 'Base', offset: 1.2 }))).toThrow('Base: a base layer cannot reach past the artwork above it');
     const cap = Array.from({ length: triangleCount(source) }, (_, i) => i).find((i) => triangle(source, i).every((q) => q[2] === 0))!;
-    expect(() => unrollCylinder(source, UPRIGHT, cap)).toThrow('That triangle is not on the cylinder');
+    const round = wallOf(source, UPRIGHT);
+    expect(() => unrollCylinder(source, round, cap)).toThrow('That triangle is not on the wall');
+    expect(() => unrollCylinder(source, { ...round, triangles: [...round.triangles, cap] }, round.triangles[0])).toThrow('That wall does not fit its cylinder');
     const tube = throughStl(toMesh(m.Manifold.cylinder(HEIGHT, 30, 30, 64).subtract(m.Manifold.cylinder(HEIGHT, RADIUS, RADIUS, 64))));
     const bore = Array.from({ length: triangleCount(tube) }, (_, i) => i).find((i) => triangle(tube, i).every((q) => Math.hypot(q[0], q[1]) < 21))!;
-    expect(() => unrollCylinder(tube, UPRIGHT, bore)).toThrow('Wrapping works on the outside of a cylinder only');
+    expect(() => unrollCylinder(tube, { surface: UPRIGHT, triangles: [bore] }, bore)).toThrow('Wrapping works on the outside of a cylinder only');
   });
 });

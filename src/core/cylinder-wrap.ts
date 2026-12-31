@@ -15,9 +15,12 @@ const BOW = 0.005;
  */
 const EDGE_MARGIN = 0.01;
 /** Area in mm² below which a 2D difference is rounding, not artwork. */
-const AREA_TOLERANCE = 1e-3;
+export const AREA_TOLERANCE = 1e-3;
 /** A point this close to a fold line, in millimetres, is on it. */
 const ON_LINE = 1e-6;
+
+/** Each wall's area grown by the margin, kept because a preview asks for it on every frame. */
+const supports = new WeakMap<CylinderWall, CrossSection>();
 
 export interface WrappedInlay {
   /** One entry per artwork in the order given; null where it misses the wall. */
@@ -38,10 +41,10 @@ interface Layer {
   trimmed: boolean;
 }
 
-/** Part of the drawing that the same layers cover throughout. */
+/** Part of the drawing that the same layers cover throughout, in the caller's order. */
 interface Cell { section: CrossSection; covers: number[] }
 
-type Own = <T extends { delete(): void }>(value: T) => T;
+export type Own = <T extends { delete(): void }>(value: T) => T;
 
 /** Owner of material that no artwork claims. */
 const PART = -1;
@@ -59,12 +62,14 @@ const PART = -1;
  *
  * Pass everything on a wall in one call. Neighbours meet exactly only when they
  * are bent by the same map, and the map depends on the deepest artwork.
+ *
+ * List it in drawing order: where two artworks share material, the later one
+ * keeps it, as on a flat face.
  */
 export function wrapInlay(m: ManifoldToplevel, solid: Solid, wall: CylinderWall, artworks: Artwork[]): WrappedInlay {
   const owned: { delete(): void }[] = [];
   const own: Own = (value) => { owned.push(value); return value; };
   try {
-    const support = own(own(m.CrossSection.nonZero(wall.region)).offset(EDGE_MARGIN, 'Miter'));
     const layers = artworks.map((art, index): Layer => {
       if (art.direction !== 'inward') throw new Error(`${art.name}: only inlaid artwork can wrap onto a cylinder`);
       const top = art.offset ?? 0, floor = top + depthMagnitude(art);
@@ -73,11 +78,9 @@ export function wrapInlay(m: ManifoldToplevel, solid: Solid, wall: CylinderWall,
       if (drawn.isEmpty()) return { art, index, top, floor, section: drawn, trimmed: false };
       const box = drawn.bounds();
       if (box.max[0] - box.min[0] > wall.period + ON_LINE) throw new Error(`${art.name} is wider than one full turn`);
-      const turns = shifts(box, support.bounds(), wall.period).map((x) => own(support.translate([x, 0])));
-      const section = own(drawn.intersect(own(m.CrossSection.union(turns))));
+      const section = own(drawn.intersect(wallUnder(m, own, wall, box)));
       return { art, index, top, floor, section, trimmed: drawn.area() - section.area() > AREA_TOLERANCE };
-    // From the skin down; layers that start level keep the caller's order.
-    }).filter(({ section }) => !section.isEmpty()).sort((a, b) => a.top - b.top);
+    }).filter(({ section }) => !section.isEmpty());
 
     const inserts: (ClippedBand | null)[] = artworks.map(() => null);
     let body = solid, notes: string[] = [];
@@ -113,8 +116,16 @@ function closedMesh(solid: Solid, name: string) {
   return mesh;
 }
 
+/** Where a drawing within `box` can be cut: the wall and its margin, once for every turn the box reaches. */
+export function wallUnder(m: ManifoldToplevel, own: Own, wall: CylinderWall, box: Rect): CrossSection {
+  let support = supports.get(wall);
+  if (!support) supports.set(wall, support = own(m.CrossSection.nonZero(wall.region)).offset(EDGE_MARGIN, 'Miter'));
+  const once = support;
+  return own(m.CrossSection.union(shifts(box, once.bounds(), wall.period).map((x) => own(once.translate([x, 0])))));
+}
+
 /** Whole turns, in millimetres, that bring `b` into X range of `a`. */
-function shifts(a: Rect, b: Rect, period: number): number[] {
+export function shifts(a: Rect, b: Rect, period: number): number[] {
   const first = Math.ceil((a.min[0] - b.max[0]) / period), last = Math.floor((a.max[0] - b.min[0]) / period);
   return Array.from({ length: Math.max(0, last - first + 1) }, (_, k) => (first + k) * period);
 }
@@ -149,32 +160,46 @@ function cellsOf(sections: CrossSection[], own: Own): Cell[] {
   return cells;
 }
 
-/** Gives every cell an owner at each depth, from the skin down to each of `floors`. */
+/**
+ * Gives every cell an owner at each depth, from the skin down to each of
+ * `floors`: the last layer that covers it there.
+ */
 function claim(layers: Layer[], cells: Cell[], floors: number[]): { owners: number[][]; notes: string[] } {
   const zeros = (): number[] => layers.map(() => 0);
   const bare = zeros(), taken = zeros(), shared = layers.map(zeros);
-  const owners = cells.map(({ section, covers }) => {
-    const owner = floors.map(() => PART), area = section.area();
-    let depth = 0;
-    covers.forEach((i, at) => {
-      const { top, floor } = layers[i], above = covers.slice(0, at);
-      if (top > 0 && !above.length) { bare[i] += area; return; }
-      for (const j of above) if (layers[j].floor > top + ON_LINE) shared[i][j] += area;
-      const free = floors.filter((f) => f > depth && f <= floor + ON_LINE);
-      if (!free.length) return;
-      for (const f of free) owner[floors.indexOf(f)] = i;
-      taken[i] += area;
-      depth = floor + ON_LINE;
-    });
-    return owner;
-  });
+  const covering = (covers: number[], level: number): number[] => {
+    const from = (level ? floors[level - 1] : 0) + ON_LINE;
+    return covers.filter((i) => layers[i].top <= from && layers[i].floor > from);
+  };
+  for (const { section, covers } of cells) {
+    const area = section.area();
+    let level = 0;
+    for (; level < floors.length; level++) {
+      const here = covering(covers, level), last = here.pop();
+      if (last === undefined) break;
+      taken[last] += area;
+      for (const i of here) shared[last][i] += area;
+    }
+    // Whatever reaches further down has the part's own material above it.
+    const reached = (level ? floors[level - 1] : 0) + ON_LINE;
+    for (const i of covers) if (layers[i].floor > reached) bare[i] += area;
+  }
   const notes: string[] = [];
   layers.forEach(({ art }, i) => {
     if (bare[i] > AREA_TOLERANCE) throw new Error(`${art.name}: a base layer cannot reach past the artwork above it`);
-    shared[i].forEach((area, j) => { if (area > AREA_TOLERANCE) notes.push(`${layers[j].art.name} and ${art.name} overlap; ${layers[j].art.name} keeps the shared area`); });
+    shared[i].forEach((area, j) => { if (area > AREA_TOLERANCE) notes.push(`${layers[j].art.name} and ${art.name} overlap; ${art.name} keeps the shared area`); });
   });
-  // Rounding between two outlines drawn alike is not artwork.
-  return { owners: owners.map((owner) => owner.map((i) => i !== PART && taken[i] > AREA_TOLERANCE ? i : PART)), notes };
+  // Rounding between two outlines drawn alike is not artwork, and nothing may be left under it.
+  const owners = cells.map(({ covers }) => {
+    const real = covers.filter((i) => taken[i] > AREA_TOLERANCE), owner = floors.map(() => PART);
+    for (let level = 0; level < floors.length; level++) {
+      const last = covering(real, level).pop();
+      if (last === undefined) break;
+      owner[level] = last;
+    }
+    return owner;
+  });
+  return { owners, notes };
 }
 
 /**
@@ -213,13 +238,13 @@ function bendMap(wall: CylinderWall, depth: number, high: number): Bend {
 }
 
 /** X of fold line `i`, counted on through as many turns as needed. */
-function foldX({ folds, period }: Bend, i: number): number {
+export function foldX({ folds, period }: Pick<CylinderWall, 'folds' | 'period'>, i: number): number {
   const count = folds.length - 1, turn = Math.floor(i / count);
   return turn * period + folds[i - turn * count].x;
 }
 
 /** The last fold line at or before `x`. */
-function foldBefore({ folds, period }: Bend, x: number): number {
+export function foldBefore({ folds, period }: Pick<CylinderWall, 'folds' | 'period'>, x: number): number {
   const count = folds.length - 1, turn = Math.floor((x - folds[0].x) / period), at = x - turn * period;
   let low = 0, high = count - 1;
   while (low < high) { const mid = (low + high + 1) >> 1; if (folds[mid].x <= at) low = mid; else high = mid - 1; }
