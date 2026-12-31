@@ -140,7 +140,7 @@ object name. STL position welding can join touching parts.
 
 | # | Item | Spec | Why |
 |---|------|------|-----|
-| 0032 | **Object-scoped inlay** — owning body by default for new faces, optional whole source; separate pocketed source objects and per-body split counts · **done** | [0032](specs/0032-object-scoped-inlay.md) | Avoid a second shell on a neighbour; version 8 preserves older prints |
+| 0032 | **Object-scoped inlay** — owning body by default for new faces, optional whole source; separate pocketed source objects and per-body split counts; a sealed cavity stays with the body around it · **done** | [0032](specs/0032-object-scoped-inlay.md) | Avoid a second shell on a neighbour; version 8 preserves older prints |
 | 0033 | **Apply artwork to another face** — independent copies of all SVGs and layout as-is or mirrored on X or Y · **done** | [0033](specs/0033-apply-artwork-to-face.md) | Make a matched pair while retaining target colours and text |
 | 0034 | **Multi-SVG workflow** — editable, atomic assignment to distinct faces (C1), additive SVG lists and per-artwork stroke mode (C2, version 9) · **done** | [0034](specs/0034-multi-svg-workflow.md) | Load a pair together or add several designs to one face |
 

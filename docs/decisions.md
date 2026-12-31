@@ -764,6 +764,10 @@ picked triangle identifies its component; the scope is the face region
 intersected with that component. Body identity itself adds no project field:
 the same hash-checked model re-derives the same component order.
 
+A closed, inward-facing shell is the wall of a sealed cavity, not a component of
+its own: it belongs to the innermost outward-facing shell enclosing it. Treated
+as a body, it would export as a solid plug and fill the cavity.
+
 New faces default to **Clip to owning body**. Version 8 stores only the face's
 `scope` choice (`owning-body` or `whole-source`); earlier faces open as
 `whole-source` to preserve their print. Pocketed 3MF exports use one object
