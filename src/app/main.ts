@@ -21,19 +21,18 @@ import lockupRaw from '../assets/images/logo-lockup.svg?raw';
 import appIconUrl from '../assets/images/app-icon.svg?url';
 import type { Band, ExportGroup, Group, Outline, OutlineEdges, Placement } from '../core/groups';
 import {
-  bandShapeId, bandsOf, contoursBounds, copyFaceLayout, createGroup, defaultOutline, defaultPlacement, deleteGroup, effectivePlacement,
+  bandShapeId, bandsOf, contoursBounds, createGroup, defaultOutline, defaultPlacement, deleteGroup, effectivePlacement,
   toLayerUnits, directionOf, exportsGroup, fitScaleInBox, flattenGroups, groupsAt, groupsByColor, hasOutline, localBounds,
-  mergeGroups, pasteFaceLayout, placeContour, placedBounds, regroupKeepingScale, relativePlacement, stackDepth,
+  mergeGroups, placeContour, placedBounds, relativePlacement, stackDepth,
 } from '../core/groups';
-import type { FaceLayout } from '../core/groups';
 import { createGroupPicker } from './group-picker';
 import { createColorControls } from './color-controls';
 import { History } from '../core/history';
 import {
-  activeFace, addArtwork, addFace, addText, faceAt, faceTarget, generateBodies, importArtwork,
-  prepareArtworkCopy, readOwnScales, removeArtwork, removeFace, resetGroupPlacement, restoreWorkspace, snapshot,
+  activeFace, addArtwork, addFace, addText, captureLayout, faceAt, faceTarget, generateBodies, importArtwork, pasteLayout,
+  prepareArtworkCopy, regroupObjects, removeArtwork, removeFace, resetGroupPlacement, restoreWorkspace, snapshot,
 } from '../core/workspace';
-import type { FaceWork, Generated, Workspace } from '../core/workspace';
+import type { CopiedLayout, FaceWork, Generated, Workspace } from '../core/workspace';
 import { sourceBodies } from '../core/mesh';
 import { assignSlots, MAX_SLOTS, sourcePalette, printSlot, visitPaints } from '../core/filaments';
 import type { MeshData } from '../core/mesh';
@@ -51,7 +50,7 @@ import { createDepthEntry } from './depth-entry';
 import { depthDisplay, layerText, setDepthForm, setGroupDepth } from './depth-display';
 import { sameDepth, snapToLayers, type DepthForm } from '../core/depth-form';
 import { convertStep, formatField, formatSummary, toMillimetres, unitSuffix } from '../core/units';
-import { artworkDimensions, centerPlacement, fitAndCenter, fitGroups, groupsBox, heightToScale, sizeGroups, widthToScale } from '../core/dimensions';
+import { artworkDimensions, centerGroups, centerPlacement, fitAndCenter, fitGroups, groupsBox, heightToScale, sizeGroups, widthToScale } from '../core/dimensions';
 import { createPlacementSizeControl } from './placement-size';
 import type { PlacementSizeControl, PlacementSizeState } from './placement-size';
 import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
@@ -363,7 +362,7 @@ root.innerHTML = `
         <dt>Apply to selection</dt><dd>⇧-click groups, choose a fill, base layer or outline, then Apply. Missing layers and outlines are skipped. For outlines you can include the other groups in the shape; conflicting settings leave the border out.</dd>
         <dt>Pick and replace</dt><dd><strong>Pick from artwork</strong> takes the exact original colour of the next object you click. Escape cancels. Where available, <strong>Pick from screen</strong> samples a pixel, so lighting can change the colour. Use … beside a palette chip to replace that exact colour on every face in one undo step. The model colour stays in Settings.</dd>
         <dt>Depth — inward / outward</dt><dd>Negative depth (e.g. −<span class="helpHalf">0.5</span> <span class="helpUnit">mm</span>) carves a pocket. Positive depth stands proud of the surface. In layers, enter a signed whole count: −5 cuts inward, 5 raises the artwork. Underprint base counts must be positive. Set the printer layer height in Settings or per group; inlayr cannot read your slicer's settings. Enter or Tab commits a depth edit; Escape cancels.</dd>
-        <dt>New group</dt><dd>Choose New group… under Move objects to…, or select several groups and use From selection. Name the destination and choose Create group. Cancel or Escape leaves the groups unchanged.</dd>
+        <dt>New group</dt><dd>Choose New group… under Move objects to…, or select several groups and use From selection. Artwork moved to a new group keeps its size; moved to an existing group, it takes that group's scale. Name the destination and choose Create group. Cancel or Escape leaves the groups unchanged.</dd>
         <dt>Clearance</dt><dd>An optional per-group offset in <span class="helpUnit">mm</span>. Positive grows the insert for a looser fit; negative shrinks it for a tighter one.</dd>
         <dt>Outline</dt><dd>A solid border of a width you choose, in the chosen units, around the <strong>whole shape</strong> a group belongs to: groups whose regions touch or overlap are one shape and get one border, so the seam between two adjacent colours stays a seam and never grows a second band. Groups in one shape must agree on width, colour, edges and depth, or the border is left out and the message says so. The width does not scale with the artwork.</dd>
         <dt>One body per group</dt><dd>All objects inside a group are unioned into one body. Use separate groups for separate colours in the slicer. All model bodies use the project’s source slot.</dd>
@@ -384,7 +383,7 @@ root.innerHTML = `
     <section>
       <h3>Apply artwork to another face</h3>
       <p>Open <strong>Layout actions</strong> on the active face. Choose another face with at least one group, then apply as-is, mirrored left to right (X) or top to bottom (Y). This replaces its SVG list and grouping, keeping its own colours, print assignments and typed text. The two faces stay independent. Undo restores the previous artwork.</p>
-      <p>Use <strong>Copy layout</strong> and <strong>Paste layout</strong> instead to keep the other SVG and match groups by name.</p>
+      <p>Use <strong>Copy layout</strong> and <strong>Paste layout</strong> instead to keep the other SVG and match groups by name. If several share a name, each takes the settings from the same SVG.</p>
     </section>
     <section>
       <h3>Supported inputs</h3>
@@ -693,7 +692,7 @@ let sizeControl: PlacementSizeControl | undefined;
  * Session clipboard for copy / paste / paste+mirror (spec 0014).
  * Not persisted: cleared on page load, not affected by undo.
  */
-let layoutClipboard: FaceLayout | null = null;
+let layoutClipboard: CopiedLayout | null = null;
 /** Undo covers authoring state only; generated bodies are cheap to re-derive. */
 const history = new History<Workspace>(50);
 /**
@@ -1674,9 +1673,11 @@ sizeControl = createPlacementSizeControl(readSizeState, {
     const group = activeGroup();
     if (!face || (groupScope === 'group' && !group)) return;
     if (groupScope === 'all') {
-      if (face.shared.x === 0 && face.shared.y === 0) return;
+      const next = centerGroups(face.shared, face.groups.filter(exportsGroup));
+      // Six decimals is what a project stores: nothing to do after Fit, even reopened.
+      if (Math.abs(next.x - face.shared.x) < 1e-6 && Math.abs(next.y - face.shared.y) < 1e-6) return;
       checkpoint('centre');
-      face.shared.x = 0; face.shared.y = 0;
+      face.shared.x = next.x; face.shared.y = next.y;
     } else {
       const effective = effectivePlacement(group!.placement, face.shared);
       if (effective.x === 0 && effective.y === 0) return;
@@ -1823,7 +1824,7 @@ function copyLayout(faceId: string): void {
     statusError('copy', 'Copy layout: no groups on this face.');
     return;
   }
-  layoutClipboard = copyFaceLayout(face);
+  layoutClipboard = captureLayout(face);
   renderFaces();
   success('copy', `Copied layout from ${face.label} (${face.groups.length} group${face.groups.length === 1 ? '' : 's'}).`);
 }
@@ -1841,8 +1842,7 @@ function applyLayout(faceId: string, mirror?: 'x' | 'y'): void {
     return;
   }
   checkpoint();
-  const matched = pasteFaceLayout(face, layoutClipboard, mirror);
-  readOwnScales(face);
+  const matched = pasteLayout(face, layoutClipboard, mirror);
   const unmatched = layoutClipboard.groups
     .map((entry) => entry.name)
     .filter((name) => !face.groups.some((group) => group.name === name));
@@ -3370,14 +3370,14 @@ function regroup(groups: Group[], selected: string[] = groups.slice(0, 1).map((g
 get('byColor').onclick = () => {
   const face = current();
   if (!face?.objects.length) return;
-  regroup(regroupKeepingScale(face.objects, face.groups, groupsByColor));
+  regroup(regroupObjects(face, groupsByColor));
   status(`Grouped ${face.objects.length} objects into ${face.groups.length} fill colours.`);
 };
 
 get('byObject').onclick = () => {
   const face = current();
   if (!face?.objects.length) return;
-  regroup(regroupKeepingScale(face.objects, face.groups, (objects) => objects.map((object) => createGroup(object.name, [object], object.color))));
+  regroup(regroupObjects(face, (objects) => objects.map((object) => createGroup(object.name, [object], object.color))));
 };
 
 get('merge').onclick = () => {
@@ -3949,7 +3949,7 @@ declare global {
       /** Whether the view-result button is currently visible. */
       viewResultVisible(): boolean;
       /** The session layout clipboard, or null when empty (spec 0014). */
-      layoutClipboard(): FaceLayout | null;
+      layoutClipboard(): CopiedLayout | null;
       /** Shared placement of the named face, for asserting paste results (spec 0014). */
       faceShared(faceId: string): Placement | null;
       /** Named group's placement on the named face (spec 0014). */

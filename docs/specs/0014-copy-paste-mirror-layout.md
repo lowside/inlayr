@@ -46,7 +46,9 @@ pure snapshot; no side-effects.
 
 ### Paste
 
-`pasteFaceLayout(target: { groups: Group[]; shared: Placement }, layout: FaceLayout, mirror?: 'x' | 'y'): void`
+`pasteFaceLayout(target: { groups: Group[]; shared: Placement }, layout: FaceLayout, mirror?: 'x' | 'y', match?): number`
+returns how many target groups matched. `match(group)` picks the copied entry for
+a group; by default it is the first with the same name.
 
 1. `target.shared` ← `layout.shared` (direct copy), then mirror if requested.
 2. For each group in `target.groups` whose name appears in `layout.groups`: copy
@@ -57,6 +59,25 @@ pure snapshot; no side-effects.
 
 Name matching is case-sensitive and exact, because group names are user-
 authored and changing case is a distinguishing edit.
+
+### Faces with several SVGs
+
+The app copies with `captureLayout(face)` and pastes with
+`pasteLayout(face, layout, mirror?)` (`src/core/workspace.ts`), which add each
+SVG's and text's own scale ([0034](0034-multi-svg-workflow.md#size-of-each-svg))
+to the layout and wrap the steps above. A scale only means something in its own
+SVG's units, and plain SVGs all call their group "Ungrouped", so:
+
+- Among copied groups with the same name, a group takes the settings of the one
+  from the same SVG, in order when there are several. With none from the same SVG
+  it takes the first unused one of that name.
+- Settings from another SVG apply the resize made there, measured from that SVG's
+  own scale, to the group's own scale.
+- If an SVG is on both faces, sizes on the pasted face equal those on the copied
+  face, whatever the order of the SVGs, and unmatched groups keep their size
+  relative to it.
+- If no SVG is on both faces, `shared` is copied as it is: the faces are taken to
+  use the same drawing units.
 
 ### Mirror
 
@@ -198,7 +219,8 @@ field shortcuts and are only blocked when the target is an editable field
 ## Test mapping
 
 AC1–AC3 are unit tests in `test/copy-paste.test.ts`, exercising `copyFaceLayout`,
-`pasteFaceLayout` and `mirrorPlacement` directly.
+`pasteFaceLayout` and `mirrorPlacement` directly. Faces with several SVGs are
+covered in `test/workspace.test.ts` and `test/e2e/copy-paste.test.ts`.
 AC4, AC5, AC6, AC7 and AC8 are e2e tests in `test/e2e/copy-paste.test.ts`,
 driven through the page buttons and keyboard shortcuts via `window.inlayr`.
 
@@ -218,6 +240,7 @@ driven through the page buttons and keyboard shortcuts via `window.inlayr`.
 ## Seams touched
 
 `src/core/groups.ts` (`mirrorPlacement`, `FaceLayout`, `FaceLayoutGroup`,
-`copyFaceLayout`, `pasteFaceLayout`), `src/app/main.ts` (`layoutClipboard`
+`copyFaceLayout`, `pasteFaceLayout`), `src/core/workspace.ts` (`captureLayout`,
+`pasteLayout`), `src/app/main.ts` (`layoutClipboard`
 state, face-row buttons, keyboard shortcuts, `window.inlayr.layoutClipboard`
 test hook), `src/app/style.css` (layout clipboard button styles, disabled state).

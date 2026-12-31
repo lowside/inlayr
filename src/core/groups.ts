@@ -363,8 +363,10 @@ const COLOR_NAMES: Record<string, string> = {
  * Regroups without resizing (spec 0034): a group holds one scale, so `build` runs
  * once per distinct previous scale and its groups keep it.
  */
-export function regroupKeepingScale(objects: Artwork[], previous: Group[], build: (objects: Artwork[]) => Group[]): Group[] {
-  const placements = new Map<Artwork, Placement>();
+export function regroupKeepingScale(
+  objects: Artwork[], previous: { objects: Artwork[]; placement: Scale }[], build: (objects: Artwork[]) => Group[],
+): Group[] {
+  const placements = new Map<Artwork, Scale>();
   for (const group of previous) for (const object of group.objects) placements.set(object, group.placement);
   const buckets = new Map<string, Scale & { objects: Artwork[] }>();
   for (const object of objects) {
@@ -840,7 +842,8 @@ export function copyFaceLayout(face: { groups: Group[]; shared: Placement }): Fa
 }
 
 /**
- * Applies a captured layout onto a target face, matching groups by name.
+ * Applies a captured layout onto a target face, matching groups by name unless
+ * `match` picks the entry; the app pastes through `pasteLayout`, which does.
  *
  * - `target.shared` receives `layout.shared`, then mirrored when `mirror` is set.
  * - Each group in `target.groups` whose name appears in `layout.groups` receives
@@ -854,12 +857,12 @@ export function pasteFaceLayout(
   target: { groups: Group[]; shared: Placement },
   layout: FaceLayout,
   mirror?: 'x' | 'y',
+  match = (group: Group): FaceLayoutGroup | undefined => layout.groups.find((entry) => entry.name === group.name),
 ): number {
   target.shared = mirror ? mirrorPlacement(layout.shared, mirror) : { ...layout.shared };
-  const byName = new Map(layout.groups.map((entry) => [entry.name, entry]));
   let matched = 0;
   for (const group of target.groups) {
-    const source = byName.get(group.name);
+    const source = match(group);
     if (!source) continue;
     group.placement = { ...source.placement };
     group.depth = source.depth;

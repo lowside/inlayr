@@ -112,7 +112,10 @@ An empty or fully degenerate object list returns the placement unchanged.
 
 ### Centre
 
-`centerPlacement(placement)` returns `{...placement, x: 0, y: 0}`.
+`centerPlacement(placement)` returns `{...placement, x: 0, y: 0}`. **Active group**
+uses it. **All groups** uses `centerGroups(shared, exported)`, which centres what
+the exported groups cover, the same place **Fit to face** puts them: after Fit,
+Centre changes nothing and adds no undo step.
 
 ## `src/core/dimensions.ts` exports
 
@@ -122,6 +125,9 @@ export interface ArtworkDimensions { width: number; height: number }
 /** All groups: the placed groups as one box, and the fit that centres it. */
 export function groupsBox(groups: Group[], shared: Placement): Pick<Artwork, 'bounds'>[]
 export function fitGroups(shared: Placement, groups: Group[], faceBox: { width: number; height: number }, margin?: number): Placement
+
+/** All groups: the shared x/y that centre the placed groups, scale and rotation unchanged. */
+export function centerGroups(shared: Placement, groups: Group[]): Placement
 
 /** All groups: shared scale factors for a typed width (axis 0) or height (axis 1). Null when it cannot be reached. */
 export function sizeGroups(shared: Placement, groups: Group[], axis: 0 | 1, size: number, locked: boolean): Scale | null
@@ -202,7 +208,7 @@ export function createPlacementSizeControl(
 | Sync on restore | End of `restore()` | `sizeControl.sync(readSizeState())` |
 | Width handler | `handlers.onWidth` | `checkpoint('field:width'); const r = widthToScale(objects, mm, ...); if (r) { placement.scaleX = r.scaleX; placement.scaleY = r.scaleY; } syncTransformInputs(); updateHandleSummary(); renderGroups(); queuePreview();` |
 | Fit handler | `handlers.onFit` | `const face = current()!; face.shared = fitAndCenter(face.shared, objects, faceBox); syncTransformInputs(); ...` |
-| Center handler | `handlers.onCenter` | `placement.x = 0; placement.y = 0; syncTransformInputs(); ...` |
+| Center handler | `handlers.onCenter` | `const next = centerGroups(face.shared, exported)` or `centerPlacement(effective)`; `checkpoint('centre'); placement.x = next.x; placement.y = next.y; syncTransformInputs(); ...` |
 
 Where `readSizeState()` computes `artworkDimensions(activePlacement() ?? defaultPlacement(), scopeObjects())`.
 
@@ -218,7 +224,7 @@ Where `readSizeState()` computes `artworkDimensions(activePlacement() ?? default
 - **AC8** — `widthToScale` returns `null` for non-finite, zero or negative width, or zero svgWidth.
 - **AC9** — `fitAndCenter` on a 29×10 SVG-unit object on a 60×25 mm face gives placed width ≈ 54 mm; `fitScale(same, 30) × svgWidth ≈ 27 mm`. The difference is documented and asserted.
 - **AC10** — `fitAndCenter` returns `x = 0, y = 0` with rotation preserved.
-- **AC11** — `centerPlacement` returns `x = 0, y = 0` with scaleX, scaleY, rotation unchanged.
+- **AC11** — `centerPlacement` returns `x = 0, y = 0` with scaleX, scaleY, rotation unchanged. `centerGroups` returns the x/y that `fitGroups` leaves, scale and rotation unchanged.
 - **AC12** — Pure functions: `widthToScale`, `heightToScale`, `fitAndCenter`, `centerPlacement` do not mutate their arguments.
 - **AC13** — The control element contains labelled width, height, aspect-lock, fit and centre controls; all numeric fields are `type="number"`; all have accessible `<label>` wiring or `aria-label`.
 - **AC14** — `control.sync()` does not overwrite a field the user is currently typing into.
@@ -236,7 +242,7 @@ Where `readSizeState()` computes `artworkDimensions(activePlacement() ?? default
 
 AC1–AC3 → `test/dimensions.test.ts` `artworkDimensions` describe.
 AC4–AC8 → `test/dimensions.test.ts` `widthToScale` / `heightToScale` describe.
-AC9–AC11 → `test/dimensions.test.ts` `fitAndCenter` / `centerPlacement` describe.
+AC9–AC11 → `test/dimensions.test.ts` `fitAndCenter` / `centerPlacement` describe; `centerGroups` → `test/workspace.test.ts`.
 AC12 → `test/dimensions.test.ts` immutability cases.
 AC13–AC14 → `test/dimensions.test.ts` control-element structure assertions (no browser required; elements are created with `jsdom`).
 AC15 → `test/dimensions.test.ts` project round-trip case.

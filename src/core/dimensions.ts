@@ -207,13 +207,24 @@ export function fitGroups(
 ): Placement {
   const box = groupsBox(groups, { ...shared, scaleX: shared.scaleX < 0 ? -1 : 1, scaleY: shared.scaleY < 0 ? -1 : 1 });
   const next = fitAndCenter(shared, box, faceBox, margin);
-  if (next === shared) return shared;
-  const { min, max } = box[0].bounds;
-  const u = Math.abs(next.scaleX) * (min[0] + max[0]) / 2;
-  const v = Math.abs(next.scaleY) * (min[1] + max[1]) / 2;
+  return next === shared ? shared : centerGroups(next, groups);
+}
+
+/**
+ * Centre for All groups: the shared x/y that put the middle of what the placed
+ * groups cover on the face plane origin. Scale and rotation are unchanged.
+ */
+export function centerGroups(shared: Placement, groups: Group[]): Placement {
+  const [box] = groupsBox(groups, shared);
+  if (!box) return centerPlacement(shared);
+  const { min, max } = box.bounds;
+  const u = Math.abs(shared.scaleX) * (min[0] + max[0]) / 2;
+  const v = Math.abs(shared.scaleY) * (min[1] + max[1]) / 2;
   const angle = (shared.rotation * Math.PI) / 180;
   const cos = Math.cos(angle), sin = Math.sin(angle);
-  return { ...next, x: v * sin - u * cos, y: 0 - (u * sin + v * cos) };
+  // Artwork already centred leaves rounding noise, which would display as -0.00.
+  const tidy = (value: number) => Math.abs(value) < 1e-9 ? 0 : value;
+  return { ...shared, x: tidy(v * sin - u * cos), y: tidy(-u * sin - v * cos) };
 }
 
 /**

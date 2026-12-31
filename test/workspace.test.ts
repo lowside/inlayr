@@ -4,10 +4,10 @@ import { JSDOM } from 'jsdom';
 import { selectFace } from '../src/core/faces';
 import { cutPockets, solidFromMesh } from '../src/core/geometry';
 import {
-  copyFaceLayout, createGroup, defaultOutline, defaultPlacement, defaultUnderLayer, deleteGroup, effectivePlacement, groupsByColor, mergeGroups,
-  pasteFaceLayout, placedBounds, regroupKeepingScale,
+  createGroup, defaultOutline, defaultPlacement, defaultUnderLayer, deleteGroup, effectivePlacement, groupsByColor, mergeGroups,
+  placedBounds,
 } from '../src/core/groups';
-import { artworkDimensions, fitGroups, groupsBox, sizeGroups, widthToScale } from '../src/core/dimensions';
+import { artworkDimensions, centerGroups, fitGroups, groupsBox, sizeGroups, widthToScale } from '../src/core/dimensions';
 import { applyColor, paletteOf, replaceColor } from '../src/core/group-colors';
 import { assignSlots, sourcePalette } from '../src/core/filaments';
 import { write3mf } from '../src/core/threemf';
@@ -16,10 +16,11 @@ import { signedVolume } from '../src/core/mesh';
 import type { MeshData } from '../src/core/mesh';
 import { parse, serialize } from '../src/core/project';
 import {
-  activeFace, addArtwork, addFace, faceAt, generateBodies, importArtwork, prepareArtworkCopy, readOwnScales, removeArtwork, removeFace,
-  resetGroupPlacement, restoreWorkspace, snapshot,
+  activeFace, addArtwork, addFace, captureLayout, faceAt, generateBodies, importArtwork, pasteLayout, prepareArtworkCopy, regroupObjects,
+  removeArtwork, removeFace, resetGroupPlacement, restoreWorkspace, snapshot,
 } from '../src/core/workspace';
 import type { Workspace } from '../src/core/workspace';
+import type { Artwork } from '../src/core/svg-artwork';
 
 const wasm = await createManifold();
 wasm.setup();
@@ -288,7 +289,7 @@ describe('each SVG keeps its own scale (0034)', () => {
     const { face: target } = face();
     addArtwork(target, sized(20), 'a.svg', 'fill', options);
     addArtwork(target, sized(600), 'b.svg', 'fill', options);
-    target.groups = regroupKeepingScale(target.objects, target.groups, groupsByColor);
+    target.groups = regroupObjects(target, groupsByColor);
     expect(target.groups.map((group) => group.color)).toEqual(['#ff0000', '#ff0000']);
     for (const width of widths(target)) expect(width).toBeCloseTo(fitted);
   });
@@ -324,6 +325,11 @@ describe('each SVG keeps its own scale (0034)', () => {
     const { min, max } = placedBounds(target.groups, target.shared);
     expect(min[0] + max[0]).toBeCloseTo(0);
     expect(min[1] + max[1]).toBeCloseTo(0);
+
+    // Centre agrees with Fit, and finds the same place again after a move.
+    expect(centerGroups(target.shared, target.groups)).toEqual(target.shared);
+    expect(centerGroups({ ...target.shared, x: 7, y: -3 }, target.groups)).toEqual(target.shared);
+    expect(centerGroups({ ...target.shared, x: 7 }, [])).toMatchObject({ x: 0, y: 0 });
   });
 
   it.each([[20, 600], [600, 20]])('Reset placement keeps each of the %i and %i unit SVGs at its own size', (first, second) => {
@@ -381,6 +387,12 @@ describe('each SVG keeps its own scale (0034)', () => {
   const reopen = async (workspace: Workspace) => restoreWorkspace(
     (await parse(await serialize({ model: { name: 'box.stl', bytes: new Uint8Array([1]) }, ...workspace }))).project, box, options);
   type Face = Workspace['faces'][number];
+  /** Resets every group and expects each to keep its size. */
+  const expectResetSizes = (target: Face) => {
+    const before = widths(target);
+    widths({ ...target, groups: target.groups.map((group) => ({ ...group, placement: resetGroupPlacement(target, group) })) })
+      .forEach((width, i) => expect(width).toBeCloseTo(before[i], 6));
+  };
   /** Resets every group and expects none of them to change on the face. */
   const expectResetKeeps = (target: Face) => {
     for (const group of target.groups) {
@@ -393,7 +405,7 @@ describe('each SVG keeps its own scale (0034)', () => {
   it.each<[string, (target: Face) => void]>([
     ['All groups Fit to face', (target) => { target.shared = fitGroups(target.shared, target.groups, faceBox); }],
     ['a typed All groups width', (target) => { Object.assign(target.shared, sizeGroups(target.shared, target.groups, 0, 4, true)); }],
-    ['a paste mirrored on X', (target) => { pasteFaceLayout(target, copyFaceLayout(target), 'x'); readOwnScales(target); }],
+    ['a paste mirrored on X', (target) => { pasteLayout(target, captureLayout(target), 'x'); }],
   ])('Reset placement leaves untouched groups alone when an SVG is added after %s', async (_, change) => {
     const { workspace, face: target } = face();
     addArtwork(target, twoPart(12), 'a.svg', 'fill', options);
@@ -430,9 +442,80 @@ describe('each SVG keeps its own scale (0034)', () => {
     expectResetKeeps(prepareArtworkCopy(workspace, target.id, 'x', options).replacement);
     importArtwork(target, wolf, 'wolf.svg', 'fill', options);
     addArtwork(target, twoPart(4000), 'b.svg', 'fill', options);
-    pasteFaceLayout(target, copyFaceLayout(source));
-    readOwnScales(target);
+    pasteLayout(target, captureLayout(source));
     expectResetKeeps(target);
+  });
+
+  it.each([['By fill colour', groupsByColor], ['One per object', (objects: Artwork[]) => objects.map((object) => createGroup(object.name, [object], object.color))]] as const)(
+    '%s brings a deleted later SVG back at its own scale, also after Fit and a reopen', async (_, build) => {
+      const { workspace, face: target } = pair(20, 600);
+      const regrouped = (from: Face) => widths({ ...from, groups: regroupObjects(from, build) });
+      target.groups = deleteGroup(target.groups, target.groups[1].id);
+      for (const width of regrouped(target)) expect(width).toBeCloseTo(fitted);
+      expect(regrouped(target)).toHaveLength(2);
+      for (const width of regrouped((await reopen(workspace)).faces[0])) expect(width).toBeCloseTo(fitted);
+
+      target.shared = { ...target.shared, scaleX: -target.shared.scaleX * 2, scaleY: target.shared.scaleY * 2 };
+      for (const width of regrouped(target)) expect(width).toBeCloseTo(fitted * 2);
+      removeArtwork(target, 0);
+      for (const width of regrouped(target)) expect(width).toBeCloseTo(fitted * 2);
+    });
+
+  it('a deleted SVG comes back at its size even when the reopened file left its own scale open', async () => {
+    const { workspace, face: target } = face();
+    addArtwork(target, sized(20), 'a.svg', 'fill', options);
+    addArtwork(target, twoPart(4000), 'b.svg', 'fill', options);
+    target.groups[1].placement.scaleX *= 2;
+    target.groups[2].placement.scaleX *= 3;
+    const [restored] = (await reopen(workspace)).faces;
+    restored.groups = [restored.groups[0]];
+    restored.groups = regroupObjects(restored, groupsByColor);
+    const { min, max } = placedBounds(restored.groups.slice(1), restored.shared);
+    expect(max[0] - min[0]).toBeCloseTo(fitted, 3);
+  });
+
+  /** Two faces, each with the plain SVGs of the given sizes; every group is called Ungrouped. */
+  const facesOf = (from: number[], onto: number[]) => {
+    const workspace: Workspace = { faces: [], activeFaceId: null, ...sourcePalette() };
+    return [from, onto].map((sizes) => {
+      const target = addFace(workspace, selectFace(box, top[0]));
+      for (const size of sizes) addArtwork(target, sized(size), `${size}.svg`, 'fill', options);
+      return target;
+    });
+  };
+
+  it.each([
+    [[20, 600], [20, 600]], [[20, 600], [600, 20]], [[600, 20], [20, 600]], [[20, 600], [600]], [[20, 600], [20]],
+    [[20], [20, 600]], [[20, 600], [4000, 600]], [[20, 600], [600, 4000, 20]], [[20, 20, 600], [600, 20, 20]],
+  ])('Paste layout from SVGs of %j units onto %j never mixes the scales of same-named groups', async (from, onto) => {
+    const [source, target] = facesOf(from, onto);
+    expect(new Set([...source.groups, ...target.groups].map((group) => group.name)).size).toBe(1);
+    source.groups.forEach((group, i) => { group.placement.x = i; group.depth = -1 - i; });
+    for (const mirror of [undefined, 'x'] as const) {
+      pasteLayout(target, captureLayout(source), mirror);
+      for (const width of widths(target)) expect(width).toBeCloseTo(fitted);
+      expect(target.shared.scaleX < 0).toBe(mirror === 'x');
+      expectResetSizes(target);
+      // A group of an SVG on both faces takes that SVG's settings.
+      onto.forEach((size, i) => {
+        if (from.filter((other) => other === size).length === 1) expect(target.groups[i].depth).toBe(-1 - from.indexOf(size));
+      });
+    }
+  });
+
+  it('Paste layout carries a resize made on the copied face, for a group and for All groups', () => {
+    const [source, target] = facesOf([20, 600], [600, 20]);
+    const [small, big] = source.groups;
+    Object.assign(big.placement, { scaleX: big.placement.scaleX * 2, scaleY: big.placement.scaleY * 2, x: 3 });
+    Object.assign(source.shared, { scaleX: source.shared.scaleX / 3, scaleY: source.shared.scaleY / 3 });
+    pasteLayout(target, captureLayout(source));
+    expect(widths(target)).toEqual([expect.closeTo(fitted * 2 / 3), expect.closeTo(fitted / 3)]);
+    for (const [group, copied] of [[target.groups[0], big], [target.groups[1], small]] as const) {
+      const placed = effectivePlacement(group.placement, target.shared), wanted = effectivePlacement(copied.placement, source.shared);
+      for (const key of ['x', 'y', 'rotation', 'scaleX', 'scaleY'] as const) expect(placed[key]).toBeCloseTo(wanted[key], 9);
+    }
+    target.groups[0].placement = resetGroupPlacement(target, target.groups[0]);
+    for (const width of widths(target)) expect(width).toBeCloseTo(fitted / 3);
   });
 
   it('From selection makes one group of one SVG’s groups after a save, reopen and Reset', async () => {
