@@ -31,7 +31,7 @@ import { createColorControls } from './color-controls';
 import { History } from '../core/history';
 import {
   activeFace, addArtwork, addFace, addText, faceAt, faceTarget, generateBodies, importArtwork,
-  prepareArtworkCopy, removeArtwork, removeFace, restoreWorkspace, snapshot,
+  prepareArtworkCopy, removeArtwork, removeFace, resetGroupPlacement, restoreWorkspace, snapshot,
 } from '../core/workspace';
 import type { FaceWork, Generated, Workspace } from '../core/workspace';
 import { sourceBodies } from '../core/mesh';
@@ -51,7 +51,7 @@ import { createDepthEntry } from './depth-entry';
 import { depthDisplay, layerText, setDepthForm, setGroupDepth } from './depth-display';
 import { sameDepth, snapToLayers, type DepthForm } from '../core/depth-form';
 import { convertStep, formatField, formatSummary, toMillimetres, unitSuffix } from '../core/units';
-import { artworkDimensions, centerPlacement, fitAndCenter, heightToScale, widthToScale } from '../core/dimensions';
+import { artworkDimensions, centerPlacement, fitAndCenter, fitGroups, groupsBox, heightToScale, widthToScale } from '../core/dimensions';
 import { createPlacementSizeControl } from './placement-size';
 import type { PlacementSizeControl, PlacementSizeState } from './placement-size';
 import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
@@ -1201,10 +1201,10 @@ function activePlacement(): Placement | null {
  * decision). Using excluded groups would make the Width/Height numbers disagree with
  * what the frame outlines. Single-group scope: the active group's objects as before.
  */
-function scopeObjects(): Artwork[] {
+function scopeObjects(): Pick<Artwork, 'bounds'>[] {
   const face = current();
   if (!face) return [];
-  if (groupScope === 'all') return face.groups.filter(exportsGroup).flatMap((g) => g.objects);
+  if (groupScope === 'all') return groupsBox(face.groups.filter(exportsGroup), face.shared);
   return activeGroup()?.objects ?? [];
 }
 
@@ -1648,7 +1648,7 @@ sizeControl = createPlacementSizeControl(readSizeState, {
     const faceContours = contoursBounds(face.contours);
     const fb = { width: faceContours.max[0] - faceContours.min[0], height: faceContours.max[1] - faceContours.min[1] };
     if (groupScope === 'all') {
-      const next = fitAndCenter(face.shared, scopeObjects(), fb);
+      const next = fitGroups(face.shared, face.groups.filter(exportsGroup), fb);
       if (next === face.shared) return;
       checkpoint('fit');
       face.shared.scaleX = next.scaleX; face.shared.scaleY = next.scaleY;
@@ -3337,7 +3337,7 @@ function resetPlacement(): void {
   const placement = activePlacement();
   if (!placement) return;
   checkpoint();
-  Object.assign(placement, defaultPlacement());
+  Object.assign(placement, groupScope === 'all' ? defaultPlacement() : resetGroupPlacement(current()!, activeGroup()!));
   syncTransformInputs();
   updateHandleSummary();
   renderGroups();
@@ -3385,8 +3385,10 @@ get('merge').onclick = () => {
   }
   nameGroup(get('merge'), activeGroup()?.name ?? 'Group', (name) => {
     const merged = mergeGroups(face.groups, face.selectedGroupIds, name);
-    regroup(merged, [merged[0].id]);
-    return merged[0].id;
+    const parts = merged.filter((group) => !face.groups.includes(group));
+    regroup(merged, parts.map((group) => group.id));
+    if (parts.length > 1) status(`Made ${parts.length} “${name}” groups, one per SVG scale: a group holds one scale.`);
+    return parts[0].id;
   });
 };
 

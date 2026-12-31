@@ -240,6 +240,24 @@ describe('a second SVG', () => {
     // Adding selects the new SVG's first group.
     await harness.page.click('input[name=scope][value=group]');
     expect(await width()).toBeCloseTo(first, 1);
+    // Reset placement returns the group to its own size, not the first SVG's scale.
+    await harness.page.click('#reset');
+    expect(await width()).toBeCloseTo(first, 1);
+    // All groups measures the placed artwork (both centred), and Fit fills the face with it.
+    await harness.page.click('input[name=scope][value=all]');
+    expect(await width()).toBeCloseTo(first, 1);
+    await harness.page.click('.fitBtn');
+    expect(await width()).toBeCloseTo(18, 1);
+    // From selection keeps both sizes: one group per scale.
+    const rows = harness.page.locator('#groups fieldset.group');
+    await rows.first().locator('legend .count').click();
+    await rows.last().locator('legend .count').click({ modifiers: ['Shift'] });
+    await harness.page.click('#merge');
+    const dialog = harness.page.getByRole('dialog', { name: 'New group' });
+    await dialog.getByLabel('Group name').fill('Badge');
+    await dialog.getByRole('button', { name: 'Create group' }).click();
+    await waitStatus(/Made 2 “Badge” groups/);
+    expect(await width()).toBeCloseTo(18, 1);
   }, 240_000);
 });
 

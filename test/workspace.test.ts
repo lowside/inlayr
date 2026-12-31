@@ -4,8 +4,9 @@ import { JSDOM } from 'jsdom';
 import { selectFace } from '../src/core/faces';
 import { cutPockets, solidFromMesh } from '../src/core/geometry';
 import {
-  createGroup, defaultOutline, defaultUnderLayer, deleteGroup, groupsByColor, mergeGroups, placedBounds, regroupKeepingScale,
+  createGroup, defaultOutline, defaultPlacement, defaultUnderLayer, deleteGroup, groupsByColor, mergeGroups, placedBounds, regroupKeepingScale,
 } from '../src/core/groups';
+import { artworkDimensions, fitGroups, groupsBox, widthToScale } from '../src/core/dimensions';
 import { applyColor, paletteOf, replaceColor } from '../src/core/group-colors';
 import { assignSlots, sourcePalette } from '../src/core/filaments';
 import { write3mf } from '../src/core/threemf';
@@ -14,7 +15,8 @@ import { signedVolume } from '../src/core/mesh';
 import type { MeshData } from '../src/core/mesh';
 import { parse, serialize } from '../src/core/project';
 import {
-  activeFace, addArtwork, addFace, faceAt, generateBodies, importArtwork, prepareArtworkCopy, removeFace, restoreWorkspace, snapshot,
+  activeFace, addArtwork, addFace, faceAt, generateBodies, importArtwork, prepareArtworkCopy, removeArtwork, removeFace,
+  resetGroupPlacement, restoreWorkspace, snapshot,
 } from '../src/core/workspace';
 import type { Workspace } from '../src/core/workspace';
 
@@ -288,6 +290,86 @@ describe('each SVG keeps its own scale (0034)', () => {
     target.groups = regroupKeepingScale(target.objects, target.groups, groupsByColor);
     expect(target.groups.map((group) => group.color)).toEqual(['#ff0000', '#ff0000']);
     for (const width of widths(target)) expect(width).toBeCloseTo(fitted);
+  });
+
+  /** A face with the two SVGs on it, in the given order. */
+  const pair = (first: number, second: number) => {
+    const { workspace, face: target } = face();
+    addArtwork(target, sized(first), 'a.svg', 'fill', options);
+    addArtwork(target, sized(second), 'b.svg', 'fill', options);
+    return { workspace, face: target };
+  };
+  const faceBox = { width: 20, height: 20 };
+
+  it.each([[20, 600], [600, 20]])('All groups measures, resizes and fits the placed %i and %i unit SVGs', (first, second) => {
+    const { face: target } = pair(first, second);
+    const measure = () => artworkDimensions(target.shared, groupsBox(target.groups, target.shared));
+    expect(measure().width).toBeCloseTo(fitted);
+    expect(measure().height).toBeCloseTo(fitted);
+
+    Object.assign(target.shared, widthToScale(groupsBox(target.groups, target.shared), 4.5, target.shared.scaleX, target.shared.scaleY, true));
+    for (const width of widths(target)) expect(width).toBeCloseTo(4.5);
+
+    // A moved, half-size group and a turned face layer: Fit keeps both relations.
+    Object.assign(target.groups[1].placement, {
+      x: 40, scaleX: target.groups[1].placement.scaleX / 2, scaleY: target.groups[1].placement.scaleY / 2,
+    });
+    Object.assign(target.shared, { rotation: 90, x: 7, scaleX: -target.shared.scaleX });
+    target.shared = fitGroups(target.shared, target.groups, faceBox);
+    expect(measure().width).toBeCloseTo(18);
+    expect(target.shared.scaleX).toBeLessThan(0);
+    const [a, b] = widths(target);
+    expect(b).toBeCloseTo(a / 2);
+    const { min, max } = placedBounds(target.groups, target.shared);
+    expect(min[0] + max[0]).toBeCloseTo(0);
+    expect(min[1] + max[1]).toBeCloseTo(0);
+  });
+
+  it.each([[20, 600], [600, 20]])('Reset placement keeps each of the %i and %i unit SVGs at its own size', (first, second) => {
+    const { face: target } = pair(first, second);
+    for (const group of target.groups) {
+      Object.assign(group.placement, { x: 5, rotation: 30, scaleX: group.placement.scaleX * 2, scaleY: group.placement.scaleY * 2 });
+      group.placement = resetGroupPlacement(target, group);
+      expect(group.placement).toMatchObject({ x: 0, y: 0, rotation: 0 });
+    }
+    for (const width of widths(target)) expect(width).toBeCloseTo(fitted);
+
+    // All groups: the shared placement is cleared, the ratio between the SVGs holds.
+    target.shared = defaultPlacement();
+    const [a, b] = widths(target);
+    expect(b).toBeCloseTo(a);
+  });
+
+  it('Reset placement still finds the own size after the first SVG is removed or replaced', () => {
+    for (const change of ['remove', 'replace'] as const) {
+      const { face: target } = pair(20, 600);
+      if (change === 'remove') removeArtwork(target, 0);
+      else importArtwork(target, sized(100), 'c.svg', 'fill', options);
+      for (const width of widths(target)) expect(width).toBeCloseTo(fitted);
+      for (const group of target.groups) group.placement = resetGroupPlacement(target, group);
+      for (const width of widths(target)) expect(width).toBeCloseTo(fitted);
+    }
+  });
+
+  it.each([[20, 600], [600, 20]])('From selection resizes neither the %i nor the %i unit SVG', (first, second) => {
+    const { face: target } = pair(first, second);
+    target.groups = mergeGroups(target.groups, target.groups.map((group) => group.id), 'Badge');
+    expect(target.groups.map((group) => group.name)).toEqual(['Badge', 'Badge']);
+    expect(new Set(target.groups.map((group) => group.id)).size).toBe(2);
+    expect(target.groups[0].underprint).not.toBe(target.groups[1].underprint);
+    for (const width of widths(target)) expect(width).toBeCloseTo(fitted);
+  });
+
+  it('From selection makes one group of same-sized SVGs, and Reset keeps a mixed group’s scale', () => {
+    const { face: target } = pair(20, 20);
+    target.groups = mergeGroups(target.groups, target.groups.map((group) => group.id), 'Badge');
+    expect(target.groups).toHaveLength(1);
+
+    const mixed = pair(20, 600).face;
+    const [small, big] = mixed.groups;
+    mixed.groups = [{ ...small, objects: [...small.objects, ...big.objects] }];
+    mixed.groups[0].placement.scaleX = 0.5;
+    expect(resetGroupPlacement(mixed, mixed.groups[0]).scaleX).toBe(0.5);
   });
 });
 

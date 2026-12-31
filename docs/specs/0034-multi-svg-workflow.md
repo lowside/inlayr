@@ -84,18 +84,18 @@ drawing units never carry over from one file to another.
   the face keeps its size and place.
 - A stroke-mode change, saved projects and recovery drafts keep stored scales,
   including the inherited ones written before this rule.
-- **By fill colour** and **One per object** keep each scale. A group has one
-  scale, so the same fill at two scales becomes two groups.
-
-Controls that still act on one scale, unchanged here:
-
-- **All groups** Width, Height and **Fit to face** measure the unscaled artwork
-  against the shared scale alone. With SVGs of different scales the numbers do
-  not match the canvas frame, and Fit can shrink or overflow the artwork.
-- **Active group** Width, Height and **Fit to face** are right for the selected
-  group, which may be only part of an SVG.
-- **Reset placement** on a group, **From selection** and moving an object to
-  another group apply the destination's scale.
+- **By fill colour**, **One per object** and **From selection** keep each scale.
+  A group has one scale, so objects at two scales make two groups.
+- **All groups** Width, Height and **Fit to face** measure the placed, exported
+  groups, as the canvas frame does. Fit changes only the shared placement, so
+  relative sizes and layout hold, and centres the result.
+- **Reset placement** on a group returns it to the shared position and rotation
+  at its own SVG's size. A group holding SVGs of different sizes keeps its
+  scale. On **All groups** it clears the shared placement; the groups' own
+  scales stay.
+- The shared scale is in the first SVG's units. Removing or replacing the first
+  of several SVGs restates it without moving or resizing anything.
+- Moving an object to another group applies the destination's scale.
 
 **AC7** — A small and a large SVG added to one face, in either order, each fit
 the face; a saved project reopens with the scales it was saved with.

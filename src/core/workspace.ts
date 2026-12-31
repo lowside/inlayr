@@ -52,6 +52,8 @@ export interface FaceArtwork {
   strokeObjects: number;
   /** Reading an older project pins; absent for the current one. */
   parser?: number;
+  /** Scale that fits this file alone to the face; recomputed on every parse, never saved. */
+  fit: number;
   /** How the import differs from the drawing; recomputed on every parse, never saved. */
   notes: ImportNote[];
   /** Distinct elements `notes` covers. */
@@ -178,7 +180,8 @@ export function importArtwork(face: FaceWork, text: string, name: string, stroke
   const old = face.artworks[artworkIndex];
   const end = start + (old?.objectCount ?? 0);
   const { notes, affected, strokeObjects } = parsed;
-  const entry: FaceArtwork = { name, text, strokeMode, objectCount: parsed.objects.length, strokeObjects, notes, affected };
+  const scale = fitScale(fittedRef, faceExtent(face.contours));
+  const entry: FaceArtwork = { name, text, strokeMode, objectCount: parsed.objects.length, strokeObjects, notes, affected, fit: scale };
   if (options.parser !== undefined && options.parser !== ARTWORK_PARSER) entry.parser = options.parser;
   const objects = [...face.objects.slice(0, start), ...parsed.objects, ...face.objects.slice(end)];
 
@@ -202,11 +205,12 @@ export function importArtwork(face: FaceWork, text: string, name: string, stroke
         if (match >= 0) group.slot = replaced.splice(match, 1)[0].slot;
       }
     }
-    const scale = fitScale(fittedRef, faceExtent(face.contours));
     if (artworkIndex === 0 && face.artworks.length <= 1) {
       const shared = { ...defaultPlacement(), scaleX: scale, scaleY: scale };
       for (const group of retained) group.placement = relativePlacement(effectivePlacement(group.placement, face.shared), shared);
       face.shared = shared;
+    } else if (artworkIndex === 0) {
+      rescaleShared(face, retained, scale / old.fit);
     }
     for (const group of svgGroups) {
       group.placement.scaleX = scale / face.shared.scaleX;
@@ -307,6 +311,39 @@ export function addArtwork(face: FaceWork, text: string, name: string, strokeMod
 }
 
 /**
+ * The shared scale is in the first SVG's units, which is what gives Reset
+ * placement each other SVG's own size. A new first SVG restates it; nothing moves.
+ */
+function rescaleShared(face: FaceWork, groups: Group[], factor: number): void {
+  const shared = { ...face.shared, scaleX: face.shared.scaleX * factor, scaleY: face.shared.scaleY * factor };
+  for (const group of groups) group.placement = relativePlacement(effectivePlacement(group.placement, face.shared), shared);
+  face.shared = shared;
+}
+
+/**
+ * Reset placement for one group (spec 0034): the shared position and rotation at
+ * its SVG's own size. SVGs of different sizes in one group have no common size,
+ * so such a group keeps its scale.
+ */
+export function resetGroupPlacement(face: FaceWork, group: Group): Placement {
+  const members = new Set(group.objects);
+  const fits = new Set<number>();
+  let start = 0;
+  for (const { objectCount, fit } of face.artworks) {
+    if (face.objects.slice(start, start + objectCount).some((object) => members.has(object))) fits.add(fit);
+    start += objectCount;
+  }
+  if (fits.size > 1) {
+    const { scaleX, scaleY } = group.placement;
+    return { ...defaultPlacement(), scaleX: Math.abs(scaleX), scaleY: Math.abs(scaleY) };
+  }
+  // Text has no SVG: it follows the shared scale.
+  const [fit] = fits;
+  const scale = fit === undefined ? 1 : fit / face.artworks[0].fit;
+  return { ...defaultPlacement(), scaleX: scale, scaleY: scale };
+}
+
+/**
  * Removes the artwork at `artworkIndex`: deletes its groups and splices its
  * objects out of `face.objects`. Groups from other artworks and texts keep their
  * object references and remain valid. Does nothing when the index is out of range.
@@ -314,12 +351,13 @@ export function addArtwork(face: FaceWork, text: string, name: string, strokeMod
 export function removeArtwork(face: FaceWork, artworkIndex: number): void {
   if (artworkIndex < 0 || artworkIndex >= face.artworks.length) return;
   const start = face.artworks.slice(0, artworkIndex).reduce((sum, a) => sum + a.objectCount, 0);
-  const count = face.artworks[artworkIndex].objectCount;
+  const { objectCount: count, fit } = face.artworks[artworkIndex];
   const artObjects = new Set(face.objects.slice(start, start + count));
 
   face.groups = withoutObjects(face.groups, artObjects);
   face.objects = [...face.objects.slice(0, start), ...face.objects.slice(start + count)];
   face.artworks = face.artworks.filter((_, i) => i !== artworkIndex);
+  if (artworkIndex === 0 && face.artworks.length) rescaleShared(face, face.groups, face.artworks[0].fit / fit);
 
   // Removing the selected artwork moves the selection on; a cleared one stays cleared.
   if (!face.selectedGroupIds.length) return;

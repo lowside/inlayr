@@ -414,8 +414,14 @@ export function mergeGroups(groups: Group[], selected: string[], name: string): 
     if (group) { chosen.push(group); byId.delete(id); }
   }
   if (chosen.length < 2) return groups;
-  const objects = chosen.flatMap((group) => group.objects);
-  return [{ ...chosen[0], name, objects }, ...byId.values()];
+  // One group per scale, so no SVG is resized (spec 0034). Layers are edited in
+  // place, so every part after the first needs its own.
+  const parts = regroupKeepingScale(chosen.flatMap((group) => group.objects), chosen,
+    (objects) => [{ ...chosen[0], name, objects }]);
+  return [...parts.map((part, i) => i === 0 ? part : {
+    ...part, id: `group-${nextGroup++}`, underprint: part.underprint.map((layer) => ({ ...layer })),
+    outline: part.outline && { ...part.outline },
+  }), ...byId.values()];
 }
 
 export function deleteGroup(groups: Group[], id: string): Group[] {
@@ -625,7 +631,7 @@ export function fitScale(objects: Artwork[], faceExtent: number): number {
  * face's real extents fits each axis on its own terms.
  */
 export function fitScaleInBox(
-  objects: Artwork[],
+  objects: Pick<Artwork, 'bounds'>[],
   box: { width: number; height: number },
   margin = 0.9,
 ): number {
@@ -680,7 +686,7 @@ export function placedBounds(groups: Group[], shared: Placement = defaultPlaceme
 }
 
 /** Union bounds of all objects, for framing the camera and the preview grid. */
-export function artworkBounds(objects: Artwork[]): { min: Vec2; max: Vec2 } {
+export function artworkBounds(objects: Pick<Artwork, 'bounds'>[]): { min: Vec2; max: Vec2 } {
   const min: Vec2 = [Infinity, Infinity], max: Vec2 = [-Infinity, -Infinity];
   for (const object of objects) {
     if (object.bounds.min[0] < min[0]) min[0] = object.bounds.min[0];

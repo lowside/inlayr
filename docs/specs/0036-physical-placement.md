@@ -71,10 +71,13 @@ Mirrored placements (`scaleX < 0`) show positive dimensions.
 Follows the existing scope radio (All groups / Active group):
 
 - **All groups** (`scope === 'all'`): pass `face.shared` as the placement and
-  **exported groups' objects only** (groups where `exportsGroup(g)` is true —
-  visible and non-zero depth) as the object array. This matches the canvas frame,
-  which also surrounds only exported groups (finding 7 owner decision; amended
-  2026-12-25). Editing changes `face.shared.scaleX`/`scaleY`.
+  `groupsBox(exported, face.shared)` as the object array: the box of the
+  **exported groups only** (`exportsGroup(g)` — visible and non-zero depth), each
+  under its own group placement (spec 0034). This matches the canvas frame, which
+  also surrounds only exported groups (finding 7 owner decision; amended
+  2026-12-25). Editing changes `face.shared.scaleX`/`scaleY`. Fit uses
+  `fitGroups`, which applies the rule below to that box and then moves the shared
+  placement so the box, not its origin, is centred.
 - **Active group** (`scope === 'group'`): pass `effectivePlacement(group.placement,
   shared)` as the placement and `group.objects` as the array for display. For
   editing, the UI converts the target effective scale back to `group.placement`
@@ -110,15 +113,19 @@ An empty or fully degenerate object list returns the placement unchanged.
 ```ts
 export interface ArtworkDimensions { width: number; height: number }
 
+/** All groups: the placed groups as one box, and the fit that centres it. */
+export function groupsBox(groups: Group[], shared: Placement): Pick<Artwork, 'bounds'>[]
+export function fitGroups(shared: Placement, groups: Group[], faceBox: { width: number; height: number }, margin?: number): Placement
+
 /** Pre-rotation local dimensions: |scaleX|×svgWidth, |scaleY|×svgHeight. */
-export function artworkDimensions(placement: Placement, objects: Artwork[]): ArtworkDimensions
+export function artworkDimensions(placement: Placement, objects: Pick<Artwork, 'bounds'>[]): ArtworkDimensions
 
 /**
  * Returns new scale factors to achieve a target face-plane width, preserving
  * mirrors. Null when the input width is invalid or the objects have zero span.
  */
 export function widthToScale(
-  objects: Artwork[],
+  objects: Pick<Artwork, 'bounds'>[],
   width: number,
   currentScaleX: number,
   currentScaleY: number,
@@ -127,7 +134,7 @@ export function widthToScale(
 
 /** Same as widthToScale but targets a face-plane height. */
 export function heightToScale(
-  objects: Artwork[],
+  objects: Pick<Artwork, 'bounds'>[],
   height: number,
   currentScaleX: number,
   currentScaleY: number,
@@ -137,7 +144,7 @@ export function heightToScale(
 /** Fit-and-centre: uniform scale fitting objects in faceBox, x=0 y=0. */
 export function fitAndCenter(
   placement: Placement,
-  objects: Artwork[],
+  objects: Pick<Artwork, 'bounds'>[],
   faceBox: { width: number; height: number },
   margin?: number,
 ): Placement
