@@ -1,18 +1,38 @@
-import type { Group } from '../core/groups';
-import type { DepthDisplay, DepthForm } from '../core/depth-form';
+import { directionOf, type Group } from '../core/groups';
+import { signedCountText, type DepthDisplay, type DepthForm } from '../core/depth-form';
+import { formatField } from '../core/units';
 import { getPreferences } from './preferences-store';
-
-const forms = new Map<string, DepthForm>();
 
 export function depthDisplay(group: Group): DepthDisplay {
   const preferences = getPreferences();
-  return { form: forms.get(group.id) ?? preferences.depthForm, height: group.layerHeight ?? preferences.layerHeight };
+  return { form: group.depthForm ?? preferences.depthForm, height: group.layerHeight ?? preferences.layerHeight };
 }
 
 export function setDepthForm(group: Group, form: DepthForm): void {
-  forms.set(group.id, form);
+  group.depthForm = form;
+  if (form === 'printer-layers') group.layerHeight ??= getPreferences().layerHeight;
 }
 
-export function clearDepthForms(): void {
-  forms.clear();
+/** Only a nonzero → zero transition takes a snapshot. A direct replacement
+ * supersedes it just as surely as Include does. Never change visibility. */
+export function setGroupDepth(group: Group, depth: number, display = depthDisplay(group)): void {
+  if (depth === 0 && group.depth === 0) return;
+  if (depth === 0) {
+    group.restoredDepth = group.depth;
+    group.restoredForm = display.form;
+    group.restoredLayerHeight = display.height;
+  } else {
+    delete group.restoredDepth;
+    delete group.restoredForm;
+    delete group.restoredLayerHeight;
+  }
+  group.depthForm = display.form;
+  group.layerHeight = display.height;
+  group.depth = depth;
+  group.direction = directionOf(depth);
+}
+
+export function layerText(depth: number, height: number): string {
+  const { units } = getPreferences();
+  return `${signedCountText(depth, height)} × ${units === 'metric' ? height : formatField(height, units)}`;
 }

@@ -2,16 +2,25 @@ import { describe, expect, it } from 'vitest';
 import createManifold from 'manifold-3d';
 import { JSDOM } from 'jsdom';
 import { selectFace } from '../src/core/faces';
-import { cutPockets } from '../src/core/geometry';
-import { deleteGroup } from '../src/core/groups';
+import { cutPockets, solidFromMesh } from '../src/core/geometry';
+import {
+  createGroup, defaultOutline, defaultPlacement, defaultUnderLayer, deleteGroup, effectivePlacement, groupsByColor, mergeGroups,
+  placedBounds,
+} from '../src/core/groups';
+import { artworkDimensions, centerGroups, fitGroups, groupsBox, sizeGroups, widthToScale } from '../src/core/dimensions';
+import { applyColor, paletteOf, replaceColor } from '../src/core/group-colors';
+import { assignSlots, sourcePalette, useSlot } from '../src/core/filaments';
+import { write3mf } from '../src/core/threemf';
 import { History } from '../src/core/history';
 import { signedVolume } from '../src/core/mesh';
 import type { MeshData } from '../src/core/mesh';
 import { parse, serialize } from '../src/core/project';
 import {
-  activeFace, addFace, faceAt, generateBodies, importArtwork, removeFace, restoreWorkspace, snapshot,
+  activeFace, addArtwork, addFace, captureLayout, faceAt, generateBodies, importArtwork, pasteLayout, prepareArtworkCopy, regroupObjects,
+  removeArtwork, removeFace, resetGroupPlacement, restoreWorkspace, snapshot,
 } from '../src/core/workspace';
 import type { Workspace } from '../src/core/workspace';
+import type { Artwork } from '../src/core/svg-artwork';
 
 const wasm = await createManifold();
 wasm.setup();
@@ -45,7 +54,7 @@ const wolf = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">
 
 /** Two faces: blocks on the top, a wolf on the bottom; bottom is active. */
 function twoFaces(): Workspace {
-  const workspace: Workspace = { faces: [], activeFaceId: null };
+  const workspace: Workspace = { faces: [], activeFaceId: null, slots: [], sourceSlot: 1 };
   importArtwork(addFace(workspace, selectFace(box, top[0])), blocks, 'blocks.svg', 'fill', options);
   importArtwork(addFace(workspace, selectFace(box, bottom[0])), wolf, 'wolf.svg', 'fill', options);
   return workspace;
@@ -53,12 +62,194 @@ function twoFaces(): Workspace {
 
 const names = (workspace: Workspace) => workspace.faces.map((face) => [face.label, face.groups.map((group) => group.name)]);
 
+it('prints the saved slots on both faces, including base and outline, independently of artwork fills', async () => {
+  const workspace = twoFaces();
+  workspace.slots = sourcePalette().slots;
+  const mark = workspace.faces[1].groups[0];
+  mark.underprint = [defaultUnderLayer()];
+  mark.outline = defaultOutline();
+  assignSlots(workspace);
+  workspace.sourceSlot = 4;
+  workspace.slots[1] = { color: '#113355', name: 'Ocean' };
+  mark.slot = 2;
+  mark.underprint[0].slot = 3;
+  mark.outline.slot = 1;
+  mark.color = '#abc123';
+  const model = { name: 'pair.stl', bytes: new Uint8Array([1]) };
+  const saved = await serialize({ ...workspace, model });
+  const restored = restoreWorkspace((await parse(saved, '#998877')).project, box, options);
+  expect(await serialize({ ...restored, model })).toBe(saved);
+  expect(restored.sourceSlot).toBe(4);
+  expect(restored.faces[1].groups[0].color).toBe('#abc123');
+  const { bodies } = await generateBodies(box, restored.faces, restored.slots);
+  expect(Object.fromEntries(bodies.map(({ name, color }) => [name, color]))).toEqual({
+    'Face 1: red': '#113355', 'Face 1: green': '#00ff00', 'Face 2: wolf': '#113355',
+    'Face 2: wolf base 1': '#00ff00', 'Face 2: wolf outline': '#aab5c4',
+  });
+});
+
+describe('0029 — colours on real faces', () => {
+  it('changes only three fills, skips missing bands by name and undoes each command once', () => {
+    const workspace = twoFaces();
+    const face = workspace.faces[0];
+    face.groups.push(createGroup('Third', [], '#000080'));
+    const [a, b] = face.groups;
+    a.underprint = [defaultUnderLayer(), defaultUnderLayer()];
+    b.outline = defaultOutline();
+    const history = new History<Workspace>();
+    const save = () => history.record(() => snapshot(workspace));
+    const original = snapshot(workspace);
+    applyColor(workspace, face.groups, 'fill', '#ff0000', save);
+    const expected = snapshot(original);
+    for (const group of expected.faces[0].groups) group.color = '#ff0000';
+    expect(workspace).toEqual(expected);
+    expect(history.depth).toBe(1);
+    const result = applyColor(workspace, [a, b], 'base2', '#abcdef', save);
+    expect(result.skipped.map((group) => group.name)).toEqual(['green']);
+    expect(a.underprint.map((layer) => layer.color)).toEqual(['#ffffff', '#abcdef']);
+    expect(b.underprint).toEqual([]);
+    applyColor(workspace, [b], 'base1', '#123456', save);
+    expect(history.depth).toBe(2);
+    const fills = history.undo(workspace)!;
+    expect(fills).toEqual(expected);
+    expect(history.undo(fills)).toEqual(original);
+  });
+
+  it('derives body colours across faces, then unused artwork only on the active face, without changing exports', async () => {
+    const workspace = twoFaces();
+    const [topFace, bottomFace] = workspace.faces;
+    const [red, green] = topFace.groups;
+    red.underprint = [defaultUnderLayer()];
+    green.visible = false;
+    const wolf = bottomFace.groups[0];
+    wolf.color = '#FFFFFF';
+    wolf.outline = { ...defaultOutline(), color: '#000080' };
+    const before = write3mf((await generateBodies(box, workspace.faces)).bodies);
+    const palette = paletteOf(workspace, '#ff0000');
+    expect([...palette.used]).toEqual([
+      ['#ff0000', ['Face 1: red', 'Model']],
+      ['#ffffff', ['Face 1: red base 1', 'Face 2: wolf']],
+      ['#000080', ['Face 2: wolf outline']],
+    ]);
+    expect([...palette.artwork]).toEqual(['#808080']);
+    expect(write3mf((await generateBodies(box, workspace.faces)).bodies)).toEqual(before);
+    applyColor(workspace, [wolf], 'outline', '#ffffff', () => {});
+    expect(paletteOf(workspace, '#ff0000').used.has('#000080')).toBe(false);
+  });
+
+  it('replaces exact hex on every face and restores independent snapshots, including the outline', () => {
+    const workspace = twoFaces();
+    const [red, green] = workspace.faces[0].groups;
+    red.underprint = [{ ...defaultUnderLayer(), color: '#FF0000' }];
+    green.color = '#ff0001';
+    const wolf = workspace.faces[1].groups[0];
+    wolf.outline = { ...defaultOutline(), color: '#ff0000' };
+    const initial = snapshot(workspace);
+    const history = new History<Workspace>();
+    const save = () => history.record(() => snapshot(workspace));
+    replaceColor(workspace, '#ff0000', '#123456', save);
+    expect([red.color, red.underprint[0].color, wolf.outline.color]).toEqual(Array(3).fill('#123456'));
+    expect(green.color).toBe('#ff0001');
+    expect(red.objects[0].color).toBe('#ff0000');
+    replaceColor(workspace, '#123456', '#123456', save);
+    expect(history.depth).toBe(1);
+    expect(history.undo(workspace)).toEqual(initial);
+  });
+});
+
+describe('0009 — a chosen colour is what prints', () => {
+  /** Source 1, red 2, green 3 and grey wolf 4, as an import assigns them. */
+  function slotted() {
+    const workspace = twoFaces();
+    workspace.slots = sourcePalette().slots;
+    assignSlots(workspace);
+    const [red, green] = workspace.faces[0].groups;
+    const history = new History<Workspace>();
+    const save = () => history.record(() => snapshot(workspace));
+    return { workspace, red, green, wolf: workspace.faces[1].groups[0], history, save };
+  }
+
+  it('takes a new slot instead of recolouring a group on the same one, and undoes both', async () => {
+    const { workspace, red, green, history, save } = slotted();
+    green.slot = 2;
+    const before = snapshot(workspace);
+    applyColor(workspace, [red], 'fill', '#008080', save);
+    expect([red.slot, green.slot]).toEqual([5, 2]);
+    const { bodies } = await generateBodies(box, workspace.faces, workspace.slots);
+    expect(bodies.map((body) => body.color)).toEqual(['#008080', '#ff0000', '#808080']);
+    expect(history.undo(workspace)).toEqual(before);
+  });
+
+  it('uses the slot that already has the colour, on any face', () => {
+    const { workspace, red, save } = slotted();
+    applyColor(workspace, [red], 'fill', '#808080', save);
+    expect(red.slot).toBe(4);
+    expect(workspace.slots).toHaveLength(4);
+  });
+
+  it('adds no slot per step of a drag, and drops the one a drag leaves behind', () => {
+    const { workspace, red, green, save } = slotted();
+    green.slot = 2;
+    for (const step of ['#111111', '#222222', '#333333']) applyColor(workspace, [red], 'fill', step, save);
+    expect(workspace.slots.slice(4)).toEqual([{ color: '#333333', name: 'Filament 5' }]);
+    applyColor(workspace, [red], 'fill', '#ff0000', save);
+    expect(red.slot).toBe(2);
+    expect(workspace.slots).toHaveLength(4);
+  });
+
+  it('never recolours the source or a slot the maker named', () => {
+    const { workspace, red, green, save } = slotted();
+    red.slot = 1;
+    workspace.slots[2].name = 'Ocean';
+    const kept = structuredClone(workspace.slots);
+    applyColor(workspace, [red], 'fill', '#111111', save);
+    applyColor(workspace, [green], 'fill', '#222222', save);
+    expect(workspace.slots.slice(0, 4)).toEqual(kept);
+    expect([red.slot, green.slot]).toEqual([5, 6]);
+  });
+
+  it('changes nothing when all 16 slots are taken, but still recolours a slot of its own', () => {
+    const { workspace, red, green, wolf, history, save } = slotted();
+    while (workspace.slots.length < 16) workspace.slots.push({ color: '#000000', name: 'Spool' });
+    green.slot = 2;
+    const before = snapshot(workspace);
+    expect(applyColor(workspace, [red], 'fill', '#008080', save)).toMatchObject({ changed: false, full: true });
+    expect(replaceColor(workspace, '#aab5c4', '#008080', save)).toMatchObject({ changed: false, full: false });
+    expect(workspace).toEqual(before);
+    expect(history.depth).toBe(0);
+    workspace.slots[3].name = 'Wolf grey';
+    applyColor(workspace, [wolf], 'fill', '#008080', save);
+    expect([wolf.slot, workspace.slots[3].color]).toEqual([4, '#008080']);
+  });
+
+  it('replaces what prints, not the artwork colour under it', () => {
+    const { workspace, red, green, wolf, save } = slotted();
+    wolf.slot = 2;
+    red.color = '#123456';
+    const { touched } = replaceColor(workspace, '#ff0000', '#008080', save);
+    expect([...touched]).toEqual([red, wolf]);
+    expect(workspace.slots[red.slot! - 1].color).toBe('#008080');
+    expect([wolf.slot, green.slot]).toEqual([red.slot, 3]);
+  });
+
+  it('keeps outlines on one slot in one stored colour, so their shared band still builds', () => {
+    const { workspace, red, green, save } = slotted();
+    red.outline = defaultOutline();
+    green.outline = { ...defaultOutline(), color: '#123456' };
+    assignSlots(workspace);
+    useSlot(workspace, [red.outline], green.outline.slot!);
+    expect(red.outline.color).toBe('#123456');
+    applyColor(workspace, [red, green], 'outline', '#008080', save);
+    expect(green.outline).toEqual(red.outline);
+  });
+});
+
 describe('multi-face workspace', () => {
   it('keeps each face its own SVG, groups and fitted placement', () => {
     const workspace = twoFaces();
     expect(names(workspace)).toEqual([['Face 1', ['red', 'green']], ['Face 2', ['wolf']]]);
     const [first, second] = workspace.faces;
-    expect([first.svgName, second.svgName]).toEqual(['blocks.svg', 'wolf.svg']);
+    expect([first.artworks[0].name, second.artworks[0].name]).toEqual(['blocks.svg', 'wolf.svg']);
     // Each import fitted its own face; the wolf's 8-unit circle fits at a larger scale.
     expect(first.shared.scaleX).not.toBeCloseTo(second.shared.scaleX, 3);
     expect(first.shared.scaleY).not.toBeCloseTo(second.shared.scaleY, 3);
@@ -86,7 +277,7 @@ describe('multi-face workspace', () => {
     const after = await generateBodies(box, workspace.faces);
     expect(after.bodies.map((body) => body.name)).toEqual(['Face 1: red', 'Face 1: green']);
     removeFace(workspace, workspace.faces[0].id);
-    expect(workspace).toEqual({ faces: [], activeFaceId: null });
+    expect(workspace).toEqual({ faces: [], activeFaceId: null, slots: [], sourceSlot: 1 });
   });
 
   it('names bodies uniquely across faces, even with the same artwork and label', async () => {
@@ -108,7 +299,7 @@ describe('multi-face workspace', () => {
     workspace.faces[0].groups[1].visible = false;
     const generated = await generateBodies(box, workspace.faces);
     expect(generated.excluded.map((entry) => entry.name)).toEqual(['Face 1: green']);
-    const pocketed = await cutPockets(box, generated.inserts);
+    const [pocketed] = await cutPockets(box, generated.inserts);
     const inserted = generated.inserts.reduce((total, entry) => total + Math.abs(signedVolume(entry.mesh)), 0);
     expect(generated.inserts).toHaveLength(2);
     expect(signedVolume(box) - signedVolume(pocketed.mesh)).toBeCloseTo(inserted, 1);
@@ -129,6 +320,447 @@ describe('multi-face workspace', () => {
     expect(restored.faces[1].shared.rotation).toBe(45);
     expect(restored.faces[1].triangles.sort()).toEqual([...bottom].sort());
     expect(restored.faces[0].groups[0].objects[0]).toBe(restored.faces[0].objects[0]);
+  });
+});
+
+describe('each SVG keeps its own scale (0034)', () => {
+  const sized = (size: number) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}"><rect width="${size}" height="${size}" fill="#ff0000"/></svg>`;
+  const face = () => {
+    const workspace: Workspace = { faces: [], activeFaceId: null, slots: [], sourceSlot: 1 };
+    return { workspace, face: addFace(workspace, selectFace(box, top[0])) };
+  };
+  /** Placed width of each group, in face millimetres. */
+  const widths = (target: Workspace['faces'][number]) => target.groups.map((group) => {
+    const { min, max } = placedBounds([group], target.shared);
+    return max[0] - min[0];
+  });
+  /** A 20 mm face: the default rule is 0.9 of the 10 mm contour radius. */
+  const fitted = 9;
+
+  it.each([[20, 600], [600, 20]])('fits a %i then a %i unit SVG, moving neither', (first, second) => {
+    const { face: target } = face();
+    addArtwork(target, sized(first), 'a.svg', 'fill', options);
+    Object.assign(target.shared, { x: 3, rotation: 90 });
+    const shared = { ...target.shared };
+    addArtwork(target, sized(second), 'b.svg', 'fill', options);
+    expect(target.shared).toEqual(shared);
+    for (const width of widths(target)) expect(width).toBeCloseTo(fitted);
+  });
+
+  it('fits a file that replaces the first of several, as multi-file import does', () => {
+    const { face: target } = face();
+    addArtwork(target, sized(20), 'a.svg', 'fill', options);
+    addArtwork(target, sized(20), 'b.svg', 'fill', options);
+    importArtwork(target, sized(600), 'c.svg', 'fill', options);
+    expect(widths(target)).toHaveLength(2);
+    for (const width of widths(target)) expect(width).toBeCloseTo(fitted);
+  });
+
+  it('reopens stored scales unchanged, both its own and the inherited ones saved before', async () => {
+    for (const inherited of [false, true]) {
+      const { workspace, face: target } = face();
+      addArtwork(target, sized(20), 'a.svg', 'fill', options);
+      addArtwork(target, sized(600), 'b.svg', 'fill', options);
+      if (inherited) target.groups[1].placement = { ...target.groups[0].placement };
+      const saved = await serialize({ model: { name: 'box.stl', bytes: new Uint8Array([1]) }, ...workspace });
+      const restored = restoreWorkspace((await parse(saved)).project, box, options);
+      const [first, second] = widths(restored.faces[0]);
+      expect(first).toBeCloseTo(fitted);
+      expect(second).toBeCloseTo(inherited ? fitted * 30 : fitted, 1);
+      expect(await serialize({ model: { name: 'box.stl', bytes: new Uint8Array([1]) }, ...restored })).toBe(saved);
+    }
+  });
+
+  it('regroups by colour without resizing, splitting a fill used at two scales', () => {
+    const { face: target } = face();
+    addArtwork(target, sized(20), 'a.svg', 'fill', options);
+    addArtwork(target, sized(600), 'b.svg', 'fill', options);
+    target.groups = regroupObjects(target, groupsByColor);
+    expect(target.groups.map((group) => group.color)).toEqual(['#ff0000', '#ff0000']);
+    for (const width of widths(target)) expect(width).toBeCloseTo(fitted);
+  });
+
+  /** A face with the two SVGs on it, in the given order. */
+  const pair = (first: number, second: number) => {
+    const { workspace, face: target } = face();
+    addArtwork(target, sized(first), 'a.svg', 'fill', options);
+    addArtwork(target, sized(second), 'b.svg', 'fill', options);
+    return { workspace, face: target };
+  };
+  const faceBox = { width: 20, height: 20 };
+
+  it.each([[20, 600], [600, 20]])('All groups measures, resizes and fits the placed %i and %i unit SVGs', (first, second) => {
+    const { face: target } = pair(first, second);
+    const measure = () => artworkDimensions(target.shared, groupsBox(target.groups, target.shared));
+    expect(measure().width).toBeCloseTo(fitted);
+    expect(measure().height).toBeCloseTo(fitted);
+
+    Object.assign(target.shared, widthToScale(groupsBox(target.groups, target.shared), 4.5, target.shared.scaleX, target.shared.scaleY, true));
+    for (const width of widths(target)) expect(width).toBeCloseTo(4.5);
+
+    // A moved, half-size group and a turned face layer: Fit keeps both relations.
+    Object.assign(target.groups[1].placement, {
+      x: 40, scaleX: target.groups[1].placement.scaleX / 2, scaleY: target.groups[1].placement.scaleY / 2,
+    });
+    Object.assign(target.shared, { rotation: 90, x: 7, scaleX: -target.shared.scaleX });
+    target.shared = fitGroups(target.shared, target.groups, faceBox);
+    expect(measure().width).toBeCloseTo(18);
+    expect(target.shared.scaleX).toBeLessThan(0);
+    const [a, b] = widths(target);
+    expect(b).toBeCloseTo(a / 2);
+    const { min, max } = placedBounds(target.groups, target.shared);
+    expect(min[0] + max[0]).toBeCloseTo(0);
+    expect(min[1] + max[1]).toBeCloseTo(0);
+
+    // Centre agrees with Fit, and finds the same place again after a move.
+    expect(centerGroups(target.shared, target.groups)).toEqual(target.shared);
+    expect(centerGroups({ ...target.shared, x: 7, y: -3 }, target.groups)).toEqual(target.shared);
+    expect(centerGroups({ ...target.shared, x: 7 }, [])).toMatchObject({ x: 0, y: 0 });
+  });
+
+  it.each([[20, 600], [600, 20]])('Reset placement keeps each of the %i and %i unit SVGs at its own size', (first, second) => {
+    const { face: target } = pair(first, second);
+    for (const group of target.groups) {
+      Object.assign(group.placement, { x: 5, rotation: 30, scaleX: group.placement.scaleX * 2, scaleY: group.placement.scaleY * 2 });
+      group.placement = resetGroupPlacement(target, group);
+      expect(group.placement).toMatchObject({ x: 0, y: 0, rotation: 0 });
+    }
+    for (const width of widths(target)) expect(width).toBeCloseTo(fitted);
+
+    // All groups: the shared placement is cleared, the ratio between the SVGs holds.
+    target.shared = defaultPlacement();
+    const [a, b] = widths(target);
+    expect(b).toBeCloseTo(a);
+  });
+
+  it('Reset placement still finds the own size after the first SVG is removed or replaced', () => {
+    for (const change of ['remove', 'replace'] as const) {
+      const { face: target } = pair(20, 600);
+      if (change === 'remove') removeArtwork(target, 0);
+      else importArtwork(target, sized(100), 'c.svg', 'fill', options);
+      for (const width of widths(target)) expect(width).toBeCloseTo(fitted);
+      for (const group of target.groups) group.placement = resetGroupPlacement(target, group);
+      for (const width of widths(target)) expect(width).toBeCloseTo(fitted);
+    }
+  });
+
+  it.each([[20, 600], [600, 20]])('From selection resizes neither the %i nor the %i unit SVG', (first, second) => {
+    const { face: target } = pair(first, second);
+    target.groups = mergeGroups(target.groups, target.groups.map((group) => group.id), 'Badge');
+    expect(target.groups.map((group) => group.name)).toEqual(['Badge', 'Badge']);
+    expect(new Set(target.groups.map((group) => group.id)).size).toBe(2);
+    expect(target.groups[0].underprint).not.toBe(target.groups[1].underprint);
+    for (const width of widths(target)) expect(width).toBeCloseTo(fitted);
+  });
+
+  it('From selection makes one group of same-sized SVGs, and Reset keeps a mixed group’s scale', () => {
+    const { face: target } = pair(20, 20);
+    target.groups = mergeGroups(target.groups, target.groups.map((group) => group.id), 'Badge');
+    expect(target.groups).toHaveLength(1);
+
+    const mixed = pair(20, 600).face;
+    const [small, big] = mixed.groups;
+    mixed.groups = [{ ...small, objects: [...small.objects, ...big.objects] }];
+    mixed.groups[0].placement.scaleX = 0.5;
+    expect(resetGroupPlacement(mixed, mixed.groups[0]).scaleX).toBe(0.5);
+  });
+
+  /** Two groups in one file, `size` units across. */
+  const twoPart = (size: number) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}">
+    <g id="left ${size}"><rect width="${size / 4}" height="${size}" fill="#ff0000"/></g>
+    <g id="right ${size}"><rect x="${size / 2}" width="${size / 2}" height="${size}" fill="#0000ff"/></g></svg>`;
+  const thick = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 8"><path d="M1 1h10v6h-10z" fill="#00ff00" stroke="#000000" stroke-width="4"/></svg>';
+  const reopen = async (workspace: Workspace) => restoreWorkspace(
+    (await parse(await serialize({ model: { name: 'box.stl', bytes: new Uint8Array([1]) }, ...workspace }))).project, box, options);
+  type Face = Workspace['faces'][number];
+  /** Resets every group and expects each to keep its size. */
+  const expectResetSizes = (target: Face) => {
+    const before = widths(target);
+    widths({ ...target, groups: target.groups.map((group) => ({ ...group, placement: resetGroupPlacement(target, group) })) })
+      .forEach((width, i) => expect(width).toBeCloseTo(before[i], 6));
+  };
+  /** Resets every group and expects none of them to change on the face. */
+  const expectResetKeeps = (target: Face) => {
+    for (const group of target.groups) {
+      const before = effectivePlacement(group.placement, target.shared);
+      const after = effectivePlacement(resetGroupPlacement(target, group), target.shared);
+      for (const key of ['x', 'y', 'rotation', 'scaleX', 'scaleY'] as const) expect(after[key]).toBeCloseTo(before[key], 9);
+    }
+  };
+
+  it.each<[string, (target: Face) => void]>([
+    ['All groups Fit to face', (target) => { target.shared = fitGroups(target.shared, target.groups, faceBox); }],
+    ['a typed All groups width', (target) => { Object.assign(target.shared, sizeGroups(target.shared, target.groups, 0, 4, true)); }],
+    ['a paste mirrored on X', (target) => { pasteLayout(target, captureLayout(target), 'x'); }],
+  ])('Reset placement leaves untouched groups alone when an SVG is added after %s', async (_, change) => {
+    const { workspace, face: target } = face();
+    addArtwork(target, twoPart(12), 'a.svg', 'fill', options);
+    addArtwork(target, twoPart(300), 'b.svg', 'fill', options);
+    change(target);
+    addArtwork(target, twoPart(4000), 'c.svg', 'fill', options);
+    // The newcomer has its own size and reads the right way round.
+    const added = effectivePlacement(target.groups[4].placement, target.shared);
+    expect(added.scaleX).toBeCloseTo(fitted / 4000, 9);
+    expect(added.scaleY).toBeCloseTo(fitted / 4000, 9);
+    expectResetKeeps(target);
+    expectResetKeeps((await reopen(workspace)).faces[0]);
+    importArtwork(target, sized(50), 'd.svg', 'fill', options);
+    expectResetKeeps(target);
+    removeArtwork(target, 0);
+    expectResetKeeps(target);
+    expectResetKeeps((await reopen(workspace)).faces[0]);
+  });
+
+  it('Reset placement leaves untouched groups alone after the first SVG switches to its outline', async () => {
+    const { workspace, face: target } = face();
+    addArtwork(target, thick, 'thick.svg', 'fill', options);
+    addArtwork(target, twoPart(4000), 'b.svg', 'fill', options);
+    importArtwork(target, thick, 'thick.svg', 'stroke', options);
+    expectResetKeeps(target);
+    expectResetKeeps((await reopen(workspace)).faces[0]);
+  });
+
+  it('Reset placement leaves the groups of an applied or pasted layout alone', () => {
+    const workspace = twoFaces();
+    const [target, source] = workspace.faces;
+    source.shared = fitGroups(source.shared, source.groups, faceBox);
+    addArtwork(source, twoPart(4000), 'b.svg', 'fill', options);
+    expectResetKeeps(prepareArtworkCopy(workspace, target.id, 'x', options).replacement);
+    importArtwork(target, wolf, 'wolf.svg', 'fill', options);
+    addArtwork(target, twoPart(4000), 'b.svg', 'fill', options);
+    pasteLayout(target, captureLayout(source));
+    expectResetKeeps(target);
+  });
+
+  it.each([['By fill colour', groupsByColor], ['One per object', (objects: Artwork[]) => objects.map((object) => createGroup(object.name, [object], object.color))]] as const)(
+    '%s brings a deleted later SVG back at its own scale, also after Fit and a reopen', async (_, build) => {
+      const { workspace, face: target } = pair(20, 600);
+      const regrouped = (from: Face) => widths({ ...from, groups: regroupObjects(from, build) });
+      target.groups = deleteGroup(target.groups, target.groups[1].id);
+      for (const width of regrouped(target)) expect(width).toBeCloseTo(fitted);
+      expect(regrouped(target)).toHaveLength(2);
+      for (const width of regrouped((await reopen(workspace)).faces[0])) expect(width).toBeCloseTo(fitted);
+
+      target.shared = { ...target.shared, scaleX: -target.shared.scaleX * 2, scaleY: target.shared.scaleY * 2 };
+      for (const width of regrouped(target)) expect(width).toBeCloseTo(fitted * 2);
+      removeArtwork(target, 0);
+      for (const width of regrouped(target)) expect(width).toBeCloseTo(fitted * 2);
+    });
+
+  it('a deleted SVG comes back at its size even when the reopened file left its own scale open', async () => {
+    const { workspace, face: target } = face();
+    addArtwork(target, sized(20), 'a.svg', 'fill', options);
+    addArtwork(target, twoPart(4000), 'b.svg', 'fill', options);
+    target.groups[1].placement.scaleX *= 2;
+    target.groups[2].placement.scaleX *= 3;
+    const [restored] = (await reopen(workspace)).faces;
+    restored.groups = [restored.groups[0]];
+    restored.groups = regroupObjects(restored, groupsByColor);
+    const { min, max } = placedBounds(restored.groups.slice(1), restored.shared);
+    expect(max[0] - min[0]).toBeCloseTo(fitted, 3);
+  });
+
+  /** Two faces, each with the plain SVGs of the given sizes; every group is called Ungrouped. */
+  const facesOf = (from: number[], onto: number[]) => {
+    const workspace: Workspace = { faces: [], activeFaceId: null, ...sourcePalette() };
+    return [from, onto].map((sizes) => {
+      const target = addFace(workspace, selectFace(box, top[0]));
+      for (const size of sizes) addArtwork(target, sized(size), `${size}.svg`, 'fill', options);
+      return target;
+    });
+  };
+
+  it.each([
+    [[20, 600], [20, 600]], [[20, 600], [600, 20]], [[600, 20], [20, 600]], [[20, 600], [600]], [[20, 600], [20]],
+    [[20], [20, 600]], [[20, 600], [4000, 600]], [[20, 600], [600, 4000, 20]], [[20, 20, 600], [600, 20, 20]],
+  ])('Paste layout from SVGs of %j units onto %j never mixes the scales of same-named groups', async (from, onto) => {
+    const [source, target] = facesOf(from, onto);
+    expect(new Set([...source.groups, ...target.groups].map((group) => group.name)).size).toBe(1);
+    source.groups.forEach((group, i) => { group.placement.x = i; group.depth = -1 - i; });
+    for (const mirror of [undefined, 'x'] as const) {
+      pasteLayout(target, captureLayout(source), mirror);
+      for (const width of widths(target)) expect(width).toBeCloseTo(fitted);
+      expect(target.shared.scaleX < 0).toBe(mirror === 'x');
+      expectResetSizes(target);
+      // A group of an SVG on both faces takes that SVG's settings.
+      onto.forEach((size, i) => {
+        if (from.filter((other) => other === size).length === 1) expect(target.groups[i].depth).toBe(-1 - from.indexOf(size));
+      });
+    }
+  });
+
+  it('Paste layout carries a resize made on the copied face, for a group and for All groups', () => {
+    const [source, target] = facesOf([20, 600], [600, 20]);
+    const [small, big] = source.groups;
+    Object.assign(big.placement, { scaleX: big.placement.scaleX * 2, scaleY: big.placement.scaleY * 2, x: 3 });
+    Object.assign(source.shared, { scaleX: source.shared.scaleX / 3, scaleY: source.shared.scaleY / 3 });
+    pasteLayout(target, captureLayout(source));
+    expect(widths(target)).toEqual([expect.closeTo(fitted * 2 / 3), expect.closeTo(fitted / 3)]);
+    for (const [group, copied] of [[target.groups[0], big], [target.groups[1], small]] as const) {
+      const placed = effectivePlacement(group.placement, target.shared), wanted = effectivePlacement(copied.placement, source.shared);
+      for (const key of ['x', 'y', 'rotation', 'scaleX', 'scaleY'] as const) expect(placed[key]).toBeCloseTo(wanted[key], 9);
+    }
+    target.groups[0].placement = resetGroupPlacement(target, target.groups[0]);
+    for (const width of widths(target)) expect(width).toBeCloseTo(fitted / 3);
+  });
+
+  it('From selection makes one group of one SVG’s groups after a save, reopen and Reset', async () => {
+    const { workspace, face: target } = face();
+    addArtwork(target, sized(4000), 'a.svg', 'fill', options);
+    addArtwork(target, twoPart(12), 'b.svg', 'fill', options);
+    // A resized group resets to the scale its untouched sibling still has.
+    target.groups[1].placement.scaleX *= 2;
+    const [restored] = (await reopen(workspace)).faces;
+    const [, left, right] = restored.groups;
+    left.placement = resetGroupPlacement(restored, left);
+    expect(left.placement.scaleX).toBeCloseTo(right.placement.scaleX, 6);
+    expect(mergeGroups(restored.groups, [left.id, right.id], 'Badge')).toHaveLength(2);
+
+    // Scales a file cannot tell apart are one scale, wherever the difference came from.
+    left.placement.scaleX += 1e-9;
+    expect(mergeGroups(restored.groups, [left.id, right.id], 'Badge')).toHaveLength(2);
+  });
+
+  it('Reset placement restores a resized first SVG after a reopen, and never guesses for a later one', async () => {
+    const { workspace, face: target } = pair(20, 600);
+    target.shared = fitGroups(target.shared, target.groups, faceBox);
+    addArtwork(target, twoPart(4000), 'c.svg', 'fill', options);
+    for (const group of [target.groups[0], target.groups[2]]) Object.assign(group.placement, { scaleX: group.placement.scaleX * 2 });
+    const [restored] = (await reopen(workspace)).faces;
+    expect(resetGroupPlacement(restored, restored.groups[0]).scaleX).toBe(1);
+    // Neither group of c.svg is at a known scale, so the untouched one must not move.
+    expect(resetGroupPlacement(restored, restored.groups[3]).scaleX).toBe(restored.groups[3].placement.scaleX);
+  });
+
+  it('an unlocked All groups width or height reaches the typed value with a rotated group', () => {
+    const { face: target } = pair(20, 600);
+    Object.assign(target.groups[1].placement, { rotation: 35, x: 4 });
+    Object.assign(target.shared, { rotation: 20, scaleX: -target.shared.scaleX });
+    const measure = () => artworkDimensions(target.shared, groupsBox(target.groups, target.shared));
+    for (const [axis, key] of [[0, 'width'], [1, 'height'], [0, 'width']] as const) {
+      for (const size of [30, 12]) {
+        const other = axis === 0 ? target.shared.scaleY : target.shared.scaleX;
+        Object.assign(target.shared, sizeGroups(target.shared, target.groups, axis, size, false));
+        expect(measure()[key]).toBeCloseTo(size, 6);
+        expect(axis === 0 ? target.shared.scaleY : target.shared.scaleX).toBe(other);
+      }
+    }
+    expect(target.shared.scaleX).toBeLessThan(0);
+    // The rotated group's height alone is wider than this, whatever scaleX is.
+    expect(sizeGroups(target.shared, target.groups, 0, 1, false)).toBeNull();
+    Object.assign(target.shared, sizeGroups(target.shared, target.groups, 0, 1, true));
+    expect(measure().width).toBeCloseTo(1, 6);
+  });
+});
+
+describe('apply artwork to another face (0033)', () => {
+  it('rebinds a renamed merge, keeps target colour and allows independent edits in either direction', () => {
+    const workspace = twoFaces();
+    const [source, target] = workspace.faces;
+    workspace.activeFaceId = source.id;
+    importArtwork(source, blocks, 'pair.svg', 'stroke', options);
+    source.groups = mergeGroups(source.groups, source.groups.map((group) => group.id), 'Badge');
+    Object.assign(source.groups[0], { depth: 1, direction: 'outward', clearance: 0.2, visible: false, fillRule: 'nonzero', color: '#abcdef' });
+    source.groups[0].placement.x = 4;
+    source.shared.scaleX = 0.25;
+    target.groups[0].color = '#123456';
+    const before = snapshot(workspace);
+    const { replacement, count } = prepareArtworkCopy(workspace, target.id, undefined, options);
+    Object.assign(target, replacement);
+    expect(count).toBe(1);
+    expect(source).toEqual(before.faces[0]);
+    expect(target).toMatchObject({ artworks: [{ text: blocks, name: 'pair.svg', strokeMode: 'stroke' }], shared: source.shared });
+    expect(target.groups).toMatchObject([{
+      name: 'Badge', color: '#123456', placement: { x: 4 }, depth: 1, direction: 'outward',
+      clearance: 0.2, visible: false, fillRule: 'nonzero',
+    }]);
+    expect(target.groups[0].objects).toEqual(target.objects);
+    expect(target.objects[0]).not.toBe(source.objects[0]);
+    expect(target.selectedGroupIds).toEqual([target.groups[0].id]);
+    expect(target.groups[0].id).not.toBe(source.groups[0].id);
+
+    target.groups[0].placement.x = 10;
+    target.groups[0].objects.pop();
+    target.shared.scaleX = 3;
+    expect(source).toEqual(before.faces[0]);
+    source.groups[0].placement.x = 7;
+    importArtwork(source, wolf, 'new.svg', 'fill', options);
+    expect(target.groups[0].placement.x).toBe(10);
+    expect(target.groups[0].objects).toHaveLength(1);
+    expect(target.artworks[0].text).toBe(blocks);
+    expect(target.shared.scaleX).toBe(3);
+    importArtwork(target, blocks, 'another.svg', 'fill', options);
+    expect(source.artworks[0].text).toBe(wolf);
+  });
+
+  it('reserves target colours by name before assigning spare colours to renamed groups', () => {
+    const workspace = twoFaces();
+    const [target, source] = workspace.faces;
+    importArtwork(source, blocks, 'blocks.svg', 'fill', options);
+    source.groups.reverse();
+    source.groups[0].name = 'Leaf';
+    target.groups[0].color = '#123456';
+    target.groups[1].color = '#654321';
+    const { replacement } = prepareArtworkCopy(workspace, target.id, undefined, options);
+    expect(replacement.groups.map(({ name, color }) => [name, color])).toEqual([
+      ['red', '#123456'], ['Leaf', '#654321'],
+    ]);
+    expect(replacement.groups[1].objects[0]).toBe(replacement.objects[1]);
+  });
+
+  it('reports only the groups that took a colour from the target', () => {
+    const workspace = twoFaces();
+    const [target, source] = workspace.faces;
+    importArtwork(source, blocks, 'blocks.svg', 'fill', options);
+    importArtwork(target, wolf, 'wolf.svg', 'fill', options);
+    // Both source groups share a name, and the second was recoloured away from its SVG fill.
+    for (const group of source.groups) group.name = 'Badge';
+    source.groups[1].color = '#0000ff';
+    const spare = target.groups[0].color;
+    const { replacement, recoloured } = prepareArtworkCopy(workspace, target.id, undefined, options);
+    expect(replacement.groups.map((group) => group.color)).toEqual([spare, source.groups[1].objects[0].color]);
+    expect(recoloured).toEqual(['Badge']);
+
+    source.groups[0].color = spare;
+    expect(prepareArtworkCopy(workspace, target.id, undefined, options).recoloured).toEqual([]);
+  });
+
+  it('refuses missing, same and empty targets without changing the workspace', () => {
+    const workspace = twoFaces();
+    const [target, source] = workspace.faces;
+    target.groups = [];
+    const before = snapshot(workspace);
+    for (const id of ['missing', source.id, target.id]) {
+      expect(() => prepareArtworkCopy(workspace, id, 'x', options)).toThrow(/another face|no groups/);
+      expect(workspace).toEqual(before);
+    }
+  });
+
+  it.each(['evenodd', 'nonzero'] as const)('round-trips signed scales and exports a through-hole under %s', async (rule) => {
+    const workspace = twoFaces();
+    const [target, source] = workspace.faces;
+    const ring = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">
+      <path d="M0 0H10V10H0Z M3 3V7H7V3Z"/></svg>`;
+    importArtwork(source, ring, 'ring.svg', 'fill', options);
+    Object.assign(source.shared, { x: 1, y: 2, scaleX: 1, scaleY: 0.5 });
+    source.groups[0].fillRule = rule;
+    source.groups[0].name = 'Frame';
+    for (const axis of ['x', 'y'] as const) {
+      Object.assign(target, prepareArtworkCopy(workspace, target.id, axis, options).replacement);
+      const { project } = await parse(await serialize({ model: { name: 'box.stl', bytes: new Uint8Array([1]) }, ...workspace }));
+      const restored = restoreWorkspace(project, box, options);
+      expect(restored.faces[0].shared).toMatchObject({
+        scaleX: axis === 'x' ? -1 : 1, scaleY: axis === 'y' ? -0.5 : 0.5,
+      });
+      const { bodies } = await generateBodies(box, restored.faces);
+      expect(bodies).toHaveLength(2);
+      for (const { mesh } of bodies) {
+        expect(Math.abs(signedVolume(mesh))).toBeCloseTo((100 - 16) * 0.5 * 0.5, 3);
+        const body = solidFromMesh(wasm, mesh);
+        try { expect(body.genus()).toBe(1); } finally { body.delete(); }
+      }
+    }
   });
 });
 

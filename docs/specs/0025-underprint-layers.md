@@ -115,7 +115,7 @@ direction of `directionOf(depth)`.
 | Rule today | With layers |
 |---|---|
 | `pocketDepth = insertDepth` (spec 0002) | The pocket is the **union of every body the group exports** — insert plus each layer — so the pocket is `total` deep and the base has a cavity to sit in. `cutPockets` already unions the inserts it is handed; the layers join that list as inward bodies. Still no seat allowance |
-| `groupRisk` warns when `depth >= wall` (spec 0016) | The test runs on **`total`**, once per exported body, so a 0.5 mm insert with two 0.4 mm layers is judged at 1.3 mm. The warning names the breakdown: `Face 1: Ruby is 1.3 mm deep (0.5 mm insert + 2 × 0.4 mm underprint) but only 1.0 mm of material` |
+| `groupRisk` warns when `depth >= wall` (spec 0016) | The test runs on **`total`**, once per exported body, so a 0.5 mm insert with two 0.4 mm layers is judged at 1.3 mm. The warning names the breakdown: `Face 1: Ruby cuts through the part: 1.3 mm deep (0.5 mm insert + 2 × 0.4 mm underprint), 1.0 mm of material at its thinnest.` |
 | Warnings advise, never block | Unchanged: a stack too deep for the material still generates, and `prism ∩ solid` clamps each band to the material |
 | Per-object depth is the group's | Unchanged: objects have no depth of their own, and layers are per group |
 | `depth: 0` excludes the group (ADR-0023) | Excludes its layers too |
@@ -136,7 +136,7 @@ geometry, and the only ordering in the export is the order bodies appear in the
 object list:
 
 ```
-Source                         cut to the deepest body of every group
+Model                          cut to the deepest body of every group
 Face 1: Ruby                   the insert, |depth|
 Face 1: Ruby base 1            layer 1, past the insert
 Face 1: Ruby base 2            layer 2, past layer 1
@@ -240,7 +240,7 @@ stored bytes, as a `null` outline preset is (spec 0026). Spec 0022's parse fills
   byte-identical `write3mf` package for a fixture project: the default is
   invisible to every existing test.
 - **AC2** — A 10×10 mm inward group at `depth: -0.5` with one 0.4 mm layer
-  exports three bodies (`Source`, the insert, `… base 1`), and the pocketed
+  exports three bodies (`Model`, the insert, `… base 1`), and the pocketed
   source's volume falls by the insert's plus the layer's volume, within 1%
   (spec 0002 AC1's measurement, extended).
 - **AC3** — Adjacent volumes never overlap: the intersection volume of the

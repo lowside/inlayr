@@ -2,7 +2,7 @@
  * The curated site text served in the Markdown variant of `/`.
  *
  * The rendered app is client-side, so the served HTML carries no product copy
- * — it lives in `src/app/main.ts` (the Welcome, Help, How to use and Privacy
+ * — it lives in `src/app/main.ts` (the Welcome, Help and Privacy
  * dialogs). This module is the agent-facing rendering of that same copy: the
  * paragraphs below are drawn from those user-facing strings, and
  * `test/markdown-negotiation.test.ts` pins each substantive sentence against
@@ -29,7 +29,10 @@ const QUICK_START = [
 ];
 const CONCEPTS = [
   '**Faces** — a flat region of your model that you click to add. Each face holds its own artwork, groups, and placement.',
+  '**Clip to owning body** — new faces clip artwork and cut pockets only on the connected body you clicked. Uncheck this on a face to let inward artwork span bodies. Older projects open with it off. Touching STL parts can weld into one body. Pocketed 3MF files list each source body separately; raw export keeps one untouched source.',
+  '**Artwork** — add SVGs one at a time on one face, or select several to assign to different faces. Use Layout actions to copy the artwork list to another face as-is, mirrored left to right or top to bottom.',
   '**Colour groups** — regions from your SVG grouped by <g> elements (or by fill colour). Each group exports as one body with one colour.',
+  '**Print slots** — each artwork colour gets its own. Choose a colour or a slot for each group, base and outline. Preview and 3MF use the assigned slots. Review the legend and colours in the slicer; automatic spool assignments are not guaranteed.',
   '**Depth — inward / outward** — negative depth (e.g. −0.5 mm) carves a pocket into the part. Positive depth stands the artwork proud of the surface. Zero excludes the group from export.',
   '**Clearance** — an optional per-group offset. Positive grows the insert for a looser fit; negative shrinks it for a tighter one.',
   '**Outline** — a solid border of a chosen width around the whole shape a group belongs to; groups that touch or overlap share one border.',
@@ -37,12 +40,12 @@ const CONCEPTS = [
   '**Underprint** — one or two base-colour layers stacked past a group\'s depth, so a translucent insert prints over a base instead of the part\'s own material.',
 ];
 const INPUTS = [
-  '**Models:** STL (binary and ASCII, assumed millimetres), 3MF (uses the file\'s own unit).',
+  '**Models:** STL (binary and ASCII, assumed millimetres), 3MF (uses the file\'s own unit). A text (ASCII) STL with negative exponents or damaged numbers is not loaded; export it as a binary STL.',
   '**Artwork:** SVG (paths, shapes, nested groups); text as SVG requires conversion to paths first, or use the built-in text tool.',
   '**Fonts:** Atkinson Hyperlegible Bold is bundled; you can also load a local .ttf or .otf.',
 ];
 const LIMITS = [
-  'SVG features not supported: <text> elements, filters, masks, gradients, clipping paths, dash patterns and markers. Strokes are supported as outline extrusion or filled silhouette.',
+  'SVG import leaves out text, pictures, links to other files and the outline of a filled shape, turns gradients and patterns white, and ignores clips and masks; the app lists these under the SVG. It does not report partial opacity, filters, dash patterns or markers. Strokes import as outlines; a closed stroke imports as a solid unless you choose Extrude outline.',
   'Text layout is horizontal left-to-right only; one font per text block.',
   'One colour per group — mixed fills use the group\'s dominant fill unless you change it.',
   'In raw export mode inward bodies overlap the model; designate them as negative parts in the slicer.',

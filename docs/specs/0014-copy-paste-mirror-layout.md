@@ -46,7 +46,9 @@ pure snapshot; no side-effects.
 
 ### Paste
 
-`pasteFaceLayout(target: { groups: Group[]; shared: Placement }, layout: FaceLayout, mirror?: 'x' | 'y'): void`
+`pasteFaceLayout(target: { groups: Group[]; shared: Placement }, layout: FaceLayout, mirror?: 'x' | 'y', match?): number`
+returns how many target groups matched. `match(group)` picks the copied entry for
+a group; by default it is the first with the same name.
 
 1. `target.shared` ← `layout.shared` (direct copy), then mirror if requested.
 2. For each group in `target.groups` whose name appears in `layout.groups`: copy
@@ -57,6 +59,25 @@ pure snapshot; no side-effects.
 
 Name matching is case-sensitive and exact, because group names are user-
 authored and changing case is a distinguishing edit.
+
+### Faces with several SVGs
+
+The app copies with `captureLayout(face)` and pastes with
+`pasteLayout(face, layout, mirror?)` (`src/core/workspace.ts`), which add each
+SVG's and text's own scale ([0034](0034-multi-svg-workflow.md#size-of-each-svg))
+to the layout and wrap the steps above. A scale only means something in its own
+SVG's units, and plain SVGs all call their group "Ungrouped", so:
+
+- Among copied groups with the same name, a group takes the settings of the one
+  from the same SVG, in order when there are several. With none from the same SVG
+  it takes the first unused one of that name.
+- Settings from another SVG apply the resize made there, measured from that SVG's
+  own scale, to the group's own scale.
+- If an SVG is on both faces, sizes on the pasted face equal those on the copied
+  face, whatever the order of the SVGs, and unmatched groups keep their size
+  relative to it.
+- If no SVG is on both faces, `shared` is copied as it is: the faces are taken to
+  use the same drawing units.
 
 ### Mirror
 
@@ -93,7 +114,10 @@ Applying My = (u,v) → (u, −v) gives `(y', rotation', scaleX', scaleY') = (�
 `placeContour` to flip the artwork on that axis before rotating. The placement
 numeric inputs' `positive: true` guard only prevents *typing* a negative value;
 it does not reject programmatic writes. The display shows the raw signed value,
-which makes it visible that the face is mirrored.
+which makes it visible that the face is mirrored. Entering a positive percentage
+changes the magnitude, as do corner, edge and wheel resizes. Each axis keeps its
+sign down to the minimum magnitude of 0.1%, including a text group's compensating
+scale when its face is mirrored.
 
 **Two-layer mirror accuracy.** The copy/paste operation preserves the
 source's two-layer structure (shared + per-group placement). Mirroring the
@@ -133,6 +157,7 @@ buttons beside the existing Activate/Delete pair:
 | **Copy layout** | enabled when a face has at least one group |
 | **Paste layout** | enabled when the clipboard is non-empty |
 | **Paste + Mirror X** | enabled when the clipboard is non-empty |
+| **Paste + Mirror Y** | enabled when the clipboard is non-empty |
 
 "Copy layout" is always visible, and disabled only when the active face has no
 groups (there is nothing to copy). "Paste" buttons are greyed when the clipboard
@@ -151,9 +176,8 @@ how `R`, the arrow nudge and the 1–9/0 group toggles work):
 | Ctrl/⌘ + Shift + V | Paste layout onto the active face |
 | Ctrl/⌘ + Shift + M | Paste + Mirror X onto the active face |
 
-**Mirror Y is not wired.** `applyLayout(faceId, mirror?: 'x' | 'y')` and
-`mirrorPlacement`/`pasteFaceLayout` support `'y'`, but only `'x'` has a call
-site: no button and no shortcut reaches Mirror Y today (roadmap R9).
+Face-row layout actions are behind a disclosure to keep multiple faces compact.
+Mirror Y is available there; the existing mirror shortcut continues to use X.
 
 These do not conflict with existing shortcuts: Ctrl+C/V/Z are native text-
 field shortcuts and are only blocked when the target is an editable field
@@ -195,7 +219,8 @@ field shortcuts and are only blocked when the target is an editable field
 ## Test mapping
 
 AC1–AC3 are unit tests in `test/copy-paste.test.ts`, exercising `copyFaceLayout`,
-`pasteFaceLayout` and `mirrorPlacement` directly.
+`pasteFaceLayout` and `mirrorPlacement` directly. Faces with several SVGs are
+covered in `test/workspace.test.ts` and `test/e2e/copy-paste.test.ts`.
 AC4, AC5, AC6, AC7 and AC8 are e2e tests in `test/e2e/copy-paste.test.ts`,
 driven through the page buttons and keyboard shortcuts via `window.inlayr`.
 
@@ -215,6 +240,7 @@ driven through the page buttons and keyboard shortcuts via `window.inlayr`.
 ## Seams touched
 
 `src/core/groups.ts` (`mirrorPlacement`, `FaceLayout`, `FaceLayoutGroup`,
-`copyFaceLayout`, `pasteFaceLayout`), `src/app/main.ts` (`layoutClipboard`
+`copyFaceLayout`, `pasteFaceLayout`), `src/core/workspace.ts` (`captureLayout`,
+`pasteLayout`), `src/app/main.ts` (`layoutClipboard`
 state, face-row buttons, keyboard shortcuts, `window.inlayr.layoutClipboard`
 test hook), `src/app/style.css` (layout clipboard button styles, disabled state).

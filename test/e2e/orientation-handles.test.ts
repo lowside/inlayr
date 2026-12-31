@@ -275,8 +275,11 @@ describe('orientation and placement', () => {
     expect(rotated.scaleX).toBe(moved.scaleX);
     expect(rotated.scaleY).toBe(moved.scaleY);
     const rect = await h.page.evaluate(() => window.inlayr.canvasRect());
-    await h.page.mouse.move(rect.x + 20, rect.y + 20); await h.page.mouse.down();
-    await h.page.mouse.move(rect.x + 100, rect.y + 60, { steps: 8 }); await h.page.mouse.up();
+    // The sidebar toggle occupies the upper-left corner; start on the canvas itself.
+    const orbitStart = { x: rect.x + 20, y: rect.y + rect.height - 80 };
+    expect(await h.page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.matches('#view canvas'), orbitStart)).toBe(true);
+    await h.page.mouse.move(orbitStart.x, orbitStart.y); await h.page.mouse.down();
+    await h.page.mouse.move(orbitStart.x + 80, orbitStart.y + 40, { steps: 8 }); await h.page.mouse.up();
     expect(await read()).toEqual(rotated);
     const cameraOrbit = await h.page.evaluate(() => window.inlayr.cameraDirection());
     expect(cameraOrbit.some((value, i) => Math.abs(value - cameraAfter[i]) > 0.05)).toBe(true);

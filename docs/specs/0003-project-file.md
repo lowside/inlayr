@@ -16,12 +16,12 @@ never zipped**, which is what makes AC5's byte-identical second save possible
 compression dependency at all: `serialize()` returns
 `JSON.stringify(project, null, 2) + '\n'` and `parse()` is `JSON.parse`.
 
-The current writer emits **version 6** (`PROJECT_VERSION`, `src/core/project.ts`).
+The current writer emits **version 13** (`PROJECT_VERSION`, `src/core/project.ts`).
 This is a real `serialize()` output, elided only in the two base64 blobs:
 
 ```jsonc
 {
-  "version": 6,
+  "version": 13,
   "model": {
     "name": "scales.stl",
     "data": "…base64 of the model file…",
@@ -32,8 +32,8 @@ This is a real `serialize()` output, elided only in the two base64 blobs:
       "id": "face-1",
       "label": "Face 1",
       "triangle": 4021,               // the picked face's first triangle
-      "artwork": { "name": "ruby.svg", "text": "<svg …>" },  // or null before any SVG
-      "strokeMode": "fill",
+      "scope": "owning-body",         // or "whole-source"
+      "artworks": [{ "name": "ruby.svg", "text": "<svg …>", "strokeMode": "fill" }],
       "shared": { "x": 0, "y": 0, "rotation": 0, "scaleX": 1.2, "scaleY": 1.2 },
       "groups": [
         {
@@ -44,14 +44,19 @@ This is a real `serialize()` output, elided only in the two base64 blobs:
           "fillRule": "evenodd",
           "placement": { "x": 0, "y": 0, "rotation": 0, "scaleX": 1, "scaleY": 1 },
           "objectIndexes": [0],
-          "clearance": 0
+          "clearance": 0,
+          "underprint": [],
+          "outline": null,
+          "slot": 2
         }
       ],
       "texts": []                     // typed texts: text, fontId, size, spacing, align
     }
   ],
   "activeFaceId": "face-1",
-  "fonts": []                         // only user-loaded font files a text uses, base64
+  "fonts": [],                        // only user-loaded font files a text uses, base64
+  "slots": [{ "color": "#aab5c4", "name": "Filament 1" }, { "color": "#feb994", "name": "Filament 2" }],
+  "sourceSlot": 1
 }
 ```
 
@@ -61,7 +66,7 @@ a save because typed-text glyphs are appended after the SVG's objects.
 
 ### Version 1 — the oldest file the app still opens
 
-Kept as documentation of the migration chain (`migrateV1`..`migrateV5`); the app
+Kept as documentation of the migration chain (`migrateV1`..`migrateV9`); the app
 never writes it:
 
 ```jsonc
@@ -88,8 +93,7 @@ Version history: 2 added several faces (v1 lifts to one face labelled `Face 1`),
 
 **Version 7** ships spec [0025](0025-underprint-layers.md)'s `underprint` and is
 where spec [0026](0026-group-outline.md)'s `outline` lands; one hop, `migrateV6`,
-fills both defaults. A version 6 file opens with no layers and no outline, and
-re-saves as version 7:
+fills both defaults. A version 6 file opens with no layers and no outline:
 
 ```jsonc
 "underprint": [                       // absent or [] means none; nearest the insert first
@@ -116,9 +120,38 @@ migrate — `migrateV6` only fills `outline: null`.
 [0027](0027-extrusion-layer-form.md) enters and reads `depth` and each layer's
 `thickness` as `height × count`, and stores the product in millimetres. A file
 opened on a device with a different default height therefore generates exactly the
-same mesh. The per-group *form* (`distance` or `printer-layers`) is a device
-preference and is **not** written here — spec 0027 takes no version hop of its
-own.
+same mesh. The device sets the default form for unset groups; an authored
+form is saved with the group (0042).
+
+**Version 8** adds only `scope` per face (spec [0032](0032-object-scoped-inlay.md)).
+New faces start at `owning-body`; faces from versions 1–7 open as `whole-source`.
+The picked triangle and hash-checked model determine the owning body. Neither
+component indexes nor imported object names are stored.
+
+**Version 9** lifts a face's single SVG and stroke mode into `artworks` (an
+empty array for no SVG). Objects concatenate in list order, then text glyphs.
+The migration changes neither group membership nor object indexes (spec 0034).
+
+**Version 10** adds one project palette of 1–16 filament slots, `sourceSlot`
+and a one-based `slot` on every group, base layer and outline. Migration seeds
+the source from the device model colour and assigns by artwork colour in face
+and group order, then auxiliary bands. Later changes to the device default do
+not change the saved palette (spec 0009).
+
+**Version 11** adds `restoredDepth` and `restoredForm` for excluded groups.
+
+**Version 12** stores `depthForm` (`distance` or `printer-layers`) and freezes
+`restoredLayerHeight` separately from the active `layerHeight`. Insert depth
+and both rulers retain full precision. A v11 exclusion uses its recorded form
+and explicit ruler; an absent layer ruler cannot be guessed. A missing or
+invalid restoration (including zero or a depth beyond ±100 mm) requires explicit
+re-entry. Pre-v11 zeros have no saved depth. Recovery uses this same format.
+
+**Version 13** ([0039](0039-svg-diagnostics.md) Part 1) adds an optional `artworks[].parser` integer
+and pins every older file to `parser: 1`, so an SVG the parser now reads differently reopens with the
+objects it was saved with. It is omitted when it equals the current `ARTWORK_PARSER` (2); a value the
+app does not know is refused. **Version 14** (planned, 0039 Part 2) adds no field: it raises
+`ARTWORK_PARSER` to 3 and writes `parser: 2` on version 13 entries that omitted it.
 
 ## Acceptance criteria
 
@@ -127,7 +160,7 @@ own.
   mode exactly.
 - **AC2** — Reopening re-selects the recorded face without the user clicking.
   Faces are rebuilt from their saved triangle indexes, and the active face is
-  resolved through the fresh face ids. When the recorded active face id does
+  resolved through the saved face ids. When the recorded active face id does
   not resolve — the file names none, or the id matches no rebuilt face —
   `restoreWorkspace` falls back to the first saved face rather than refusing,
   so the project always opens; the user re-picks a face only if they want a
@@ -138,12 +171,30 @@ own.
   is refused (corrupt or hand-edited).
 - **AC5** — Saving twice produces byte-identical output for the same state, so
   files diff meaningfully in version control.
-- **AC6** — Save and open are keyboard-reachable and do not require the network.
+- **AC6** — Save and open are keyboard-reachable (Ctrl/⌘+S and Ctrl/⌘+O)
+  and do not require the network.
+- **AC7** — A newly loaded model, example or opened project starts clean.
+  **Unsaved changes** appears beside the project controls when the job differs
+  from that starting point or the last successful project save. This includes
+  edits on any face and the active face, not group selection, preview, device
+  preferences or generated meshes. Undo, redo or editing back to the saved
+  content clears the warning, regardless of history depth.
+- **AC8** — While unsaved, reload and close request the browser's native
+  warning. The browser decides whether to show it and supplies its wording.
+  Loading another model, loading the example or opening a project asks before
+  discarding unsaved changes, including changes made while reading the file.
+  Cancel keeps the job, its history and any generated result. A failed or
+  superseded load cannot replace any part of the current job.
+- **AC9** — Save takes the job as it was when requested. Only handing a
+  `.inlayr` download to the browser advances the saved state. Edits made
+  during the save stay unsaved. A failed save or a 3MF export does not
+  advance it. The app cannot tell whether the browser later cancels the
+  download or the user deletes the file.
 
 ## Non-goals
 
-Cloud sync, accounts, sharing links. Autosave to `localStorage` is explicitly not
-the mechanism; it may be added later as a crash guard only.
+Cloud sync, accounts, sharing links. Local recovery drafts use this same file
+format (spec [0040](0040-local-recovery.md)).
 
 ## Seams touched
 

@@ -15,7 +15,7 @@ afterEach(async () => { await harness?.close(); }, 60_000);
 
 const waitStatus = (needle: string) =>
   harness.page.waitForFunction(
-    (n) => document.getElementById('status')!.textContent!.includes(n),
+    (n) => document.getElementById('statusItems')!.innerText!.includes(n),
     needle,
     { timeout: 60_000 },
   );
@@ -62,7 +62,7 @@ describe('welcome dialog', () => {
     expect(await harness.page.locator('#welcome .welcome-steps li').count()).toBe(3);
     // The example carries its own one-line description.
     expect(body).toContain('the inlayr logo inlay');
-    // The repo link stays in the footer only; this build has SHOW_SOURCE_LINK off.
+    // The repo link belongs in the More drawer only, never here.
     expect(await harness.page.locator('#welcome a').count()).toBe(0);
     // Help is a secondary text link, not a competing button in the action row.
     expect(await harness.page.locator('#welcomeHelp').evaluate((el) => el.className)).toBe('link-button');
@@ -129,12 +129,23 @@ describe('welcome dialog', () => {
 
   it('the Learn more link closes the welcome and opens the Help dialog', async () => {
     harness = await freshVisit();
+    // Hold back animation frames, so a focus move deferred by the closing welcome
+    // lands after Help has closed, as it can on a slow renderer.
+    await harness.page.evaluate(() => {
+      const raf = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (frame) => window.setTimeout(() => raf(frame), 500);
+    });
     await harness.page.locator('#welcomeHelp').click();
     await harness.page.waitForSelector('#help[open]');
     expect(await isOpen('welcome')).toBe(false);
     expect(await isOpen('help')).toBe(true);
     // Focus lands in the opened dialog, not on the closed welcome.
     expect(await harness.page.evaluate(() => Boolean(document.activeElement?.closest('#help')))).toBe(true);
+    // Closing Help lands on a visible control: the button that opens the drawer Help lives in.
+    await harness.page.keyboard.press('Escape');
+    // Also drains the held-back frames.
+    await waitClosed('help');
+    expect(await harness.page.evaluate(() => document.activeElement?.id)).toBe('moreBtn');
   });
 
   it('leaves the canvas usable after dismissal (no focus trap)', async () => {

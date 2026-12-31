@@ -28,7 +28,7 @@ beforeEach(async () => { harness = await startHarness(); }, 180_000);
 afterEach(async () => { await harness?.close(); }, 60_000);
 
 const waitStatus = (match: RegExp) =>
-  harness.page.waitForFunction((source) => new RegExp(source).test(document.getElementById('status')?.textContent ?? ''), match.source, { timeout: 60_000 });
+  harness.page.waitForFunction((source) => new RegExp(source).test(document.getElementById('statusItems')?.innerText ?? ''), match.source, { timeout: 60_000 });
 
 /** Two abutting colour regions — one 10×20 shape split in two — and an isolated one. */
 const abuttingSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-15 -15 30 30">
@@ -92,11 +92,13 @@ async function setUp(): Promise<void> {
   await harness.page.waitForFunction(() => window.inlayr.handles() !== null, undefined, { timeout: 60_000 });
 }
 
-/** Clicks Generate and waits for the button to come back with the status text. */
+/** Clicks Generate and waits for the button to come back with the status text.
+ *  Uses textContent (not innerText) so the generate-result transient is included
+ *  even when a persistent slot-count notice occupies the visible-item limit. */
 async function generate(): Promise<string> {
   await harness.page.click('#generate');
   await harness.page.waitForFunction(() => !(document.getElementById('generate') as HTMLButtonElement).disabled, undefined, { timeout: 60_000 });
-  return harness.page.evaluate(() => document.getElementById('status')?.textContent ?? '');
+  return harness.page.evaluate(() => document.getElementById('statusItems')?.textContent ?? '');
 }
 
 /** Exports the 3MF and returns its body names. */
@@ -141,14 +143,21 @@ describe('the outline block', () => {
     await click('left', '.outlineOn');
     const refused = await generate();
     expect(refused).toMatch(/left has a 0\.4 mm outline but right has none/);
-    expect(await exportNames()).toEqual(['Source', 'Face 1: left', 'Face 1: right', 'Face 1: mark']);
+    expect(await exportNames()).toEqual(['Model', 'Face 1: left', 'Face 1: right', 'Face 1: mark']);
 
     await click('right', '.outlineOn');
     const built = await generate();
     expect(built).not.toMatch(/has none/);
-    // Three group bodies plus the shape's one band.
+    // The shared band follows the first group of its shape, whatever slot it prints on.
     expect(built).toMatch(/Generated 4 bod/);
-    expect(await exportNames()).toEqual(['Source', 'Face 1: left', 'Face 1: left outline', 'Face 1: right', 'Face 1: mark']);
+    expect(await exportNames()).toEqual(['Model', 'Face 1: left', 'Face 1: left outline', 'Face 1: right', 'Face 1: mark']);
+    await change('right', '.outlineSlot', '2');
+    // The refusal names what each border prints in, as their swatches show.
+    expect(await generate()).toContain('left has outline colour #ffffff but right has #ff0000');
+    expect(await exportNames()).toEqual(['Model', 'Face 1: left', 'Face 1: right', 'Face 1: mark']);
+    await change('left', '.outlineSlot', '2');
+    expect(await generate()).toMatch(/Generated 4 bod/);
+    expect(await exportNames()).toEqual(['Model', 'Face 1: left', 'Face 1: left outline', 'Face 1: right', 'Face 1: mark']);
   }, 240_000);
 
   it('keeps a width in millimetres: a rejected edit changes nothing', async () => {
@@ -176,7 +185,7 @@ describe('the outline block', () => {
     await change('right', '.outlineMaterial', 'White base');
 
     const download = harness.page.waitForEvent('download');
-    await harness.page.click('#save');
+    await harness.page.evaluate(() => window.inlayr.save());
     const savedPath = await (await download).path();
     expect(savedPath).toBeTruthy();
     await harness.upload('#projectFile', 'job.inlayr', await readFile(savedPath));
@@ -241,7 +250,7 @@ describe('the default outline preset', () => {
     await setUp();
     // Save the project before any preset or outline exists.
     const download = harness.page.waitForEvent('download');
-    await harness.page.click('#save');
+    await harness.page.evaluate(() => window.inlayr.save());
     const savedPath = await (await download).path();
 
     await harness.page.evaluate(() => { (document.getElementById('settingsSection') as HTMLDetailsElement).open = true; });
@@ -258,7 +267,12 @@ describe('the default outline preset', () => {
 
     // Reopening the earlier project: the preset is on this device, but the file
     // asks for no outline, and nothing applies it.
-    await harness.upload('#projectFile', 'job.inlayr', await readFile(savedPath));
+    const [prompt] = await Promise.all([
+      harness.page.waitForEvent('dialog').then(async (dialog) => { await dialog.accept(); return dialog; }),
+      harness.upload('#projectFile', 'job.inlayr', await readFile(savedPath)),
+    ]);
+    expect(prompt.type()).toBe('confirm');
+    expect(prompt.message()).toMatch(/discard unsaved changes and open this project/i);
     await waitStatus(/Opened .*job\.inlayr/);
     for (const name of ['left', 'right', 'mark']) expect((await outlineOf(name)).on).toBe(false);
     expect(await storedPreset()).toEqual({ width: 0.4, color: '#ffffff', edges: 'inner' });

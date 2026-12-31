@@ -110,7 +110,7 @@ describe('AC1 — an empty stack is today’s geometry', () => {
 
   it('the same bodies write a byte-identical 3MF package', () => {
     const mesh = toMesh(wasm.Manifold.cube([1, 1, 1], true));
-    const bodies = [{ name: 'Source', color: '#aab5c4', mesh }];
+    const bodies = [{ name: 'Model', color: '#aab5c4', mesh }];
     expect(Array.from(write3mf(bodies))).toEqual(Array.from(write3mf(bodies)));
   });
 });
@@ -126,16 +126,16 @@ describe('AC2 — the stack exports and pockets', () => {
     ]);
     const meshes = await Promise.all(flat.map((entry) => clipArtwork(source, frame, face, entry)));
     const three = parse3mf(write3mf([
-      { name: 'Source', color: '#aab5c4', mesh: source },
+      { name: 'Model', color: '#aab5c4', mesh: source },
       ...flat.map((entry, index) => ({ name: bandName({ label: 'Face 1' } as FaceWork, entry), color: entry.color, mesh: meshes[index]! })),
     ]).buffer as ArrayBuffer);
-    expect(three.map((body) => body.name)).toEqual(['Source', 'Face 1: Ruby', 'Face 1: Ruby base 1']);
+    expect(three.map((body) => body.name)).toEqual(['Model', 'Face 1: Ruby', 'Face 1: Ruby base 1']);
   });
 
   it('the pocketed source falls by the insert’s plus the layer’s volume', async () => {
     const flat = bands(layered(-0.5, [defaultUnderLayer()]));
     const meshes = await Promise.all(flat.map((entry) => clipArtwork(source, frame, face, entry)));
-    const pocketed = await cutPockets(source, flat.map((entry, index) => ({ art: entry, mesh: meshes[index]! })));
+    const [pocketed] = await cutPockets(source, flat.map((entry, index) => ({ art: entry, mesh: meshes[index]! })));
     const removed = signedVolume(source) - signedVolume(pocketed.mesh);
     expect(removed).toBeCloseTo(meshes.reduce((total, mesh) => total + volume(mesh), 0), 1);
     // 100 mm² × (0.5 mm insert + 0.4 mm layer), with no seat allowance.
@@ -197,9 +197,9 @@ describe('AC5 — a stack deeper than the material', () => {
     const mesh = toMesh(box);
     const selection = selectFace(mesh, topTriangle(mesh));
     const only: FaceWork = {
-      id: 'face-1', label: 'Face 1', triangles: selection.triangles, frame: selection.frame, contours: selection.contours,
-      objects: [], groups: [], shared: defaultPlacement(), svgText: null, svgName: 'a.svg', strokeMode: 'fill',
-      strokeObjects: 0, texts: [], selectedGroupIds: [],
+      id: 'face-1', label: 'Face 1', scope: 'owning-body' as const, triangles: selection.triangles, frame: selection.frame, contours: selection.contours,
+      objects: [], groups: [], shared: defaultPlacement(), artworks: [],
+      texts: [], selectedGroupIds: [],
     };
     importArtwork(only, svg, 'a.svg', 'fill', { DOMParser: dom.window.DOMParser as unknown as typeof globalThis.DOMParser });
     const [group] = only.groups;
@@ -315,9 +315,9 @@ describe('AC9 — body names and order', () => {
   function workspace(svgText = svg): Workspace {
     const mesh = toMesh(box);
     const face = selectFace(mesh, 0);
-    const only: FaceWork = { id: 'face-1', label: 'Face 1', triangles: face.triangles, frame: face.frame, contours: face.contours, objects: [], groups: [], shared: defaultPlacement(), svgText: null, svgName: 'a.svg', strokeMode: 'fill', strokeObjects: 0, texts: [], selectedGroupIds: [] };
+    const only: FaceWork = { id: 'face-1', label: 'Face 1', scope: 'owning-body' as const, triangles: face.triangles, frame: face.frame, contours: face.contours, objects: [], groups: [], shared: defaultPlacement(), artworks: [], texts: [], selectedGroupIds: [] };
     importArtwork(only, svgText, 'a.svg', 'fill', { DOMParser: dom.window.DOMParser as unknown as typeof globalThis.DOMParser });
-    return { faces: [only], activeFaceId: only.id };
+    return { faces: [only], activeFaceId: only.id, slots: [], sourceSlot: 1 };
   }
 
   it('lists a group’s insert, then its layers, before the next group', async () => {
@@ -360,11 +360,12 @@ function rendered(group: Group, preferences: PreferencesStore = createPreference
     renderGroups: () => renderGroupRows(list, context),
     queuePreview: () => {},
     syncTransformInputs: () => {},
+    chooseDepthForm: (group, form) => { group.depthForm = form; },
     updateHandleSummary: () => {},
     scope: 'group',
     summaryOnly: false,
     status: (message: string) => { messages.push(message); },
-    withWarnings: (message: string) => message,
+    outlineStatus: (_, message) => { messages.push(message); },
     activeGroup: () => group,
     applySelection: () => {},
     onHoverGroup: () => {},
@@ -372,6 +373,8 @@ function rendered(group: Group, preferences: PreferencesStore = createPreference
     refreshWallWarnings: () => {},
     underprintPreset: () => preferences.getPreferences().underprintPreset,
     saveUnderprintPreset: (layers) => preferences.setPreference('underprintPreset', layers),
+    slots: () => [],
+    filaments: () => ({ faces: [], slots: [], sourceSlot: 1 }),
   };
   // main.ts re-renders on the store's change event; the test wires the same.
   preferences.onPreferencesChange(() => renderGroupRows(list, context));
@@ -384,6 +387,7 @@ describe('AC10 — refusals change nothing', () => {
     const input = list.querySelector<HTMLInputElement>('.layerThickness')!;
     input.value = value;
     input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+    input.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
   };
 
   it.each(['0', '-0.1', 'NaN', ''])('refuses thickness %j without a state change or an undo step', (value) => {
@@ -399,9 +403,11 @@ describe('AC10 — refusals change nothing', () => {
     const { list, checkpoints } = rendered(group);
     typeThickness(list, '0.15');
     expect(group.underprint[0].thickness).toBe(0.15);
-    expect(checkpoints).toEqual([`layerThickness:${group.id}:0`]);
+    // Each accepted commit is discrete, not coalesced with the previous edit.
+    typeThickness(list, '0.25');
+    expect(checkpoints).toEqual(['', '']);
     // The card states the new total, not the old one.
-    expect(list.querySelector('.underprintLine')!.textContent).toContain('total 0.65 mm');
+    expect(list.querySelector('.underprintLine')!.textContent).toContain('total 0.75 mm');
   });
 
   it('adds two layers, then refuses a third and disables the button', () => {
@@ -507,8 +513,9 @@ describe('AC12 — the underprint preset on the card', () => {
     const text = await serialize({
       model: { name: 'box.stl', bytes: new Uint8Array([1, 2, 3, 4]) },
       faces: [{
-        id: 'face-1', label: 'Left', triangles: [0], svgName: 'a.svg', svgText: '<svg/>',
-        strokeMode: 'fill' as const, shared: defaultPlacement(), objects: [], groups: [layered(-0.5)], texts: [],
+        id: 'face-1', label: 'Left', scope: 'owning-body' as const, triangles: [0],
+        artworks: [{ name: 'a.svg', text: '<svg/>', strokeMode: 'fill' as const }],
+        shared: defaultPlacement(), objects: [], groups: [layered(-0.5)], texts: [],
       }],
       activeFaceId: 'face-1',
     });
@@ -529,8 +536,9 @@ describe('AC11 — project files', () => {
   const input = (groups: Group[]) => ({
     model,
     faces: [{
-      id: 'face-1', label: 'Left', triangles: [0], svgName: 'a.svg', svgText: '<svg/>',
-      strokeMode: 'fill' as const, shared: defaultPlacement(), objects: [], groups, texts: [],
+      id: 'face-1', label: 'Left', scope: 'owning-body' as const, triangles: [0],
+      artworks: [{ name: 'a.svg', text: '<svg/>', strokeMode: 'fill' as const }],
+      shared: defaultPlacement(), objects: [], groups, texts: [],
     }],
     activeFaceId: 'face-1',
   });
@@ -539,32 +547,32 @@ describe('AC11 — project files', () => {
     const group = layered(-0.5, layerStack);
     const { project } = await parse(await serialize(input([group])));
     expect(project.version).toBe(PROJECT_VERSION);
-    expect(project.faces[0].groups[0].underprint).toEqual(layerStack);
+    expect(project.faces[0].groups[0].underprint).toEqual(layerStack.map((layer, i) => ({ ...layer, slot: i + 3 })));
     // A second save of that state is byte-identical (spec 0003 AC5).
     const first = await serialize(input([group]));
     const second = await serialize(input([group]));
     expect(second.replace(/"id": "group-[^"]*"/, '')).toBe(first.replace(/"id": "group-[^"]*"/, ''));
   });
 
-  it('opens a version 6 file with no layers and re-saves it as version 7', async () => {
+  it('opens a version 6 file with no layers and re-saves it with an explicit empty stack', async () => {
     const text = await serialize(input([layered(-0.5)]));
     const stored = JSON.parse(text);
     stored.version = 6;
     // A version 6 file has no such field at all.
     delete stored.faces[0].groups[0].underprint;
     const { project } = await parse(JSON.stringify(stored));
-    expect(project.version).toBe(7);
+    expect(project.version).toBe(PROJECT_VERSION);
     expect(project.faces[0].groups[0].underprint).toEqual([]);
-    // Re-saving the migrated state writes version 7 and the empty stack explicitly.
+    // Re-saving the migrated state writes the current version and the empty stack explicitly.
     const resaved = JSON.parse(await serialize(input([layered(-0.5)])));
-    expect(resaved.version).toBe(7);
+    expect(resaved.version).toBe(PROJECT_VERSION);
     expect(resaved.faces[0].groups[0].underprint).toEqual([]);
   });
 
   it('omits `material` when it is not set, and keeps it when it is', async () => {
     const group = layered(-0.5, [{ thickness: 0.4, color: '#ffffff' }]);
     const { underprint } = JSON.parse(await serialize(input([group]))).faces[0].groups[0];
-    expect(underprint).toEqual([{ thickness: 0.4, color: '#ffffff' }]);
+    expect(underprint).toEqual([{ thickness: 0.4, color: '#ffffff', slot: 3 }]);
   });
 });
 
@@ -595,12 +603,19 @@ describe('AC13 — the stack reads on the card before Generate', () => {
     expect(underprintLine(layered(-0.5))).toBe('Underprint · none');
   });
 
+  it('finding 19 — excluded group (depth 0) shows "excluded" in transformSummary, not "0.0 mm"', () => {
+    const group = layered(0);
+    expect(transformSummary(group, defaultPlacement())).toContain('excluded');
+    expect(transformSummary(group, defaultPlacement())).not.toContain('0.0 mm');
+    expect(transformSummary(group, defaultPlacement())).not.toContain('0.00 mm');
+  });
+
   it('the wall warning states the breakdown it judges', () => {
     const group = layered(-0.5, [defaultUnderLayer(), defaultUnderLayer()]);
     expect(wallWarning('Face 1', group, stackDepth(group), 1))
-      .toBe('Face 1: Ruby is 1.3 mm deep (0.5 mm insert + 2 × 0.4 mm underprint) but only 1.0 mm of material');
+      .toBe('Face 1: Ruby cuts through the part: 1.3 mm deep (0.5 mm insert + 2 × 0.4 mm underprint), 1.0 mm of material at its thinnest.');
     expect(wallWarning('Face 1', layered(-0.5), 0.5, 0.2))
-      .toBe('Face 1: Ruby is 0.5 mm deep but only 0.2 mm of material');
+      .toBe('Face 1: Ruby cuts through the part: 0.5 mm deep, 0.2 mm of material at its thinnest.');
   });
 
   it('a draft band previews at its own offset, not the insert’s', () => {
@@ -638,16 +653,18 @@ describe('AC15 — the card carries the right rank and keeps the exact control',
       scope: 'group',
       summaryOnly: false,
       status: () => {},
-      withWarnings: (message: string) => message,
-      // Mirrors main.ts: the first selected id, or the first group when nothing is
-      // selected, so the Placement fields always edit something.
-      activeGroup: () => groups.find((entry) => entry.id === face_.selectedGroupIds[0]) ?? groups[0] ?? null,
+      // Mirrors main.ts: the first explicitly selected id, or null when nothing is
+      // selected (clear-selection Dec 2026). Export/depth still use the fallback but
+      // the card rank does not.
+      activeGroup: () => groups.find((entry) => entry.id === face_.selectedGroupIds[0]) ?? null,
       applySelection: (ids: string[]) => { face_.selectedGroupIds = ids; },
       onHoverGroup: () => {},
       deleteGroup: (entries: Group[], id: string) => entries.filter((entry) => entry.id !== id),
       refreshWallWarnings: () => {},
       underprintPreset: () => [],
       saveUnderprintPreset: () => {},
+      slots: () => [],
+      filaments: () => ({ faces: [], slots: [], sourceSlot: 1 }),
     } as unknown as GroupRowContext;
     renderGroupRows(list, context);
     const card = (id: string) => list.querySelector<HTMLElement>(`fieldset[data-id="${id}"]`)!;
@@ -656,14 +673,12 @@ describe('AC15 — the card carries the right rank and keeps the exact control',
     return { list, groups, card, select };
   }
 
-  it('keeps the active card solid and labelled when the selection is empty', () => {
+  it('all cards are idle when the selection is empty (clear-selection Dec 2026)', () => {
     const { groups, card } = twoGroups([]);
-    // `activeGroup()` still names group 0, so the card whose numbers the Placement
-    // fields edit must carry the solid rank even with nothing in `selectedGroupIds`.
-    expect(card(groups[0]!.id).classList.contains('active')).toBe(true);
-    expect(card(groups[0]!.id).classList.contains('selected')).toBe(false);
-    expect(card(groups[0]!.id).dataset.rank).toBe('active');
-    expect(card(groups[0]!.id).querySelector('.activeTag')?.textContent).toContain('Active group');
+    // Empty selectedGroupIds → no card carries the active rank. The activeGroup()
+    // fallback still applies to export and depth but no longer drives the visual state.
+    expect(card(groups[0]!.id).classList.contains('active')).toBe(false);
+    expect(card(groups[0]!.id).dataset.rank).toBe('idle');
     expect(card(groups[1]!.id).dataset.rank).toBe('idle');
   });
 
@@ -676,12 +691,12 @@ describe('AC15 — the card carries the right rank and keeps the exact control',
     expect(card(groups[1]!.id).querySelector('.activeTag')?.textContent).toContain('Also selected');
   });
 
-  it('restores the active card\'s solid rank when the selection empties again', () => {
+  it('all cards return to idle when the selection empties again', () => {
     const { groups, card, select } = twoGroups([]);
     select([groups[0]!.id, groups[1]!.id]);
     select([]);
-    expect(card(groups[0]!.id).dataset.rank).toBe('active');
-    expect(card(groups[0]!.id).classList.contains('active')).toBe(true);
+    expect(card(groups[0]!.id).dataset.rank).toBe('idle');
+    expect(card(groups[1]!.id).dataset.rank).toBe('idle');
   });
 
   it('restores focus to the exact underprint control, not a sibling layer\'s', () => {
@@ -704,7 +719,6 @@ describe('AC15 — the card carries the right rank and keeps the exact control',
       scope: 'group',
       summaryOnly: false,
       status: () => {},
-      withWarnings: (message: string) => message,
       activeGroup: () => group,
       applySelection: () => {},
       onHoverGroup: () => {},
@@ -712,6 +726,8 @@ describe('AC15 — the card carries the right rank and keeps the exact control',
       refreshWallWarnings: () => {},
       underprintPreset: () => [],
       saveUnderprintPreset: () => {},
+      slots: () => [],
+      filaments: () => ({ faces: [], slots: [], sourceSlot: 1 }),
     } as unknown as GroupRowContext;
     renderGroupRows(list, context);
 

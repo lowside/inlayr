@@ -33,6 +33,10 @@ never moves something I did not mean to move.
 
 ## Design
 
+The active face's green tint sits on the surface. It shows only while the face has no
+drawn artwork, and the part hides it from behind, so the bottom never looks picked
+when the top is. Group outlines and handles stay visible through the part.
+
 **One rule: hover shows what a press would act on.**
 
 - **Hit test in the face plane, in 2D.** `planePoint` already maps the pointer
@@ -110,6 +114,12 @@ never moves something I did not mean to move.
 
   With one group under the pointer the timer does nothing, so the common case is
   unchanged and no extra UI appears.
+
+  *Discovery.* The first placement press on overlapping groups per browser session
+  shows a passive hint by the pointer. Touch copy says “Press and hold to choose a
+  group.” A short click leaves the hint readable for six seconds. Its dismiss
+  button, Escape, starting a drag or opening the picker closes it. Handles, single
+  hits and export overlap reports never trigger it or consume the first hint.
 
   *The picker itself.* Not a modal: a non-blocking menu anchored at the pointer
   that leaves the model visible. It does take DOM focus, deliberately: the
@@ -247,9 +257,16 @@ All browser ACs use `boxStl()` from `test/e2e/fixtures.ts` and a new
   pointer carries neither, and `aria-activedescendant` plus the `highlight` class
   stay on the arrow-key row.
 - **AC15** — The card carries the rank the state actually has, and a rebuild keeps
-  the keyboard where it was. With `selectedGroupIds` empty, the first group is still
-  `activeGroup()` (the Placement fields edit it), so its card is `active` and solid
-  and says "Active group", and every other card is `idle`. In a two-group selection
+  the keyboard where it was. With `selectedGroupIds` empty, every card is idle,
+  selection actions show “Select a group to edit”, and no active-group outline is
+  drawn. In Active-group scope Placement shows the hint, which Groups then does not
+  repeat, and keeps Draft preview and a disabled Reset placement; in All-groups scope its
+  shared controls and handles remain available without selecting a group. Removing an
+  artwork or deleting a group leaves a cleared selection cleared. Escape outside dialogs, drawers and fields,
+  or a click or tap on empty canvas, clears group selection without changing the
+  active face, undo history, unsaved state or generated result. Only the user empties
+  the selection: regrouping, or deleting the last selected group, selects the first
+  group, and a still press on a handle or artwork never clears. In a two-group selection
   exactly one card is `active` and the other is `selected`. Focus inside an
   underprint row survives `renderGroupRows` on the **same** row's control: the unit
   test focuses layer 2's colour field and asserts focus returns to the second

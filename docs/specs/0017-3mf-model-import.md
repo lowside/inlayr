@@ -1,26 +1,54 @@
 # 0017 — 3MF model import
 
-**Status:** implemented (`parse3mf` / `mergeMeshes` in `src/core/threemf.ts`, wired in `src/app/main.ts`) · **Horizon:** P0 · **Owner need:** knife scales arrive as 3MF from other tools almost as often as STL; refusing them meant a conversion step before the tool could even start.
+**Status:** implemented (`read3mf` / `mergeMeshes` in `src/core/threemf.ts`, wired in `src/app/main.ts`) · **Horizon:** P0 · **Owner need:** knife scales arrive as 3MF from other tools almost as often as STL; refusing them meant a conversion step before the tool could even start.
 
 ## Story
 
-As the maker, I want to drop a 3MF model on the Model picker like an STL, so I can start inlaying whatever file the part came in.
+As the maker, I want to load a 3MF model like an STL, chosen or dropped on the page (spec 0012 AC9), so I can start inlaying whatever file the part came in.
 
 ## Model
 
-**Reading (`parse3mf(buffer): ImportedBody[]`).** Unzips the package with
-fflate (a non-zip is refused with the underlying message), finds the 3D model
-part through `_rels/.rels` (falling back to `3D/3dmodel.model`), and parses it
-with the local XML helper. Then:
+**Reading (`read3mf(buffer)`; `parse3mf` returns its bodies).** Unzips the
+package with fflate (a non-zip is refused with the underlying message), finds the
+3D model part through `_rels/.rels` (falling back to `3D/3dmodel.model`), and
+parses it with the local XML helper.
 
-- **Units** — the model's `unit` attribute (micron … meter, inch = 25.4) scales
-  all vertices to millimetres; an unknown unit is refused by name.
+There are two readings. The **plain** one looks only at that root part. A file it
+rejects, or reads as having no triangles, is read again the **slicer** way.
+Saved projects embed the model file and name faces by triangle index, so a file
+the plain reading loads must keep its geometry, parts and order; newer behaviour
+belongs to the slicer reading only.
+
+Both readings:
+
+- **Units** — a model part's `unit` attribute (micron … meter, inch = 25.4) scales
+  its geometry to millimetres; an unknown unit is refused by name.
 - **Objects** — each `<object>` is read as one indexed mesh; an object without a
   mesh is an empty body and is dropped later.
 - **Components** — an object holding `<components>` resolves its referenced
   objects recursively, applying each component's row-major 3×4 affine transform
   to the child mesh (`transformMesh`), and merges the results. A **component
-  cycle** is refused by object id; a dangling `objectid` is refused by name.
+  cycle** is refused by object id; a dangling component `objectid` is refused by
+  name. The plain reading skips a build item with a dangling `objectid`.
+
+The slicer reading also:
+
+- **Model parts** — Bambu Studio and OrcaSlicer keep no meshes in the root part:
+  its objects point into further `.model` files with the production extension's
+  `p:path` attribute on a `<component>` (also honoured on a build `<item>`).
+  Object ids, material ids and the `unit` are scoped to the file that declares
+  them. A `p:path` to a file that is not in the package, and a dangling build
+  `objectid`, are refused by name.
+- **Mirrors** — a component or build transform with a negative determinant
+  mirrors the solid, so its triangle winding is reversed to keep it facing
+  outward. Two mirrors cancel.
+- **Part roles** — `Metadata/model_settings.config` marks each component's
+  `subtype`. Parts sharing a mesh share an id, so the nth component using an id
+  takes the nth record with it. Modifiers and support blockers/enforcers are
+  print settings: they are left out, and the load message names them. A
+  `negative_part` is refused: merging it would add the material it should remove,
+  and the reader does no boolean work.
+
 - **Colours** — one table per material resource: `basematerials` colours from
   `displaycolor`, `colorgroup` colours from `color`; an item resolves its body
   colour via the object's `pid`/`pindex`, defaulting to white. A component's
@@ -36,12 +64,20 @@ concatenation only — shared-position welding is left to the boolean kernel.
 
 **Wiring (`src/app/main.ts`).** Both model paths use the same rule: a `.stl`
 file name parses with `parseStl`, anything else goes through
-`mergeMeshes(parse3mf(bytes).map((body) => body.mesh))`. The two paths are the
+`mergeMeshes(read3mf(bytes).bodies.map((body) => body.mesh))`. The two paths are the
 Model picker's `change` handler and a project file's embedded model
 (`parseProject` → `restoreWorkspace`). A merged mesh with no triangles is
 refused ("No model triangles found"). Per-body colours are **not** preserved on
 import: the source becomes one neutral mesh, because the app treats the model as
 the material to cut pockets into, not as a coloured print.
+
+**Text STL on load.** The text reader that saved projects were made with
+misreads negative exponents and damaged numbers. A model the user loads (picker
+or drop) is refused, keeping the current job, when its text declares a vertex
+that is incomplete or damaged, or that this reader would read differently from
+what is written. The message names the line and suggests a binary STL. A project
+or recovery draft that already embeds such a model opens with the old reading,
+unchanged (ADR-0041). Binary STL is unaffected.
 
 ## Acceptance criteria
 
@@ -68,19 +104,41 @@ the material to cut pockets into, not as a coloured print.
   (`main.ts` project-open handler; covered end to end with an embedded STL in
   `test/e2e/persistence.test.ts`, with the 3MF branch asserted at the unit
   level).
+- **AC7** — Components pointing into other model files load with their position
+  and volume, in both slicers' layouts, and the same object id in two files
+  stays two objects. A missing file, missing object or cross-file cycle is
+  refused by name (`test/geometry.test.ts`, `test/e2e/load-controls.test.ts`).
+- **AC8** — In the slicer reading, mirrored build items and components have
+  positive volume, a double mirror is unchanged, and a pocket in a mirrored box
+  removes the expected volume (`test/geometry.test.ts`).
+- **AC9** — In the slicer reading, modifier and support parts are left out and
+  named in the load message, roles follow component order when parts share a
+  mesh, and a negative part is refused (`test/geometry.test.ts`,
+  `test/e2e/load-controls.test.ts`).
+- **AC10** — A file the plain reading loads is unchanged: a mirrored build item,
+  modifier or negative parts in `model_settings.config`, and a dangling build
+  item give the same triangles in the same order (`test/geometry.test.ts`).
 
 ## Non-goals
 
-Preserving imported per-body colour or material assignments; reading 3MF
-production/extension parts (the reader documents that extensions and
-per-triangle colours are not preserved); writing multi-object structure on import
-(the import is one source mesh).
+Preserving imported per-body colour or material assignments; 3MF extensions
+other than the production `p:path` reference (per-triangle colours are not
+preserved); applying a slicer's negative parts; correcting mirrored objects or honouring
+part roles in files the plain reading loads; writing multi-object structure on
+import (the import is one source mesh).
 
 ## Seams touched
 
-`src/core/threemf.ts` (`parse3mf`, `mergeMeshes`, `transformMesh`, colour
+`src/core/threemf.ts` (`read3mf`, `parse3mf`, `mergeMeshes`, `transformMesh`, colour
 tables), `src/app/main.ts` (`#model` change handler, project open),
 `test/geometry.test.ts`, `test/e2e/persistence.test.ts`.
+
+## Slicer-authored input evidence
+
+Synthetic writer round-trips do not establish compatibility with a slicer's
+native project. The separate slicer-authored input procedure and observed
+workflow are in [slicer compatibility](../slicer-compatibility.md).
+Import merges meshes and does not preserve slicer settings or colours.
 
 ## Risks
 

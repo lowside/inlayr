@@ -8,11 +8,25 @@
  */
 
 import { createServer, type ViteDevServer } from 'vite';
-import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildDefines } from '../../vite.define';
+
+/** Opens a folded sidebar section by its heading, as a user would (spec 0012). */
+export async function openSection(page: Page, id: 'filesSection' | 'facesSection' | 'settingsSection'): Promise<void> {
+  const section = page.locator(`#${id}`);
+  if (!(await section.evaluate((element) => (element as HTMLDetailsElement).open))) await section.locator(':scope > summary').click();
+}
+
+/** Real input prefixes, followed by a keyboard commit or cancellation. */
+export async function editNumber(field: Locator, value: string, key: 'Enter' | 'Tab' | 'Escape' = 'Enter'): Promise<void> {
+  await field.selectText();
+  if (value) await field.pressSequentially(value);
+  else await field.press('Backspace');
+  await field.press(key);
+}
 
 export interface Harness {
   page: Page;
@@ -39,10 +53,11 @@ export interface HarnessOptions {
    * preferences object, for the migration read-precedence path.
    */
   legacyWelcomeDismissed?: boolean;
+  hasTouch?: boolean;
 }
 
 export async function startHarness(options: HarnessOptions = {}): Promise<Harness> {
-  const { welcomeDismissed = true, legacyWelcomeDismissed = false } = options;
+  const { welcomeDismissed = true, legacyWelcomeDismissed = false, hasTouch = false } = options;
   const dir = await mkdtemp(join(tmpdir(), 'inlayr-e2e-'));
   const server: ViteDevServer = await createServer({
     configFile: false,
@@ -59,7 +74,11 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const url = `http://127.0.0.1:${address.port}/`;
 
   const browser: Browser = await chromium.launch();
-  const context: BrowserContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const context: BrowserContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, hasTouch });
+  // A locator that never appears fails in 15 s, not Playwright's 30 s. Waits that
+  // need longer (generation, export) pass their own timeout. Page loads keep 30 s.
+  context.setDefaultTimeout(15_000);
+  context.setDefaultNavigationTimeout(30_000);
   // addInitScript runs before the page's own scripts on every navigation, so the
   // stored document is already there when main.ts decides whether to open the
   // welcome. Seeding the preferences object is what the app itself writes

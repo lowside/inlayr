@@ -1,0 +1,75 @@
+{
+  "version": 12,
+  "model": {
+    "name": "box.stl",
+    "data": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAAAADwQQAAcEEAAEDAAABIQgAADEIAAEDAAABIQgAAcEEAAEDAAAAAAAAAAAAAAAAAAAAAAPBBAABwQQAAQMAAAPBBAAAMQgAAQMAAAEhCAAAMQgAAQMAAAAAAAAAAAAAAAAAAAAAA8EEAAHBBAADgQAAASEIAAHBBAADgQAAASEIAAAxCAADgQAAAAAAAAAAAAAAAAAAAAADwQQAAcEEAAOBAAABIQgAADEIAAOBAAADwQQAADEIAAOBAAAAAAAAAAAAAAAAAAAAAAPBBAABwQQAAQMAAAEhCAABwQQAAQMAAAEhCAABwQQAA4EAAAAAAAAAAAAAAAAAAAAAA8EEAAHBBAABAwAAASEIAAHBBAADgQAAA8EEAAHBBAADgQAAAAAAAAAAAAAAAAAAAAABIQgAAcEEAAEDAAABIQgAADEIAAEDAAABIQgAADEIAAOBAAAAAAAAAAAAAAAAAAAAAAEhCAABwQQAAQMAAAEhCAAAMQgAA4EAAAEhCAABwQQAA4EAAAAAAAAAAAAAAAAAAAAAASEIAAAxCAABAwAAA8EEAAAxCAABAwAAA8EEAAAxCAADgQAAAAAAAAAAAAAAAAAAAAABIQgAADEIAAEDAAADwQQAADEIAAOBAAABIQgAADEIAAOBAAAAAAAAAAAAAAAAAAAAAAPBBAAAMQgAAQMAAAPBBAABwQQAAQMAAAPBBAABwQQAA4EAAAAAAAAAAAAAAAAAAAAAA8EEAAAxCAABAwAAA8EEAAHBBAADgQAAA8EEAAAxCAADgQAAA",
+    "sha256": "a1635a8901341943b83044bad0faf2a122c00b3fa57e6c0a1f25c1aa77776d19"
+  },
+  "faces": [
+    {
+      "id": "face-1",
+      "label": "Face 1",
+      "triangle": 2,
+      "scope": "owning-body",
+      "artworks": [
+        {
+          "name": "strokes.svg",
+          "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 200\"><g id=\"lines\"><path id=\"cap\" transform=\"translate(0 0)\" d=\"M0 0H50\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" stroke-linecap=\"round\"/><path id=\"elbow\" transform=\"translate(0 10)\" d=\"M0 20H50V0\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" /><path id=\"join\" transform=\"translate(0 40)\" d=\"M0 0H50V20\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" stroke-linejoin=\"round\"/><path id=\"bends\" transform=\"translate(0 70)\" d=\"M0 0L20 0L20 20L40 20\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" /><path id=\"curve\" transform=\"translate(0 100)\" d=\"M0 0C10 30 40 30 50 0\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" /><path id=\"frame\" transform=\"translate(0 130)\" d=\"M2 2H12V12H2Z\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" /><path id=\"reversed\" transform=\"translate(0 150)\" d=\"M2 2V12H12V2Z\" fill=\"none\" stroke=\"#000\" stroke-width=\"2\" /></g></svg>",
+          "strokeMode": "stroke"
+        }
+      ],
+      "shared": {
+        "x": 0,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 0.054878,
+        "scaleY": 0.054878
+      },
+      "groups": [
+        {
+          "id": "group-1",
+          "name": "lines",
+          "color": "#000000",
+          "depth": -0.5,
+          "direction": "inward",
+          "visible": true,
+          "fillRule": "evenodd",
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "objectIndexes": [
+            0,
+            1,
+            2,
+            3,
+            4,
+            5,
+            6
+          ],
+          "clearance": 0,
+          "underprint": [],
+          "outline": null,
+          "slot": 2
+        }
+      ],
+      "texts": []
+    }
+  ],
+  "activeFaceId": "face-1",
+  "fonts": [],
+  "slots": [
+    {
+      "color": "#aab5c4",
+      "name": "Filament 1"
+    },
+    {
+      "color": "#000000",
+      "name": "Filament 2"
+    }
+  ],
+  "sourceSlot": 1
+}

@@ -1,6 +1,6 @@
 # 0016 — Wall-thickness warnings
 
-**Status:** implemented (`minWallUnderArt` / `groupRisk` in `src/core/geometry.ts`, `wallWarnings` / `withWarnings` in `src/app/main.ts`) · **Horizon:** P0 · **Owner need:** a pocket deeper than the material behind it ruins the print, and the export only reports the piece count *after* the fact.
+**Status:** implemented; feedback location updated to status centre (`src/app/status-centre.ts`, `src/app/main.ts`) — see amendment below · **Horizon:** P0 · **Owner need:** a pocket deeper than the material behind it ruins the print, and the export only reports the piece count *after* the fact.
 
 ## Story
 
@@ -8,7 +8,9 @@ As the maker, I want the app to tell me before I print that an inward group is d
 
 ## Model
 
-**Measurement (`src/core/geometry.ts`, synchronous, no Manifold kernel).** For a
+**Measurement (`src/core/geometry.ts`, synchronous).** The face's scope selects
+the material for both the planar sample filter and the raycast. A non-zero
+clearance offsets the footprint before sampling (spec 0032). For a
 group's placed contours in the face-local 2-D frame, `minWallUnderArt` samples
 points on and inside the artwork (up to 8 points per ring plus each ring's
 centroid, plus the overall
@@ -24,23 +26,30 @@ thickest one.
 **Judgement.** `groupRisk(source, frame, contours, depth, direction)` returns
 `{ wall }` when an **inward** group's absolute depth reaches or exceeds the
 measured wall (`depth >= wall`), and `null` for outward groups at any depth —
-outward artwork cannot punch through.
+outward artwork cannot punch through. Mesh coordinates are 32-bit floats, so a
+10.1 mm part can measure 10.1000001 mm. The comparison therefore treats a
+difference within 1 µm, the raycast's own epsilon, as equal.
 
 **Reporting (`src/app/main.ts`).** `wallWarnings()` walks every face's exported
 groups (`exportsGroup`: visible, non-zero depth), flattens each group with its
 shared placement, and produces one warning per risky group:
-`<face>: <group> is X mm deep but only Y mm of material`. `withWarnings(message)`
-appends these to a status message with a `⚠` separator, or returns the message
-unchanged when there are none. Warnings appear on the depth-related edits that
-`withWarnings` wraps: the Generate status line, group-card depth and direction
-changes, and **every** Placement-panel depth edit — single-group scope included,
-which `test/e2e/status.test.ts` asserts.
+`<face>: <group> cuts through the part: X mm deep, Y mm of material at its thinnest.` The canvas feedback list
+rechecks the current geometry after edits, including nudges, scope, visibility and
+undo. Each group resolves independently. **Go to group** reveals the sidebar,
+opens the owning face, section and folded card, and focuses the visible distance
+or layer-count field without editing values, scope, selection or history.
 
-The same messages also appear in a persistent warning list below the status
-line (`#warnings`, `persistentWarnings`, `syncWarnings`): wall warnings are
-keyed by group id and removed when the risk resolves; generate-time
-non-watertight bodies join the same list. That list was a P1.5b result (R2), so
-it is part of the shipped behaviour, not a non-goal.
+Errors come first, then wall warnings, other geometry risks, Latest export,
+progress or a temporary update, and finally the subdued stale notice. Trim and
+watertightness reports say **Previous generate** when stale and are replaced on
+successful generation. Progress lasts until completion; updates last six seconds
+(paused by hover or focus); errors last until dismissed, a matching successful
+retry or job change. Only new messages are announced.
+
+The list shows the first two non-stale items plus stale. **Show all** reveals
+remaining notices and Escape collapses it. Both states scroll within 40% of
+the canvas height, up to 192 px. If handles would be covered, feedback reduces
+to a summary; expanding uses a free edge. Empty space passes input to the canvas.
 
 Generation itself is never blocked: the clip still runs, `prism ∩ solid` clamps
 the insert to the actual material, and the export reports a piece count when
@@ -51,7 +60,8 @@ pockets split the source (spec 0002 AC5). The warning is advice, not a gate.
 - **AC1** — A 10 mm thick box with a 3 mm inward group reports no risk
   (`test/wall.test.ts`).
 - **AC2** — An 11 mm inward group on the same box reports the risk with the wall
-  measured as 10 mm within 0.1 mm.
+  measured as 10 mm within 0.1 mm. A 10.1 mm group on a 10.1 mm box whose
+  coordinates are not exact in float32 reports it too; 10.09 mm does not.
 - **AC3** — On a tapered solid (one half 10 mm, the other 2 mm thick), a contour
   spanning both sides reports the **thin** side's thickness, and depth 3 is risky
   while depth 1 is not — a bounding-box estimate would pass both.
@@ -86,14 +96,13 @@ a non-goal in the original design; R2 shipped one, described under "Model".
 ## Seams touched
 
 `src/core/geometry.ts` (ray helpers, `minWallUnderArt`, `groupRisk`),
-`src/app/main.ts` (`wallWarnings`, `withWarnings`), `src/app/group-rows.ts`
-(displays `withWarnings` output), `test/wall.test.ts`.
+`src/app/main.ts` (`wallWarnings`), `src/app/status-centre.ts`,
+`src/app/group-rows.ts`, `test/wall.test.ts`, `test/e2e/status.test.ts`.
 
 ## Risks
 
 - The ray measures distance to the **far** surface along the normal; an
   under-cut (thinner just below the surface than at the far side) is not
   detected. Acceptable for the flat-ish parts this tool targets.
-- Warnings are recomputed on each wrapped status message, so a stale generated
-  result can carry warnings computed from the *current* authoring state — which
-  is the state the user is looking at.
+- Walls describe current placement, not a past result. Only Generate can confirm
+  which bodies will actually be trimmed.

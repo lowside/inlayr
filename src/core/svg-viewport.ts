@@ -1,18 +1,24 @@
 export interface ViewBoxTransform { x: number; y: number; sx: number; sy: number }
 
+/** A readable SVG whose page setup cannot be placed. `advice` tells the maker what to change. */
+export class SvgLayoutError extends Error {
+  constructor(message: string, readonly advice: string) { super(message); }
+}
+const SIZE_ADVICE = 'its page size is not usable. Set the width and height in px or mm, then export it again.';
+
 /** Maps root SVG user coordinates through its viewport and preserveAspectRatio. */
 export function viewBoxTransform(viewBox: string | null, width: string | null, height: string | null, preserve: string | null): ViewBoxTransform {
   if (!viewBox) return {x:0,y:0,sx:1,sy:1};
   const values=viewBox.trim().split(/[\s,]+/).map(Number);
-  if(values.length!==4 || values.some(value=>!Number.isFinite(value)) || values[2]<=0 || values[3]<=0) throw new Error('Invalid SVG viewBox');
+  if(values.length!==4 || values.some(value=>!Number.isFinite(value)) || values[2]<=0 || values[3]<=0) throw new SvgLayoutError('Invalid SVG viewBox', 'its viewBox is not usable. Export it as SVG again from your drawing app.');
   const [minX,minY,boxWidth,boxHeight]=values;
   const length=(value:string|null, fallback:number) => {
     if(!value) return fallback;
     const match=/^\s*([\d.+-]+(?:e[+-]?\d+)?)\s*(px|mm|cm|in|pt|pc)?\s*$/i.exec(value);
-    if(!match) throw new Error(`Unsupported SVG viewport length: ${value}`);
+    if(!match) throw new SvgLayoutError(`Unsupported SVG viewport length: ${value}`, SIZE_ADVICE);
     const factor: Record<string,number>={px:1,mm:96/25.4,cm:96/2.54,in:96,pt:96/72,pc:16};
     const result=Number(match[1])*(factor[(match[2]??'px').toLowerCase()]);
-    if(!(result>0) || !Number.isFinite(result)) throw new Error(`Invalid SVG viewport length: ${value}`);
+    if(!(result>0) || !Number.isFinite(result)) throw new SvgLayoutError(`Invalid SVG viewport length: ${value}`, SIZE_ADVICE);
     return result;
   };
   const w=length(width,boxWidth), h=length(height,boxHeight);
@@ -20,7 +26,7 @@ export function viewBoxTransform(viewBox: string | null, width: string | null, h
   const parts=(preserve??'xMidYMid meet').trim().split(/\s+/);
   const align=parts[0]==='defer' ? parts[1] : parts[0];
   const mode=parts[0]==='defer' ? parts[2] : parts[1];
-  if(mode==='slice') throw new Error('SVG preserveAspectRatio slice is not supported; convert it to a clipped path');
+  if(mode==='slice') throw new SvgLayoutError('SVG preserveAspectRatio slice is not supported; convert it to a clipped path', 'its page is cropped with “slice”, which is not supported. Crop the artwork in your drawing app, then export it again.');
   if(align!=='none') {
     const s=Math.min(sx,sy); sx=s; sy=s;
     const dx=w-boxWidth*s,dy=h-boxHeight*s;

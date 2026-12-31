@@ -6,7 +6,7 @@
  */
 
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
-import { startHarness, type Harness } from './harness';
+import { editNumber, openSection, startHarness, type Harness } from './harness';
 import { boxStl, overlappingGroupsSvg } from './fixtures';
 
 let harness: Harness;
@@ -14,7 +14,7 @@ beforeEach(async () => { harness = await startHarness(); }, 180_000);
 afterEach(async () => { await harness?.close(); }, 60_000);
 
 const waitStatus = (text: string) =>
-  harness.page.waitForFunction((needle) => document.getElementById('status')!.textContent!.includes(needle), text, { timeout: 60_000 });
+  harness.page.waitForFunction((needle) => document.getElementById('statusItems')!.innerText!.includes(needle), text, { timeout: 60_000 });
 
 const pickerRows = () => harness.page.evaluate(() => window.inlayr.pickerRows());
 const activeGroupId = () => harness.page.evaluate(() => window.inlayr.activeGroupId());
@@ -113,6 +113,7 @@ describe('click-and-hold group picker', () => {
 
     const at = await clientPoint(point![0], point![1]);
     await hold(at);
+    expect(await harness.page.isHidden('#holdHint')).toBe(true);
     expect(await pickerRows()).toEqual(expected);
 
     const names = await harness.page.evaluate(() =>
@@ -135,23 +136,13 @@ describe('click-and-hold group picker', () => {
 
   it('does not open for a quick click, a single group, or a handle press', async () => {
     await setup();
-    // A quick click is a selection, not a menu, even on the stack.
-    const stack = (await overlapPoint(3))!;
-    const centre = await clientPoint(stack[0], stack[1]);
-    await harness.page.mouse.click(centre.x, centre.y);
-    await harness.page.waitForTimeout(500);
-    expect(await pickerRows()).toEqual([]);
-
-    // A point inside exactly one group offers nothing to choose between.
-    const soloId = (await harness.page.evaluate(() => window.inlayr.faces()[0]!.groups))[0]!;
-    const soloName = await harness.page.evaluate((name) => name, soloId);
-    void soloName;
     const soloPoint = await groupPoint(`group-1`);
     expect(soloPoint).not.toBeNull();
     const onlyOne = await groupsAtPoint(soloPoint![0], soloPoint![1]);
     expect(onlyOne.length).toBe(1);
     const solo = await clientPoint(soloPoint![0], soloPoint![1]);
     await hold(solo);
+    expect(await harness.page.isHidden('#holdHint')).toBe(true);
     expect(await pickerRows()).toEqual([]);
     await harness.page.mouse.up();
 
@@ -161,8 +152,38 @@ describe('click-and-hold group picker', () => {
     await hold(corner);
     expect(await pickerRows()).toEqual([]);
     await harness.page.mouse.up();
+    const { page } = harness;
+    expect(await page.isHidden('#holdHint')).toBe(true);
+    const stack = (await overlapPoint(3))!;
+    const point = await clientPoint(...stack);
+    await page.mouse.click(point.x, point.y);
+    expect(await activeGroupId()).toBe((await groupsAtPoint(...stack))[0]);
+    expect(await pickerRows()).toEqual([]);
+    expect(await harness.text('#holdHint')).toContain('350 ms');
+    await page.click('#holdHint button');
+    expect(await page.isHidden('#holdHint')).toBe(true);
+    await page.mouse.click(point.x, point.y);
+    expect(await page.isHidden('#holdHint')).toBe(true);
   }, 240_000);
 
+  for (const action of ['Escape', 'drag', 'timeout']) it(`dismisses the first stack hint on ${action}`, async () => {
+    await setup();
+    const { page } = harness;
+    const at = await clientPoint(...(await overlapPoint(3))!);
+    await page.mouse.move(at.x, at.y);
+    await page.mouse.down();
+    expect(await page.isVisible('#holdHint')).toBe(true);
+    if (action === 'drag') await page.mouse.move(at.x + 20, at.y + 10);
+    await page.mouse.up();
+    if (action === 'Escape') await page.keyboard.press('Escape');
+    if (action === 'timeout') {
+      await page.waitForTimeout(5000);
+      expect(await page.isVisible('#holdHint')).toBe(true);
+      await page.locator('#holdHint').waitFor({ state: 'hidden', timeout: 2000 });
+    }
+    expect(await page.isHidden('#holdHint')).toBe(true);
+    expect(await pickerRows()).toEqual([]);
+  });
   it('does not move the artwork while the picker is held open', async () => {
     await setup();
     const read = () => harness.page.evaluate(() => Object.fromEntries(
@@ -282,6 +303,7 @@ describe('click and hover select without re-clipping', () => {
 
   it('hovering a group row outlines that group; leaving the list clears it (AC8)', async () => {
     await setup();
+    await openSection(harness.page, 'facesSection');
     const target = await harness.page.evaluate(() => {
       const rows = [...document.querySelectorAll<HTMLElement>('#groups fieldset')];
       const row = rows.find((entry) => !entry.classList.contains('selected')) ?? rows[1]!;
@@ -411,21 +433,16 @@ describe('active, also-selected and hover read as three ranks', () => {
     // Zero depth excludes the group; the card must say so immediately, not only
     // after the next selection rebuild, and the fading alone must not be the only
     // signal.
-    await card(ids[2]!).locator('.depth').fill('0');
-    await harness.page.waitForFunction((id) =>
-      document.querySelector(`#groups fieldset[data-id="${id}"] .stateBadge`)?.textContent === 'No body (depth 0 mm)',
-    ids[2], { timeout: 10_000 });
+    await editNumber(card(ids[2]!).locator('.depth'), '0');
+    expect(await card(ids[2]!).locator('.stateBadge').innerText()).toBe('Excluded · saved -0.50 mm inward');
     expect(await card(ids[2]!).evaluate((row) => row.classList.contains('excluded'))).toBe(true);
 
-    // Hiding it changes the reason rather than clearing the line.
     await card(ids[2]!).locator('.visible').uncheck();
-    await harness.page.waitForFunction((id) =>
-      document.querySelector(`#groups fieldset[data-id="${id}"] .stateBadge`)?.textContent === 'Hidden',
-    ids[2], { timeout: 10_000 });
+    expect(await card(ids[2]!).locator('.stateBadge').innerText()).toBe('Hidden · excluded · saved -0.50 mm inward');
 
     // Reviving the depth and visibility clears it again.
     await card(ids[2]!).locator('.visible').check();
-    await card(ids[2]!).locator('.depth').fill('-0.5');
+    await editNumber(card(ids[2]!).locator('.depth'), '-0.5');
     await harness.page.waitForFunction((id) =>
       !document.querySelector(`#groups fieldset[data-id="${id}"]`)!.classList.contains('excluded'),
     ids[2], { timeout: 10_000 });
@@ -560,6 +577,32 @@ describe('press-drag moves the pressed group (AC6)', () => {
     for (const index of [0, 2]) expect(after[index]).toEqual(before[index]);
     // And B stayed active after the gesture.
     expect(await activeGroupId()).toBe(pressed);
+  }, 240_000);
+
+  it('hides the empty face’s tint behind the part', async () => {
+    const { page } = harness;
+    await harness.upload('#model', 'box.stl', boxStl());
+    await waitStatus('Click a flat face');
+    await page.mouse.click(900, 450);
+    await waitStatus('Added Face 1');
+    /** Green minus blue beside the model's centre: the bare grey part is slightly blue. */
+    const tint = async (view: 'top' | 'bottom') => {
+      await page.evaluate((name) => window.inlayr.setView(name), view);
+      await page.mouse.move(400, 880);
+      await page.waitForFunction(() => !window.inlayr.cameraState().moving);
+      await page.waitForTimeout(200);
+      const box = (await page.evaluate(() => window.inlayr.modelScreenBox()))!;
+      const png = await page.screenshot({ clip: { x: box.x + box.width / 2 - 40, y: box.y + box.height / 2 - 40, width: 8, height: 8 } });
+      return page.evaluate(async (data) => {
+        const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+        const context = new OffscreenCanvas(8, 8).getContext('2d')!;
+        context.drawImage(image, 0, 0);
+        const [, green, blue] = context.getImageData(4, 4, 1, 1).data;
+        return green! - blue!;
+      }, png.toString('base64'));
+    };
+    expect(await tint('top')).toBeGreaterThan(20);
+    expect(await tint('bottom')).toBeLessThan(0);
   }, 240_000);
 
   it('in All-groups scope the same gesture moves every group', async () => {

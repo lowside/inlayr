@@ -4,7 +4,11 @@ on:
   push:
     branches: [main, staging]
   pull_request:
-    branches: [main, staging]
+    # Include feature bases and base edits (even when the head SHA is unchanged).
+    types: [opened, synchronize, reopened, edited, ready_for_review]
+
+permissions:
+  contents: read
 
 # A newer run on the same ref supersedes an in-flight one.
 concurrency:
@@ -16,6 +20,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -26,10 +32,16 @@ jobs:
       - run: npm run build
       - run: bash .agents/play-probes.sh
 
-  e2e:
+  e2e-shard:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -37,4 +49,41 @@ jobs:
       - run: npm ci
       # The browser is the only thing the suite needs beyond npm ci.
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:e2e
+      - run: npm run test:e2e -- --shard=${{ matrix.shard }}/4
+
+  # Rulesets and `order` require the check named `e2e`. It always reports: a
+  # skipped required check would count as passing.
+  e2e:
+    needs: e2e-shard
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require every shard to succeed
+        if: needs.e2e-shard.result != 'success'
+        run: exit 1
+
+  order:
+    # Checks follow the head SHA across retargets. Never issue the staging
+    # context for a feature base, even as a skipped (therefore passing) job.
+    name: >-
+      ${{ github.event_name == 'push' && 'no-pr' ||
+          github.base_ref == 'staging' && 'stack-order' ||
+          github.base_ref == 'main' && 'release-order' || 'stack-fixup' }}
+    needs: [test, e2e]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Require both jobs from this run
+        if: needs.test.result != 'success' || needs.e2e.result != 'success'
+        run: exit 1
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: node scripts/stack-order.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STACK_EVENT: ${{ github.event_path }}
+          STACK_CONTEXT: ${{ github.base_ref == 'staging' && 'stack-order' || github.base_ref == 'main' && 'release-order' || 'stack-fixup' }}

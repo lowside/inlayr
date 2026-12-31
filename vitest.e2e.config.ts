@@ -14,5 +14,7 @@ export default defineConfig({
     hookTimeout: 180_000,
     // One browser at a time: each spec starts its own server and Chromium.
     fileParallelism: false,
+    // Locally, print dots and failures only. CI keeps the default per-file log.
+    ...(process.env.CI ? {} : { reporters: ['dot'] }),
   },
 });

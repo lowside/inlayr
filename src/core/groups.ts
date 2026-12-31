@@ -7,6 +7,8 @@
 
 import type { Vec2 } from 'manifold-3d';
 import type { Artwork, Bounds2 } from './svg-artwork.js';
+import type { DepthForm } from './depth-form.js';
+import { colorDistance } from './color.js';
 
 /**
  * One base-colour band stacked past a group's own extrusion depth (spec 0025).
@@ -15,6 +17,7 @@ import type { Artwork, Bounds2 } from './svg-artwork.js';
  * colour: it exports as its own body with its own hex.
  */
 export interface UnderLayer {
+  slot?: number;
   /** Millimetres of material this layer occupies, past everything above it. */
   thickness: number;
   /** Hex, as `Group.color` is. */
@@ -46,6 +49,7 @@ export type OutlineEdges = 'outer' | 'inner' | 'both';
  * owned by the first such member in group order.
  */
 export interface Outline {
+  slot?: number;
   /** Millimetres from the cluster's edge into the band, measured after clearance. */
   width: number;
   /** Hex, as `Group.color`; a band is a colour volume, so it is its own body. */
@@ -64,6 +68,15 @@ export function hasOutline(outline: Outline | null | undefined): outline is Outl
 /** The outline a fresh toggle starts from: a 0.4 mm white rim, outside the edge. */
 export const defaultOutline = (): Outline => ({ width: 0.4, color: '#ffffff', edges: 'outer' });
 
+/**
+ * One filament slot entry in the workspace slot table (spec 0009).
+ * Index 0 is filament 1; `color` is what the slicer sees as the material colour.
+ */
+export interface FilamentSlot {
+  color: string;  // '#rrggbb'
+  name: string;   // e.g. 'PLA Black'; default `Filament N`
+}
+
 export interface Group {
   id: string;
   name: string;
@@ -75,6 +88,8 @@ export interface Group {
    * is the direction, so the two can never disagree.
    */
   depth: number;
+  /** Unset groups follow the device until the user chooses or edits a depth. */
+  depthForm?: DepthForm;
   /** Optional printer-layer ruler in millimetres; absent uses device preferences. */
   layerHeight?: number;
   /** Derived from the sign of `depth`; kept in step so rows and geometry agree. */
@@ -101,6 +116,18 @@ export interface Group {
    * band: geometry is then byte-identical to a build with no outline at all.
    */
   outline: Outline | null;
+  /** Assigned when attached to a project's one-based filament table. */
+  slot?: number;
+  /**
+   * The signed depth from before this group was excluded (depth 0). Absent when
+   * Include has never been turned off or no prior depth was known. Used by Include
+   * restoration without substituting a default (spec 0042 §3, AC8).
+   */
+  restoredDepth?: number;
+  /** The depth-entry form that was active when the group was excluded. */
+  restoredForm?: DepthForm;
+  /** Frozen separately so editing the ruler while excluded cannot change Include. */
+  restoredLayerHeight?: number;
 }
 
 export interface Placement {
@@ -117,6 +144,10 @@ export interface Placement {
 
 export const defaultPlacement = (): Placement => ({ x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 });
 
+export type Scale = Pick<Placement, 'scaleX' | 'scaleY'>;
+
+/** Equal for scales a project file cannot tell apart: it stores six decimals. */
+export const scaleKey = ({ scaleX, scaleY }: Scale): string => `${Math.round(scaleX * 1e6)} ${Math.round(scaleY * 1e6)}`;
 
 let nextGroup = 1;
 
@@ -125,15 +156,18 @@ export function directionOf(depth: number): 'inward' | 'outward' {
   return depth < 0 ? 'inward' : 'outward';
 }
 
-export function createGroup(name: string, objects: Artwork[], color: string): Group {
+export function createGroup(name: string, objects: Artwork[], color: string, savedId?: string): Group {
+  // Reserve restored ids so a save/open/save is stable even after earlier groups were deleted.
+  const number = savedId && /^group-\d{1,10}$/.test(savedId) ? Number(savedId.slice(6)) : nextGroup;
+  nextGroup = Math.max(nextGroup, number + 1);
   return {
-    id: `group-${nextGroup++}`, name, color, objects, depth: -0.5, direction: 'inward',
+    id: `group-${number}`, name, color, objects, depth: -0.5, direction: 'inward',
     visible: true, fillRule: 'evenodd', placement: defaultPlacement(), clearance: 0, underprint: [],
     outline: null,
   };
 }
 
-function dominantColor(objects: Artwork[]): string {
+export function dominantColor(objects: Artwork[]): string {
   const counts = new Map<string, number>();
   for (const object of objects) counts.set(object.color, (counts.get(object.color) ?? 0) + 1);
   let best = '#ffffff', bestCount = 0;
@@ -260,6 +294,25 @@ function translateObjects(objects: Artwork[], dx: number, dy: number): void {
   }
 }
 
+/**
+ * Puts a group drawn entirely before another ahead of it. Groups that interleave in the
+ * drawing keep their list order. Bodies export in this order, and a slicer prints the
+ * later of two that overlap (spec 0009). `objects` is the face's artwork as drawn.
+ */
+export function inDrawingOrder(groups: Group[], objects: Artwork[]): Group[] {
+  const drawn = new Map(objects.map((object, i) => [object, i]));
+  const waiting = groups.map((group) => {
+    const at = group.objects.map((object) => drawn.get(object)!).sort((a, b) => a - b);
+    return { group, first: at[0] ?? 0, last: at.at(-1) ?? Infinity };
+  });
+  const ordered: Group[] = [];
+  while (waiting.length) {
+    const end = waiting.reduce((least, { last }) => Math.min(least, last), Infinity);
+    ordered.push(waiting.splice(waiting.findIndex(({ first }) => first <= end), 1)[0].group);
+  }
+  return ordered;
+}
+
 export function groupsFromSvg(objects: Artwork[], order: string[], offCanvas: string[] = [], canvas?: Bounds2 | null): Group[] {
   const byName = new Map<string, Artwork[]>();
   for (const object of objects) {
@@ -300,7 +353,7 @@ export function groupsFromSvg(objects: Artwork[], order: string[], offCanvas: st
   for (const group of groups) {
     if (offCanvas.includes(group.name) && !(canvas && reference.length)) group.visible = false;
   }
-  return groups;
+  return inDrawingOrder(groups, objects);
 }
 
 /** Groups objects by fill colour, leaving objects of single-colour groups alone. */
@@ -325,9 +378,47 @@ const COLOR_NAMES: Record<string, string> = {
   '#ffa500': 'Orange', '#ffc0cb': 'Pink', '#a52a2a': 'Brown',
 };
 
+/**
+ * Regroups without resizing (spec 0034): a group holds one scale, so `build` runs
+ * once per distinct previous scale and its groups keep it.
+ */
+export function regroupKeepingScale(
+  objects: Artwork[], previous: { objects: Artwork[]; placement: Scale }[], build: (objects: Artwork[]) => Group[],
+): Group[] {
+  const placements = new Map<Artwork, Scale>();
+  for (const group of previous) for (const object of group.objects) placements.set(object, group.placement);
+  const buckets = new Map<string, Scale & { objects: Artwork[] }>();
+  for (const object of objects) {
+    const { scaleX, scaleY } = placements.get(object) ?? defaultPlacement();
+    const key = scaleKey({ scaleX, scaleY });
+    const bucket = buckets.get(key);
+    if (bucket) bucket.objects.push(object);
+    else buckets.set(key, { scaleX, scaleY, objects: [object] });
+  }
+  return [...buckets.values()].flatMap(({ scaleX, scaleY, objects: members }) =>
+    build(members).map((group) => ({ ...group, placement: { ...group.placement, scaleX, scaleY } })));
+}
+
 /** Human-readable name for a hex fill; unknown colours become `Color #abcdef`. */
 export function colorName(color: string): string {
   return COLOR_NAMES[color.toLowerCase()] ?? `Color ${color.toLowerCase()}`;
+}
+
+// Display hints only. Keep the original auto names stable for saved projects.
+const FILAMENT_NAMES = Object.entries({
+  ...COLOR_NAMES, '#ffd700': 'Gold', '#b87333': 'Copper', '#cd7f32': 'Bronze',
+  '#f5f5dc': 'Beige', '#fffff0': 'Ivory', '#36454f': 'Charcoal', '#ff7f50': 'Coral',
+  '#40e0d0': 'Turquoise', '#663399': 'Violet', '#228b22': 'Forest green',
+});
+
+export function nearestColorName(color: string): string {
+  let nearest = '', best = Infinity;
+  for (const [hex, name] of FILAMENT_NAMES) {
+    const distance = colorDistance(color, hex);
+    if (!distance) return name;
+    if (distance < best) { best = distance; nearest = name; }
+  }
+  return `≈ ${nearest}`;
 }
 
 /** Moves objects from their current groups into `target`, dropping emptied groups. */
@@ -336,17 +427,26 @@ export function moveObjects(groups: Group[], target: Group, moving: Artwork[]): 
   const next = groups.map((group) => ({ ...group, objects: group.objects.filter((object) => !movingSet.has(object)) }));
   const destination = next.find((group) => group.id === target.id)!;
   destination.objects = [...destination.objects, ...moving];
-  destination.color = dominantColor(destination.objects);
   return next.filter((group) => group.objects.length > 0);
 }
 
 /** Merges the selected groups into one, in first-selected order. */
 export function mergeGroups(groups: Group[], selected: string[], name: string): Group[] {
-  const chosen = groups.filter((group) => selected.includes(group.id));
+  const byId = new Map(groups.map((group) => [group.id, group]));
+  const chosen: Group[] = [];
+  for (const id of selected) {
+    const group = byId.get(id);
+    if (group) { chosen.push(group); byId.delete(id); }
+  }
   if (chosen.length < 2) return groups;
-  const objects = chosen.flatMap((group) => group.objects);
-  const merged = { ...chosen[0], name, objects, color: dominantColor(objects) };
-  return [merged, ...groups.filter((group) => !selected.includes(group.id))];
+  // One group per scale, so no SVG is resized (spec 0034). Layers are edited in
+  // place, so every part after the first needs its own.
+  const parts = regroupKeepingScale(chosen.flatMap((group) => group.objects), chosen,
+    (objects) => [{ ...chosen[0], name, objects }]);
+  return [...parts.map((part, i) => i === 0 ? part : {
+    ...part, id: `group-${nextGroup++}`, underprint: part.underprint.map((layer) => ({ ...layer })),
+    outline: part.outline && { ...part.outline },
+  }), ...byId.values()];
 }
 
 export function deleteGroup(groups: Group[], id: string): Group[] {
@@ -443,9 +543,11 @@ export function flattenGroups(groups: Group[], shared: Placement = defaultPlacem
     const contours: Vec2[][] = [];
     const regions: Vec2[][][] = [];
     for (const object of group.objects) {
-      const placed = object.contours.map((contour) => placeContour(contour, placement));
-      contours.push(...placed);
-      regions.push(placed);
+      for (const region of object.regions) {
+        const placed = region.map((contour) => placeContour(contour, placement));
+        contours.push(...placed);
+        regions.push(placed);
+      }
     }
     // Geometry takes a positive distance plus a direction; the sign is translated
     // here, once, so every caller cannot interpret a negative depth differently.
@@ -489,17 +591,14 @@ export function effectivePlacement(placement: Placement, shared: Placement): Pla
  * scales and rotates them). Every conversion between the two goes through here,
  * so a drag cannot move the artwork 1/scale times as far as the pointer.
  *
- * The conversion is exact while the shared layer is isotropic (`scaleX === scaleY`).
- * A stretched shared layer has no single face-plane-to-units map, so its anisotropy
- * is dropped and its mean scale is used — acceptable because a stretch on the
- * shared layer is rare and its units are still self-consistent within the layer.
+ * Undo rotation first, then divide each local axis by its signed scale. Averaging
+ * the scales would lose the reflection and collapse to zero for a mirrored fit.
  */
 export function toLayerUnits(shared: Placement, layer: 'shared' | 'group', du: number, dv: number): [number, number] {
   if (layer === 'shared') return [du, dv];
   const radians = (-shared.rotation * Math.PI) / 180;
   const cos = Math.cos(radians), sin = Math.sin(radians);
-  const scale = (shared.scaleX + shared.scaleY) / 2 || 1;
-  return [(du * cos - dv * sin) / scale, (du * sin + dv * cos) / scale];
+  return [(du * cos - dv * sin) / shared.scaleX, (du * sin + dv * cos) / shared.scaleY];
 }
 
 /**
@@ -557,7 +656,7 @@ export function fitScale(objects: Artwork[], faceExtent: number): number {
  * face's real extents fits each axis on its own terms.
  */
 export function fitScaleInBox(
-  objects: Artwork[],
+  objects: Pick<Artwork, 'bounds'>[],
   box: { width: number; height: number },
   margin = 0.9,
 ): number {
@@ -612,7 +711,7 @@ export function placedBounds(groups: Group[], shared: Placement = defaultPlaceme
 }
 
 /** Union bounds of all objects, for framing the camera and the preview grid. */
-export function artworkBounds(objects: Artwork[]): { min: Vec2; max: Vec2 } {
+export function artworkBounds(objects: Pick<Artwork, 'bounds'>[]): { min: Vec2; max: Vec2 } {
   const min: Vec2 = [Infinity, Infinity], max: Vec2 = [-Infinity, -Infinity];
   for (const object of objects) {
     if (object.bounds.min[0] < min[0]) min[0] = object.bounds.min[0];
@@ -708,7 +807,7 @@ const insideBox = (box: Box2, u: number, v: number): boolean =>
  *
  * Used as the clipboard payload for copy / paste / paste+mirror (spec 0014).
  */
-export interface FaceLayoutGroup {
+export interface FaceLayoutGroup extends Pick<Group, 'depthForm' | 'layerHeight' | 'restoredDepth' | 'restoredForm' | 'restoredLayerHeight'> {
   name: string;
   placement: Placement;
   /** Signed mm; the sign is the direction. */
@@ -752,7 +851,8 @@ export function copyFaceLayout(face: { groups: Group[]; shared: Placement }): Fa
     groups: face.groups.map((group) => ({
       name: group.name,
       placement: { ...group.placement },
-      depth: group.depth,
+      depth: group.depth, depthForm: group.depthForm, layerHeight: group.layerHeight,
+      restoredDepth: group.restoredDepth, restoredForm: group.restoredForm, restoredLayerHeight: group.restoredLayerHeight,
       clearance: group.clearance,
       visible: group.visible,
       fillRule: group.fillRule,
@@ -761,7 +861,8 @@ export function copyFaceLayout(face: { groups: Group[]; shared: Placement }): Fa
 }
 
 /**
- * Applies a captured layout onto a target face, matching groups by name.
+ * Applies a captured layout onto a target face, matching groups by name unless
+ * `match` picks the entry; the app pastes through `pasteLayout`, which does.
  *
  * - `target.shared` receives `layout.shared`, then mirrored when `mirror` is set.
  * - Each group in `target.groups` whose name appears in `layout.groups` receives
@@ -775,15 +876,20 @@ export function pasteFaceLayout(
   target: { groups: Group[]; shared: Placement },
   layout: FaceLayout,
   mirror?: 'x' | 'y',
+  match = (group: Group): FaceLayoutGroup | undefined => layout.groups.find((entry) => entry.name === group.name),
 ): number {
   target.shared = mirror ? mirrorPlacement(layout.shared, mirror) : { ...layout.shared };
-  const byName = new Map(layout.groups.map((entry) => [entry.name, entry]));
   let matched = 0;
   for (const group of target.groups) {
-    const source = byName.get(group.name);
+    const source = match(group);
     if (!source) continue;
     group.placement = { ...source.placement };
     group.depth = source.depth;
+    group.depthForm = source.depthForm;
+    group.layerHeight = source.layerHeight;
+    group.restoredDepth = source.restoredDepth;
+    group.restoredForm = source.restoredForm;
+    group.restoredLayerHeight = source.restoredLayerHeight;
     group.direction = directionOf(source.depth);
     group.clearance = source.clearance;
     group.visible = source.visible;
@@ -810,20 +916,30 @@ export function groupsAt(
   const hits: string[] = [];
   for (let index = groups.length - 1; index >= 0; index--) {
     const group = groups[index]!;
-    if (!exportsGroup(group)) continue;
-    const placement = effectivePlacement(group.placement, shared);
-    let hit = false;
-    for (const object of group.objects) {
-      if (hit) break;
-      const regions = object.regions ?? [object.contours];
-      for (const region of regions) {
-        const placed = region.map((contour) => placeContour(contour, placement));
-        const box = contourBox(placed);
-        if (!box || !insideBox(box, u, v)) continue;
-        if (regionContains(placed, group.fillRule, u, v)) { hit = true; break; }
-      }
-    }
-    if (hit) hits.push(group.id);
+    if (objectAt(group, shared, u, v)) hits.push(group.id);
   }
   return hits;
+}
+
+/** Same hit as group selection, stopping at the first painted object under the pointer. */
+export function artworkAt(groups: Group[], shared: Placement, u: number, v: number): Artwork | null {
+  for (let index = groups.length - 1; index >= 0; index--) {
+    const object = objectAt(groups[index], shared, u, v);
+    if (object) return object;
+  }
+  return null;
+}
+
+function objectAt(group: Group, shared: Placement, u: number, v: number): Artwork | null {
+  if (!exportsGroup(group)) return null;
+  const placement = effectivePlacement(group.placement, shared);
+  for (let i = group.objects.length - 1; i >= 0; i--) {
+    const object = group.objects[i];
+    for (const region of object.regions ?? [object.contours]) {
+      const placed = region.map((contour) => placeContour(contour, placement));
+      const box = contourBox(placed);
+      if (box && insideBox(box, u, v) && regionContains(placed, group.fillRule, u, v)) return object;
+    }
+  }
+  return null;
 }

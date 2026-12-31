@@ -37,7 +37,7 @@ afterEach(async () => { await harness?.close(); }, 60_000);
 
 const waitStatus = (needle: string) =>
   harness.page.waitForFunction(
-    (n) => document.getElementById('status')!.textContent!.includes(n),
+    (n) => document.getElementById('statusItems')!.innerText!.includes(n),
     needle,
     { timeout: 60_000 },
   );
@@ -54,7 +54,8 @@ describe('privacy — no cross-origin requests', () => {
   });
 
   it('makes no cross-origin requests when loading example', async () => {
-    await harness.page.locator('#openHelp').click();
+    await harness.page.click('#moreBtn');
+    await harness.page.locator('#moreHelp').click();
     await harness.page.locator('#helpExample').click();
     await waitStatus('Example loaded');
     await harness.page.waitForLoadState('networkidle');
@@ -68,12 +69,6 @@ describe('privacy — no cross-origin requests', () => {
     await waitStatus('Added Face 1');
     await put('#svg', 'blocks.svg', twoGroupsSvg);
     await waitStatus('onto Face 1');
-    // Set a non-zero depth so there is something to generate.
-    await harness.page.evaluate(() => {
-      for (const d of document.querySelectorAll<HTMLInputElement>('#groups fieldset .depth')) {
-        d.value = '-0.5'; d.dispatchEvent(new Event('input', { bubbles: true }));
-      }
-    });
     await harness.page.locator('#generate').click();
     await waitStatus('Ready to export');
     await harness.page.waitForLoadState('networkidle');
@@ -81,7 +76,8 @@ describe('privacy — no cross-origin requests', () => {
   });
 
   it('opens the Privacy dialog from the footer link and states the storage facts', async () => {
-    await harness.page.locator('#openPrivacy').click();
+    await harness.page.click('#moreBtn');
+    await harness.page.locator('#morePrivacy').click();
     await harness.page.waitForSelector('#privacy[open]');
     const body = await harness.text('#privacy .dialog-body');
     for (const fact of [
@@ -93,9 +89,20 @@ describe('privacy — no cross-origin requests', () => {
       expect(body).toContain(fact);
     }
     expect(body).not.toContain('welcomeDismissed');
-    expect(body).not.toContain('IndexedDB');
     expect(body).not.toContain('site key');
     expect(body).toContain('Your files are never uploaded');
+    // Spec 0040's draft row: named, bounded, never automatic, and deletable.
+    for (const fact of [
+      'local database (IndexedDB)',
+      '800 ms without edits',
+      'may not include your latest edits',
+      'never leaves your device',
+      'Only the three most recent jobs keep a draft',
+      'A draft is never opened on its own',
+      'saving the project as a file, discarding the draft',
+    ]) {
+      expect(body).toContain(fact);
+    }
     await harness.page.keyboard.press('Escape');
     expect(await harness.page.locator('#privacy').evaluate((d) => (d as HTMLDialogElement).open)).toBe(false);
   });
@@ -106,7 +113,8 @@ describe('privacy — no cross-origin requests', () => {
       contentType: 'application/json',
       body: JSON.stringify({ error: 'Feedback is temporarily unavailable' }),
     }));
-    await harness.page.locator('#openFeedback').click();
+    await harness.page.click('#moreBtn');
+    await harness.page.locator('#moreFeedback').click();
     await harness.page.locator('input[name="category"][value="question"]').check();
     await harness.page.locator('#feedbackMessage').fill('Please help');
     await harness.page.locator('#feedbackSubmit').click();
@@ -114,18 +122,22 @@ describe('privacy — no cross-origin requests', () => {
     expect(await harness.page.locator('#feedbackCopy').isVisible()).toBe(true);
   });
 
-  it('no localStorage or IndexedDB is written when the welcome is dismissed unticked', async () => {
+  it('no localStorage or recovery database is written when nothing is edited', async () => {
     // The welcome was closed with Esc above, never with "Do not show this again".
     expect(await harness.page.evaluate(() => localStorage.getItem('inlayr.preferences'))).toBeNull();
     await put('#model', 'box.stl', boxStl());
     await waitStatus('Click a flat face to add it');
+    // A loaded model with nothing changed on it is a clean job, so the debounced
+    // draft reader resolves null and no database is created to hold one (spec
+    // 0040 AC6). The wait is a negative assertion: it lets the 800 ms debounce run.
+    await harness.page.waitForTimeout(1_200);
+    expect(await harness.page.evaluate(async () => typeof indexedDB.databases === 'function'
+      ? (await indexedDB.databases()).map((entry) => entry.name)
+      : [])).not.toContain('inlayr-recovery');
     await harness.page.mouse.click(900, 450);
     await waitStatus('Added Face 1');
     // Check storage is empty.
-    const storageResult = await harness.page.evaluate(() => ({
-      localStorageLen: localStorage.length,
-      idbDatabases: typeof indexedDB.databases === 'function' ? 'available' : 'unavailable',
-    }));
+    const storageResult = await harness.page.evaluate(() => ({ localStorageLen: localStorage.length }));
     expect(storageResult.localStorageLen).toBe(0);
   });
 

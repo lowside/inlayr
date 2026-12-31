@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
-  copyFaceLayout, createGroup, defaultPlacement, mirrorPlacement, pasteFaceLayout,
+  copyFaceLayout, createGroup, defaultPlacement, effectivePlacement, mirrorPlacement, pasteFaceLayout, relativePlacement,
 } from '../src/core/groups';
 import type { FaceLayout, Group, Placement } from '../src/core/groups';
 
@@ -32,6 +32,15 @@ function makeFace(groups: Group[], shared: Partial<Placement> = {}) {
 /* ---------- mirrorPlacement ---------- */
 
 describe('mirrorPlacement', () => {
+  it.each(['x', 'y'] as const)('keeps target text fixed under a stretched %s mirror', (axis) => {
+    const shared = mirrorPlacement(p({ x: 4, y: -1, rotation: 35, scaleX: 2, scaleY: 3 }), axis);
+    const text = p({ x: -2, y: 5, rotation: 20 });
+    const placed = effectivePlacement(relativePlacement(text, shared), shared);
+    expect(placed.x).toBeCloseTo(text.x);
+    expect(placed.y).toBeCloseTo(text.y);
+    expect(placed).toMatchObject({ rotation: 20, scaleX: 1, scaleY: 1 });
+  });
+
   it('mirror-X negates x, rotation, scaleX; leaves y and scaleY', () => {
     const result = mirrorPlacement(p({ x: 3, y: 2, rotation: 45, scaleX: 1.5, scaleY: 0.8 }), 'x');
     expect(result).toEqual({ x: -3, y: 2, rotation: -45, scaleX: -1.5, scaleY: 0.8 });
