@@ -105,6 +105,24 @@ save('capsule-low', tilt(capsule(3)))
 save('oval-close', tilt(oval(22, 20, 50)))
 save('narrow-flat', tilt(cyl(20, 30).cut(box(5, 40, 40, V(20 * math.cos(math.radians(4.5)), -20, -1)))))
 
+
+
+def bar(radius, count, distance, height):
+    """Turned from a bar with flat sides, or round with flats milled on it."""
+    shape = cyl(radius, height)
+    for k in range(count):
+        shape = shape.cut(box(radius, 4 * radius, height, V(distance, -2 * radius, 0)).rotate(V(0, 0, 0), V(0, 0, 1), 360 * k / count + 7))
+    return shape
+
+
+# The flats cover more of these than the wall does, or leave it only slightly.
+save('hex-bar', tilt(bar(5.5, 6, 5, 20)))
+save('six-flats', tilt(bar(20, 6, 18.5, 30)))
+save('twelve-flats', tilt(bar(20, 12, 19.5, 30)))
+# The next arc bends more sharply, but its first facet is still close to the wall.
+save('oval-small', tilt(oval(3, 0.9, 60)), 0.1, 0.5)
+save('oval-coarse', tilt(oval(20, 8, 60)), 0.3, 0.5)
+
 # Nothing here is a cylinder, though much of it nearly is.
 save('cone', Part.makeCone(20, 28, 60))
 save('draft', tilt(Part.makeCone(20, 20.05, 30)))
@@ -117,6 +135,17 @@ curve.interpolate([V(20, 0, 0), V(14, 16, 0), V(0, 19, 0), V(-18, 12, 0), V(-19,
 save('spline', tilt(prism([curve.toShape()])), 0.02, 0.3)
 save('hexagon', tilt(prism([Part.makePolygon([on(0, 0, 15, 60 * k) for k in range(7)])])))
 save('box', tilt(box(20, 20, 20)))
+
+
+def barrel(radius, bulge, height):
+    """Round, and bulging along its length."""
+    side = Part.Arc(V(radius, 0, 0), V(radius + bulge, 0, height / 2), V(radius, 0, height)).toShape()
+    ends = [Part.makeLine(V(radius, 0, height), V(0, 0, height)), Part.makeLine(V(0, 0, height), V(0, 0, 0)), Part.makeLine(V(0, 0, 0), V(radius, 0, 0))]
+    return Part.Face(Part.Wire([side] + ends)).revolve(V(0, 0, 0), V(0, 0, 1), 360)
+
+
+save('barrel', barrel(8, 3, 40))
+save('barrel-slight', tilt(barrel(15, 0.4, 40)))
 
 with open(os.path.join(HERE, 'truth.json'), 'w') as f:
     f.write('{\n' + ',\n'.join('  %s: [\n%s\n  ]' % (json.dumps(n), ',\n'.join('    ' + json.dumps(e) for e in faces)) for n, faces in truth.items()) + '\n}\n')
