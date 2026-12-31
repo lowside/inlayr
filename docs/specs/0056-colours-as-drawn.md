@@ -33,9 +33,25 @@ is none, it starts a new group at the end.
   overlap but whose outlines do not, stay together. An overlap under 1/1000 of the smaller shape is ignored.
 - The status line says so: `Grouped 64 objects into 4 groups. White has 2, because other colours are drawn in between.`
 
+**Limit: 8 extra groups.** If printing everything as drawn takes more than 8 groups beyond one per colour, each
+colour gets one group, as before this spec, and some shapes stay hidden. Grouping stops as soon as the limit is
+passed.
+
+- Why a limit: tracers that stack colours (the default in vtracer) draw each colour over the one below. A photo
+  traced in 8 colours would become 75 to 82 groups, too many to set up, and the page would not respond for up to
+  20 s. The table under [Known limits](#known-limits) has the counts.
+- Why 8: of the drawings tried, Tux as drawn needed 8, and the stacked traces of detailed pictures 18 or more.
+- The message says so: `Grouped 601 objects on Face 1 into 8 fill colours. Some shapes will be hidden by others.
+  Showing them all takes more than 8 extra groups, so each colour has one group. If this is a traced picture, trace
+  it again without stacking the colours.` It is shown whole and stays until it is dismissed, undone or the face is
+  regrouped. See it on a [desktop](../screenshots/0056-hidden-shapes.png) and a
+  [phone](../screenshots/0056-hidden-shapes-phone.png).
+- Issue [#163](https://github.com/lowside/inlayr/issues/163) is for a general fix that needs no extra groups.
+
 **Replacing a drawing** (spec [0050](0050-swap-drawing.md)). A drawing grouped **By fill colour** is grouped the same
 way again. Groups of one colour are matched in order, and if the new file needs more of them, each extra one copies
-the settings of the first.
+the settings of the first. The limit counts the new drawing alone, and the message starts with the sentences about
+hidden shapes.
 
 **Starting colour.** A group made from the artwork starts in the colour that shows the most area within that
 group: a shape covered by a later one counts only where it shows, and a hole counts as open. Equal areas go to
@@ -64,20 +80,19 @@ group gives the colour by area.
 
 ## Known limits
 
-- **Traced artwork can get a long list, and take seconds.** Tracers that stack colours (the default in vtracer) draw
-  each colour over the one below. Undo takes it back. Tracing with cut-out colours keeps one group per colour.
-  Measured, not yet limited:
+- **Past the limit, shapes are still hidden** ([#163](https://github.com/lowside/inlayr/issues/163)). Tracing with
+  cut-out colours avoids it, but a cut-out photo can still take 1 to 2 s to group, because every shape is compared.
 
-  | Drawing | Shapes | One per colour | **By fill colour** | Time |
-  |---|---|---|---|---|
-  | US flag, drawn | 53 | 3 | 4 | 1 ms |
-  | Tux, drawn | 48 | 13 | 21 | 16 ms |
-  | Ghostscript tiger, drawn | 239 | 39 | 60 | 0.1 s |
-  | Tux, traced in 8 colours, stacked | 156 | 8 | 26 | 0.2 s |
-  | Tiger, traced in 8 colours, stacked | 601 | 8 | 60 | 3 s |
-  | Three photos, traced in 4 colours, stacked | 1,057 to 1,511 | 4 | 41 to 49 | 11 to 20 s |
-  | Three photos, traced in 8 colours, stacked | 1,228 to 1,856 | 8 | 75 to 82 | 6 to 14 s |
-  | The same six tracings of photos, cut out | 285 to 614 | 4 to 10 | 4 to 10 | 1 to 2 s |
+  | Drawing | Shapes | One per colour | Needed to print as drawn | Result | Time without the limit | Time with it |
+  |---|---|---|---|---|---|---|
+  | US flag, drawn | 53 | 3 | 4 | 4 | 1 ms | 1 ms |
+  | Tux, drawn | 48 | 13 | 21 | 21 | 16 ms | 17 ms |
+  | Ghostscript tiger, drawn | 239 | 39 | 60 | 39 | 0.1 s | 14 ms |
+  | Tux, traced in 8 colours, stacked | 156 | 8 | 26 | 8 | 0.2 s | 0.1 s |
+  | Tiger, traced in 8 colours, stacked | 601 | 8 | 60 | 8 | 3 s | 0.2 s |
+  | Three photos, traced in 4 colours, stacked | 1,057 to 1,511 | 4 | 41 to 49 | 4 | 11 to 20 s | 0.2 s |
+  | Three photos, traced in 8 colours, stacked | 1,228 to 1,856 | 8 | 75 to 82 | 8 | 6 to 14 s | 0.1 to 0.2 s |
+  | The same six tracings of photos, cut out | 285 to 614 | 4 to 10 | 4 to 10 | 4 to 10 | 1 to 2 s | the same |
 - Merging two groups of one colour by hand puts them in one body again, which can hide the shapes on top.
 - Groups made from the SVG's own `<g>` elements can still interleave (spec 0009). This changes only **By fill
   colour**.
@@ -99,9 +114,14 @@ unchanged.
 - **AC6** — One large bar and two hairlines start in the bar's colour. Covered area and holes do not count.
 - **AC7** — A project saved with the old groups and colours opens with them.
 - **AC8** — Replacing a flag keeps its stars on top and each group's settings, also from one white group.
+- **AC9** — Exactly 8 extra groups are made. A drawing that needs 9 gets one group per colour, and nothing after the
+  shape that passes the limit is measured. Replacing a drawing follows the same rule.
+- **AC10** — Past the limit, the message about hidden shapes can be read whole without a click or a scroll, on a
+  phone too, and does not time out.
 
-AC1 to AC4, AC6 and AC7 are in `test/fill-groups.test.ts`, AC8 in `test/replace-artwork.test.ts`, body order in `test/body-order.test.ts`, and AC1 and
-AC5 in the app in `test/e2e/export-overlap.test.ts`.
+AC1 to AC4, AC6, AC7 and AC9 are in `test/fill-groups.test.ts`, AC8 and AC9 for a replaced drawing in
+`test/replace-artwork.test.ts`, body order in `test/body-order.test.ts`, AC1 and AC5 in the app in
+`test/e2e/export-overlap.test.ts`, and AC10 in `test/e2e/replace-artwork.test.ts`.
 
 ## Sliced once by hand
 

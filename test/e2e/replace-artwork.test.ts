@@ -142,6 +142,54 @@ describe('swapping a drawing', () => {
     expect(await groups()).toEqual([['Body', 'Lid'], ['Body', 'Lid', 'Handle']]);
   }, 240_000);
 
+  it('says in full that shapes will be hidden, on a phone too, and keeps saying it', async () => {
+    const { page } = harness;
+    const nested = (count: number) => svg(Array.from({ length: count }, (_, i) =>
+      `<rect x="${i * 2}" y="${i * 2}" width="${100 - i * 4}" height="${100 - i * 4}" fill="${i % 2 ? '#0000ff' : '#ff0000'}"/>`).join(''));
+    const warning = 'Some shapes will be hidden by others. Showing them all takes more than 8 extra groups, so each colour has one group. ' +
+      'If this is a traced picture, trace it again without stacking the colours.';
+    /** Whether every line of the warning is on screen, not covered, folded or scrolled away. */
+    const readable = () => page.locator('.sc-report .sc-text').evaluate((element, text) => {
+      const node = element.firstChild!, start = node.textContent!.indexOf(text);
+      if (start < 0) return `not in: ${node.textContent}`;
+      const range = document.createRange();
+      range.setStart(node, start);
+      range.setEnd(node, start + text.length);
+      return [...range.getClientRects()].every((line) =>
+        [line.left + 1, line.right - 1].every((x) => element.contains(document.elementFromPoint(x, line.top + line.height / 2))));
+    }, warning);
+
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await addFaceWithDrawing();
+    await replace('cup.svg', 'eleven.svg', nested(11));
+    await page.click('#byColor');
+    await waitStatus('Grouped 11 objects on Face 1 into 2 fill colours.');
+    expect(await groups()).toEqual([['Red', 'Blue']]);
+    expect(await readable()).toBe(true);
+    // Longer than a passing message is shown, and with the list of risks as full as it gets.
+    await page.clock.install();
+    await openSection(page, 'facesSection');
+    await page.fill('#depth', '-11');
+    await page.locator('#depth').press('Tab');
+    await page.locator('.sc-wall').first().waitFor({ state: 'attached' });
+    await page.clock.runFor(20_000);
+    expect(await readable()).toBe(true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(readable).toBe(true);
+
+    // It goes once it is no longer true.
+    await page.click('#byObject');
+    await expect.poll(() => page.locator('.sc-report').count()).toBe(0);
+    await page.click('#byColor');
+    await page.locator('.sc-report').waitFor();
+
+    await replace('eleven.svg', `${'a long file name '.repeat(8)}.svg`, nested(12));
+    await waitStatus('Kept settings for Red and Blue.');
+    await expect.poll(readable).toBe(true);
+    expect(await groups()).toEqual([['Red', 'Blue']]);
+    expect(harness.failures).toEqual([]);
+  }, 240_000);
+
   it('works on a phone', async () => {
     const { page } = harness;
     await page.setViewportSize({ width: 390, height: 844 });

@@ -62,7 +62,7 @@ import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
 import type { TransformHandles, ViewPose } from './viewport';
 import { createStatusCentre } from './status-centre';
 import type { WallNotice } from './status-centre';
-import { importError, leftOutSentence, notesPointer, plural, renderImportNotes, replacedMessage } from './import-notes';
+import { HIDDEN_SHAPES, importError, leftOutSentence, notesPointer, plural, renderImportNotes, replacedMessage } from './import-notes';
 import { pageTemplate } from './template';
 import './style.css';
 
@@ -2933,12 +2933,17 @@ function regroup(groups: Group[], selected: string[] = groups.slice(0, 1).map((g
   queuePreview();
 }
 
-/** Past the slot limit a split colour prints in the closest slot, so say which. */
-function splitStatus(message: string): void {
+/**
+ * Past the slot limit a split colour prints in the closest slot, so say which.
+ * A message that `stays` is shown whole until it is dismissed or the face is regrouped.
+ */
+function splitStatus(message: string, stays = false): void {
   const nearest = current()!.groups.filter((group) => paintColor(state.slots, group) !== group.color.toLowerCase());
-  status(nearest.length
+  const text = nearest.length
     ? `${message} All ${MAX_SLOTS} print slots are in use, so ${nearest.map((group) => group.name).join(', ')} will print in the closest slot colour.`
-    : message);
+    : message;
+  sc.setReport(stays ? text : null);
+  if (!stays) status(text);
 }
 
 get('byColor').onclick = () => {
@@ -2946,6 +2951,11 @@ get('byColor').onclick = () => {
   if (!face?.objects.length) return;
   const whole = regroupObjects(face, groupsByColor);
   const groups = splitCovered(whole, face.objects);
+  if (!groups) {
+    regroup(whole);
+    splitStatus(`Grouped ${face.objects.length} objects on ${face.label} into ${whole.length} fill colours. ${HIDDEN_SHAPES}`, true);
+    return;
+  }
   const split = new Set(whole.filter((group) => !groups.includes(group)).map((group) => group.name));
   regroup(groups);
   splitStatus(split.size

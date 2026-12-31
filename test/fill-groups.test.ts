@@ -24,7 +24,7 @@ function faceOf(...files: string[]): FaceWork {
   return face;
 }
 
-const byFill = (face: FaceWork) => splitCovered(regroupObjects(face, groupsByColor), face.objects);
+const byFill = (face: FaceWork) => splitCovered(regroupObjects(face, groupsByColor), face.objects)!;
 const listed = (face: FaceWork) => byFill(face).map((group) => `${group.name}: ${group.objects.map((object) => object.name).join(' ')}`);
 
 describe('By fill colour', () => {
@@ -59,6 +59,18 @@ describe('By fill colour', () => {
     expect(listed(faceOf(svg(rect('a', RED, 0, 0, 90, 90) + rect('b', BLUE, 10, 10, 60, 60) + rect('c', RED, 20, 20, 40, 40) +
       rect('d', BLUE, 30, 30, 20, 20) + rect('aside', RED, 92, 92, 8, 8)))))
       .toEqual(['Red: a aside', 'Blue: b', 'Red: c', 'Blue: d']);
+  });
+
+  it('makes 8 extra groups at most, and stops at the shape that needs a ninth', () => {
+    // Squares inside each other in two colours: each one after the second needs an extra group.
+    const nested = (count: number) => faceOf(svg(Array.from({ length: count }, (_, i) =>
+      rect(`s${i}`, i % 2 ? BLUE : RED, i * 2, i * 2, 100 - i * 4, 100 - i * 4)).join('')));
+    expect(byFill(nested(10)).map((group) => group.name)).toEqual(Array.from({ length: 10 }, (_, i) => (i % 2 ? 'Blue' : 'Red')));
+    const over = nested(12);
+    const groups = regroupObjects(over, groupsByColor);
+    Object.defineProperty(over.objects[11], 'regions', { get() { throw new Error('measured after the limit was passed'); } });
+    expect(splitCovered(groups, over.objects)).toBeNull();
+    expect(groups.map((group) => [group.name, group.objects.length])).toEqual([['Red', 6], ['Blue', 6]]);
   });
 
   it('sees shapes of two SVGs with different scales where they print', () => {

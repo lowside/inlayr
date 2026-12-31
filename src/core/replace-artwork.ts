@@ -33,6 +33,8 @@ export interface Replacement {
   byHand: boolean;
   /** The file gave a matched group a colour it neither had nor prints in. */
   recoloured: boolean;
+  /** By fill colour would need too many groups to keep every shape on top, so some are hidden (spec 0056). */
+  hidesShapes: boolean;
   /** A colour moved, turned or sized on its own is back with the rest. */
   separateLost: boolean;
   parsed: ParsedArtwork;
@@ -126,6 +128,7 @@ export function replaceArtwork(
     added: match.groups.flatMap(([group, kept]) => (kept ? [] : group.name)),
     gone: oldGroups.filter((group) => !matched.has(group)).map((group) => group.name),
     byHand: match.byHand,
+    hidesShapes: match.hidesShapes,
     recoloured: match.groups.some(([group, kept]) => {
       if (!kept) return false;
       const had = new Set([paintColor(options.slots, kept), ...kept.objects.map((object) => object.color)]);
@@ -163,15 +166,19 @@ function matchGroups(oldGroups: Group[], drawing: Set<Artwork>, next: ReadDrawin
   if (byColour < 0 && alone && oldGroups.every(({ objects }) => objects.every((object) => object.color === objects[0].color))) {
     // Some colour has several groups: By fill colour made them if they are the split of spec 0056.
     const drawn = [...drawing];
-    const parts = new Map(splitCovered(groupsByColor(drawn), drawn).flatMap((part) => part.objects.map((object) => [object, part] as const)));
+    const parts = new Map(splitCovered(groupsByColor(drawn), drawn)?.flatMap((part) => part.objects.map((object) => [object, part] as const)));
     byColour = score((object) => parts.get(object), (object) => colorName(object.color));
   }
   const colour = byColour > 0 && byColour > byFile;
   const byHand = !colour && byFile < 0;
   let groups = next.groups;
+  let hidesShapes = false;
   if (colour) {
     const hidden = next.groups.filter((group) => !group.visible).flatMap((group) => group.objects);
-    groups = splitCovered(inDrawingOrder(groupsByColor(next.parsed.objects, hidden), next.parsed.objects), next.parsed.objects);
+    const whole = inDrawingOrder(groupsByColor(next.parsed.objects, hidden), next.parsed.objects);
+    const split = splitCovered(whole, next.parsed.objects);
+    hidesShapes = !split;
+    groups = split ?? whole;
   }
   const waiting = byHand ? [] : [...oldGroups];
   const pairs: [Group, Group | undefined][] = [];
@@ -181,7 +188,7 @@ function matchGroups(oldGroups: Group[], drawing: Set<Artwork>, next: ReadDrawin
       : colour ? pairs.find(([earlier]) => earlier.name === group.name)?.[1] : undefined;
     pairs.push([group, kept]);
   }
-  return { byHand, groups: pairs };
+  return { byHand, hidesShapes, groups: pairs };
 }
 
 /** What a set of groups shows: its exporting groups, or all of them when none export. */

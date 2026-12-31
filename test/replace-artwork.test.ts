@@ -243,7 +243,7 @@ it('keeps the stars of a flag on top, with the settings of each group', () => {
   const star = rect('star1', 10, 25, 5, 5, '#ffffff'), more = star + rect('star2', 30, 5, 5, 5, '#ffffff');
   const summary = (face: FaceWork) => face.groups.map((group) => [group.name, group.depth, group.objects.length]);
   const { face } = setup(flag(star));
-  face.groups = splitCovered(regroupObjects(face, groupsByColor), face.objects);
+  face.groups = splitCovered(regroupObjects(face, groupsByColor), face.objects)!;
   face.groups.forEach((group, i) => { group.depth = -1 - i; });
   const ids = face.groups.map((group) => group.id);
   expect(replaceArtwork(face, 0, flag(more), 'v2.svg', options)).toMatchObject({ added: [], gone: [], byHand: false });
@@ -262,6 +262,24 @@ it('keeps the stars of a flag on top, with the settings of each group', () => {
     expect(stars.id).not.toBe(stripes.id);
     expect(stars.underprint).not.toBe(stripes.underprint);
   }
+});
+
+it('keeps one group per colour when the new drawing needs more than 8 extra groups', () => {
+  const nested = (count: number) => svg(Array.from({ length: count }, (_, i) =>
+    rect(`s${i}`, i * 2, i * 2, 100 - i * 4, 100 - i * 4, i % 2 ? '#0000ff' : '#ff0000')).join(''));
+  const { face } = setup(nested(2));
+  face.groups = regroupObjects(face, groupsByColor);
+  groupNamed(face, 'Red').depth = -2;
+  groupNamed(face, 'Blue').depth = -3;
+  const swap = (count: number) => replaceArtwork(face, 0, nested(count), 'v2.svg', options);
+  const depths = () => face.groups.map((group) => [group.name, group.depth]);
+  const pair = [['Red', -2], ['Blue', -3]];
+  expect(swap(10)).toMatchObject({ hidesShapes: false, byHand: false });
+  expect(depths()).toEqual([...pair, ...pair, ...pair, ...pair, ...pair]);
+  expect(swap(11)).toMatchObject({ hidesShapes: true, byHand: false, kept: ['Red', 'Blue'], added: [] });
+  expect(depths()).toEqual(pair);
+  expect(swap(10)).toMatchObject({ hidesShapes: false, byHand: false });
+  expect(depths()).toEqual([...pair, ...pair, ...pair, ...pair, ...pair]);
 });
 
 it('keeps place and size only after a hand merge, and leaves the text in the mixed group', () => {

@@ -6,6 +6,9 @@ import type { Artwork } from './svg-artwork';
 /** Shapes drawn edge to edge can overlap by a rounding error: ignore under a thousandth of the smaller one. */
 const MIN_SHARED = 1e-3;
 
+/** More groups than this beyond one per colour, and the list is too long to work with (spec 0056). */
+export const MAX_EXTRA_GROUPS = 8;
+
 interface Footprint { section: CrossSection; box: Rect; area: number }
 
 const apart = (a: Rect, b: Rect): boolean =>
@@ -20,10 +23,13 @@ const apart = (a: Rect, b: Rect): boolean =>
  * end. The result stays in order of first shape, which `inDrawingOrder` keeps, and groups
  * that already print as drawn are returned as they are.
  *
+ * Returns null as soon as this takes more than `MAX_EXTRA_GROUPS` extra groups. Keep
+ * `groups` then, and say that some shapes will be hidden.
+ *
  * `groups` hold one placement each and are in order of first shape; `objects` is the
  * face's artwork as drawn.
  */
-export function splitCovered(groups: Group[], objects: Artwork[]): Group[] {
+export function splitCovered(groups: Group[], objects: Artwork[]): Group[] | null {
   const kernel = manifoldKernel();
   const owner = new Map(groups.flatMap((group) => group.objects.map((object) => [object, group] as const)));
   const footprints = new Map<Artwork, Footprint>();
@@ -47,6 +53,7 @@ export function splitCovered(groups: Group[], objects: Artwork[]): Group[] {
   };
 
   const parts: { of: Group; objects: Artwork[] }[] = [];
+  let extra = 0;
   try {
     for (const object of objects) {
       const of = owner.get(object)!;
@@ -57,12 +64,14 @@ export function splitCovered(groups: Group[], objects: Artwork[]): Group[] {
         if (part.of === of) home = part.objects;
         else if (part.of.color !== of.color && part.objects.some((lower) => covers(object, lower))) break;
       }
-      if (home) home.push(object); else parts.push({ of, objects: [object] });
+      if (home) { home.push(object); continue; }
+      if (lowest >= 0 && ++extra > MAX_EXTRA_GROUPS) return null;
+      parts.push({ of, objects: [object] });
     }
   } finally {
     for (const { section } of footprints.values()) section.delete();
   }
-  if (parts.length === groups.length) return groups;
+  if (!extra) return groups;
   const seen = new Set<Group>();
   return parts.map(({ of, objects: members }) => {
     if (members.length === of.objects.length) return of;

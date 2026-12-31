@@ -42,7 +42,8 @@ Nothing else on the face moves, whether the drawing is first, middle or only.
 
 Groups are matched by name, only inside the replaced drawing. If the old groups
 are the **By fill colour** groups, the new drawing is grouped by colour first, with
-more than one group of a colour where [0056](0056-colours-as-drawn.md) needs it. A
+more than one group of a colour where [0056](0056-colours-as-drawn.md) needs it, up to
+the same limit. A
 group still named after its colour matches by the file's colour even after it
 was repainted.
 
@@ -61,7 +62,8 @@ A group that was deleted comes back as a new one if the file still has it.
 
 Which of the three rules placed the drawing; the new and old size in the chosen unit; the groups whose settings were kept, the new ones and the gone ones; that
 a matched group kept its colour when the file changed it; other faces still using the
-old file.
+old file. If the new drawing is past the limit of [0056](0056-colours-as-drawn.md), the
+message starts by saying that some shapes will be hidden.
 
 ## Reset placement
 

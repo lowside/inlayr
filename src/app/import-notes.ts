@@ -1,5 +1,6 @@
 /** How the app words what an SVG import left out, changed or added (spec 0039). */
 
+import { MAX_EXTRA_GROUPS } from '../core/fill-groups';
 import type { ReplaceRule, Replacement } from '../core/replace-artwork';
 import { formatSummary, unitSuffix } from '../core/units';
 import type { UnitSystem } from '../core/units';
@@ -61,6 +62,10 @@ const RULE_TEXT: Record<ReplaceRule, string> = {
   'past-edge': 'Fitted in the old drawing’s box, because lined up by page it would pass the edge of the face.',
 };
 
+/** By fill colour kept one group per colour, because showing every shape takes too many (spec 0056). */
+export const HIDDEN_SHAPES = `Some shapes will be hidden by others. Showing them all takes more than ${MAX_EXTRA_GROUPS} extra groups, ` +
+  'so each colour has one group. If this is a traced picture, trace it again without stacking the colours.';
+
 /** `a`, `a and b`, `a, b and c`; the tail of a long list is counted, not named. */
 function listed(names: string[]): string {
   if (!names.length) return 'none';
@@ -75,6 +80,8 @@ export function replacedMessage(
   const size = ([width, height]: readonly number[]) =>
     `${formatSummary(width, units)} × ${formatSummary(height, units)} ${unitSuffix(units)}`;
   const sentences = [
+    // First, so that long names cannot push it out of the box.
+    ...(report.hidesShapes ? [HIDDEN_SHAPES] : []),
     `Replaced ${from} with ${to} on ${face}.`,
     RULE_TEXT[report.rule],
     `Size ${size(report.size)} (was ${size(report.was)}).`,
