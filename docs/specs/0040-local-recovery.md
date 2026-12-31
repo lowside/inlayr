@@ -1,6 +1,6 @@
 # 0040 — Local recovery drafts
 
-**Status:** implemented (`src/app/recovery.ts`, `src/app/main.ts`,
+**Status:** implemented (`src/app/recovery.ts`, `src/app/recovery-panel.ts`, `src/app/main.ts`,
 `test/recovery.test.ts`, `test/e2e/recovery.test.ts`) · **Horizon:** Beta polish
 **Owner need:** a reload, a crash or a closed tab destroys the work (roadmap item 2,
 spec 0003). Spec 0003 AC8 warns before a reload, but a warning is not recovery: a
@@ -244,9 +244,10 @@ AC10's no-write-on-load also sits in `test/e2e/privacy.test.ts`, beside the
 ## Seams touched
 
 `src/app/recovery.ts` (new: record type, store, retention, debounce, classification),
-`src/app/main.ts` (the offer strip beside the project controls, the `pagehide`
-flush, `invalidate()` arming the debounce, the Save path deleting its draft,
-`prepareProject()` shared by file and draft, the Privacy row),
+`src/app/recovery-panel.ts` (the offer and its buttons, the draft source, the
+`pagehide` flush),
+`src/app/main.ts` (`invalidate()` arming the debounce, the Save path deleting its
+draft, `prepareProject()` shared by file and draft, the Privacy row),
 `docs/specs/0021-privacy.md` (the IndexedDB row and AC5),
 `test/recovery.test.ts`, `test/e2e/recovery.test.ts`, `test/e2e/privacy.test.ts`.
 

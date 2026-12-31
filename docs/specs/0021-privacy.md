@@ -19,7 +19,7 @@ one of two build-time opt-ins is set:
 | Opt-in | When it loads | Origin |
 |---|---|---|
 | `VITE_CF_ANALYTICS_TOKEN` | On every page load, when set | `static.cloudflareinsights.com` (script), `cloudflareinsights.com` (beacon) |
-| `VITE_TURNSTILE_SITE_KEY` | On every page load, when set (`src/app/main.ts` appends `turnstile/v0/api.js` at module load); the rendered widget is what uses it | `challenges.cloudflare.com` (script + iframe) |
+| `VITE_TURNSTILE_SITE_KEY` | On every page load, when set (`src/app/feedback-form.ts` appends `turnstile/v0/api.js` when the app loads); the rendered widget is what uses it | `challenges.cloudflare.com` (script + iframe) |
 
 Both are on in production, and the live CSP allows both
 (`script-src … static.cloudflareinsights.com https://challenges.cloudflare.com`,
