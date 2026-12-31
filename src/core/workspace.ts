@@ -15,9 +15,10 @@ import { clipBand, kernelReady, manifoldKernel, planOutlines, solidFromMesh } fr
 import type { Frame } from './geometry.js';
 import {
   createGroup, defaultPlacement, directionOf, effectivePlacement, excludedObjects, exportsGroup, faceExtent, fitScale,
-  flattenGroups, centerArtwork, copyFaceLayout, groupsFromSvg, mirrorPlacement, relativePlacement,
+  flattenGroups, centerArtwork, copyFaceLayout, groupsFromSvg, mirrorPlacement, pasteFaceLayout, regroupKeepingScale,
+  relativePlacement, scaleKey,
 } from './groups.js';
-import type { ExportGroup, FilamentSlot, Group, Placement } from './groups.js';
+import type { ExportGroup, FaceLayout, FilamentSlot, Group, Placement, Scale } from './groups.js';
 import { sourceBodies } from './mesh.js';
 import { printSlot } from './filaments.js';
 import type { MeshData } from './mesh.js';
@@ -30,10 +31,21 @@ import type { TextFont, TextParams } from './text.js';
 import type { ExportBody } from './threemf.js';
 import type { Vec2 } from 'manifold-3d';
 
+/**
+ * The group scale an SVG or typed text was added at, under the current shared
+ * placement (spec 0034): what Reset placement, regrouping a deleted object and
+ * Paste layout measure from. A face's first SVG is always 1. Never saved;
+ * `readOwnScales` recovers it and marks it `guessed` when the file cannot tell.
+ */
+export interface OwnScale extends Scale {
+  guessed?: true;
+}
+
 /** A typed text on a face: its parameters and the glyph objects they rendered to. */
 export interface FaceText {
   params: TextParams;
   objects: Artwork[];
+  ownScale: OwnScale;
 }
 
 /**
@@ -52,6 +64,7 @@ export interface FaceArtwork {
   strokeObjects: number;
   /** Reading an older project pins; absent for the current one. */
   parser?: number;
+  ownScale: OwnScale;
   /** How the import differs from the drawing; recomputed on every parse, never saved. */
   notes: ImportNote[];
   /** Distinct elements `notes` covers. */
@@ -159,7 +172,11 @@ export function removeFace(workspace: Workspace, id: string): void {
   workspace.activeFaceId = (workspace.faces[index] ?? workspace.faces[index - 1])?.id ?? null;
 }
 
-/** Fit only the first SVG. Later entries share that placement without moving it. */
+/**
+ * Each SVG is sized to the face on its own (spec 0034). A face's sole SVG sets the
+ * shared placement; any other keeps the difference in its groups' placements, so
+ * artwork already on the face does not move.
+ */
 export function importArtwork(face: FaceWork, text: string, name: string, strokeMode: StrokeMode, options: ParseOptions = {}, artworkIndex = 0): ParsedArtwork {
   const parsed = parseArtwork(text, { ...options, strokeMode });
   if (!parsed.objects.length) throw new NoShapesError(parsed.notes);
@@ -174,7 +191,10 @@ export function importArtwork(face: FaceWork, text: string, name: string, stroke
   const old = face.artworks[artworkIndex];
   const end = start + (old?.objectCount ?? 0);
   const { notes, affected, strokeObjects } = parsed;
-  const entry: FaceArtwork = { name, text, strokeMode, objectCount: parsed.objects.length, strokeObjects, notes, affected };
+  const scale = fitScale(fittedRef, faceExtent(face.contours));
+  const entry: FaceArtwork = {
+    name, text, strokeMode, objectCount: parsed.objects.length, strokeObjects, notes, affected, ownScale: { scaleX: 1, scaleY: 1 },
+  };
   if (options.parser !== undefined && options.parser !== ARTWORK_PARSER) entry.parser = options.parser;
   const objects = [...face.objects.slice(0, start), ...parsed.objects, ...face.objects.slice(end)];
 
@@ -186,6 +206,7 @@ export function importArtwork(face: FaceWork, text: string, name: string, stroke
     face.groups = face.groups.map((group) => ({
       ...group, objects: group.objects.map((object) => replacements.get(object) ?? object),
     }));
+    entry.ownScale = old.ownScale;
   } else {
     const previous = new Set(face.objects.slice(start, end));
     const before = new Set(face.objects.slice(0, start));
@@ -198,12 +219,13 @@ export function importArtwork(face: FaceWork, text: string, name: string, stroke
         if (match >= 0) group.slot = replaced.splice(match, 1)[0].slot;
       }
     }
-    if (artworkIndex === 0 && face.artworks.length <= 1) {
-      const scale = fitScale(fittedRef, faceExtent(face.contours));
-      const shared = { ...defaultPlacement(), scaleX: scale, scaleY: scale };
-      for (const group of retained) group.placement = relativePlacement(effectivePlacement(group.placement, face.shared), shared);
-      face.shared = shared;
+    if (artworkIndex === 0) {
+      restateShared(face, retained, {
+        ...(face.artworks.length <= 1 ? defaultPlacement() : face.shared), scaleX: scale, scaleY: scale,
+      });
     }
+    entry.ownScale = { scaleX: scale / face.shared.scaleX, scaleY: scale / face.shared.scaleY };
+    for (const group of svgGroups) Object.assign(group.placement, entry.ownScale);
     const index = retained.findIndex((group) => group.objects.some((object) => !before.has(object)));
     retained.splice(index < 0 ? retained.length : index, 0, ...svgGroups);
     face.groups = retained;
@@ -240,6 +262,8 @@ export function prepareArtworkCopy(
   // the final shared transform, not the intermediate import fit.
   const replacement: FaceWork = { ...target, objects: [], artworks: [], groups: [], texts: [] };
   for (const entry of source.artworks) addArtwork(replacement, entry.text, entry.name, entry.strokeMode, { ...options, parser: entry.parser });
+  // The copied groups and shared placement come with the source's own scales.
+  replacement.artworks.forEach((entry, i) => { entry.ownScale = source.artworks[i].ownScale; });
   const copies = new Map<Artwork, Artwork>();
   replacement.objects.forEach((object, i) => copies.set(source.objects[i], object));
   const glyphs = new Set(target.texts.flatMap((text) => text.objects));
@@ -286,7 +310,7 @@ export function prepareArtworkCopy(
     groups.push({ ...group, objects, placement: relativePlacement(absolute, replacement.shared) });
   }
   replacement.groups = groups;
-  replacement.texts = target.texts;
+  replacement.texts = target.texts.map((text) => ({ ...text, ownScale: restateScale(text.ownScale, target.shared, replacement.shared) }));
   for (const text of target.texts) replacement.objects.push(...text.objects);
   return { target, replacement, count, recoloured };
 }
@@ -296,6 +320,177 @@ export function prepareArtworkCopy(
  */
 export function addArtwork(face: FaceWork, text: string, name: string, strokeMode: StrokeMode, options: ParseOptions = {}): ParsedArtwork {
   return importArtwork(face, text, name, strokeMode, options, face.artworks.length);
+}
+
+/** The own scale under `shared` that leaves artwork the size it had under `before`. */
+function restateScale(own: OwnScale, before: Scale, shared: Scale): OwnScale {
+  return { ...own, scaleX: own.scaleX * before.scaleX / shared.scaleX, scaleY: own.scaleY * before.scaleY / shared.scaleY };
+}
+
+/** Replaces the shared placement without moving `groups` or changing any own size. */
+function restateShared(face: FaceWork, groups: Group[], shared: Placement): void {
+  const before = face.shared;
+  for (const group of groups) group.placement = relativePlacement(effectivePlacement(group.placement, before), shared);
+  setOwnScales(face, drawingsOf(face).map(({ ownScale }) => restateScale(ownScale, before, shared)));
+  face.shared = shared;
+}
+
+/** Puts the shared scale back in the first SVG's units after another SVG set it. */
+function restateForFirst(face: FaceWork): void {
+  const own = face.artworks[0]?.ownScale;
+  if (!own || (own.scaleX === 1 && own.scaleY === 1)) return;
+  restateShared(face, face.groups, { ...face.shared, scaleX: face.shared.scaleX * own.scaleX, scaleY: face.shared.scaleY * own.scaleY });
+}
+
+/** Artwork with drawing units and an own scale of its own: one SVG or one typed text. */
+interface Drawing {
+  /** Equal for the same SVG or text on two faces. */
+  key: string;
+  ownScale: OwnScale;
+  objects: Artwork[];
+}
+
+/** Every SVG on the face in list order, then every text. */
+function drawingsOf(face: FaceWork): Drawing[] {
+  let end = 0;
+  return [
+    ...face.artworks.map(({ text, ownScale, objectCount }) => ({ key: text, ownScale, objects: face.objects.slice(end, end += objectCount) })),
+    ...face.texts.map(({ params, ownScale, objects }) => ({ key: JSON.stringify(params), ownScale, objects })),
+  ];
+}
+
+/** Stores one own scale per drawing, in `drawingsOf` order. */
+function setOwnScales(face: FaceWork, scales: OwnScale[]): void {
+  face.artworks = face.artworks.map((entry, i) => ({ ...entry, ownScale: scales[i] }));
+  face.texts = face.texts.map((entry, i) => ({ ...entry, ownScale: scales[face.artworks.length + i] }));
+}
+
+/** The distinct scales of the groups holding objects of one drawing. */
+function groupScales(face: FaceWork, drawing: Drawing): Scale[] {
+  const members = new Set(drawing.objects);
+  const scales = new Map<string, Scale>();
+  for (const { objects, placement } of face.groups) {
+    const key = scaleKey(placement);
+    if (!scales.has(key) && objects.some((object) => members.has(object))) {
+      scales.set(key, { scaleX: placement.scaleX, scaleY: placement.scaleY });
+    }
+  }
+  return [...scales.values()];
+}
+
+/**
+ * Reads each own scale back from the placements of a reopened project. The file
+ * does not record it, so it is the scale the drawing's groups share. Where they
+ * differ, one still at the scale it would be added at settles it; otherwise that
+ * scale is only a guess, and Reset keeps scales. With no group left, nothing
+ * contradicts it.
+ */
+function readOwnScales(face: FaceWork): void {
+  setOwnScales(face, drawingsOf(face).map((drawing, i) => {
+    if (i === 0 && face.artworks.length) return { scaleX: 1, scaleY: 1 };
+    const scales = groupScales(face, drawing);
+    if (scales.length === 1) return scales[0];
+    const added = scaleKey(drawing.ownScale);
+    if (!scales.length || scales.some((scale) => scaleKey(scale) === added)) return drawing.ownScale;
+    return { ...drawing.ownScale, guessed: true };
+  }));
+}
+
+/**
+ * Reset placement for one group (spec 0034): the shared position and rotation at
+ * its artwork's own scale. Without one own scale (artwork of different sizes, or
+ * unknown after a reopen) the group keeps the scale it has.
+ */
+export function resetGroupPlacement(face: FaceWork, group: Group): Placement {
+  const members = new Set(group.objects);
+  const own = drawingsOf(face).filter(({ objects }) => objects.some((object) => members.has(object))).map(({ ownScale }) => ownScale);
+  const known = own.length > 0 && own.every((scale) => !scale.guessed && scaleKey(scale) === scaleKey(own[0]));
+  const { scaleX, scaleY } = known ? own[0] : group.placement;
+  return { ...defaultPlacement(), scaleX, scaleY };
+}
+
+/**
+ * Regroups every object on the face without resizing (spec 0034). An object whose
+ * group was deleted has no scale to keep and comes back at its own scale.
+ */
+export function regroupObjects(face: FaceWork, build: (objects: Artwork[]) => Group[]): Group[] {
+  const own = drawingsOf(face).map(({ objects, ownScale }) => ({ objects, placement: ownScale }));
+  return regroupKeepingScale(face.objects, [...own, ...face.groups], build);
+}
+
+/** A copied layout, with what its scales are measured in (specs 0014 and 0034). */
+export interface CopiedLayout extends FaceLayout {
+  drawings: Pick<Drawing, 'key' | 'ownScale'>[];
+  /** Per copied group, the index in `drawings` its scale belongs to. */
+  sources: number[];
+}
+
+/** The drawing a group's scale is measured in: that of its first object. */
+function sourceOf(drawings: Drawing[], group: Group): number {
+  return drawings.findIndex(({ objects }) => objects.includes(group.objects[0]));
+}
+
+export function captureLayout(face: FaceWork): CopiedLayout {
+  const drawings = drawingsOf(face);
+  return {
+    ...copyFaceLayout(face),
+    drawings: drawings.map(({ key, ownScale }) => ({ key, ownScale })),
+    sources: face.groups.map((group) => sourceOf(drawings, group)),
+  };
+}
+
+/**
+ * Pastes a copied layout (spec 0014) without carrying a scale from one SVG to
+ * another (spec 0034). A scale only means something in its own drawing's units, so
+ * among entries with a group's name the one from the same drawing wins, and one
+ * from another drawing transfers how far it was resized from its own scale.
+ *
+ * Returns how many groups on the face were matched.
+ */
+export function pasteLayout(face: FaceWork, layout: CopiedLayout, mirror?: 'x' | 'y'): number {
+  // Pair equal drawings one to one: the same SVG can be on a face twice.
+  const free = new Set(layout.drawings.keys());
+  const pairs = drawingsOf(face).map(({ key }) => {
+    const index = [...free].find((i) => layout.drawings[i].key === key);
+    if (index !== undefined) free.delete(index);
+    return index;
+  });
+  // The pasted shared scale is in the copied face's units; an SVG on both faces converts.
+  const common = pairs.findIndex((index, i) => index !== undefined && i < face.artworks.length);
+  if (common >= 0) {
+    const mine = face.artworks[common].ownScale, copied = layout.drawings[pairs[common]!].ownScale;
+    if (scaleKey(mine) !== scaleKey(copied)) {
+      restateShared(face, face.groups, {
+        ...face.shared,
+        scaleX: face.shared.scaleX * mine.scaleX / copied.scaleX, scaleY: face.shared.scaleY * mine.scaleY / copied.scaleY,
+      });
+    }
+  }
+
+  const drawings = drawingsOf(face);
+  const own = drawings.map(({ ownScale }, i) => pairs[i] === undefined ? ownScale : layout.drawings[pairs[i]].ownScale);
+  const rescale = (placement: Placement, from: Scale, to: Scale): Placement => scaleKey(from) === scaleKey(to) ? placement : {
+    ...placement, scaleX: placement.scaleX * to.scaleX / from.scaleX, scaleY: placement.scaleY * to.scaleY / from.scaleY,
+  };
+  // Groups without a match stay as far from their own scale as they were.
+  const sources = new Map(face.groups.map((group) => [group, sourceOf(drawings, group)]));
+  for (const [group, i] of sources) if (i >= 0) group.placement = rescale(group.placement, drawings[i].ownScale, own[i]);
+
+  const used = new Set<number>();
+  const matched = pasteFaceLayout(face, layout, mirror, (group) => {
+    const source = sources.get(group)!;
+    const named = [...layout.groups.keys()].filter((i) => layout.groups[i].name === group.name);
+    const same = named.filter((i) => layout.sources[i] === pairs[source]);
+    const candidates = same.length ? same : named;
+    const index = candidates.find((i) => !used.has(i)) ?? candidates[0];
+    if (index === undefined) return undefined;
+    used.add(index);
+    const entry = layout.groups[index], from = layout.drawings[layout.sources[index]];
+    return from && source >= 0 ? { ...entry, placement: rescale(entry.placement, from.ownScale, own[source]) } : entry;
+  });
+  setOwnScales(face, own);
+  restateForFirst(face);
+  return matched;
 }
 
 /**
@@ -312,6 +507,7 @@ export function removeArtwork(face: FaceWork, artworkIndex: number): void {
   face.groups = withoutObjects(face.groups, artObjects);
   face.objects = [...face.objects.slice(0, start), ...face.objects.slice(start + count)];
   face.artworks = face.artworks.filter((_, i) => i !== artworkIndex);
+  restateForFirst(face);
 
   // Removing the selected artwork moves the selection on; a cleared one stays cleared.
   if (!face.selectedGroupIds.length) return;
@@ -323,7 +519,9 @@ export function removeArtwork(face: FaceWork, artworkIndex: number): void {
 /** Appends a rendered text after every existing object, so earlier indexes never move. */
 function appendText(face: FaceWork, params: TextParams, objects: Artwork[]): void {
   face.objects = [...face.objects, ...objects];
-  face.texts = [...face.texts, { params: { ...params }, objects }];
+  // Glyphs are in millimetres, so a text's own scale cancels the shared one.
+  const trueSize = { scaleX: 1, scaleY: 1 };
+  face.texts = [...face.texts, { params: { ...params }, objects, ownScale: restateScale(trueSize, trueSize, face.shared) }];
 }
 
 export interface AddedText {
@@ -399,6 +597,7 @@ export function restoreWorkspace(project: Project, mesh: MeshData, options: Rest
     face.scope = saved.scope;
     ids.set(saved.id, face.id);
     for (const artwork of saved.artworks) addArtwork(face, artwork.text, artwork.name, artwork.strokeMode, { ...options, parser: artwork.parser });
+    face.shared = { ...saved.shared };
     for (const text of saved.texts) {
       const font = options.fonts?.(text.fontId);
       if (!font) throw new Error(`${saved.label}: the font needed for text "${textName(text.text)}" is unavailable. Load the font and reopen the project.`);
@@ -427,7 +626,7 @@ export function restoreWorkspace(project: Project, mesh: MeshData, options: Rest
         restoredDepth: stored.restoredDepth, restoredForm: stored.restoredForm, restoredLayerHeight: stored.restoredLayerHeight,
       };
     });
-    face.shared = { ...saved.shared };
+    readOwnScales(face);
     face.selectedGroupIds = face.groups.length ? [face.groups[0].id] : [];
     return face;
   });

@@ -144,6 +144,10 @@ export interface Placement {
 
 export const defaultPlacement = (): Placement => ({ x: 0, y: 0, rotation: 0, scaleX: 1, scaleY: 1 });
 
+export type Scale = Pick<Placement, 'scaleX' | 'scaleY'>;
+
+/** Equal for scales a project file cannot tell apart: it stores six decimals. */
+export const scaleKey = ({ scaleX, scaleY }: Scale): string => `${Math.round(scaleX * 1e6)} ${Math.round(scaleY * 1e6)}`;
 
 let nextGroup = 1;
 
@@ -355,6 +359,27 @@ const COLOR_NAMES: Record<string, string> = {
   '#ffa500': 'Orange', '#ffc0cb': 'Pink', '#a52a2a': 'Brown',
 };
 
+/**
+ * Regroups without resizing (spec 0034): a group holds one scale, so `build` runs
+ * once per distinct previous scale and its groups keep it.
+ */
+export function regroupKeepingScale(
+  objects: Artwork[], previous: { objects: Artwork[]; placement: Scale }[], build: (objects: Artwork[]) => Group[],
+): Group[] {
+  const placements = new Map<Artwork, Scale>();
+  for (const group of previous) for (const object of group.objects) placements.set(object, group.placement);
+  const buckets = new Map<string, Scale & { objects: Artwork[] }>();
+  for (const object of objects) {
+    const { scaleX, scaleY } = placements.get(object) ?? defaultPlacement();
+    const key = scaleKey({ scaleX, scaleY });
+    const bucket = buckets.get(key);
+    if (bucket) bucket.objects.push(object);
+    else buckets.set(key, { scaleX, scaleY, objects: [object] });
+  }
+  return [...buckets.values()].flatMap(({ scaleX, scaleY, objects: members }) =>
+    build(members).map((group) => ({ ...group, placement: { ...group.placement, scaleX, scaleY } })));
+}
+
 /** Human-readable name for a hex fill; unknown colours become `Color #abcdef`. */
 export function colorName(color: string): string {
   return COLOR_NAMES[color.toLowerCase()] ?? `Color ${color.toLowerCase()}`;
@@ -395,8 +420,14 @@ export function mergeGroups(groups: Group[], selected: string[], name: string): 
     if (group) { chosen.push(group); byId.delete(id); }
   }
   if (chosen.length < 2) return groups;
-  const objects = chosen.flatMap((group) => group.objects);
-  return [{ ...chosen[0], name, objects }, ...byId.values()];
+  // One group per scale, so no SVG is resized (spec 0034). Layers are edited in
+  // place, so every part after the first needs its own.
+  const parts = regroupKeepingScale(chosen.flatMap((group) => group.objects), chosen,
+    (objects) => [{ ...chosen[0], name, objects }]);
+  return [...parts.map((part, i) => i === 0 ? part : {
+    ...part, id: `group-${nextGroup++}`, underprint: part.underprint.map((layer) => ({ ...layer })),
+    outline: part.outline && { ...part.outline },
+  }), ...byId.values()];
 }
 
 export function deleteGroup(groups: Group[], id: string): Group[] {
@@ -606,7 +637,7 @@ export function fitScale(objects: Artwork[], faceExtent: number): number {
  * face's real extents fits each axis on its own terms.
  */
 export function fitScaleInBox(
-  objects: Artwork[],
+  objects: Pick<Artwork, 'bounds'>[],
   box: { width: number; height: number },
   margin = 0.9,
 ): number {
@@ -661,7 +692,7 @@ export function placedBounds(groups: Group[], shared: Placement = defaultPlaceme
 }
 
 /** Union bounds of all objects, for framing the camera and the preview grid. */
-export function artworkBounds(objects: Artwork[]): { min: Vec2; max: Vec2 } {
+export function artworkBounds(objects: Pick<Artwork, 'bounds'>[]): { min: Vec2; max: Vec2 } {
   const min: Vec2 = [Infinity, Infinity], max: Vec2 = [-Infinity, -Infinity];
   for (const object of objects) {
     if (object.bounds.min[0] < min[0]) min[0] = object.bounds.min[0];
@@ -811,7 +842,8 @@ export function copyFaceLayout(face: { groups: Group[]; shared: Placement }): Fa
 }
 
 /**
- * Applies a captured layout onto a target face, matching groups by name.
+ * Applies a captured layout onto a target face, matching groups by name unless
+ * `match` picks the entry; the app pastes through `pasteLayout`, which does.
  *
  * - `target.shared` receives `layout.shared`, then mirrored when `mirror` is set.
  * - Each group in `target.groups` whose name appears in `layout.groups` receives
@@ -825,12 +857,12 @@ export function pasteFaceLayout(
   target: { groups: Group[]; shared: Placement },
   layout: FaceLayout,
   mirror?: 'x' | 'y',
+  match = (group: Group): FaceLayoutGroup | undefined => layout.groups.find((entry) => entry.name === group.name),
 ): number {
   target.shared = mirror ? mirrorPlacement(layout.shared, mirror) : { ...layout.shared };
-  const byName = new Map(layout.groups.map((entry) => [entry.name, entry]));
   let matched = 0;
   for (const group of target.groups) {
-    const source = byName.get(group.name);
+    const source = match(group);
     if (!source) continue;
     group.placement = { ...source.placement };
     group.depth = source.depth;

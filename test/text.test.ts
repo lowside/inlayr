@@ -4,13 +4,13 @@ import createManifold from 'manifold-3d';
 import { JSDOM } from 'jsdom';
 import { Font, Glyph, Path } from 'opentype.js/dist/opentype.mjs';
 import { selectFace } from '../src/core/faces';
-import { effectivePlacement } from '../src/core/groups';
+import { createGroup, effectivePlacement } from '../src/core/groups';
 import { signedVolume } from '../src/core/mesh';
 import type { MeshData } from '../src/core/mesh';
 import { parse, serialize } from '../src/core/project';
 import { BUNDLED_FONT_ID, fontIdOf, loadFont, renderText, signedArea } from '../src/core/text';
 import type { TextFont, TextParams } from '../src/core/text';
-import { addArtwork, addFace, addText, generateBodies, importArtwork, prepareArtworkCopy, removeArtwork, restoreWorkspace, snapshot } from '../src/core/workspace';
+import { addArtwork, addFace, addText, generateBodies, importArtwork, prepareArtworkCopy, regroupObjects, removeArtwork, resetGroupPlacement, restoreWorkspace, snapshot } from '../src/core/workspace';
 import { sourcePalette } from '../src/core/filaments';
 import type { FaceWork, Workspace } from '../src/core/workspace';
 import type { Vec2 } from 'manifold-3d';
@@ -36,6 +36,35 @@ const bundled = loadFont(new Uint8Array(readFileSync('src/assets/fonts/AtkinsonH
 
 const params = (text: string, over: Partial<TextParams> = {}): TextParams => ({
   text, fontId: BUNDLED_FONT_ID, size: 8, spacing: 0, align: 'center', ...over,
+});
+
+it('Reset placement returns moved text to the centre at the size it has', () => {
+  const face = addFace({ faces: [], activeFaceId: null, ...sourcePalette() }, selectFace(box, topTriangle));
+  importArtwork(face, '<svg xmlns="http://www.w3.org/2000/svg"><rect width="5" height="6"/></svg>', 'shape.svg', 'fill', options);
+  const { group } = addText(face, bundled, params('A'));
+  Object.assign(group.placement, { x: 3, rotation: 20 });
+  const reset = effectivePlacement(resetGroupPlacement(face, group), face.shared);
+  expect(reset).toEqual({ x: 0, y: 0, rotation: 0, scaleX: expect.closeTo(1), scaleY: expect.closeTo(1) });
+});
+
+it('brings a deleted text back at its own size on regroup and Reset, also after a reopen', async () => {
+  const workspace: Workspace = { faces: [], activeFaceId: null, ...sourcePalette() };
+  const face = addFace(workspace, selectFace(box, topTriangle));
+  importArtwork(face, '<svg xmlns="http://www.w3.org/2000/svg"><rect width="500" height="600"/></svg>', 'shape.svg', 'fill', options);
+  const { group } = addText(face, bundled, params('A'));
+  Object.assign(group.placement, { scaleX: group.placement.scaleX * 3, scaleY: group.placement.scaleY * 3 });
+  expect(effectivePlacement(resetGroupPlacement(face, group), face.shared).scaleX).toBeCloseTo(1);
+
+  face.groups = [face.groups[0]];
+  const saved = await serialize({ model: { name: 'box.stl', bytes: new Uint8Array([1]) }, ...workspace });
+  const reopened = restoreWorkspace((await parse(saved)).project, box, { ...options, fonts: () => bundled }).faces[0];
+  // Replacing the first SVG changes the units of the shared scale, not the text.
+  importArtwork(face, '<svg xmlns="http://www.w3.org/2000/svg"><rect width="5" height="6"/></svg>', 'other.svg', 'fill', options);
+  for (const from of [face, reopened]) {
+    const [glyph] = from.texts[0].objects;
+    const back = regroupObjects(from, (objects) => [createGroup('All', objects, '#000000')]).find(({ objects }) => objects.includes(glyph))!;
+    expect(effectivePlacement(back.placement, from.shared).scaleX).toBeCloseTo(1, 5);
+  }
 });
 
 it('applies only source SVG members and keeps target text in place, even inside mixed groups', () => {

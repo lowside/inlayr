@@ -71,6 +71,14 @@ refused ("No model triangles found"). Per-body colours are **not** preserved on
 import: the source becomes one neutral mesh, because the app treats the model as
 the material to cut pockets into, not as a coloured print.
 
+**Text STL on load.** The text reader that saved projects were made with
+misreads negative exponents and damaged numbers. A model the user loads (picker
+or drop) is refused, keeping the current job, when its text declares a vertex
+that is incomplete or damaged, or that this reader would read differently from
+what is written. The message names the line and suggests a binary STL. A project
+or recovery draft that already embeds such a model opens with the old reading,
+unchanged (ADR-0041). Binary STL is unaffected.
+
 ## Acceptance criteria
 
 - **AC1** — A 3MF written by this app's `write3mf` round-trips: `parse3mf`
