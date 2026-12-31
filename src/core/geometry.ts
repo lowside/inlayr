@@ -855,7 +855,9 @@ export function minWallUnderArt(mesh: MeshData, frame: Frame, contours: Vec2[][]
 
 /**
  * Returns `{ wall }` when an inward group at `depth` reaches or exceeds the material
- * thickness beneath its contour footprint, or `null` when safe or for outward artwork.
+ * thickness beneath its contour footprint, `{ wall, floor }` when it leaves only
+ * `floor` millimetres, under `minFloor` (spec 0037 Part A), and `null` otherwise
+ * or for outward artwork.
  * `contours` must already be in the face-local 2-D coordinate system.
  */
 export function groupRisk(
@@ -864,8 +866,11 @@ export function groupRisk(
   contours: Vec2[][],
   depth: number,
   direction: 'inward' | 'outward',
-): { wall: number } | null {
+  minFloor = 0,
+): { wall: number; floor?: number } | null {
   if (direction !== 'inward') return null;
   const wall = minWallUnderArt(source, frame, contours);
-  return Math.abs(depth) >= wall - SURFACE_TOLERANCE ? { wall } : null;
+  if (Math.abs(depth) >= wall - SURFACE_TOLERANCE) return { wall };
+  const floor = wall - Math.abs(depth);
+  return floor < minFloor - SURFACE_TOLERANCE ? { wall, floor } : null;
 }

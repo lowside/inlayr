@@ -101,7 +101,10 @@ falls back to `[]`; it is set from a group card's **Save as default** rather tha
 Settings editor, and an empty preset is omitted from the stored bytes too). Spec
 [0027](0027-extrusion-layer-form.md) adds `depthForm` (`DepthForm`, default
 `'distance'`, today's behaviour) and `layerHeight` (number, default `0.2`,
-millimetres, must be finite and positive or that field alone falls back). All are
+millimetres, must be finite and positive or that field alone falls back), and spec
+[0037](0037-printability-hints.md) adds `minFloor` (number, default `0.4`,
+millimetres, finite and zero or more; omitted from the stored bytes at the
+default). All are
 additive fields of version 1 and take **no version bump**: the parse rule below
 ("fills defaults, copies a stored field only when its type matches") already makes
 an older document load with the defaults, and a bump would instead reset every

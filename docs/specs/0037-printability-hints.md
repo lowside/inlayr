@@ -1,6 +1,6 @@
 # 0037 — Print hints: thin floors and narrow pieces
 
-**Status:** decided by the owner on 2026-12-25 and not implemented on staging `c07ac9d`; not a
+**Status:** decided by the owner on 2026-12-25; Part A implemented, Part B deferred; not a
 launch gate ·
 **Horizon:** third of 0037–0039; Part A ships without Part B ·
 **Extends:** [0016](0016-wall-thickness-warnings.md)

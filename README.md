@@ -83,7 +83,7 @@ shortcuts are ignored while you are typing in a field.
 - **Save / open project** (`.inlayr`): embedded model, SVG, typed texts, groups, placements, depths, clearances.
 - **Undo / redo** up to 50 steps for all authoring edits.
 - Text onto a face: Atkinson Hyperlegible Bold (bundled, OFL 1.1) or any local `.ttf`/`.otf`.
-- Wall thickness warnings when a pocket is deeper than the remaining material.
+- Wall thickness warnings when a pocket is deeper than the remaining material, and a thin-floor hint when an inlay leaves less than 0.4 mm under it (adjustable in Settings; 0 turns it off).
 - **Watertightness report**: canvas feedback names any open body. After edits, old trim and watertightness reports say **Previous generate**; wall warnings follow the current placement.
 - Scope defaults to **All groups**: one set of handles moves, rotates, and scales every group together.
 - **Three selection ranks you can tell apart at a glance**: the active group gets a solid accent outline and its card a filled disc; ⇧-selected groups get a dashed outline and a hollow ring; the group under the pointer (or the picker row the arrow keys are on) gets a fine dotted outline. Pattern and weight carry the meaning, not colour alone, and the picker badges the row that is already active.
