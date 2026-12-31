@@ -15,7 +15,7 @@ import { clipBand, kernelReady, manifoldKernel, planOutlines, solidFromMesh } fr
 import type { Frame } from './geometry.js';
 import {
   createGroup, defaultPlacement, directionOf, effectivePlacement, excludedObjects, exportsGroup, faceExtent, fitScale,
-  flattenGroups, centerArtwork, copyFaceLayout, groupsFromSvg, inDrawingOrder, mirrorPlacement, pasteFaceLayout, regroupKeepingScale,
+  flattenGroups, centerArtwork, copyFaceLayout, groupsFromSvg, inDrawingOrder, mirrorPlacement, pasteFaceLayout, placementUnderMirror, regroupKeepingScale,
   relativePlacement, scaleKey,
 } from './groups.js';
 import type { ExportGroup, FaceLayout, FilamentSlot, Group, Placement, Scale } from './groups.js';
@@ -287,7 +287,8 @@ export function prepareArtworkCopy(
     const entry = layout.groups[i];
     const match = byName.get(entry.name)?.shift();
     if (match) palette.delete(match);
-    groups.push({ ...createGroup(entry.name, members, match?.color ?? ''), ...entry, slot: match?.slot, direction: directionOf(entry.depth) });
+    const placement = mirror ? placementUnderMirror(entry.placement) : entry.placement;
+    groups.push({ ...createGroup(entry.name, members, match?.color ?? ''), ...entry, placement, slot: match?.slot, direction: directionOf(entry.depth) });
     inherited.set(groups.at(-1)!, paintColor(workspace.slots, group));
   }
   if (!groups.length) throw new Error('The active face has no SVG groups to apply.');
