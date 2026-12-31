@@ -35,7 +35,7 @@ describe('text STL', () => {
 
   it.each([
     ['is cut off before its first whole facet', bytes(ascii().slice(0, 90)), 'STL contains no triangles'],
-    ['has no readable coordinates', bytes(ascii(() => 'nan')), 'STL contains no triangles'],
+    ['has no readable coordinates', bytes(ascii(() => 'nan')), 'damaged number, “nan”'],
     ['is not an STL at all', bytes('PK\u0003\u0004 this is a zip'), 'Not a valid STL file'],
     ['is a binary file cut short', binaryCutShort(), 'Not a valid STL file'],
     ['is empty', new ArrayBuffer(0), 'Not a valid STL file'],

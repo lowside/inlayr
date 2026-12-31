@@ -163,7 +163,8 @@ groups, or fail to find them.
 Each artwork entry gains `parser?: number`, omitted when it equals the current
 `ARTWORK_PARSER = 2`. A project saved at version 12 or earlier migrates to `parser: 1` on every
 artwork entry, which keeps the old reading for that file forever, and `PROJECT_VERSION` becomes
-**13**. New imports use the current parser and write nothing.
+**13**. New imports use the current parser and write nothing. (From version 15,
+[0048](0048-correct-readers.md), every entry writes its `parser`.)
 
 The SVG text is still stored unchanged, so a project saved at 13 and reopened at 13 re-parses to the
 same objects.
@@ -233,9 +234,9 @@ same objects.
 - **AC14** — A version 12 project whose SVG has a straight line reopens with exactly the objects it
   was saved with, the same group membership and a `stroke-lost` note for that line, then saves at
   version 13 with `parser: 1` and reopens unchanged a second time. A project created after this
-  change saves without `parser` and reopens with the line imported. `PROJECT_VERSION` is 13 and
-  versions 1–12 still open.
-- **AC15** — Saving stores `name`, `text`, `strokeMode` and, only for a pinned file, `parser`. A
+  change saves the current `parser` (0048) and reopens with the line imported. Older versions still
+  open.
+- **AC15** — Saving stores `name`, `text`, `strokeMode` and `parser`. A
   round-trip of a freshly imported project is byte-identical.
 - **AC16 — strokes import as the area they cover.** Every row of the table above exports its true area
   within 0.5 %, as one ring when open and two when closed, and no region crosses itself. A stroke that

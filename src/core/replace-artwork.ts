@@ -10,6 +10,7 @@ import {
 } from './groups.js';
 import type { FilamentSlot, Group, Placement } from './groups.js';
 import { paintColor } from './filaments.js';
+import { ARTWORK_PARSER } from './svg-artwork.js';
 import type { Artwork, ParseOptions, ParsedArtwork } from './svg-artwork.js';
 import { readDrawing, restateForFirst, withoutObjects } from './workspace.js';
 import type { FaceArtwork, FaceWork, ReadDrawing } from './workspace.js';
@@ -87,7 +88,7 @@ export function replaceArtwork(
   const now = box(groups, shared, turn.rotation);
 
   const entry: FaceArtwork = {
-    name, text, strokeMode: old.strokeMode, objectCount: next.parsed.objects.length,
+    name, text, strokeMode: old.strokeMode, parser: ARTWORK_PARSER, objectCount: next.parsed.objects.length,
     strokeObjects: next.parsed.strokeObjects, notes: next.parsed.notes, affected: next.parsed.affected,
     ownScale: rule === 'lined-up'
       ? { ...old.ownScale, scaleX: old.ownScale.scaleX / kx, scaleY: old.ownScale.scaleY / ky }

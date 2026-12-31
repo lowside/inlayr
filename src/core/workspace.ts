@@ -62,8 +62,8 @@ export interface FaceArtwork {
   objectCount: number;
   /** Count of stroke-only paths; drives the stroke-mode selector visibility. */
   strokeObjects: number;
-  /** Reading an older project pins; absent for the current one. */
-  parser?: number;
+  /** The SVG reading its objects came from; a project saves it. */
+  parser: number;
   ownScale: OwnScale;
   /** How the import differs from the drawing; recomputed on every parse, never saved. */
   notes: ImportNote[];
@@ -135,6 +135,12 @@ export function faceTarget(source: MeshData, face: FaceWork): { mesh: MeshData; 
   return { mesh: meshes[body], contours, body };
 }
 
+/** The mesh the active face's previews and cuts work on; a job opens only if it is a solid. */
+export function jobTarget(source: MeshData, workspace: Workspace): MeshData {
+  const face = activeFace(workspace);
+  return face ? faceTarget(source, face).mesh : source;
+}
+
 /** "Face N" with the lowest N not already taken, so default labels stay short and distinct. */
 export function nextLabel(faces: FaceWork[]): string {
   const taken = new Set(faces.map((face) => face.label));
@@ -186,9 +192,9 @@ export function importArtwork(face: FaceWork, text: string, name: string, stroke
   const { notes, affected, strokeObjects } = parsed;
   const scale = fitScale(fittedRef, faceExtent(face.contours));
   const entry: FaceArtwork = {
-    name, text, strokeMode, objectCount: parsed.objects.length, strokeObjects, notes, affected, ownScale: { scaleX: 1, scaleY: 1 },
+    name, text, strokeMode, objectCount: parsed.objects.length, strokeObjects, parser: options.parser ?? ARTWORK_PARSER,
+    notes, affected, ownScale: { scaleX: 1, scaleY: 1 },
   };
-  if (options.parser !== undefined && options.parser !== ARTWORK_PARSER) entry.parser = options.parser;
   const objects = [...face.objects.slice(0, start), ...parsed.objects, ...face.objects.slice(end)];
 
   if (old && old.text === text && old.name === name && old.strokeMode !== strokeMode) {
