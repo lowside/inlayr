@@ -3,16 +3,12 @@
 Living document. Ordering is the owner's call; scope and acceptance criteria live
 in `docs/specs/`. Architecture decisions are recorded in `docs/decisions.md`.
 
-## Who this is for
+## Direction
 
-Primary: a single maker producing **custom inlay knife scales for an Etsy shop**
-(Bambu H2C, BambuStudio, 2–4 colours). The job to remove: *"having to do the
-intersection boolean operations between each object and the knife scale body."*
-inlayr already performs that intersection; the value is finishing the job without
-opening CAD.
-
-Secondary, later: other makers inlaying flat-ish parts. That is why clearance
-offset exists as a spec even though the owner does not need it.
+The [product charter](charter.md) says who inlayr is for, what it should do well,
+what it will not do and how ideas are approved. Flat faces are the first and main
+use; curved faces are a goal. Opening older project files is best effort, with a
+notice when a change alters or cannot open one.
 
 ### Public beta readiness — proposed, not released
 
@@ -26,10 +22,12 @@ A first-time maker should be able to try the demo, save a recoverable job and ch
 | R2 | Offer local restore or discard, not automatic replacement. Debounce drafts in IndexedDB using the existing reader/writer; isolate tabs, preserve manual save on quota or corrupt data, migrate old files, explain retention and deletion, and test that no work leaves the browser. | [Privacy](specs/0021-privacy.md), [preferences](specs/0022-preferences-store.md) |
 | U | At 1280×720 and 1280×900 keep the primary action, scope and scrollable warnings reachable by keyboard, with Generate unaccented until a face holds artwork and a state line that names the project state including a stale result (spec 0041 amendments). At 390×844 show the demo and desktop guidance. Retain the full demo alongside an introduction using at most four colours including the part. | [Sidebar](specs/0012-sidebar-layout.md), [support](specs/0020-browser-support.md), [welcome](specs/0024-welcome-dialog.md) |
 | D | Set width or height before rotation and clipping, aspect locked initially. Measure a 25 mm result in exported local coordinates. Cover inches, both mirrors, rotation, scope, undo and reopening. Compare demo and import; fit with a margin or centre on request, never reposition old jobs on open. | [Handles](specs/0008-handles.md), [units](specs/0023-unit-preference.md), [layout](specs/0014-copy-paste-mirror-layout.md) |
-| I | Tell the maker what an SVG import left out, changed or added, beside the artwork it came from, import straight stroked lines and give every stroke its true outline. Notes survive Generate, a nudge and a failed import, name the file, and never push a wall warning out of the folded list. Older projects reopen exactly as saved. | [0039](specs/0039-svg-diagnostics.md) Part 1, [0034](specs/0034-multi-svg-workflow.md) |
+| I | Tell the maker what an SVG import left out, changed or added, beside the artwork it came from, import straight stroked lines and give every stroke its true outline. Notes survive Generate, a nudge and a failed import, name the file, and never push a wall warning out of the folded list. Older projects open as saved where possible; inlayr says so when they cannot (best effort). | [0039](specs/0039-svg-diagnostics.md) Part 1, [0034](specs/0034-multi-svg-workflow.md) |
 | V | Rehearse first use and editing a saved job; independently review geometry and data loss, reproduce findings and retest corrections. Separate app checks, slicing, physical prints and maker feedback before choosing invited or wider access. | [Play scenarios](../.agents/play-profile.md) |
 
-Material slots, group colours, per-body clipping, independent artwork copies and multiple SVGs have shipped ([0009](specs/0009-material-mapping.md), [0029](specs/0029-group-colour-editing.md), [0032](specs/0032-object-scoped-inlay.md), [0033](specs/0033-apply-artwork-to-face.md), [0034](specs/0034-multi-svg-workflow.md)). Recheck exports and project recovery after a format change. **[0039](specs/0039-svg-diagnostics.md) Part 1 is a release gate** (owner, 2026-12-25; implemented): a maker must be told what an SVG import left out, changed or added, and straight stroked lines must import. Filament-slot merging (0038) and print hints (0037) are not gates. Templates, batch jobs, exploded views, full wrap and vendor-specific export are outside this launch.
+Row S has an advisory CI check: [OrcaSlicer slices two exports](slicer-compatibility.md#automated-check-orcaslicer-in-ci). It does not block a merge, and the manual imports are still needed.
+
+Material slots, group colours, per-body clipping, independent artwork copies and multiple SVGs have shipped ([0009](specs/0009-material-mapping.md), [0029](specs/0029-group-colour-editing.md), [0032](specs/0032-object-scoped-inlay.md), [0033](specs/0033-apply-artwork-to-face.md), [0034](specs/0034-multi-svg-workflow.md)). Recheck exports and project recovery after a format change. **[0039](specs/0039-svg-diagnostics.md) Part 1 is a release gate** (owner, 2026-12-25; implemented): a maker must be told what an SVG import left out, changed or added, and straight stroked lines must import. Filament-slot merging (0038) and print hints (0037) are not gates. Templates, batch jobs, exploded views, curved faces and vendor-specific export are outside this launch.
 
 ## Horizons
 
@@ -45,8 +43,8 @@ Material slots, group colours, per-body clipping, independent artwork copies and
 
 | # | Item | Spec | Why |
 |---|------|------|-----|
-| 4 | **Multi-face with different artwork per face** · **done** (project files are version 2; version 1 opens as one face) | [0004](specs/0004-multi-face.md) | Owner selected "different faces"; a knife comes in pairs, and both sides often need art |
-| 5 | **Clearance offset** — per-group outward/inward gap in mm · **done** | [0005](specs/0005-clearance.md) | Not needed by the owner; makes the tool useful for wood/acrylic inlays and other makers |
+| 4 | **Multi-face with different artwork per face** · **done** (project files are version 2; version 1 opens as one face) | [0004](specs/0004-multi-face.md) | Parts often come in pairs or need art on both sides |
+| 5 | **Clearance offset** — per-group outward/inward gap in mm · **done** | [0005](specs/0005-clearance.md) | Makes the tool useful for wood/acrylic inlays |
 | 6 | **Undo/redo** for placement, group and face edits · **done** | — | Needed before multi-face made mistakes expensive |
 
 ### P1.5 — UI polish (owner request, 2026-12-12)
@@ -123,7 +121,7 @@ seed the print assignments in spec 0009; subsequent edits are independent.
 |---|------|------|-----|
 | 0028 | **Model colour** — a Settings colour picker for the colour the model itself exports and previews in, remembered on the device; today's blue-grey `#aab5c4` stays the default · **done** (BambuStudio mapping awaits owner verification) | [0028](specs/0028-source-colour.md) | The part always opens in the slicer as grey whatever it prints in, so it is re-assigned by hand on every export; a slicer that matches colours to filaments needs the spool's real colour to find |
 | 0029 | **Group colour editing** — bulk apply, job palette, pick from artwork or screen where supported, colour names, replace everywhere, and keep colour through moves and merges · **done** | [0029](specs/0029-group-colour-editing.md) | Set up several groups for the same filament without editing each card or losing the chosen colour when regrouping by hand |
-| 0030 | **Robots and sitemap** — publish `robots.txt` (RFC 9309: neutral `User-agent: *` with `Content-Signal: ai-train=no, search=yes, ai-input=no`, `Allow: /` / `Disallow: /api/`, plus the owner's AI policy — search crawlers `OAI-SearchBot`/`Claude-SearchBot` mirror `*`, training crawlers `GPTBot`/`ClaudeBot`/`Google-Extended` are `Disallow: /`) and `sitemap.xml` (Sitemaps 0.9, the one canonical app URL) from `public/`, so `/robots.txt` and `/sitemap.xml` stop falling through to the SPA fallback's `text/html` 200. `Sitemap: https://inlayr3d.com/sitemap.xml` references the published sitemap (owner requirement: a published sitemap is always referenced) | [0030](specs/0030-robots-sitemap.md) | Both URLs currently answer `index.html` as `text/html`, which is neither the RFC 9309 plain-text format nor crawlable XML, and there is no crawl policy |
+| 0030 | **Robots and sitemap** — publish `robots.txt` (RFC 9309: neutral `User-agent: *` with `Content-Signal: ai-train=no, search=yes, ai-input=no`, `Allow: /` / `Disallow: /api/`, plus the owner's AI policy — search crawlers `OAI-SearchBot`/`Claude-SearchBot` mirror `*`, training crawlers `GPTBot`/`ClaudeBot`/`Google-Extended` are `Disallow: /`) and `sitemap.xml` (Sitemaps 0.9, the one canonical app URL) from `public/`, so `/robots.txt` and `/sitemap.xml` stop falling through to the SPA fallback's `text/html` 200. `Sitemap: https://inlayr3d.com/sitemap.xml` references the published sitemap (owner requirement: a published sitemap is always referenced) · **done** | [0030](specs/0030-robots-sitemap.md) | Before this, both URLs answered `index.html` as `text/html`, which is neither the RFC 9309 plain-text format nor crawlable XML, and there is no crawl policy |
 
 ### P1.9 — agent-facing content negotiation (2026-12-16)
 
@@ -152,12 +150,13 @@ All six recommendations were accepted on 2026-12-25, so none of these carries an
 1. [0039](specs/0039-svg-diagnostics.md) — say what an SVG import left out, changed or added.
    **Part 1, the public-beta release gate, is implemented** (project version 13), including straight
    stroked lines and correct outlines for every other stroke. **Part 2**, which stops importing shapes
-   the file does not show, is a later change with its own project version bump.
-2. [0038](specs/0038-colour-consolidation.md) — **"Merge slot into…" only.** Print slots, slot
+   the file does not show, is implemented (project version 14).
+2. [0038](specs/0038-colour-consolidation.md) — **"Merge slot into…" only** · **done**. Print slots, slot
    colours, bulk Apply and Replace everywhere already cover the rest of the first draft.
 3. [0037](specs/0037-printability-hints.md) — thin-floor hint **on by default below 0.4 mm,
    adjustable**; **narrow pieces are a later opt-in**; the layer-alignment check is dropped, since
    group cards already show an off-grid depth and offer Snap.
+   **Part A (thin-floor hint) is done**; Part B (narrow pieces) is open.
 
 The owner also approved the two layout designs on 2026-12-25:
 
@@ -177,22 +176,25 @@ The owner also approved the two layout designs on 2026-12-25:
 | 12 | **Hover preview / selection highlight** for a group under the pointer · **done**, including the click-and-hold picker for overlapping groups, and the three-rank visual language below (AC11–AC14) | [0011](specs/0011-hover-and-selection.md) | With several groups overlapping, a drag currently grabs *the active group*, whichever that is. Hover feedback would make the target unambiguous |
 | 8 | **Print-ready material mapping** — project slots, preview, standard 3MF materials and legend implemented (version 10); **manual checks pending** | [0009](specs/0009-material-mapping.md) | Bambu Studio v2.9.2.65 showed the mapping dialog. Automatic matching unconfirmed; review assignments in the slicer. A chosen colour, and each colour split **By fill colour**, prints in its own slot. Private extruders remain probe-only |
 | 9 | **V-bit / chamfer profile** for engraved lettering · **deferred, out of scope** (owner, 2026-12-12) | [0010](specs/0010-vbit-profile.md) (deferred) | Engraving is a secondary job and wants a V floor, not a flat one |
+| 0047 | **Curved faces** — flat faces come first; round walls next, then more complex curvature. Cylinder wrapping: geometry implemented, not yet reachable from the app | [0047](specs/0047-wrap-onto-cylinder.md) | A flat inlay pushed into a round wall is deep in the middle and shallow at the sides |
 | — | **Preserve first-class imported body identities** — explore retaining source body identities separately from derived mesh components, after initial object-scoped inlay | — | Derived components cannot distinguish STL bodies fused by position welding, and import currently drops 3MF body identity |
 
 ### Known limit — text STL numbers
 
 A text STL with negative exponents or damaged numbers is refused on load
-(ADR-0041, spec 0017). Reading negative exponents correctly is open: it must
-keep projects already saved with the old reading unchanged.
+(ADR-0041, spec 0017). Reading negative exponents correctly is open: it should
+keep projects already saved with the old reading unchanged where it can, and say
+so when it cannot.
 
 ### Won't do (deliberately)
 
-- **Full wrap onto cylinders / strong curvature.** Planar projection onto the
-  face plus clipping against the solid covers the owner's surfaces. Recorded so
-  it stops being re-proposed.
+The list is the charter's [What it will not do](charter.md#what-it-will-not-do),
+including:
+
 - **Mesh editing** (moving vertices, sculpting). Groups are SVG-level.
-- **A hosted multi-user service.** Open source is the more likely release; the
-  hosted variant is not on the roadmap until the single-user tool is finished.
+- **A hosted multi-user service**, accounts or cloud sync.
+- **Uploading models or artwork** for processing.
+- **Private slicer metadata** in normal exports.
 - **Undo for boolean results.** Generating bodies is deterministic and cheap to
   re-run; undo is for authoring state, not derived meshes.
 
@@ -221,7 +223,7 @@ Left deliberately, with reasons:
 
 - **The export path** (`output()`, `download()` and the two export handlers) moved
   to `src/app/export.ts` when export naming (R16) changed it.
-- **Project files have a version hop per shipped field change** (v1 through v6
+- **Project files have a version hop per shipped field change** (v1 through v14
   today). That is correct, not debt: each hop has a test and none was renumbered.
 
 Line counts and test counts are deliberately not recorded here: they rot within a
@@ -238,7 +240,7 @@ two-face box (separate SVGs per face, face-prefixed 3MF body names, project
 round-trip, undo of drags, field edits, group and face deletes).
 
 Clearance (0005) is done — project files gained `clearance` at version 4, and the
-current writer emits **version 13** (pinned SVG reading at 13; depth form and exact restoration ruler at 12; restoration fields at 11; material mapping at 10; signed depth at 5; per-axis scale at 6);
+current writer emits **version 14** (shapes the file does not show left out at 14; pinned SVG reading at 13; depth form and exact restoration ruler at 12; restoration fields at 11; material mapping at 10; signed depth at 5; per-axis scale at 6);
 per-group clearance survives save/open. The P1.5 UI work (0007, 0008) and the
 P1.5b fixes from the play review (R13-R16) have since shipped.
 
@@ -295,7 +297,7 @@ Findings from the 2026-12-13 UI/UX review:
 
 ## How features get added
 
-1. A need shows up in use, not in a wish list.
+1. An idea is approved as the charter's [How ideas are approved](charter.md#how-ideas-are-approved) describes.
 2. Write or update a spec in `docs/specs/` with testable acceptance criteria.
 3. Add it to a horizon here with a one-line reason.
 4. Implement, with the ACs as tests where the behaviour is pure state or geometry.

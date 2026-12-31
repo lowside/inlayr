@@ -6,6 +6,8 @@
 
 Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, coloured inlay bodies ready to slice — entirely in your browser. Your models and artwork never leave your browser; only feedback you choose to send does.
 
+Where the project is going: [product charter](docs/charter.md) and [roadmap](docs/roadmap.md).
+
 **Author:** Lloyd Engebretsen ([GitHub: lowside](https://github.com/lowside))
 
 ## What's new
@@ -162,6 +164,7 @@ inlayr/
 ├── docs/
 │   ├── specs/               # Testable acceptance criteria per feature (0001–0014, 0016–0027)
 │   ├── decisions.md         # Architecture decisions (ADRs)
+│   ├── charter.md           # Direction: audience, principles, limits
 │   ├── roadmap.md           # Planned and deferred work
 │   ├── branding.md          # Visual identity, colour tokens, logo assets
 │   ├── deploy.md            # Cloudflare Workers setup, CSP, repository visibility
