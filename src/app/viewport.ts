@@ -72,7 +72,8 @@ export interface DragDelta {
 
 export interface ViewportCallbacks {
   onObstacles(boxes: readonly Obstacle[]): void;
-  onFacePicked(faceIndex: number): void;
+  /** `claimed` is true when the press started on artwork or a handle but never moved. */
+  onFacePicked(faceIndex: number, claimed: boolean): void;
   onDrag(delta: DragDelta): void;
   onDragEnd(): void;
   /** Ctrl/⌘ + wheel, in multiples of the current scale. */
@@ -1847,9 +1848,9 @@ export class Viewport {
       this.hoverPending = true;
       return;
     }
-    // Remember whether this release closes a drag (handle or artwork move) so the
-    // empty-face click path below does not fire after a held-but-not-moved drag.
-    const wasDrag = this.drag !== null;
+    // A press on a handle or artwork that never moved still picks a face below,
+    // but must not clear the selection.
+    const claimed = this.drag !== null;
     if (this.drag) {
       this.drag = null;
       this.readout.hidden = true;
@@ -1870,14 +1871,13 @@ export class Viewport {
         return;
       }
     }
-    if (wasDrag) return;
     this.aim(event.clientX, event.clientY);
     const hit = this.raycaster.intersectObject(this.model, false)[0];
     if (hit?.faceIndex == null) {
-      if (this.face) this.callbacks.onClickEmptyFace?.();
+      if (this.face && !claimed) this.callbacks.onClickEmptyFace?.();
       return;
     }
-    this.callbacks.onFacePicked(hit.faceIndex);
+    this.callbacks.onFacePicked(hit.faceIndex, claimed);
   };
 
   /**
