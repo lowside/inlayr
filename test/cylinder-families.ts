@@ -2,6 +2,7 @@
  * Random parts for the cylinder picking tests — spec 0046. The same seed always
  * makes the same parts. Every triangle knows the face it was made from.
  */
+import type { ManifoldToplevel } from 'manifold-3d';
 import type { MeshData } from '../src/core/mesh';
 
 export interface Family { mesh: MeshData; faceOf: number[]; walls: Map<number, number>; note: string }
@@ -84,6 +85,37 @@ export function flats(random: Random): Family {
   return extrude(random, sides, height, walls, `R${radius.toFixed(2)}, flats/arcs ${note.join(' ')}`);
 }
 
+/** A round bar with one flat that leans: a facet or less across at the bottom, wider at the top. */
+export function taperedFlat(random: Random): Family {
+  const radius = spread(random, 1, 80), height = radius * spread(random, 0.4, 6), facet = spread(random, 2.5, 28) * RAD;
+  // Half the angle the flat takes up at either end; its depth changes evenly in between.
+  const low = facet * between(random, 0.2, 1.5) / 2, high = low + facet * spread(random, 0.05, 3);
+  const across = Math.ceil((high - low) / facet), round = Math.ceil((2 * Math.PI - 2 * high) / facet), step = (2 * Math.PI - 2 * high) / round;
+  const points: number[][] = [], triangles: number[][] = [], faceOf: number[] = [];
+  const add = (a: number, z: number): number => points.push([radius * Math.cos(a), radius * Math.sin(a), z]) - 1;
+  const face = (id: number, ...corners: number[]): void => {
+    for (let i = 1; i < corners.length - 1; i++) { triangles.push([corners[0], corners[i], corners[i + 1]]); faceOf.push(id); }
+  };
+  const rim = (k: number): number => low + (high - low) * k / across;
+  const level = (a: number): number => height * (Math.cos(low) - Math.cos(a)) / (Math.cos(low) - Math.cos(high));
+  /** Columns from the flat's narrow end to its wide one: foot, and where the flat cuts it off. */
+  const side = (sign: number): number[][] => Array.from({ length: across + 1 }, (_, k) => {
+    const foot = add(sign * rim(k), 0);
+    return [foot, k ? add(sign * rim(k), k === across ? height : level(rim(k))) : foot];
+  });
+  const left = side(1), right = side(-1);
+  for (let k = 0; k < across; k++) {
+    const [[a, c], [b, d]] = [left[k], left[k + 1]], [[e, g], [f, h]] = [right[k], right[k + 1]];
+    if (k) { face(0, a, b, d, c); face(0, f, e, g, h); } else { face(0, a, b, d); face(0, f, e, h); }
+  }
+  const back = [left[across], ...Array.from({ length: round - 1 }, (_, k) => [add(high + step * (k + 1), 0), add(high + step * (k + 1), height)]), right[across]];
+  for (let k = 0; k < round; k++) face(0, ...random() < 0.5 ? [back[k][0], back[k + 1][0], back[k + 1][1], back[k][1]] : [back[k + 1][0], back[k + 1][1], back[k][1], back[k][0]]);
+  face(1, ...right.map(([, cut]) => cut).reverse(), ...left.map(([, cut]) => cut));
+  face(-1, ...[...left.slice(0, -1).map(([foot]) => foot), ...back.map(([foot]) => foot), ...right.slice(0, -1).map(([foot]) => foot).reverse()].reverse());
+  face(-2, ...back.map(([, head]) => head));
+  return { mesh: place(random, points, triangles), faceOf, walls: new Map([[0, radius]]), note: `R${radius.toFixed(2)}, facets ${(step / RAD).toFixed(1)}°, flat ${(2 * low / RAD).toFixed(1)}° to ${(2 * high / RAD).toFixed(1)}°` };
+}
+
 /** A round bar with one to five flats milled only part of the way along. The wall runs on past them. */
 export function shortFlats(random: Random): Family {
   const radius = spread(random, 1, 80), height = radius * spread(random, 0.6, 6), facet = spread(random, 2.5, 28) * RAD;
@@ -135,10 +167,59 @@ export function tangentArcs(random: Random): Family {
     `R${large.toFixed(2)}×${wide}/R${small.toFixed(2)}×${narrow}, half angle ${(half / RAD).toFixed(1)}°`);
 }
 
+/** A round bar or tube, meshed first and then cut by up to four holes, slots, flats, slants or notches. */
+export function cutAfterMeshing(wasm: ManifoldToplevel, random: Random): Family {
+  const { Manifold } = wasm, radius = between(random, 3, 60), height = radius * between(random, 0.5, 3), sides = 13 + Math.floor(random() * 87);
+  let solid = Manifold.cylinder(height, radius, radius, sides).asOriginal();
+  const radii = new Map([[solid.originalID(), radius]]), note = [`R${radius.toFixed(1)}×${height.toFixed(1)}, ${sides} sides`];
+  const cut = (tool: InstanceType<typeof Manifold>): void => { const before = solid; solid = before.subtract(tool); before.delete(); tool.delete(); };
+  if (random() < 0.6) {
+    const inner = radius * between(random, 0.5, 0.93);
+    const bore = Manifold.cylinder(height * 3, inner, inner, 13 + Math.floor(random() * 87)).translate([0, 0, random() < 0.5 ? -height : height * 0.1]).asOriginal();
+    radii.set(bore.originalID(), inner);
+    cut(bore);
+  }
+  for (let left = 1 + Math.floor(random() * 4); left; left--) {
+    const kind = Math.floor(random() * 5), turn = between(random, 0, 360);
+    note.push(['hole', 'slot', 'flat', 'slant', 'notch'][kind]);
+    if (kind === 0) cut(Manifold.cylinder(radius * 3, height * between(random, 0.05, 0.4), undefined, 8 + Math.floor(random() * 60)).rotate([0, 90, turn]).translate([0, 0, between(random, 0, height)]));
+    else if (kind === 1) cut(Manifold.cube([radius * 2, radius * between(random, 0.05, 0.8), height * between(random, 0.1, 2)]).translate([0, -radius * 0.2, 0]).rotate([0, 0, turn]).translate([0, 0, between(random, -height / 2, height)]));
+    else if (kind === 2) cut(Manifold.cube([radius * 2, radius * 4, height * 4], true).translate([radius * (1 + between(random, 0.7, 0.999)), 0, 0]).rotate([0, 0, turn]));
+    else if (kind === 3) cut(Manifold.cube([radius * 4, radius * 4, height], true).rotate([between(random, -50, 50), 0, turn]).translate([0, 0, height * between(random, 1.2, 1.6)]));
+    else cut(Manifold.cube([radius, radius, height * between(random, 0.2, 2)], true).rotate([0, 0, 45]).translate([radius * between(random, 1.4, 1.75), 0, height * between(random, 0.2, 0.8)]).rotate([0, 0, turn]));
+  }
+  const { vertProperties: p, triVerts, runOriginalID, runIndex } = solid.getMesh(), count = triVerts.length / 3;
+  solid.delete();
+  // The sides of the two cylinders: what came from one and does not lie level.
+  const from = new Array<number | undefined>(count).fill(undefined), across = new Map<string, number[]>();
+  runOriginalID.forEach((id, run) => { if (radii.has(id)) from.fill(id, runIndex[run] / 3, runIndex[run + 1] / 3); });
+  const edges = (t: number): string[] => [0, 1, 2].map((j) => { const a = triVerts[t * 3 + j], b = triVerts[t * 3 + (j + 1) % 3]; return a < b ? `${a}:${b}` : `${b}:${a}`; });
+  for (let t = 0; t < count; t++) {
+    const [a, b, c] = [0, 1, 2].map((j) => p.subarray(triVerts[t * 3 + j] * 3, triVerts[t * 3 + j] * 3 + 3));
+    const level = Math.max(a[2], b[2], c[2]) - Math.min(a[2], b[2], c[2]) < 1e-4 * height;
+    if (level) from[t] = undefined;
+    for (const edge of edges(t)) { const here = across.get(edge); if (here) here.push(t); else across.set(edge, [t]); }
+  }
+  // A cut can split one side into several walls.
+  const faceOf = new Array<number>(count).fill(-1), walls = new Map<number, number>();
+  for (let start = 0; start < count; start++) {
+    const id = from[start];
+    if (id === undefined || faceOf[start] >= 0) continue;
+    const face = walls.size, queue = [start];
+    walls.set(face, radii.get(id)!);
+    faceOf[start] = face;
+    for (const t of queue) for (const edge of edges(t)) for (const next of across.get(edge)!) if (from[next] === id && faceOf[next] < 0) { faceOf[next] = face; queue.push(next); }
+  }
+  const points = Array.from({ length: p.length / 3 }, (_, v) => Array.from(p.subarray(v * 3, v * 3 + 3)));
+  const triangles = Array.from({ length: count }, (_, t) => Array.from(triVerts.subarray(t * 3, t * 3 + 3)));
+  return { mesh: place(random, points, triangles), faceOf, walls, note: note.join(' ') };
+}
+
 /** Round and bulging along its length: nowhere a cylinder. */
 export function barrel(random: Random): Family {
   const radius = spread(random, 2, 60), height = radius * spread(random, 0.3, 5), bulge = radius * spread(random, 0.005, 0.5);
-  const columns = Math.round(spread(random, 12, 90)), shifted = random() < 0.4 ? 0.5 : 0;
+  // Columns 30° apart are creases too: between them, each strip along the bulge is a wall lying on its side.
+  const columns = Math.round(spread(random, 13, 90)), shifted = random() < 0.4 ? 0.5 : 0;
   // The curve through both rims and the bulge between them.
   const bend = (height * height / 4 + bulge * bulge) / (2 * bulge), points: number[][] = [], triangles: number[][] = [], faceOf: number[] = [];
   const edge = Math.asin(Math.min(1, height / 2 / bend)), split = random();

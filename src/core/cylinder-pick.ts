@@ -11,19 +11,16 @@
  * stray from the true surface. A facet whose own chord strays further than that
  * was not made by faceting the wall.
  */
+import type { CylinderSurface } from './cylinder-wall';
 import type { Vec3 } from './geometry';
 import type { MeshData } from './mesh';
 
-export interface CylinderSurface {
-  kind: 'cylinder';
-  /** The point of the axis level with the middle of the wall. */
-  axisPoint: Vec3;
-  /** Unit length, pointing up (+Z) unless the axis is level. */
-  axisDir: Vec3;
-  radius: number;
+export interface CylinderPick {
+  /** `axisPoint` is level with the middle of the wall, and `axisDir` points up (+Z) unless the axis is level. */
+  surface: CylinderSurface;
+  /** Ascending. */
+  triangles: number[];
 }
-
-export interface CylinderPick { surface: CylinderSurface; /** Ascending. */ triangles: number[] }
 
 /** Facets of one curved surface never turn by more than this. CAD exports turn 28.65 degrees at most, and a polygon with 12 sides 30. */
 const MAX_TURN = 29 * Math.PI / 180;
@@ -498,6 +495,9 @@ function wallFrom(topo: Topology, seed: Fit, start: number): Region {
       // A flat too wide to be a facet: it ends the wall, as one with a chord of its own does.
       if (off <= topo.tolerance && Math.max(...edgeDepths(topo, fit, next)) > error * DEEPER) continue;
       const a = topo.point(from), b = topo.point(to), rise = Math.abs(dot(sub(b, a), fit.axis)), round = fit.radius * spanOf(fit, a, b);
+      // A narrow arc meets the next surface smoothly along a straight side or a
+      // level end. A skew edge is that of a strip out of some other curved surface.
+      if (!wide && Math.min(rise, round) > 4 * topo.tolerance + 1e-3 * Math.max(rise, round)) return unproven();
       // Placed like one of the wall's own facets, only cut short: the wall may well go on.
       if (likeOwnFacet(topo, fit, edge, next, error, step)) return unproven();
       // Whatever only curves nearly like this drifts away: it leaves by little more
