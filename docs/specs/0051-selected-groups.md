@@ -1,6 +1,6 @@
 # 0051 — Move and size selected groups together
 
-**Status:** proposed, for panel review. Nothing is built. ·
+**Status:** approved by the panel. Nothing is built. ·
 **Issue:** [#133](https://github.com/lowside/inlayr/issues/133) ·
 **Needs first:** [#128](https://github.com/lowside/inlayr/issues/128), fixed by PR #134 ·
 **Changes:** [0011](0011-hover-and-selection.md), [0036](0036-physical-placement.md),
@@ -20,9 +20,9 @@ logo as one piece, without moving the name and without the logo coming apart.
 With two or more, one box surrounds them, and every Placement action acts on them as one piece.
 A later PR adds **Select** beside each drawing in Files, which selects all of its groups at once.
 
-**The panel must confirm one point.** The approved idea said X and Y show the centre of the selection's
-box. This spec proposes that they show the **active group's own position** instead. The reasons and the
-cost are in [One meaning for X and Y](#one-meaning-for-x-and-y).
+**X and Y show the active group's own position.** The approved idea said the centre of the selection's
+box. All three reviewers agreed to this change. The reasons and the cost are in
+[One meaning for X and Y](#one-meaning-for-x-and-y).
 
 ## What happens today
 
@@ -64,10 +64,11 @@ Prototype pictures. Sizes and spacing are not final.
 | Line under the choice, always there | "Placement edits Body only. ⇧-click another group to move several together." | "3 groups move, turn and resize together. X, Y and Rotation are those of Body." |
 | X, Y, Rotation | as today, tag "Body" | tag "Body"; a change moves or turns all |
 | Scale X, Scale Y | as today | empty and off, tag "use Width" |
-| Width, Height | that group | the box round the selection |
+| Width, Height | that group | the box round the selection, measured along the active group's axes; the same selection can show other sizes when another group is active |
 | Lock aspect ratio | as today | shown on, and cannot be changed; the tooltip says "Several groups keep their proportions." |
 | Depth | tag "Body" | tag "**Body only**"; still edits one group |
-| Reset, Fit, Centre | that group | the whole selection |
+| Reset, Fit | that group, as today | the whole selection |
+| Centre | puts the group's **position** at 0, 0, as today, not the centre of its box | puts the centre of the box at 0, 0 |
 
 - The line is always there with **Selected groups**, so the fields do not jump when a second group is
   added. It also teaches ⇧-click. On a touch device it leaves out the ⇧-click sentence.
@@ -92,10 +93,10 @@ Rules behind the table:
 
 - A press never replaces the selection on the way to a drag or a click that keeps it. With ⇧ held,
   nothing is selected or removed until the pointer is released or a drag starts. This fixes the
-  ⇧-click bug above.
+  ⇧-click bug above (PR 0).
 - **A press on artwork moves nothing until the pointer has travelled 4 pixels**, the limit that
   already separates a click from a drag. Then the artwork catches up. This applies to one group and
-  All groups too. Presses on handles do not change.
+  All groups too. Presses on handles do not change (PR 0).
 - With **one** group selected, a press on another group on top of it still takes the one on top.
 - Holding still still opens the list of overlapping groups. Choosing a row selects only that group.
 - The dotted outline names what a click would select, as it already does in All groups.
@@ -116,8 +117,9 @@ Rules behind the table:
 
 **Reset.** Each group goes back to where it was added, using the rule one group has today
 (`resetGroupPlacement`). Colours of one drawing share a starting place, so the drawing comes back whole.
-If the drawing's own scale is not known (an older project), its selected groups all take the scale of
-the first of them. A drawing and a text may overlap afterwards, as when they were added. The
+If the drawing's own scale is not known, its selected groups all take the scale of the first of them in
+the Groups list. That can happen after reopening any project, because the file does not store that scale
+(`readOwnScales`). A drawing and a text may overlap afterwards, as when they were added. The
 message is "3 groups are back where they were added."
 
 **Hidden and excluded groups** in the selection move with it but do not count in the box. If every
@@ -142,7 +144,10 @@ becomes the active one.
 
 **X and Y are the position of the active group on the face, in real units.** This is the same number as
 on its card and the same meaning PR #134 gives them. Typing 10 over 4 moves everything selected by 6.
-Rotation follows the same rule.
+
+**Rotation is different in one way.** The field shows the active group's **own** angle, as today, while
+the card shows that angle combined with the face layout's. On a turned face the two differ. The field
+stays as it is. Typing a new angle turns everything selected by the difference.
 
 | Selected | X and Y show | Typing moves |
 |---|---|---|
@@ -158,7 +163,7 @@ of the drawing. So for a whole, untouched logo it is also the centre of the box.
 
 **The rejected meaning** was the centre of the box, as in the approved idea.
 
-| | Active group's position (proposed) | Centre of the box |
+| | Active group's position (chosen) | Centre of the box |
 |---|---|---|
 | Agrees with PR #134 and the card | Yes | No, unless one group and All groups change too |
 | Numbers when a second group is added | Stay | Jump |
@@ -213,7 +218,7 @@ angle of their own. Turning a selection makes it common: in the test, a logo tur
 11.3 mm wrong on the mirrored face.
 
 The fix is to reverse each group's own angle as well. In the same test every point then matched the
-mirror image. It belongs in PR 1. It changes later mirrored pastes of any group with its own angle: they
+mirror image. It goes in its own PR before the rest (PR 0). It changes later mirrored pastes of any group with its own angle: they
 become true mirror images. Faces already pasted do not change.
 
 ## What changes for someone who moves groups today
@@ -229,11 +234,23 @@ starts out as a selection of several.
 
 ## Backing out
 
-Revert the PR. Placement edits the first selected group again. No saved file is affected: the new
-actions only write the positions, angles and scales that every version already reads. Work placed with
-them stays where it is. The mirror fix and the click fixes can stay.
+Revert PR 1, and PR 2 if it is in. Placement edits the first selected group again. No saved file is
+affected: the new actions only write the positions, angles and scales that every version already reads.
+Work placed with them stays where it is.
+
+The mirror fix and the click fixes are in PR 0, so they stay. Each is its own commit and can be reverted
+alone.
 
 ## Acceptance criteria
+
+PR 0, existing faults:
+
+- **AC9** — Pressing artwork and moving 3 pixels changes no placement and adds no undo step, with one
+  group, several and All groups.
+- **AC10** — ⇧-click on the model adds a second group and keeps the first. ⇧-click on it again removes
+  it.
+- **AC20** — A group with its own angle, pasted with Mirror X or Mirror Y, is the exact mirror image of
+  the source within 0.01 mm. The same holds for "apply artwork to face".
 
 PR 1, moving and sizing. "Layouts" means each of these: 443% turned and mirrored; stretched one way and
 turned; and groups with different angles, one with a mirror of its own.
@@ -242,7 +259,8 @@ turned; and groups with different angles, one with a mirror of its own.
   fourth 0. The selection is the same afterwards.
 - **AC2** — Typing twice the Width doubles every distance between the three and both sizes. The centre of
   the box stays. The fourth does not change.
-- **AC3** — Turning 90° keeps the relative positions within 0.01 mm.
+- **AC3** — After turning 90°, every point of the selected groups is within 0.01 mm of its old place
+  turned 90° about the centre of the box. The fourth group does not change.
 - **AC4** — Turning by any angle and back returns every point within 0.01 mm. Width and Height do not
   change during the turn, by field or by ring.
 - **AC5** — AC1 to AC4 pass on all layouts, in mm and in inches. X, Y, Rotation, Width and Height read
@@ -253,27 +271,36 @@ turned; and groups with different angles, one with a mirror of its own.
   selection and keeps it. The unselected group stays.
 - **AC8** — A plain click on a selected group selects only the topmost group there. A drag from an
   unselected group moves only that one.
-- **AC9** — Pressing artwork and moving 3 pixels changes no placement and adds no undo step, with one
-  group, several and All groups.
-- **AC10** — ⇧-click on the model adds a second group and keeps the first. ⇧-click on it again removes
-  it.
-- **AC11** — Reset with several selected puts each group where Reset puts it alone. The colours of one
-  drawing share one placement afterwards, also when the drawing's own scale is unknown.
+- **AC11** — Reset with several selected gives each group the position and angle that Reset gives it
+  alone. The scale is also the same when the drawing's own scale is known. When it is not, the selected
+  groups of that drawing take the scale of the first of them in the Groups list.
 - **AC12** — With several selected, Scale X and Y are empty and off, the lock is on and off-limits, and
   each says why to a screen reader. Alt on an edge resizes evenly.
 - **AC13** — The wheel keeps the centre of the box, resizes all, and is one undo step.
 - **AC14** — Depth names the one group it edits ("Body only") and changes no other.
-- **AC15** — Fit and Centre put the centre of the box at 0, 0 on the face. Centre after Fit adds no step.
+- **AC15** — With two or more selected, Fit and Centre put the centre of the box at 0, 0 on the face, and
+  Centre after Fit adds no step. With one group both do what they do today.
 - **AC16** — A hidden or excluded group in the selection moves with it and does not change Width or Height.
 - **AC17** — Every action is one undo step, and undo brings back the positions and the selection.
 - **AC18** — Shrinking a selection as far as it goes keeps its proportions.
 - **AC19** — Saving and opening again gives the same positions within 0.001 mm. The project version is
   unchanged.
-- **AC20** — A group with its own angle, pasted with Mirror X or Mirror Y, is the exact mirror image of
-  the source within 0.01 mm. The same holds for "apply artwork to face".
 - **AC21** — One drawing and one selected group need no more clicks or choices than today: the existing
   tests in `selection`, `placement-size`, `orientation-handles`, `copy-paste`, `group-cards`,
-  `open-state` and `position` pass, with changes only where they name the old label.
+  `open-state` and `position` pass, with changes only where they name the old label. No other check in
+  them is weakened.
+- **AC26** — Typing X or Y moves every selected group by the difference between the new value and the old
+  one, and unselected groups stay. Arrow keys move, and corner and edge handles resize, every selected
+  group.
+- **AC27** — With several selected, a corner drag, a ring drag, an arrow key and the Reset button each
+  change all selected groups and no other.
+- **AC28** — One press of an arrow key moves all selected by the same distance. A run of presses is one
+  undo step.
+- **AC29** — With several selected, the heading reads "· N groups", the X, Y and Rotation tags name the
+  active group, and the line names it.
+- **AC30** — After Centre on a selection whose active group is off its centre, X and Y read that group's
+  position and still equal its card.
+- **AC31** — Changing the active group inside a selection moves nothing.
 
 PR 2, Select in Files:
 
@@ -282,25 +309,31 @@ PR 2, Select in Files:
 - **AC23** — With two drawings and a text on the face, moving after Select moves only that drawing.
 - **AC24** — A merged group that holds other artwork is selected and named in the message. With no groups
   the button is off and says why.
-- **AC25** — Select then drag works by touch at 390 × 844.
+- **AC25** — Select then drag works at 390 × 844 with real touch events, not mouse events.
 
 ## PRs
 
-**Before both:** PR #134 (#128) is merged into `next`. PR 1 does not start before that.
+Three PRs, in this order.
+
+**PR 0 — existing faults.** The 4-pixel rule, the ⇧-click bug and the mirror fix (AC9, AC10, AC20), one
+commit each, with 0011 and 0014. Useful alone, and it stays if PR 1 is reverted.
+
+**Before PR 1:** PR #134 (#128) and PR 0 are merged into `next`. PR 1 does not start before that.
 
 **PR 1 — move, turn and size together.** Useful alone: people with a keyboard select with ⇧-click or
-⇧+Enter. Contains AC1 to AC21, updates to 0011, 0014, 0036, the three ADRs, Help and README.
-If it grows too large, PR 2 is dropped, not half of PR 1.
+⇧+Enter. Contains AC1 to AC8, AC11 to AC19, AC21 and AC26 to AC31, updates to 0011, 0036, the three ADRs,
+Help and README. PR 2 may follow later; it is not dropped.
 
-**PR 2 — Select in Files.** A convenience on top. AC22 to AC25, Help and README.
+**PR 2 — Select in Files.** The only way to select several on a phone without a keyboard. AC22 to AC25, Help and README.
 
 ## Test mapping
 
 | Criteria | Where |
 |---|---|
+| AC9, AC10 | `test/e2e/selection.test.ts` |
+| AC20 | `test/copy-paste.test.ts` and `test/workspace.test.ts` |
 | AC2–AC5, AC11, AC16, AC18, AC19 (numbers) | new `test/selection.test.ts`, on the layouts above |
-| AC20 | `test/copy-paste.test.ts` and the workspace test for applying artwork |
-| AC1, AC6–AC10, AC12–AC17, and AC5 typed in the fields | new `test/e2e/selected-groups.test.ts` |
+| AC1, AC6–AC8, AC12–AC17, AC26–AC31, and AC5 typed in the fields | new `test/e2e/selected-groups.test.ts` |
 | AC21 | the existing e2e files |
 | AC22–AC25 | `test/e2e/selected-groups.test.ts`, at both sizes |
 
@@ -308,10 +341,11 @@ If it grows too large, PR 2 is dropped, not half of PR 1.
 
 - `src/core/selection.ts` (new): the box and the one move/turn/resize function. No DOM.
 - `src/core/groups.ts` and `src/core/workspace.ts`: the mirror fix (`pasteFaceLayout`,
-  `prepareArtworkCopy`).
+  `prepareArtworkCopy`), PR 0.
 - `src/app/main.ts`: `handlesFor`, `onPressGroup`, `onDrag`, `onScale`, the fields, the size control,
   Reset, the arrow keys.
-- `src/app/viewport.ts`: hands over all groups under a press, waits for 4 pixels, and shows the size label.
+- `src/app/viewport.ts`: hands over all groups under a press and shows the size label. The 4-pixel wait and
+  the ⇧-click fix are here too, in PR 0.
 - `src/app/placement-size.ts`, `src/app/template.ts`, `src/app/group-rows.ts`: labels and disabled states.
   `src/worker/site-text.ts` if it repeats the changed Help text.
 
@@ -329,16 +363,16 @@ If it grows too large, PR 2 is dropped, not half of PR 1.
 
 | Risk | Answer |
 |---|---|
-| X and Y are read as the centre of the selection | The tag and the line name the group. The panel decides on the meaning before work starts |
+| X and Y are read as the centre of the selection | The tag and the line name the group. AC29 and AC30 test both |
 | Someone presses an unselected colour that lies on a selected one, and the colours beneath move without it | Asked for by the user reviewer. The dotted outline shows it is not selected, and undo is one step |
 | Someone kept several selected from habit and typed for the first only | The heading, the line and the box all change at once; undo is one step |
 | ⇧-click is hard to find | The line teaches it; PR 2 removes the need for a whole drawing |
-| PR 1 grows | The core function is one file. PR 2 can be dropped |
+| PR 1 grows | The existing faults are already out of it, and the core function is one file. PR 2 may follow later; it is not dropped |
 
 ## Findings of the walk
 
 A throwaway prototype on PR #134's branch, driven by script and read as a first-time user at 1280 × 720 and
-390 × 844. No real user has tried it. It covered everything in PR 1 except the mirror fix, the unknown-scale
+390 × 844. No real user has tried it. It covered everything in PR 0 and PR 1 except the mirror fix, the unknown-scale
 Reset, the touch wording and the reasons on disabled fields. It also had a simple Select button.
 
 - **The one-group job gained no step.** The seven files named in AC21, 92 tests, passed on the
