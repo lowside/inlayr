@@ -5,7 +5,7 @@
  * correction would make worse stays as v0.2.0 read it.
  */
 
-import { edgeCounts, manifoldKernel, solidFromMesh } from './geometry.js';
+import { manifoldKernel, solidFromMesh } from './geometry.js';
 import { bounds, hasInsideOutBody, triangleNormal } from './mesh.js';
 import type { MeshData } from './mesh.js';
 import type { ModelReading, ParsedProject, Project, ProjectFace } from './project.js';
@@ -135,9 +135,20 @@ function openStlAsWritten(project: Project, { mesh, old, damagedLine }: SavedStl
   return rebuild(project, faces, { mesh, leftOut: [], notices: [...notices, ...damagedNotice(name, damagedLine)] }, options);
 }
 
+/** Counts edges with an odd number of triangles. Closed bodies that touch can share edges, but only in pairs. */
+function openEdges({ triVerts }: MeshData): number {
+  const open = new Set<string>();
+  for (let i = 0; i < triVerts.length; i++) {
+    const a = triVerts[i], b = triVerts[i % 3 === 2 ? i - 2 : i + 1];
+    const key = a < b ? `${a}:${b}` : `${b}:${a}`;
+    if (!open.delete(key)) open.add(key);
+  }
+  return open.size;
+}
+
 /** True when a mesh is less of a closed solid than `other`, or as closed but with triangles missing. */
 function isWorse(mesh: MeshData, other: MeshData): boolean {
-  const open = edgeCounts(mesh).nonManifold - edgeCounts(other).nonManifold;
+  const open = openEdges(mesh) - openEdges(other);
   return open > 0 || open === 0 && mesh.triVerts.length < other.triVerts.length;
 }
 

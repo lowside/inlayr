@@ -203,8 +203,9 @@ opens. The project keeps the model v0.2.0 made of it, with all its faces and the
 
 - the corrected reading fails, for example because it finds no triangles;
 - the active face's part, or the whole model without a face, is not a closed solid; or
-- the corrected model has more edges that do not join two triangles than the old one, or as many and
-  fewer triangles. That would trade a good part for a broken one.
+- the corrected model has more edges with an odd number of triangles than the old one, or as many and
+  fewer triangles. That would trade a good part for a broken one. An edge that touching bodies share has
+  an even number, so it does not count against a correct file.
 
 There is no notice when nothing in the file is damaged. That is so for some files written on a single
 line, where the corrected reading takes everything for the solid's name. A file loaded now is never read
