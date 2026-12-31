@@ -810,6 +810,14 @@ function activePlacement(): Placement | null {
 }
 
 /**
+ * The edited placement as it lands on the face. X and Y are typed and shown in
+ * face millimetres in both scopes; a group stores them in the shared layer's units.
+ */
+function onFace(placement: Placement): Placement {
+  return groupScope === 'all' ? placement : effectivePlacement(placement, current()!.shared);
+}
+
+/**
  * Objects for the placement-size Width/Height display and Fit action (spec 0036).
  *
  * All-groups scope: exported groups only, matching the canvas frame (finding 7 owner
@@ -1105,8 +1113,11 @@ function syncTransformInputs(): void {
   // Transform fields show the same scope tag (all vs single-group).
   const xyScopeTag = groupScope !== 'all' ? group!.name : totalGroups > 1 ? `all ${totalGroups}` : '';
   for (const id of ['xScope', 'yScope', 'rotationScope', 'scaleXScope', 'scaleYScope']) get(id).textContent = xyScopeTag;
-  get<HTMLInputElement>('x').value = formatField(placement.x, getPreferences().units);
-  get<HTMLInputElement>('y').value = formatField(placement.y, getPreferences().units);
+  const at = onFace(placement);
+  for (const axis of ['x', 'y'] as const) {
+    // Converting to the stored units and back leaves noise that would read -0.00.
+    get<HTMLInputElement>(axis).value = formatField(Math.abs(at[axis]) < 1e-4 ? 0 : at[axis], getPreferences().units);
+  }
   get<HTMLInputElement>('rotation').value = placement.rotation.toFixed(1);
   get<HTMLInputElement>('scaleX').value = (placement.scaleX * 100).toFixed(1);
   get<HTMLInputElement>('scaleY').value = (placement.scaleY * 100).toFixed(1);
@@ -1132,12 +1143,25 @@ function applyTransformInputs(field: string): void {
   if (!placement) return;
   const value = numberField(field, { positive: field === 'scaleX' || field === 'scaleY' });
   if (value === null) return;
-  const next = field === 'x' || field === 'y' ? toMillimetres(value, getPreferences().units)
-    : field === 'scaleX' || field === 'scaleY' ? resizedScale(placement[field], value / 100) : value;
-  const key = field as keyof Placement;
-  if (placement[key] === next) return;
-  checkpoint(`field:${field}`);
-  placement[key] = next;
+  if (field === 'x' || field === 'y') {
+    const at = onFace(placement);
+    const next = toMillimetres(value, getPreferences().units);
+    if (at[field] === next) return;
+    checkpoint(`field:${field}`);
+    if (groupScope === 'all') placement[field] = next;
+    else {
+      // A turned shared layer mixes the axes, so both stored offsets change.
+      const { x, y } = relativePlacement({ ...at, [field]: next }, current()!.shared);
+      placement.x = x;
+      placement.y = y;
+    }
+  } else {
+    const next = field === 'scaleX' || field === 'scaleY' ? resizedScale(placement[field], value / 100) : value;
+    const key = field as keyof Placement;
+    if (placement[key] === next) return;
+    checkpoint(`field:${field}`);
+    placement[key] = next;
+  }
   updateHandleSummary();
   renderGroups();
   queuePreview();

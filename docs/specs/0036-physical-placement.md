@@ -84,6 +84,12 @@ Follows the existing scope radio (All groups / Active group):
   via `relativePlacement` after computing the new `scaleX`/`scaleY` from
   `widthToScale`/`heightToScale`.
 
+The **X** and **Y** fields beside these read and take face millimetres from the
+face centre in both scopes, the same numbers the group card shows. For **Active
+group** they are the effective position; a typed value is converted back with
+`relativePlacement`, since the stored group offset is scaled, turned and
+mirrored by the shared placement. Rotation and Scale % stay the group's own.
+
 ### Aspect lock (default on)
 
 When locked, changing width adjusts height proportionally, preserving
