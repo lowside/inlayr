@@ -18,7 +18,8 @@ welcome. This page covers what CI runs and how change reaches production.
 | Branch | Role |
 |---|---|
 | `main` | Production. Deployed by Workers Builds to <https://inlayr3d.com>. Only `staging`-to-`main` **release** PRs merge into it, with a **merge commit**. |
-| `staging` | Integration. Every feature PR targets it and gets a preview build at `staging.test.inlayr3d.com`. |
+| `staging` | Integration. Feature PRs target it by default and get a preview build at `staging.test.inlayr3d.com`. |
+| `next` | Long-lived batch branch for unattended agent work. Reaches `staging` through one batch PR, merged with a **merge commit**. |
 
 1. Branch from `staging` (not `main`).
 2. Open your PR **against `staging`**.
@@ -27,6 +28,25 @@ welcome. This page covers what CI runs and how change reaches production.
 
 Do not squash- or rebase-merge a release PR: the merge commit is what keeps
 `staging` an ancestor of `main`.
+
+### The `next` branch
+
+Use `next` only when the task says so: branch from it and open the PR against
+it. Each PR gets a preview link; `test`, `e2e` and `next-order` must pass.
+
+| Target | Who merges |
+|---|---|
+| `next` | A fresh reviewer agent that did not write the PR, or the owner. |
+| `staging`, `main` | The owner. |
+
+- PRs into `next` do not edit `docs/roadmap.md`. State the roadmap item and
+  status change in the PR body. Just before the batch PR, one PR into `next`
+  that changes only the roadmap records the whole batch.
+- To bring `staging` into `next` (Dependabot and release commits land on
+  `staging`), branch from `next`, merge `origin/staging`, and open a PR into
+  `next`. Merge it with a **merge commit**.
+- The batch PR is `next` into `staging`, merged with a **merge commit**. A
+  squash or rebase would make every later batch replay and conflict.
 
 ### Stacked PRs
 
@@ -37,11 +57,12 @@ before making children ready. These are ordinary, individually merged PRs,
 not a GitHub native stack. Reserve `stack-fix/` for parent maintenance.
 
 - `test` and `e2e` run on all PR bases, including drafts and base edits. Only
-  `main` and `staging` pushes also run CI. A red `stack-fixup` on a dependent
+  `main`, `staging` and `next` pushes also run CI. A red `stack-fixup` on a dependent
   PR is intentional: review the diff, **do not merge it into its parent**.
 - Land the bottom PR in `staging`, then retarget its immediate child to
   `staging` if GitHub hasn't already. Wait for fresh `test`, `e2e` and
-  `stack-order`. Repeat one layer at a time. A squash is fine: resolve any
+  `stack-order`. Repeat one layer at a time. A stack on `next` lands the same
+  way, with `next` as the bottom base and `next-order` as the check. A squash is fine: resolve any
   conflicts against `staging` and review the resulting diff.
 - `stack-order` checks previous feature bases in GitHub's PR history. Closing
   a parent, editing the description or changing the base twice doesn't free
@@ -68,6 +89,10 @@ Locally, run only the e2e files your change affects:
 parallel `e2e-shard` jobs; the `e2e` job passes only if all four succeed.
 
 `main` requires the `test` and `e2e` jobs to pass on an up-to-date branch.
+
+`.github/workflows/slicer.yml` also slices two exports with OrcaSlicer. It is
+advisory: a red `slicer-gate` does not block a merge, but read its warning. See
+[slicer compatibility](docs/slicer-compatibility.md#automated-check-orcaslicer-in-ci).
 
 ## Documentation phrasing that CI pins
 

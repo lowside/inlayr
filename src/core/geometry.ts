@@ -297,7 +297,7 @@ export function previewArtwork(
   return { mesh, outside: discarded };
 }
 
-/** One result per original shell, in source order, even when a cut divides it. */
+/** One result per source body, in source order, even when a cut divides it. */
 export interface PocketResult {
   mesh: MeshData;
   pieces: number;
@@ -306,7 +306,7 @@ export interface PocketResult {
 interface PocketInsert {
   art: Artwork;
   mesh: MeshData;
-  /** Absent for whole-source inserts, which may span several shells. */
+  /** Absent for whole-source inserts, which may span several bodies. */
   body?: number;
 }
 

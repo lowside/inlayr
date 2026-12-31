@@ -33,7 +33,11 @@ the release workflow bumps the version on `staging`, tags it, and opens the
 production. The merge commit is not cosmetic — it is what keeps `staging` an
 ancestor of `main`, so the next release PR carries only its own bump commit
 instead of replaying every earlier release. CI runs on pushes to both branches
-and on pull requests against **any** branch.
+and `next`, and on pull requests against **any** branch.
+
+[`next`](../CONTRIBUTING.md#the-next-branch) is a second integration branch that
+reaches production only through `staging`. It needs the settings under
+[`next` branch protection](#next-branch-protection).
 
 ## Main branch protection
 
@@ -50,6 +54,26 @@ production. Enabling **Require a pull request before merging** on `main` closes
 the direct-push path and makes the policy above the only route; until then the
 merge-only rule is a convention every writer has to keep.
 
+## `next` branch protection
+
+A repository admin applies these once; CI does not. In order:
+
+1. Land the workflow on `staging`, then create `next` from `staging`.
+2. In Settings → Rules → Rulesets, add an active branch ruleset for exactly
+   `refs/heads/next`, with no bypass actors:
+   - **Restrict deletions**. The repository deletes head branches on merge, so
+     the first batch PR would otherwise delete `next`.
+   - **Block force pushes**.
+   - **Require a pull request**, zero approvals (author and reviewer agents may
+     share one GitHub identity), merge methods **merge** and **squash**.
+   - **Require status checks**: `test`, `e2e` and `next-order`, each from GitHub
+     Actions (app 15368), with **branches must be up to date** on. `next-order`
+     can be selected once one PR into `next` has run it.
+
+Leave the `staging` and `main` rules as they are, and do not add `next-order`
+to them. Because author and reviewer agents can share credentials, GitHub does
+not enforce who merges: that is the rule in [`AGENTS.md`](../AGENTS.md).
+
 ## Stack merge protection
 
 For [ordinary stacked PRs](../CONTRIBUTING.md#stacked-prs), the CI workflow
@@ -59,7 +83,8 @@ green `test` and `e2e` from a feature base can survive a retarget. Each destinat
 has a separate required context that waits for both jobs in the same PR run.
 The order check reads live PR state and all previous feature bases, including
 parents' own histories. Each must identify exactly one same-repo PR merged
-into `staging`, whose **merge result** is present in the staging snapshot tested.
+into `staging` or `next`, whose **merge result** is present in the base snapshot
+tested.
 Missing, reused or ambiguous refs, incomplete history and API errors fail closed.
 
 GitHub [native stacks](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests)
@@ -227,11 +252,13 @@ is not created either.
      `{"actor_type": "Integration", "actor_id": <numeric App ID>}`: the
      numeric App ID, not the Client ID used in step 4.
    - Rules: **Require status checks to pass** with `test` and `e2e` (the
-     `ci.yml` job names). That is the only rule the live ruleset (id 29453792,
-     "staging requires CI") carries today; its bypass list is the release app,
-     always-allow, matching the step above. **Block force pushes** and
-     **Restrict deletions** are recommended and not yet enabled: without them
-     `staging` can be force-pushed or deleted by anyone with write access, which
+     `ci.yml` job names), and `stack-order` once the activation steps in the
+     "Activation and rollback" section are done. The live ruleset (id 29453792,
+     "staging requires CI") carries `test`, `e2e` and `stack-order` as its
+     status checks; its bypass list is the release app, always-allow, matching
+     the step above. **Block force pushes** and **Restrict deletions** are
+     recommended and not yet enabled: without them `staging` can be force-pushed
+     or deleted by anyone with write access, which
      matters because a released tag lives only on that branch. Add **Require a
      pull request before merging** if feature work should reach `staging` only
      through PRs; the app bypasses it either way.
@@ -363,8 +390,10 @@ extension:
   `ClaudeBot` and `Google-Extended` are `Disallow: /`.
 - `/sitemap.xml` (`public/sitemap.xml`) — Sitemaps 0.9 `urlset` with the
   canonical app URL; the app is a single page, so that is its only entry
-  today. `robots.txt` gains its `Sitemap:` line only when a second URL joins,
-  and the pair carries mirror comments so the two edits happen together.
+  today. `robots.txt` already carries its `Sitemap:` line for that URL (spec
+  0030: a sitemap is referenced whenever one exists), and the pair carries
+  mirror comments so a new public page gets its `<url>` entry in
+  `sitemap.xml`.
 
 Before these files existed, both paths fell through
 `not_found_handling: "single-page-application"` and answered `index.html` as

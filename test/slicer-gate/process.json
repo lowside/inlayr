@@ -1,0 +1,12 @@
+{
+  "type": "process",
+  "name": "inlayr gate process",
+  "from": "User",
+  "layer_height": "0.1",
+  "initial_layer_print_height": "0.1",
+  "sparse_infill_density": "100%",
+  "enable_prime_tower": "0",
+  "enable_support": "0",
+  "skirt_loops": "0",
+  "brim_type": "no_brim"
+}

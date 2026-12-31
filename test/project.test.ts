@@ -400,7 +400,7 @@ describe('depth formulation and restoration (spec 0042 §3, AC8)', () => {
   });
 });
 
-describe('the SVG reading a project was saved with (spec 0039 AC14, AC15)', () => {
+describe('the SVG reading a project was saved with (spec 0039 AC14, AC15, B2, B4)', () => {
   const options = { DOMParser: new JSDOM('').window.DOMParser as unknown as typeof globalThis.DOMParser };
   const bytes = boxStl();
   const box = parseStl(bytes.buffer as ArrayBuffer);
@@ -412,7 +412,7 @@ describe('the SVG reading a project was saved with (spec 0039 AC14, AC15)', () =
   const members = (workspace: Workspace) => workspace.faces.map((entry) => entry.groups.map((group) => [group.name, group.objects.map((object) => object.name)]));
 
   it('AC14: reopens a version 12 project as saved, reports the lost line, and pins that reading', async () => {
-    expect(PROJECT_VERSION).toBe(13);
+    expect(PROJECT_VERSION).toBe(14);
     expect(JSON.parse(old).version).toBe(12);
     const opened = await open(old);
     expect(members(opened)).toEqual([[['left', ['a']], ['right', ['b']]]]);
@@ -423,8 +423,8 @@ describe('the SVG reading a project was saved with (spec 0039 AC14, AC15)', () =
 
     const saved = await save(opened);
     const file = JSON.parse(saved), before = JSON.parse(old);
-    expect(file.version).toBe(13);
-    before.version = 13;
+    expect(file.version).toBe(14);
+    before.version = 14;
     before.faces[0].artworks[0].parser = 1;
     expect(file).toEqual(before);
     const again = await open(saved);
@@ -442,7 +442,7 @@ describe('the SVG reading a project was saved with (spec 0039 AC14, AC15)', () =
     expect(rings(opened)).toBe(JSON.stringify(baseline.project));
     const saved = await save(opened);
     const pinned = JSON.parse(strokes);
-    pinned.version = 13;
+    pinned.version = 14;
     pinned.faces[0].artworks[0].parser = 1;
     expect(JSON.parse(saved)).toEqual(pinned);
     const again = await open(saved);
@@ -455,6 +455,49 @@ describe('the SVG reading a project was saved with (spec 0039 AC14, AC15)', () =
     importArtwork(addFace(fresh, selectFace(box, 2)), text, name, 'stroke', options);
     expect(members(fresh)).toEqual(members(opened));
     expect(rings(fresh)).not.toBe(rings(opened));
+  });
+
+  it('B2, B4: reopens a version 13 project with every body and flag it was saved with, and pins reading 2', async () => {
+    // Written by 95fc004, whose own reopened rings are the baseline. Its hidden groups
+    // came in visible; the maker then turned `memo` off.
+    const invisible = readFileSync(new URL('./project-v13.inlayr', import.meta.url), 'utf8');
+    const file = JSON.parse(invisible);
+    expect(file.version).toBe(13);
+    expect(file.faces[0].artworks[0]).not.toHaveProperty('parser');
+    const opened = await open(invisible);
+    const [front] = opened.faces;
+    expect(front.groups.map((group) => [group.name, group.visible, group.objects.map((object) => object.name)])).toEqual([
+      ['art', true, ['background', 'square', 'rule']], ['guides', true, ['guide']], ['memo', false, ['scribble']], ['Ungrouped', true, ['fogged']],
+    ]);
+    expect(JSON.stringify(front.objects.map(({ name, color, contours }) => ({ name, color, contours })))).toBe(JSON.stringify(baseline.project13));
+    expect(front.artworks[0]).toMatchObject({
+      parser: 2, affected: 5, notes: [
+        { code: 'image', count: 1, names: ['#photo'] },
+        { code: 'hidden', count: 2, names: ['#guide', '#scribble'] },
+        { code: 'unpainted', count: 1, names: ['#background'] },
+        { code: 'definition', count: 1, names: ['#fogged'] },
+      ],
+    });
+
+    const saved = await save(opened);
+    file.version = 14;
+    file.faces[0].artworks[0].parser = 2;
+    expect(JSON.parse(saved)).toEqual(file);
+    const again = await open(saved);
+    expect(members(again)).toEqual(members(opened));
+    expect(await save(again)).toBe(saved);
+
+    // Loading the same SVG again is what drops them.
+    const { text, name } = file.faces[0].artworks[0];
+    importArtwork(front, text, name, 'fill', options);
+    expect(members(opened)).toEqual([[['art', ['square', 'rule']]]]);
+    expect(front.artworks[0]).not.toHaveProperty('parser');
+  });
+
+  it('keeps reading 1 when a version 13 file already pinned it', async () => {
+    const file = JSON.parse(await save(await open(old)));
+    file.version = 13;
+    expect((await parse(JSON.stringify(file))).project.faces[0].artworks[0].parser).toBe(1);
   });
 
   it('AC14: keeps the pin through a stroke mode change and a copy to another face', async () => {

@@ -40,6 +40,26 @@ export function boxStl(width = 20, depth = 20, height = 10, offset: [number, num
   return new Uint8Array(buffer);
 }
 
+/** A 40x30x10 box with a sealed 36x26x6 cavity (2 mm walls), and optionally a loose 10x10x2 solid in it. */
+export function hollowBoxStl(core = false, [x, y, z] = BOX_OFFSET): Uint8Array {
+  const cavity = boxStl(36, 26, 6, [x, y, z - 2]);
+  // Swap two corners of every triangle, so the cavity wall faces the empty space.
+  for (let at = 84; at < cavity.length; at += 50) {
+    const corner = cavity.slice(at + 12, at + 24);
+    cavity.copyWithin(at + 12, at + 24, at + 36);
+    cavity.set(corner, at + 24);
+  }
+  const shells = [boxStl(40, 30, 10, [x, y, z]), cavity, ...(core ? [boxStl(10, 10, 2, [x, y, z - 4])] : [])];
+  const stl = new Uint8Array(84 + shells.reduce((sum, shell) => sum + shell.length - 84, 0));
+  let at = 84;
+  for (const shell of shells) {
+    stl.set(shell.subarray(84), at);
+    at += shell.length - 84;
+  }
+  new DataView(stl.buffer).setUint32(80, (stl.length - 84) / 50, true);
+  return stl;
+}
+
 export const twoGroupsSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-15 -15 30 30">
   <g id="red"><rect x="-8" y="-8" width="6" height="6" fill="#ff0000"/></g>
   <g id="green"><rect x="2" y="2" width="6" height="6" fill="#00ff00"/></g>
@@ -63,8 +83,8 @@ export const oneGroupSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-10
 </svg>`;
 
 /**
- * Imports as three shapes in one group with two differences (spec 0039): the
- * picture is left out and the unpainted background comes in as a solid.
+ * Imports as two shapes in one group with one difference (spec 0039): the picture
+ * is left out. The unpainted background was a solid until reading 3 (Part 2).
  */
 export const mixedSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><g id="art">
   <rect id="background" width="100" height="100" fill="none"/>

@@ -60,6 +60,16 @@ it('names overlapping colours only at export and still downloads both bodies', a
   expect(raw.status).toContain('Face 1: Ruby and Face 1: Jade overlap');
 });
 
+it('shortens a long list of overlapping pairs with a count', async () => {
+  const groups = ['A', 'B', 'C', 'D'].map((id, i) =>
+    `<g id="${id}"><rect x="${i}" width="8" height="6" fill="#${['ff0000', '00ff00', '0000ff', 'ffff00'][i]}"/></g>`);
+  await generate(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 11 6">${groups.join('')}</svg>`);
+  const file = await exportFile();
+  expect(file.bodies).toHaveLength(5);
+  expect(file.status).toContain('Face 1: A and Face 1: B; Face 1: A and Face 1: C; Face 1: A and Face 1: D; ' +
+    'Face 1: B and Face 1: C; Face 1: B and Face 1: D; and 1 more pair overlap. Check which colour prints in the shared areas.');
+});
+
 it('does not warn about the intentional intersection with the uncut raw model', async () => {
   await generate(twoGroupsSvg);
   await harness.page.evaluate(() => window.inlayr.setRawExport(true));

@@ -367,7 +367,7 @@ root.innerHTML = `
         <dt>Clearance</dt><dd>An optional per-group offset in <span class="helpUnit">mm</span>. Positive grows the insert for a looser fit; negative shrinks it for a tighter one.</dd>
         <dt>Outline</dt><dd>A solid border of a width you choose, in the chosen units, around the <strong>whole shape</strong> a group belongs to: groups whose regions touch or overlap are one shape and get one border, so the seam between two adjacent colours stays a seam and never grows a second band. Groups in one shape must agree on width, colour, edges and depth, or the border is left out and the message says so. The width does not scale with the artwork.</dd>
         <dt>One body per group</dt><dd>All objects inside a group are unioned into one body. Use separate groups for separate colours in the slicer. All model bodies use the project’s source slot.</dd>
-        <dt>Overlapping artwork</dt><dd>Export names a pair of artwork bodies that share volume. Check the shared area in the slicer. The file still downloads, and neither body is trimmed against the other.</dd>
+        <dt>Overlapping artwork</dt><dd>Export names each pair of artwork bodies that share volume, five at most, then counts the rest. Check the shared areas in the slicer. The file still downloads, and neither body is trimmed against the other.</dd>
         <dt>Underprint</dt><dd>One or two base-colour layers stacked past a group's depth, so a translucent insert prints over white instead of the part's own material. Each layer is its own body with its own colour, and the pocket is cut to the whole stack — the group card states the total depth.</dd>
       </dl>
     </section>
@@ -397,7 +397,7 @@ root.innerHTML = `
     <section>
       <h3>Limitations</h3>
       <ul>
-        <li><strong>What an SVG import changes:</strong> open the amber list under the SVG’s name. It says what was left out (text, pictures, links to other files, the outline of a filled shape), what changed (outlines made solid, gradients and patterns turned white, clips and masks ignored) and which shapes your file does not show but that were imported.</li>
+        <li><strong>What an SVG import changes:</strong> open the amber list under the SVG’s name. It says what was left out (text, pictures, links to other files, the outline of a filled shape), what changed (outlines made solid, gradients and patterns turned white, clips and masks ignored) and, in projects saved by an earlier version, which shapes your file does not show but that were imported. Load the SVG again to leave those out; new imports skip hidden and unpainted shapes and the contents of masks, clips and patterns.</li>
         <li><strong>Not in that list:</strong> partial opacity, filters, dash patterns, markers, percentage sizes, nested &lt;svg&gt; positions, embedded HTML, and CSS rules other than a single class or id. An SVG with no list can still differ from your drawing.</li>
         <li>An SVG whose root uses <code>slice</code> or a percentage width or height is not added. Straight and curved strokes import as outlines; a closed stroke imports as a solid unless you choose Extrude outline.</li>
         <li><strong>vectorizer.ai "Fill gaps":</strong> disable this option before exporting from vectorizer.ai. It produces overlapping regions between adjacent colour groups, causing incorrect blending and wrong bodies on export.</li>

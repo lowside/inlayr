@@ -26,12 +26,13 @@ Verified by code reading and the report's six Manifold experiments (no app run):
 ## The caveats this spec must carry
 
 - **STL welding makes "the body owning this face" ambiguous.** 3MF bodies stay
-  separate components (index concatenation, no weld); `parseStl` welds vertices by
+  separate shells (index concatenation, no weld); `parseStl` welds vertices by
   quantised position, so two STL bodies with exactly coincident vertices fuse into
   **one** component — a flood-filled face can then span both bodies (verified:
   the same touching pair filled 2-of-4 top triangles on the 3MF path and 4-of-4
-  on the STL path). In this spec **"body" means connected shell**, not "3MF
-  object"; on the STL path two touching bodies are one body.
+  on the STL path). In this spec **"body" means connected shell plus the walls
+  of its sealed cavities**, not "3MF object"; on the STL path two touching
+  bodies are one body.
 - **The scope must be `face region ∩ component(picked triangle)`, never the whole
   face region**, for the same reason: the region itself can span welded bodies.
 - **Count pieces per original body**, not across the model. A pair of bodies
@@ -42,7 +43,14 @@ Verified by code reading and the report's six Manifold experiments (no app run):
 ### Body identity is derived, not stored (ADR-0039)
 
 - **Derived connected components**, computed once at load by edge-adjacency:
-  `sourceBodies` maps each triangle to its shell and supplies that shell's mesh.
+  `sourceBodies` maps each triangle to its body and supplies that body's mesh.
+- **A sealed cavity is part of the body around it.** A closed shell that faces
+  inward joins the smallest outward-facing shell enclosing it, so a hollow model
+  is one body and stays hollow. Artwork deeper than the wall stops at the cavity.
+  A separate solid inside a cavity faces outward and remains its own body, even
+  when it rests on the wall, fills the cavity or crosses it: a shell encloses a
+  cavity only if it holds the material behind the whole wall. An inward shell
+  that nothing encloses, or that is not closed, also stays separate.
 - Components are ordered deterministically by minimum triangle index, independent
   of Manifold's internal ordering.
 - Only the picked `triangle = face.triangles[0]` identifies the body. Its index
@@ -109,11 +117,16 @@ Verified by code reading and the report's six Manifold experiments (no app run):
 - **AC8** — The scope flag survives save/open with its own migration: an old
   project opens with existing faces set to whole-source, version 8 preserves
   explicit scope, and a current file round-trips byte-identically.
+- **AC9** — A box with a sealed cavity is one body: pocketed export writes one
+  hollow `Model`, artwork deeper than the wall ends at the cavity, and a hollow
+  project saved by v0.1.3 exports the volumes v0.1.3 did. A separate solid in
+  the cavity is its own body, uncut, whether it floats, touches the wall, fills
+  the cavity or crosses it.
 
 ## Policy
 
-Questions 23 and 25 are answered in `docs/open-questions.md`. Question 27
-remains open on the wording of the per-body warning; AC6 governs its count.
+Questions 23, 25 and 27 are answered in `docs/open-questions.md`; AC6 governs
+the per-body piece count.
 
 ## Non-goals
 
