@@ -142,7 +142,7 @@ export function createColorControls(toolbar: HTMLElement, view: HTMLElement, con
           const form = document.createElement('form');
           form.innerHTML = `<label>Replace ${hex} with <input type="color" value="${hex}"></label>
             <button type="submit">Replace everywhere…</button><button type="button">Cancel</button>
-            <p class="hint">All faces, including hidden groups. Model colour stays unchanged.</p>`;
+            <p class="hint">All faces, including hidden groups. Model colour stays unchanged. Print slots do not change. To use fewer filaments, merge slots in Settings.</p>`;
           const input = form.querySelector('input')!;
           form.querySelector<HTMLButtonElement>('button[type=button]')!.onclick = () => { form.remove(); menu.focus(); };
           form.onsubmit = (event) => {

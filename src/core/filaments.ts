@@ -1,4 +1,5 @@
 import { colorDistance, normalizeColor } from './color.js';
+import { hasOutline } from './groups.js';
 import type { ExportGroup, FilamentSlot, Outline, UnderLayer } from './groups.js';
 import { DEFAULT_SOURCE_COLOR } from './preferences.js';
 
@@ -44,6 +45,41 @@ export function assignSlots({ slots, faces }: Palette): void {
     }
     paint.slot = index + 1;
   });
+}
+
+interface NamedFace {
+  label: string;
+  groups: (Printable & { name: string; visible: boolean; depth: number })[];
+}
+
+/** Every body set to print from `slot`, named as export names it, hidden and excluded ones included. */
+export function slotBodies(faces: NamedFace[], slot: number): string[] {
+  const names: string[] = [];
+  for (const face of faces) {
+    for (const group of face.groups) {
+      const state = [!group.visible && 'hidden', group.depth === 0 && 'excluded'].filter(Boolean).join(', ');
+      const add = (paint: Paint, part: string) => {
+        if (paint.slot === slot) names.push(`${face.label}: ${group.name}${part}${state && ` (${state})`}`);
+      };
+      add(group, '');
+      group.underprint?.forEach((layer, i) => add(layer, ` base ${i + 1}`));
+      if (hasOutline(group.outline)) add(group.outline, ' outline');
+    }
+  }
+  return names;
+}
+
+/**
+ * Moves every fill, base layer and outline on slot `from` to slot `to`, then
+ * removes `from` and renumbers later slots (spec 0038). `from` is never the
+ * source slot, and differs from `to`.
+ */
+export function mergeSlot(palette: Palette, from: number, to: number): void {
+  const renumber = (slot: number) => slot > from ? slot - 1 : slot;
+  const target = renumber(to);
+  palette.slots.splice(from - 1, 1);
+  palette.sourceSlot = renumber(palette.sourceSlot);
+  visitPaints(palette.faces, (paint) => { paint.slot = paint.slot === from ? target : renumber(paint.slot!); });
 }
 
 export function validateSlots(project: Palette): void {

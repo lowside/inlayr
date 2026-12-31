@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { parse, serialize, PROJECT_VERSION } from '../src/core/project';
 import type { SerializeFace } from '../src/core/project';
 import { createGroup } from '../src/core/groups';
+import { mergeSlot } from '../src/core/filaments';
 import { applyColor } from '../src/core/group-colors';
 import type { Group, Placement } from '../src/core/groups';
 import { ARTWORK_PARSER } from '../src/core/svg-artwork';
@@ -39,6 +40,26 @@ async function sha256(bytes: Uint8Array): Promise<string> {
 }
 
 describe('project files', () => {
+  it('saves and reopens a merged slot table at the same project version (spec 0038 AC10)', async () => {
+    const group = createGroup('Navy', [objects[0]], '#000080');
+    group.slot = 4;
+    group.underprint = [{ color: '#ffffff', thickness: 0.4, slot: 2 }];
+    group.outline = { width: 0.5, color: '#abcdef', edges: 'outer', slot: 3 };
+    const slots = ['#111111', '#222222', '#333333', '#444444'].map((color, i) => ({ color, name: `Spool ${i + 1}` }));
+    const job = { ...input([group]), slots, sourceSlot: 3 };
+    const version = JSON.parse(await serialize(job)).version;
+    mergeSlot({ slots, sourceSlot: 3, faces: job.faces }, 2, 4);
+    job.sourceSlot = 2;
+    const saved = await serialize(job);
+    expect(JSON.parse(saved).version).toBe(version);
+    expect(version).toBe(PROJECT_VERSION);
+    const { project } = await parse(saved);
+    const reopened = project.faces[0].groups[0];
+    expect([reopened.slot, reopened.underprint![0].slot, reopened.outline!.slot, project.sourceSlot]).toEqual([3, 3, 2, 2]);
+    expect(reopened.color).toBe('#000080');
+    expect(project.slots).toEqual([slots[0], slots[1], slots[2]]);
+  });
+
   it('keeps the original SVG and mapped slots through colour edits on a migrated group', async () => {
     const group = createGroup('Navy', [objects[0]], '#000080');
     group.underprint = [{ color: '#ffffff', thickness: 0.4 }];

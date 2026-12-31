@@ -6,6 +6,11 @@ import type { Frame } from '../src/core/geometry';
 import { parseArtwork } from '../src/core/svg-artwork';
 import { centerArtwork, flattenGroups, groupsFromSvg } from '../src/core/groups';
 import { strFromU8, unzipSync } from 'fflate';
+import { readFileSync } from 'node:fs';
+import { selectFace } from '../src/core/faces';
+import { assignSlots, mergeSlot, printSlot, sourcePalette } from '../src/core/filaments';
+import { addFace, generateBodies, importArtwork } from '../src/core/workspace';
+import type { Workspace } from '../src/core/workspace';
 import { write3mf, writeFilament3mf, parse3mf } from '../src/core/threemf';
 import { child, children, findByLocalName, parseXml } from '../src/core/xml';
 import { signedVolume } from '../src/core/mesh';
@@ -233,4 +238,39 @@ describe('draft preview', () => {
     expect(Math.abs(signedVolume(draft!.mesh))).toBeCloseTo(10 * 10 * Math.abs(group.depth), 1);
     expect(exact).toBeNull();
   });
+});
+
+it('changes only materials and order when a slot is merged away (spec 0038 AC2)', async () => {
+  const workspace: Workspace = { faces: [], activeFaceId: null, ...sourcePalette() };
+  const p = box.getMesh();
+  const mesh = toMesh(box);
+  // The first triangle of the box top: all three vertices at z = 0.
+  const top = Array.from({ length: p.triVerts.length / 3 }, (_, i) => i)
+    .find((i) => [0, 1, 2].every((k) => mesh.vertProperties[mesh.triVerts[i * 3 + k] * 3 + 2] === 0))!;
+  importArtwork(addFace(workspace, selectFace(mesh, top)), readFileSync('public/examples/inlayr-lockup.svg', 'utf8'),
+    'inlayr-lockup.svg', 'fill', { DOMParser: dom.window.DOMParser as unknown as typeof globalThis.DOMParser });
+  assignSlots(workspace);
+
+  const exported = async () => {
+    const { inserts, bodies } = await generateBodies(mesh, workspace.faces, workspace.slots);
+    const { bytes } = writeFilament3mf(inserts.map(({ art }, i) => ({ ...bodies[i], slot: printSlot(art) })), workspace.slots);
+    const resources = findByLocalName(parseXml(strFromU8(unzipSync(bytes)['3D/3dmodel.model'])), 'resources')!;
+    const objects = children(resources, 'object').map((object) => ({
+      name: object.attrs.name,
+      pindex: object.attrs.pindex,
+      geometry: ['vertex', 'triangle'].map((tag) => children(findByLocalName(object, tag === 'vertex' ? 'vertices' : 'triangles')!, tag).map((node) => node.attrs)),
+    }));
+    return { bases: children(child(resources, 'basematerials')!, 'base').length, objects };
+  };
+  const before = await exported();
+  const [sixth, seventh] = workspace.faces[0].groups.slice(-2);
+  mergeSlot(workspace, 7, 6);
+  const after = await exported();
+
+  expect(before.objects).toHaveLength(6);
+  const byName = (objects: typeof before.objects) => Object.fromEntries(objects.map(({ name, geometry }) => [name, geometry]));
+  expect(byName(after.objects)).toEqual(byName(before.objects));
+  expect(after.bases).toBe(before.bases - 1);
+  const pindex = (name: string) => after.objects.find((object) => object.name.endsWith(name))!.pindex;
+  expect(pindex(seventh.name)).toBe(pindex(sixth.name));
 });

@@ -30,13 +30,15 @@ import {
 } from '../core/workspace';
 import type { CopiedLayout, FaceWork, Generated, Workspace } from '../core/workspace';
 import { sourceBodies } from '../core/mesh';
-import { assignSlots, MAX_SLOTS, sourcePalette, printSlot, visitPaints } from '../core/filaments';
+import { assignSlots, MAX_SLOTS, sourcePalette, printSlot } from '../core/filaments';
 import type { MeshData } from '../core/mesh';
 import type { Manifold as Solid, Vec2 } from 'manifold-3d';
 import * as THREE from 'three';
 import { Viewport } from './viewport';
 import { depthStatus, focusGroupDepth, nameGroup, renderGroupRows, transformSummary, wallWarning } from './group-rows';
 import type { GroupRowContext } from './group-rows';
+import { renderSlotEditor, wireSlotEditor } from './slot-editor';
+import type { SlotEditorContext } from './slot-editor';
 import { download, wireExportButtons } from './export';
 import { hasUnsavedChanges } from './dirty-state';
 import { createAutosave, findOffer, jobKey, openRecovery, recoveryExists } from './recovery';
@@ -50,7 +52,6 @@ import { artworkDimensions, centerGroups, centerPlacement, fitAndCenter, fitGrou
 import { createPlacementSizeControl } from './placement-size';
 import type { PlacementSizeControl, PlacementSizeState } from './placement-size';
 import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
-import { colorsNear } from '../core/color';
 import type { TransformHandles } from './viewport';
 import { createStatusCentre } from './status-centre';
 import { importError, leftOutSentence, notesPointer, plural, renderImportNotes } from './import-notes';
@@ -194,6 +195,13 @@ function goToGroup(groupId: string): void {
   if (current() !== face) activateFace(face.id);
   get<HTMLDetailsElement>('groupsSection').open = true;
   focusGroupDepth(get('groups'), groupId);
+}
+
+/** Navigation only: show the slot table and focus its first Merge… (spec 0038). */
+function openFilamentSlots(): void {
+  setSidebarCollapsed(false);
+  get<HTMLDetailsElement>('settingsSection').open = true;
+  get('slotsList').querySelector<HTMLButtonElement>('.slotMergeBtn')?.focus();
 }
 
 /** True while the hold hint is showing or was shown this browser session. */
@@ -1766,6 +1774,21 @@ function groupRowContext(): GroupRowContext {
   };
 }
 
+/** Everything the slot editor needs from this module, injected explicitly. */
+function slotEditorContext(): SlotEditorContext {
+  return {
+    workspace: () => state,
+    hasModel: () => !!source,
+    checkpoint,
+    seal,
+    renderGroups,
+    queuePreview: () => queuePreview(),
+    status,
+    setSourceColor: (color) => viewport.setSourceColor(color),
+    setSlotNotice: (message) => sc.setSlots(message, openFilamentSlots),
+  };
+}
+
 function renderGroups(): void {
   assignSlots(state);
   colors.close();
@@ -1778,11 +1801,11 @@ function renderGroups(): void {
   syncExportButtons();
   if (!face) {
     get('groups').innerHTML = '<p class="hint inline-notice">Select a face to see its groups.</p>';
-    renderSlots();
+    renderSlotEditor(get('slotsEditor'), slotEditorContext());
     return;
   }
   renderGroupRows(get('groups'), groupRowContext());
-  renderSlots();
+  renderSlotEditor(get('slotsEditor'), slotEditorContext());
 }
 
 /* ---------- model & SVG loading ---------- */
@@ -2559,109 +2582,7 @@ syncPresetEditor();
 get<HTMLInputElement>('sourceColor').value = getPreferences().sourceColor;
 get<HTMLButtonElement>('resetSourceColor').disabled = getPreferences().sourceColor === DEFAULT_SOURCE_COLOR;
 
-/* ---------- slot editor (spec 0009) ---------- */
-
-/** Renders the slot table rows and near-identical colour warnings. */
-function renderSlots(): void {
-  const slots = state.slots;
-  const list = get('slotsList');
-  const warning = get('slotsWarning');
-  get('slotsCount').textContent = slots.length ? `(${slots.length})` : '';
-  get<HTMLFieldSetElement>('slotsEditor').disabled = !source;
-  get<HTMLButtonElement>('addSlot').disabled = slots.length >= MAX_SLOTS;
-  const sourceSelect = get<HTMLSelectElement>('sourceSlot');
-  sourceSelect.replaceChildren(...slots.map(({ name }, i) => new Option(`${i + 1} · ${name}`, String(i + 1))));
-  sourceSelect.value = String(state.sourceSlot);
-  sourceSelect.onchange = () => {
-    checkpoint();
-    state.sourceSlot = Number(sourceSelect.value);
-    renderGroups();
-    queuePreview();
-  };
-  if (source) viewport.setSourceColor(slots[state.sourceSlot - 1].color);
-
-  // Collect which slot indices are actually used by any group or by the source body.
-  const used = new Set<number>([state.sourceSlot]);
-  visitPaints(state.faces, (paint) => used.add(paint.slot!));
-
-  list.replaceChildren();
-  for (const [i, slot] of slots.entries()) {
-    const n = i + 1;
-    const row = document.createElement('div');
-    row.className = 'slotRow';
-    row.dataset.slot = String(n);
-    const isSource = n === state.sourceSlot;
-    row.innerHTML = `<span class="slotNum">${n}</span>
-      <input class="slotColor" type="color" title="Slot ${n} colour">
-      <input class="slotName" type="text" placeholder="Filament ${n}" aria-label="Slot ${n} name">
-      ${isSource ? '<span class="slotTag">Source</span>' : `<button class="slotDelete" type="button" title="Remove slot ${n}">✕</button>`}`;
-    const colorInput = row.querySelector<HTMLInputElement>('.slotColor')!;
-    colorInput.value = slot.color;
-    const nameInput = row.querySelector<HTMLInputElement>('.slotName')!;
-    nameInput.value = slot.name;
-
-    // AC8: changing a slot colour recolours every group on that slot as one undo step.
-    colorInput.oninput = () => {
-      checkpoint(`slotColor:${n}`);
-      slot.color = colorInput.value;
-      if (isSource) viewport.setSourceColor(slot.color);
-      queuePreview();
-    };
-    colorInput.onchange = () => { seal(); renderGroups(); };
-    nameInput.onchange = () => {
-      checkpoint();
-      slot.name = nameInput.value.trim() || `Filament ${n}`;
-      renderGroups();
-      queuePreview();
-    };
-
-    row.querySelector<HTMLButtonElement>('.slotDelete')?.addEventListener('click', () => {
-      if (slots.length <= 1) return;
-      checkpoint();
-      state.slots.splice(i, 1);
-      if (state.sourceSlot > n) state.sourceSlot--;
-      visitPaints(state.faces, (paint) => {
-        if (paint.slot === n) paint.slot = state.sourceSlot;
-        else if (paint.slot! > n) paint.slot = paint.slot! - 1;
-      });
-      renderGroups();
-      queuePreview();
-      status(`Removed slot ${n}. Its bodies now use source slot ${state.sourceSlot}.`);
-    });
-
-    list.appendChild(row);
-  }
-
-  // Warn when two used slots look the same to a colour-matching slicer (spec 0009 AC6).
-  const usedSlots = slots.map((s, i) => ({ slot: i + 1, color: s.color })).filter(({ slot }) => used.has(slot));
-  const nearPairs: string[] = [];
-  for (let a = 0; a < usedSlots.length; a++) {
-    for (let b = a + 1; b < usedSlots.length; b++) {
-      if (colorsNear(usedSlots[a].color, usedSlots[b].color)) {
-        nearPairs.push(`Slot ${usedSlots[a].slot} and Slot ${usedSlots[b].slot}`);
-      }
-    }
-  }
-  const messages = [];
-  if (nearPairs.length) messages.push(`Near-identical colours: ${nearPairs.join('; ')}. A colour-matching slicer may map both to one filament.`);
-  if (slots.length > 4) messages.push(`${slots.length} slots exceed a four-spool AMS.`);
-  if (slots.length === MAX_SLOTS) messages.push('Slot limit reached. New colours use the closest existing slot.');
-  warning.textContent = messages.join(' ');
-  warning.hidden = !messages.length;
-  // Live risk on the canvas: visible whenever the slot count exceeds the AMS limit,
-  // independent of Generate (finding 11). setSlots(null) clears it when ≤ 4.
-  sc.setSlots(slots.length > 4 ? `${slots.length} slots exceed a four-spool AMS.` : null);
-}
-
-get<HTMLButtonElement>('addSlot').onclick = () => {
-  if (state.slots.length >= MAX_SLOTS) return;
-  checkpoint();
-  const n = state.slots.length + 1;
-  state.slots.push({ color: '#888888', name: `Filament ${n}` });
-  renderGroups();
-  queuePreview();
-  status(`Added filament slot ${n}.${n > 4 ? ' More than four slots exceed a four-spool AMS.' : ''}`);
-};
+wireSlotEditor(get('slotsEditor'), slotEditorContext());
 
 // The Help dialog's inline example links. The left panel has no example trigger:
 // the welcome dialog and Help are the two entry points.
