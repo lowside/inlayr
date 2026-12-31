@@ -1,14 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import createManifold from 'manifold-3d';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
-import { clipArtwork, edgeCounts } from '../src/core/geometry';
+import { clipArtwork, cutPockets, edgeCounts } from '../src/core/geometry';
 import type { Artwork } from '../src/core/geometry';
 import type { Vec2 } from 'manifold-3d';
-import { write3mf, parse3mf } from '../src/core/threemf';
+import { write3mf, parse3mf, mergeMeshes } from '../src/core/threemf';
 import { signedVolume } from '../src/core/mesh';
 import type { MeshData } from '../src/core/mesh';
 
 import { FRAME as frame, rectangle, FACE as face } from './fixtures';
+import { slicer3mf, type SlicerPart } from './e2e/fixtures';
 const art: Artwork = {name:'art',color:'#ff0000',contours:[rectangle(-5,-5,5,5)],fillRule:'evenodd',direction:'outward',depth:4};
 const wasm = await createManifold(); wasm.setup();
 const box = wasm.Manifold.cube([20,20,10],true).translate([0,0,-5]);
@@ -133,5 +134,99 @@ describe('clipped surface bodies', () => {
     const restored = parse3mf(bytes.buffer as ArrayBuffer);
     expect(restored.map(x=>x.color)).toEqual(['#ffffff','#ff0000','#0000ff']);
     expect(restored.map(x=>x.name)).toEqual(['source','art','inlay']);
+  });
+});
+
+const load = (bytes: Uint8Array) => parse3mf(bytes.slice().buffer);
+const bounds = ({ vertProperties: v }: MeshData, axis: number) => {
+  const values = Array.from(v).filter((_, index) => index % 3 === axis);
+  return [Math.min(...values), Math.max(...values)];
+};
+
+describe('slicer-saved 3MF files', () => {
+  // Both slicers number mesh files their own way; the rest of the layout is shared.
+  const layouts = { 'Bambu Studio': ['object_1.model', 'object_2.model'], OrcaSlicer: ['a.stl_1.model', 'b.stl_2.model'] };
+
+  for (const [slicer, [first, second]] of Object.entries(layouts)) {
+    it(`reads meshes from other model files (${slicer} layout)`, () => {
+      const bodies = load(slicer3mf([
+        { object: 2, id: 1, file: first, size: [20, 20, 10], at: [40, 25, 5] },
+        { object: 4, id: 3, file: second, size: [10, 10, 5], at: [0, 0, 2.5] },
+      ]));
+      expect(bodies).toHaveLength(2);
+      expect(signedVolume(bodies[0].mesh)).toBeCloseTo(4000, 3);
+      expect(signedVolume(bodies[1].mesh)).toBeCloseTo(500, 3);
+      expect([0, 1, 2].map((axis) => bounds(bodies[0].mesh, axis))).toEqual([[30, 50], [15, 35], [0, 10]]);
+    });
+  }
+
+  it('keeps the same object number in two files apart', () => {
+    const bodies = load(slicer3mf([
+      { object: 2, id: 1, file: 'object_1.model', size: [20, 20, 10] },
+      { object: 4, id: 1, file: 'object_2.model', size: [10, 10, 5] },
+    ]));
+    expect(bodies.map((body) => signedVolume(body.mesh))).toEqual([4000, 500]);
+  });
+
+  it('refuses a missing model file, a missing object and a reference loop across files', () => {
+    const files = unzipSync(slicer3mf([{ object: 2, id: 1, file: 'object_1.model', size: [1, 1, 1] }]));
+    const path = '3D/Objects/object_1.model';
+    const withPart = (xml?: string) => {
+      const next = { ...files };
+      if (xml === undefined) delete next[path];
+      else next[path] = strToU8(xml);
+      return () => load(zipSync(next));
+    };
+    const component = (target: string) =>
+      `<model><resources><object id="1"><components>${target}</components></object></resources></model>`;
+    expect(withPart()).toThrow(`3MF references missing model part ${path}`);
+    expect(withPart('<model><resources/></model>')).toThrow(`3MF references missing object 1 in ${path}`);
+    expect(withPart(component(`<component p:path="/${path}" objectid="1"/>`))).toThrow(`3MF component cycle at object 1 in ${path}`);
+    expect(withPart(component('<component p:path="/3D/3dmodel.model" objectid="2"/>'))).toThrow('3MF component cycle at object 2');
+  });
+
+  it('leaves out modifier and support parts and refuses a negative part', () => {
+    const solid: SlicerPart = { object: 2, id: 1, file: 'object_1.model', size: [20, 20, 10] };
+    const extra = (subtype: string): SlicerPart => ({ object: 2, id: 2, file: 'object_1b.model', size: [4, 4, 20], subtype });
+    for (const subtype of ['modifier_part', 'support_blocker', 'support_enforcer']) {
+      expect(signedVolume(load(slicer3mf([solid, extra(subtype)]))[0].mesh)).toBe(4000);
+    }
+    expect(() => load(slicer3mf([solid, extra('negative_part')]))).toThrow('negative part');
+  });
+});
+
+describe('mirrored 3MF objects', () => {
+  const mirrorX = '-1 0 0 0 1 0 0 0 1 0 0 0';
+  /** An off-centre box, mirrored by the build item, by a component, or by both. */
+  const mirrored = (onItem: boolean, onComponent: boolean) => {
+    const block = wasm.Manifold.cube([20, 20, 10]).translate([1, -10, -10]);
+    const files = unzipSync(write3mf([{ name: 'source', color: '#ffffff', mesh: mesh(block) }]));
+    block.delete();
+    const key = '3D/3dmodel.model';
+    const transform = (on: boolean) => on ? ` transform="${mirrorX}"` : '';
+    files[key] = strToU8(strFromU8(files[key])
+      .replace('</resources>', `<object id="3"><components><component objectid="2"${transform(onComponent)}/></components></object></resources>`)
+      .replace('<item objectid="2"/>', `<item objectid="3"${transform(onItem)}/>`));
+    return mergeMeshes(load(zipSync(files)).map((body) => body.mesh));
+  };
+
+  it.each([['build item', true, false], ['component', false, true]])('keeps a %s mirror the right way out', (_, item, component) => {
+    const solid = mirrored(item, component);
+    expect(signedVolume(solid)).toBeCloseTo(4000, 3);
+    expect(bounds(solid, 0)).toEqual([-21, -1]);
+  });
+
+  it('leaves a double mirror unchanged', () => {
+    const solid = mirrored(true, true);
+    expect(solid.triVerts).toEqual(mirrored(false, false).triVerts);
+    expect(solid.vertProperties).toEqual(mirrored(false, false).vertProperties);
+  });
+
+  it('cuts a pocket of the expected volume into a mirrored box', async () => {
+    const source = mirrored(true, false);
+    const pocket: Artwork = { ...art, contours: [rectangle(-16, -5, -6, 5)], direction: 'inward' };
+    const insert = await clipArtwork(source, frame, [rectangle(-21, -10, -1, 10)], pocket);
+    const [result] = await cutPockets(source, [{ art: pocket, mesh: insert! }]);
+    expect(signedVolume(source) - signedVolume(result.mesh)).toBeCloseTo(10 * 10 * 4, 2);
   });
 });

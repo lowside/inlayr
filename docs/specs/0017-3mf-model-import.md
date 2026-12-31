@@ -11,16 +11,30 @@ As the maker, I want to load a 3MF model like an STL, chosen or dropped on the p
 **Reading (`parse3mf(buffer): ImportedBody[]`).** Unzips the package with
 fflate (a non-zip is refused with the underlying message), finds the 3D model
 part through `_rels/.rels` (falling back to `3D/3dmodel.model`), and parses it
-with the local XML helper. Then:
+with the local XML helper. Bambu Studio and OrcaSlicer keep no meshes in that
+root part: its objects point into further `.model` files with the production
+extension's `p:path` attribute on a `<component>` (also honoured on a build
+`<item>`). Those parts are read on demand, and object ids, material ids and the
+`unit` are scoped to the file that declares them. Then:
 
-- **Units** — the model's `unit` attribute (micron … meter, inch = 25.4) scales
-  all vertices to millimetres; an unknown unit is refused by name.
+- **Units** — a model part's `unit` attribute (micron … meter, inch = 25.4) scales
+  its vertices and transform translations to millimetres; an unknown unit is
+  refused by name.
 - **Objects** — each `<object>` is read as one indexed mesh; an object without a
   mesh is an empty body and is dropped later.
 - **Components** — an object holding `<components>` resolves its referenced
   objects recursively, applying each component's row-major 3×4 affine transform
   to the child mesh (`transformMesh`), and merges the results. A **component
-  cycle** is refused by object id; a dangling `objectid` is refused by name.
+  cycle** is refused by object id; a dangling `objectid` (in a component or a
+  build item) and a `p:path` to a file that is not in the package are refused by
+  name.
+- **Mirrors** — a component or build transform with a negative determinant
+  mirrors the solid, so its triangle winding is reversed to keep it facing
+  outward. Two mirrors cancel.
+- **Part roles** — `Metadata/model_settings.config` (Bambu Studio, OrcaSlicer)
+  marks each component's `subtype`. Modifiers and support blockers/enforcers are
+  print settings and are left out. A `negative_part` is refused: merging it would
+  add the material it should remove, and the reader does no boolean work.
 - **Colours** — one table per material resource: `basematerials` colours from
   `displaycolor`, `colorgroup` colours from `color`; an item resolves its body
   colour via the object's `pid`/`pindex`, defaulting to white. A component's
@@ -68,13 +82,22 @@ the material to cut pockets into, not as a coloured print.
   (`main.ts` project-open handler; covered end to end with an embedded STL in
   `test/e2e/persistence.test.ts`, with the 3MF branch asserted at the unit
   level).
+- **AC7** — Components pointing into other model files load with their position
+  and volume, in both slicers' layouts, and the same object id in two files
+  stays two objects. A missing file, missing object or cross-file cycle is
+  refused by name (`test/geometry.test.ts`, `test/e2e/load-controls.test.ts`).
+- **AC8** — Mirrored build items and components have positive volume, a double
+  mirror is unchanged, and a pocket in a mirrored box removes the expected
+  volume (`test/geometry.test.ts`).
+- **AC9** — Modifier and support parts are left out of the model; a negative
+  part is refused (`test/geometry.test.ts`).
 
 ## Non-goals
 
-Preserving imported per-body colour or material assignments; reading 3MF
-production/extension parts (the reader documents that extensions and
-per-triangle colours are not preserved); writing multi-object structure on import
-(the import is one source mesh).
+Preserving imported per-body colour or material assignments; 3MF extensions
+other than the production `p:path` reference (per-triangle colours are not
+preserved); applying a slicer's negative parts; writing multi-object structure on
+import (the import is one source mesh).
 
 ## Seams touched
 

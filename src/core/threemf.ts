@@ -1,9 +1,11 @@
 /**
  * 3MF read/write.
  *
- * Reading: unzips the package, finds the 3D model part, and flattens every
- * build item into one indexed mesh. Object colours are recovered from
- * basematerials / colorgroup so a round-trip keeps per-body colour.
+ * Reading: unzips the package, finds the root 3D model part, and flattens every
+ * build item into one indexed mesh, following production-extension `p:path`
+ * references into other model parts (where Bambu Studio and OrcaSlicer keep
+ * their meshes). Object colours are recovered from basematerials / colorgroup
+ * so a round-trip keeps per-body colour.
  *
  * Writing: one <object> per body, all materials in a single basematerials
  * group, keyed by colour or, for explicit filament assignments, by slot.
@@ -75,16 +77,19 @@ function collectMaterials(model: XNode): MaterialTable {
   return table;
 }
 
+/** `unit` is the millimetre factor of the model part that declares the transform. */
 function transformMesh(
   mesh: MeshData,
   transform: string | undefined,
+  unit: number,
 ): MeshData {
   if (!transform) return mesh;
   const parts = transform.trim().split(/\s+/).map(Number);
   if (parts.length !== 12 || parts.some((v) => !Number.isFinite(v))) return mesh;
   // 3MF stores a row-major 3x4 affine: m00 m01 m02 m10 m11 m12 m20 m21 m22 m30 m31 m32
   // i.e. three rows of the 4x3 matrix, translation in the last row.
-  const [m00, m01, m02, m10, m11, m12, m20, m21, m22, m30, m31, m32] = parts;
+  const [m00, m01, m02, m10, m11, m12, m20, m21, m22] = parts;
+  const [m30, m31, m32] = parts.slice(9).map((v) => v * unit);
   const src = mesh.vertProperties;
   const out = new Float32Array(src.length);
   for (let i = 0; i < src.length; i += 3) {
@@ -93,7 +98,92 @@ function transformMesh(
     out[i + 1] = m01 * x + m11 * y + m21 * z + m31;
     out[i + 2] = m02 * x + m12 * y + m22 * z + m32;
   }
-  return { vertProperties: out, triVerts: Uint32Array.from(mesh.triVerts) };
+  const triVerts = Uint32Array.from(mesh.triVerts);
+  // A negative determinant mirrors the solid; reverse the winding so it stays outward.
+  const det = m00 * (m11 * m22 - m12 * m21) - m01 * (m10 * m22 - m12 * m20) + m02 * (m10 * m21 - m11 * m20);
+  if (det < 0) {
+    for (let i = 0; i < triVerts.length; i += 3) {
+      const second = triVerts[i + 1];
+      triVerts[i + 1] = triVerts[i + 2];
+      triVerts[i + 2] = second;
+    }
+  }
+  return { vertProperties: out, triVerts };
+}
+
+const UNIT_MM: Record<string, number> = { micron: 0.001, millimeter: 1, centimeter: 10, inch: 25.4, foot: 304.8, meter: 1000 };
+
+/** One `.model` file in the package. Object and material ids are scoped to it. */
+interface ModelPart {
+  path: string;
+  factor: number;
+  materials: MaterialTable;
+  objects: Map<string, XNode>;
+  build: XNode | undefined;
+}
+
+function readPart(path: string, file: Uint8Array): ModelPart {
+  const modelNode = child(parseXml(strFromU8(file)), 'model');
+  if (!modelNode) throw new Error(`3MF model part is malformed: ${path}`);
+  const factor = UNIT_MM[modelNode.attrs.unit ?? 'millimeter'];
+  if (factor === undefined) throw new Error(`Unsupported 3MF unit: ${modelNode.attrs.unit}`);
+  const resources = findByLocalName(modelNode, 'resources');
+  const materials = resources ? collectMaterials(resources) : { byResource: new Map() };
+  const objects = new Map<string, XNode>();
+  if (resources) {
+    for (const obj of children(resources, 'object')) {
+      if (obj.attrs.id) objects.set(obj.attrs.id, obj);
+    }
+  }
+  return { path, factor, materials, objects, build: findByLocalName(modelNode, 'build') };
+}
+
+/** The production extension's `path` attribute, under whatever prefix the file binds. */
+function productionPath(node: XNode): string | undefined {
+  const key = Object.keys(node.attrs).find((name) => name.endsWith(':path'));
+  return key === undefined ? undefined : node.attrs[key].replace(/^\//, '');
+}
+
+/** Bambu Studio and OrcaSlicer record each component's role (root object id, then
+ * component object id); only `normal_part` is model material. */
+function partRoles(config: Uint8Array | undefined): Map<string, Map<string, string>> {
+  const roles = new Map<string, Map<string, string>>();
+  const root = config && child(parseXml(strFromU8(config)), 'config');
+  for (const obj of root ? children(root, 'object') : []) {
+    roles.set(obj.attrs.id, new Map(children(obj, 'part').map((part) => [part.attrs.id, part.attrs.subtype])));
+  }
+  return roles;
+}
+
+function readObjectMesh(obj: XNode, factor: number): MeshData {
+  const meshNode = child(obj, 'mesh');
+  if (!meshNode) return emptyMesh();
+  const vertsNode = child(meshNode, 'vertices');
+  const trisNode = child(meshNode, 'triangles');
+  if (!vertsNode || !trisNode) return emptyMesh();
+  const verts: number[] = [];
+  for (const v of children(vertsNode, 'vertex')) {
+    verts.push(Number(v.attrs.x ?? 0) * factor, Number(v.attrs.y ?? 0) * factor, Number(v.attrs.z ?? 0) * factor);
+  }
+  const triangles = children(trisNode, 'triangle');
+  const tris = new Uint32Array(triangles.length * 3);
+  let t = 0;
+  for (const tri of triangles) {
+    tris[t++] = Number(tri.attrs.v1 ?? 0);
+    tris[t++] = Number(tri.attrs.v2 ?? 0);
+    tris[t++] = Number(tri.attrs.v3 ?? 0);
+  }
+  return { vertProperties: new Float32Array(verts), triVerts: tris };
+}
+
+function colorFor(part: ModelPart, obj: XNode): string {
+  const pid = obj.attrs.pid;
+  if (pid !== undefined) {
+    const table = part.materials.byResource.get(pid);
+    const idx = Number(obj.attrs.pindex ?? 0);
+    if (table && table[idx]) return table[idx];
+  }
+  return '#ffffff';
 }
 
 export function parse3mf(buffer: ArrayBuffer): ImportedBody[] {
@@ -119,97 +209,71 @@ export function parse3mf(buffer: ArrayBuffer): ImportedBody[] {
     const rel = findRel(relsXml);
     if (rel?.attrs.Target) modelPath = rel.attrs.Target.replace(/^\//, '');
   }
-  const modelFile = files[modelPath] ?? files['3D/3dmodel.model'];
-  if (!modelFile) throw new Error('3MF has no 3D model part');
+  if (!files[modelPath]) modelPath = '3D/3dmodel.model';
+  if (!files[modelPath]) throw new Error('3MF has no 3D model part');
 
-  const model = parseXml(strFromU8(modelFile));
-  const modelNode = child(model, 'model');
-  if (!modelNode) throw new Error('3MF model part is malformed');
-  const units: Record<string, number> = { micron: 0.001, millimeter: 1, centimeter: 10, inch: 25.4, foot: 304.8, meter: 1000 };
-  const factor = units[modelNode.attrs.unit ?? 'millimeter'];
-  if (factor === undefined) throw new Error(`Unsupported 3MF unit: ${modelNode.attrs.unit}`);
-  const toMillimeters = (mesh: MeshData) => {
-    if (factor !== 1) for (let i=0;i<mesh.vertProperties.length;i++) mesh.vertProperties[i] *= factor;
-    return mesh;
+  const root = readPart(modelPath, files[modelPath]);
+  const parts = new Map([[root.path, root]]);
+  const partAt = (path: string): ModelPart => {
+    let part = parts.get(path);
+    if (!part) {
+      if (!files[path]) throw new Error(`3MF references missing model part ${path}`);
+      part = readPart(path, files[path]);
+      parts.set(path, part);
+    }
+    return part;
   };
+  const roles = partRoles(files['Metadata/model_settings.config']);
 
-  const resourcesNode = findByLocalName(modelNode, 'resources');
-  const materials = resourcesNode ? collectMaterials(resourcesNode) : { byResource: new Map() };
-  const objects = new Map<string, XNode>();
-  if (resourcesNode) {
-    for (const obj of children(resourcesNode, 'object')) {
-      if (obj.attrs.id) objects.set(obj.attrs.id, obj);
-    }
-  }
-
-  const readObjectMesh = (obj: XNode): MeshData => {
-    const meshNode = child(obj, 'mesh');
-    if (!meshNode) return emptyMesh();
-    const vertsNode = child(meshNode, 'vertices');
-    const trisNode = child(meshNode, 'triangles');
-    if (!vertsNode || !trisNode) return emptyMesh();
-    const verts: number[] = [];
-    for (const v of children(vertsNode, 'vertex')) {
-      verts.push(Number(v.attrs.x ?? 0), Number(v.attrs.y ?? 0), Number(v.attrs.z ?? 0));
-    }
-    const tris = new Uint32Array(children(trisNode, 'triangle').length * 3);
-    let t = 0;
-    for (const tri of children(trisNode, 'triangle')) {
-      tris[t++] = Number(tri.attrs.v1 ?? 0);
-      tris[t++] = Number(tri.attrs.v2 ?? 0);
-      tris[t++] = Number(tri.attrs.v3 ?? 0);
-    }
-    return { vertProperties: new Float32Array(verts), triVerts: tris };
-  };
-
-  const colorFor = (obj: XNode): string => {
-    const pid = obj.attrs.pid;
-    if (pid !== undefined) {
-      const table = materials.byResource.get(pid);
-      const idx = Number(obj.attrs.pindex ?? 0);
-      if (table && table[idx]) return table[idx];
-    }
-    return '#ffffff';
-  };
-  const resolveObject = (obj: XNode, ancestors: Set<string>): { mesh: MeshData; color: string } => {
-    const id = obj.attrs.id;
-    if (ancestors.has(id)) throw new Error(`3MF component cycle at object ${id}`);
+  /** The object `id` of `part`, flattened into millimetres. */
+  const resolveObject = (part: ModelPart, id: string, ancestors: Set<string>): { mesh: MeshData; color: string } => {
+    const where = part === root ? '' : ` in ${part.path}`;
+    const obj = part.objects.get(id);
+    if (!obj) throw new Error(`3MF references missing object ${id}${where}`);
+    const color = colorFor(part, obj);
     const components = child(obj, 'components');
-    if (!components) return { mesh: readObjectMesh(obj), color: colorFor(obj) };
-    ancestors.add(id);
+    if (!components) return { mesh: readObjectMesh(obj, part.factor), color };
+    const key = `${part.path}#${id}`;
+    if (ancestors.has(key)) throw new Error(`3MF component cycle at object ${id}${where}`);
+    ancestors.add(key);
     const meshes: MeshData[] = [];
-    let color = colorFor(obj);
+    let inherited = color;
     for (const component of children(components, 'component')) {
-      const target = objects.get(component.attrs.objectid);
-      if (!target) throw new Error(`3MF references missing object ${component.attrs.objectid}`);
-      const resolved = resolveObject(target, ancestors);
-      meshes.push(transformMesh(resolved.mesh, component.attrs.transform));
-      if (color === '#ffffff') color = resolved.color;
+      const target = component.attrs.objectid;
+      const role = part === root ? roles.get(id)?.get(target) : undefined;
+      // Merging a negative part would add the material it is meant to remove.
+      if (role === 'negative_part') {
+        throw new Error('3MF has a negative part, which inlayr cannot subtract. Apply or remove it in the slicer, then save again.');
+      }
+      // Modifiers and support blockers or enforcers are print settings, not material.
+      if (role !== undefined && role !== 'normal_part') continue;
+      const path = productionPath(component);
+      const resolved = resolveObject(path === undefined ? part : partAt(path), target, ancestors);
+      meshes.push(transformMesh(resolved.mesh, component.attrs.transform, part.factor));
+      if (inherited === '#ffffff') inherited = resolved.color;
     }
-    ancestors.delete(id);
-    return { mesh: mergeMeshes(meshes), color };
+    ancestors.delete(key);
+    return { mesh: mergeMeshes(meshes), color: inherited };
   };
 
   const out: ImportedBody[] = [];
-  const buildNode = findByLocalName(modelNode, 'build');
-  const items = buildNode ? children(buildNode, 'item') : [];
+  const items = root.build ? children(root.build, 'item') : [];
   if (items.length === 0) {
-    for (const [id, obj] of objects) {
-      const mesh = readObjectMesh(obj);
-      if (mesh.triVerts.length > 0) out.push({ name: obj.attrs.name ?? `object ${id}`, color: colorFor(obj), mesh: toMillimeters(mesh) });
+    for (const [id, obj] of root.objects) {
+      const mesh = readObjectMesh(obj, root.factor);
+      if (mesh.triVerts.length > 0) out.push({ name: obj.attrs.name ?? `object ${id}`, color: colorFor(root, obj), mesh });
     }
     return out;
   }
 
-  for (const [i, item] of items.entries()) {
+  for (const item of items) {
     const id = item.attrs.objectid;
-    const obj = id ? objects.get(id) : undefined;
-    if (!obj) continue;
-    const resolved = resolveObject(obj, new Set());
-    const color = resolved.color;
-    const merged = transformMesh(resolved.mesh, item.attrs.transform);
+    const path = productionPath(item);
+    const part = path === undefined ? root : partAt(path);
+    const resolved = resolveObject(part, id, new Set());
+    const merged = transformMesh(resolved.mesh, item.attrs.transform, root.factor);
     if (merged.triVerts.length === 0) continue;
-    out.push({ name: obj.attrs.name ?? `object ${id ?? i}`, color, mesh: toMillimeters(merged) });
+    out.push({ name: part.objects.get(id)!.attrs.name ?? `object ${id}`, color: resolved.color, mesh: merged });
   }
   return out;
 }
