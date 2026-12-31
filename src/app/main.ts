@@ -35,7 +35,7 @@ import type { MeshData } from '../core/mesh';
 import type { Manifold as Solid, Vec2 } from 'manifold-3d';
 import * as THREE from 'three';
 import { Viewport } from './viewport';
-import { depthStatus, focusGroupDepth, nameGroup, renderGroupRows, transformSummary, wallWarning } from './group-rows';
+import { depthStatus, floorHint, focusGroupDepth, nameGroup, renderGroupRows, transformSummary, wallWarning } from './group-rows';
 import type { GroupRowContext } from './group-rows';
 import { renderSlotEditor, wireSlotEditor } from './slot-editor';
 import type { SlotEditorContext } from './slot-editor';
@@ -54,6 +54,7 @@ import type { PlacementSizeControl, PlacementSizeState } from './placement-size'
 import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
 import type { TransformHandles } from './viewport';
 import { createStatusCentre } from './status-centre';
+import type { WallNotice } from './status-centre';
 import { importError, leftOutSentence, notesPointer, plural, renderImportNotes } from './import-notes';
 import { pageTemplate } from './template';
 import './style.css';
@@ -432,14 +433,16 @@ function exitResultView(): void {
 }
 
 /**
- * Groups whose inward depth reaches the material behind the face.
+ * Groups whose inward depth reaches the material behind the face, or leaves
+ * less of it than the maker's minimum (spec 0037 Part A).
  *
  * The part is ruined if a pocket punches through, and the export only reports a
  * piece count afterwards; say it before you print.
  */
-function wallWarnings(): Map<string, string> {
-  const warnings = new Map<string, string>();
+function wallWarnings(): Map<string, WallNotice> {
+  const warnings = new Map<string, WallNotice>();
   if (!source) return warnings;
+  const { minFloor } = getPreferences();
   for (const face of state.faces) {
     const target = faceTarget(source, face);
     for (const group of face.groups) {
@@ -448,8 +451,11 @@ function wallWarnings(): Map<string, string> {
       if (!placed) continue;
       // The total, not the insert's depth: a stack spends the depth budget too.
       const total = stackDepth(group);
-      const risk = groupRisk(target.mesh, face.frame, wallFootprint(placed), total, placed.direction);
-      if (risk) warnings.set(group.id, wallWarning(face.label, group, total, risk.wall));
+      const risk = groupRisk(target.mesh, face.frame, wallFootprint(placed), total, placed.direction, minFloor);
+      if (!risk) continue;
+      warnings.set(group.id, risk.floor === undefined
+        ? { kind: 'wall', text: wallWarning(face.label, group, total, risk.wall) }
+        : { kind: 'floor', text: floorHint(face.label, group, risk.floor) });
     }
   }
   return warnings;
@@ -2514,6 +2520,20 @@ function syncDepthPreferences(): void {
   input.min = preferences.units === 'metric' ? '0.001' : '0.00004';
   get('layerHeightLabel').textContent = `Default layer height (${unitSuffix(preferences.units)})`;
 }
+get<HTMLInputElement>('minFloor').onchange = (event) => {
+  const input = event.currentTarget as HTMLInputElement;
+  const minimum = Number(input.value);
+  // Empty, negative and non-numeric entries change nothing; the box shows the stored value again.
+  if (input.value.trim() && Number.isFinite(minimum) && minimum >= 0) setPreference('minFloor', toMillimetres(minimum, getPreferences().units));
+  syncMinFloor();
+};
+function syncMinFloor(): void {
+  const { units, minFloor } = getPreferences();
+  const input = get<HTMLInputElement>('minFloor');
+  input.value = formatField(minFloor, units);
+  input.step = String(convertStep(0.05, units));
+  get('minFloorUnit').textContent = unitSuffix(units);
+}
 let textSizeMm = 8;
 let textSpacingMm = 0;
 for (const id of ['textSize', 'textSpacing']) {
@@ -2564,6 +2584,7 @@ get<HTMLButtonElement>('resetSourceColor').onclick = () => {
   status(`New projects will start with model colour ${DEFAULT_SOURCE_COLOR}.`);
 };
 syncDepthPreferences();
+syncMinFloor();
 syncUnitControls();
 onPreferencesChange(() => {
   syncUnitControls();
@@ -2572,6 +2593,7 @@ onPreferencesChange(() => {
   get<HTMLButtonElement>('resetSourceColor').disabled = color === DEFAULT_SOURCE_COLOR;
   refreshWallWarnings();
   syncDepthPreferences();
+  syncMinFloor();
   syncPresetEditor();
   syncTransformInputs();
   // A card shows each Use default only while there is a preset to use, and Save
