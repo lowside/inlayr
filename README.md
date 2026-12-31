@@ -58,7 +58,7 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 - Press and hold overlapping artwork to choose a group. A hint appears on the first such press each session; Escape dismisses it.
 - **Pocketed export** (default): each source body is a separate 3MF object, with its inward inserts cut out. Generate names artwork trimmed to its body; export reports any body split by a cut. **Raw export** keeps the original model in one untouched object for slicers that use negative parts.
 - One body per group; named `Face label: group` and unique. 3MF download named after the open project or model.
-- If artwork bodies overlap, export names a pair without blocking the download. Check the shared area in your slicer. Contact alone is not overlap.
+- If artwork bodies overlap, export names each overlapping pair (five at most, then a count) without blocking the download. Check the shared areas in your slicer. Contact alone is not overlap.
 
 **Keyboard shortcuts**
 | Key | Action |

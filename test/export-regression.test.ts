@@ -8,7 +8,7 @@ import { selectFace } from '../src/core/faces';
 import { edgeCounts, kernelReady, manifoldKernel, solidFromMesh } from '../src/core/geometry';
 import { contoursBounds, defaultPlacement, fitScaleInBox } from '../src/core/groups';
 import { bounds, signedVolume, sourceBodies, type MeshData } from '../src/core/mesh';
-import { firstArtworkOverlap } from '../src/core/overlap';
+import { artworkOverlaps } from '../src/core/overlap';
 import { parseStl } from '../src/core/stl';
 import { assignSlots, sourcePalette } from '../src/core/filaments';
 import { parse3mf, writeFilament3mf, type ImportedBody } from '../src/core/threemf';
@@ -87,7 +87,7 @@ async function roundTrip(job: Job, mode: 'pocketed' | 'raw' = 'pocketed') {
   const assembled = performance.now();
   const { bytes } = writeFilament3mf(file.bodies, job.slots);
   const written = performance.now();
-  const overlap = firstArtworkOverlap(result.bodies);
+  const overlaps = artworkOverlaps(result.bodies);
   const checked = performance.now();
   const bodies = parse3mf(bytes.buffer as ArrayBuffer);
   if (measure) console.log('3MF', {
@@ -100,7 +100,7 @@ async function roundTrip(job: Job, mode: 'pocketed' | 'raw' = 'pocketed') {
     expect(edgeCounts(mesh), name).toEqual({ free: 0, nonManifold: 0 });
     expect(signedVolume(mesh), name).toBeGreaterThan(0);
   }
-  return { bodies, overlap };
+  return { bodies, overlaps };
 }
 
 function checkVolumes(bodies: ImportedBody[], expected: number[]) {
@@ -151,8 +151,8 @@ describe('exported 3MF solids', () => {
     expect(pocketed.bodies.map(({ name, color }) => [name, color])).toEqual([
       ['Model', '#aab5c4'], ['Top: Ruby', '#ff0000'], ['Top: Jade', '#00ff00'],
     ]);
-    expect(pocketed.overlap).toEqual(['Top: Ruby', 'Top: Jade']);
-    expect(raw.overlap).toEqual(pocketed.overlap);
+    expect(pocketed.overlaps).toEqual([['Top: Ruby', 'Top: Jade']]);
+    expect(raw.overlaps).toEqual(pocketed.overlaps);
     // The union cuts 36 mm³, not 48. Neither insert is trimmed by paint order.
     checkVolumes(pocketed.bodies, [4000 - 36, 24, 24]);
     checkPairs(pocketed.bodies, (i) => i === 0 ? 0 : 12);
@@ -172,12 +172,12 @@ describe('exported 3MF solids', () => {
     importArtwork(face, svg, 'inlayr-lockup.svg', 'fill', options);
     const { min, max } = contoursBounds(face.contours);
     face.shared.scaleX = face.shared.scaleY = fitScaleInBox(face.objects, { width: max[0] - min[0], height: max[1] - min[1] });
-    const { bodies, overlap } = await roundTrip(await generate(source, face));
+    const { bodies, overlaps } = await roundTrip(await generate(source, face));
     expect(bodies.map((body) => body.name)).toEqual([
       'Model', 'Face 1: cube-top', 'Face 1: cube-left', 'Face 1: cube-right',
       'Face 1: inlay-top', 'Face 1: inlay-side', 'Face 1: wordmark',
     ]);
-    expect(overlap).toBeNull();
+    expect(overlaps).toEqual([]);
     checkFlush(source, bodies);
   });
 
@@ -185,9 +185,9 @@ describe('exported 3MF solids', () => {
     const face = onBox(`
       <g id="Ring"><path fill-rule="evenodd" d="M0 0H10V10H0Z M3 3H7V7H3Z"/></g>
       <g id="Dot"><rect x="4" y="4" width="2" height="2" fill="#ff0000"/></g>`);
-    const { bodies, overlap } = await roundTrip(await generate(box, face));
+    const { bodies, overlaps } = await roundTrip(await generate(box, face));
     checkVolumes(bodies, [3956, 42, 2]);
-    expect(overlap).toBeNull();
+    expect(overlaps).toEqual([]);
     checkFlush(box, bodies);
   });
 
@@ -196,10 +196,10 @@ describe('exported 3MF solids', () => {
       <g id="Left"><rect width="8" height="6"/></g>
       <g id="Right"><rect x="8" width="8" height="6" fill="#ff0000"/></g>`);
     face.shared.x = 4; // [-4, 4] and [4, 12]; the rightmost 2 mm hang off the box.
-    const { bodies, overlap } = await roundTrip(await generate(box, face));
+    const { bodies, overlaps } = await roundTrip(await generate(box, face));
     checkVolumes(bodies, [3958, 24, 18]);
     expect(bounds(bodies[2].mesh).max[0]).toBe(10);
-    expect(overlap).toBeNull();
+    expect(overlaps).toEqual([]);
     checkFlush(box, bodies);
   });
 
@@ -207,7 +207,7 @@ describe('exported 3MF solids', () => {
     const face = onBox('<g id="Mark"><rect width="10" height="10"/></g>');
     face.groups[0].underprint = [{ thickness: 0.4, color: '#ffffff' }, { thickness: 0.4, color: '#eeeeee' }];
     face.groups[0].outline = { edges: 'inner', width: 0.5, color: '#ff0000' };
-    const { bodies, overlap } = await roundTrip(await generate(box, face));
+    const { bodies, overlaps } = await roundTrip(await generate(box, face));
     expect(bodies.map((body) => body.name)).toEqual([
       'Model', 'Top: Mark', 'Top: Mark base 1', 'Top: Mark base 2', 'Top: Mark outline',
     ]);
@@ -216,7 +216,7 @@ describe('exported 3MF solids', () => {
     expect(second.max[2]).toBe(first.min[2]);
     expect(second.min[2]).toBeCloseTo(-1.3, 3);
     expect(signedVolume(box) - signedVolume(bodies[0].mesh)).toBeCloseTo(100 * 0.5 + 81 * 0.8, 3);
-    expect(overlap).toBeNull();
+    expect(overlaps).toEqual([]);
     checkFlush(box, bodies);
   });
 
@@ -231,10 +231,10 @@ describe('exported 3MF solids', () => {
     const imported = performance.now();
     const job = await generate(box, face);
     if (measure) console.log('400 islands', { importMs: imported - start, generateMs: performance.now() - imported });
-    const { bodies, overlap } = await roundTrip(job);
+    const { bodies, overlaps } = await roundTrip(job);
     expect(bodies).toHaveLength(17);
     expect(signedVolume(bodies[0].mesh)).toBeCloseTo(4000 - 400 * 0.5 ** 3, 3);
-    expect(overlap).toBeNull();
+    expect(overlaps).toEqual([]);
   });
 
   it('grows and shrinks insert and pocket together by each group’s clearance', async () => {
@@ -243,14 +243,14 @@ describe('exported 3MF solids', () => {
     place(face, 1, 5, 0);
     face.groups[0].clearance = 0.2;
     face.groups[1].clearance = -0.2;
-    const { bodies, overlap } = await roundTrip(await generate(box, face));
+    const { bodies, overlaps } = await roundTrip(await generate(box, face));
     // A grown rectangle gains a strip per side and round corners, 16 segments to the circle.
     const grown = 8 * 6 + 2 * (8 + 6) * 0.2 + 8 * 0.2 ** 2 * Math.sin(Math.PI / 8);
     const loose = grown * 0.5, tight = 7.6 * 5.6 * 0.5;
     checkVolumes(bodies, [4000 - loose - tight, loose, tight]);
     expect(bounds(bodies[1].mesh).min[0]).toBeCloseTo(-9.2, 5);
     expect(bounds(bodies[2].mesh).min[0]).toBeCloseTo(1.2, 5);
-    expect(overlap).toBeNull();
+    expect(overlaps).toEqual([]);
     checkFlush(box, bodies);
   });
 
@@ -262,10 +262,10 @@ describe('exported 3MF solids', () => {
     // Counters wind against their outline, so the signed areas sum to the inked area.
     const inked = group.objects.reduce((sum, glyph) => sum + Math.abs(glyph.contours.reduce((area, ring) => area + signedArea(ring), 0)), 0);
     expect(group.objects.map((glyph) => glyph.contours.length)).toEqual([2, 3]);
-    const { bodies, overlap } = await roundTrip(await generate(box, face));
+    const { bodies, overlaps } = await roundTrip(await generate(box, face));
     expect(bodies.map((body) => body.name)).toEqual(['Model', 'Top: oB']);
     checkVolumes(bodies, [4000 - inked * 0.5, inked * 0.5]);
-    expect(overlap).toBeNull();
+    expect(overlaps).toEqual([]);
     checkFlush(box, bodies);
   });
 
@@ -288,7 +288,7 @@ describe('exported 3MF solids', () => {
     face.groups[0].depth = -2;
     const job = await generate(source, face);
     expect(job.result.trimmed).toEqual(['Top: Band']);
-    const { bodies, overlap } = await roundTrip(job);
+    const { bodies, overlaps } = await roundTrip(job);
     // Cross-section of the insert: 2 mm deep over the flat, then down to the facets as far as x = 8.
     let side = 0;
     for (let i = 0; i < 6; i++) {
@@ -298,7 +298,7 @@ describe('exported 3MF solids', () => {
     expect(shoulder[6][0]).toBeCloseTo(8, 9);
     const insert = (12 * 2 + 2 * side) * 6;
     checkVolumes(bodies, [volume - insert, insert]);
-    expect(overlap).toBeNull();
+    expect(overlaps).toEqual([]);
     checkFlush(source, bodies);
   });
 
@@ -307,11 +307,11 @@ describe('exported 3MF solids', () => {
     place(face, 0, -5, 0);
     place(face, 1, 10, 0); // Half of it hangs past x = 10.
     for (const group of face.groups) { group.depth = 1; group.direction = 'outward'; }
-    const { bodies, overlap } = await roundTrip(await generate(box, face));
+    const { bodies, overlaps } = await roundTrip(await generate(box, face));
     checkVolumes(bodies, [4000, 48, 24]);
     expect([bounds(bodies[1].mesh).min[2], bounds(bodies[1].mesh).max[2]]).toEqual([0, 1]);
     expect(bounds(bodies[2].mesh).max[0]).toBe(10);
-    expect(overlap).toBeNull();
+    expect(overlaps).toEqual([]);
     checkPairs(bodies);
   });
 
@@ -321,11 +321,11 @@ describe('exported 3MF solids', () => {
     for (const face of [top, side]) face.groups[0].depth = -1;
     top.shared.x = 8; // x in [6, 10].
     side.shared.y = 3; // The side face is centred at z = -5, so this is z in [-4, 0].
-    const { bodies, overlap } = await roundTrip(await generate(box, top, side));
+    const { bodies, overlaps } = await roundTrip(await generate(box, top, side));
     expect(bodies.map((body) => body.name)).toEqual(['Model', 'Top: Lid', 'Side: Wall']);
     // Both claim x in [9, 10], y in [-3, 3], z in [-1, 0]; the model loses it once.
     checkVolumes(bodies, [4000 - (24 + 24 - 6), 24, 24]);
-    expect(overlap).toEqual(['Top: Lid', 'Side: Wall']);
+    expect(overlaps).toEqual([['Top: Lid', 'Side: Wall']]);
     checkPairs(bodies, (i) => i === 0 ? 0 : 6);
   });
 
@@ -336,10 +336,10 @@ describe('exported 3MF solids', () => {
     const [{ mesh: source }] = parse3mf(zipSync(files).slice().buffer);
     const face = onBox('<g id="Mark"><rect width="8" height="6"/></g>', pick(source, [0, 0, 1]));
     face.groups[0].depth = -2;
-    const { bodies, overlap } = await roundTrip(await generate(source, face));
+    const { bodies, overlaps } = await roundTrip(await generate(source, face));
     checkVolumes(bodies, [4000 - 96, 96]);
     expect(bounds(bodies[0].mesh).min[0]).toBe(-21);
-    expect(overlap).toBeNull();
+    expect(overlaps).toEqual([]);
     checkFlush(source, bodies);
   });
 
@@ -373,15 +373,15 @@ describe('exported 3MF solids', () => {
       });
       const [a, b] = onFace.map((ring, i) => Math.abs(signedArea(ring)) * shapes[i].depth);
       const common = Math.abs(signedArea(clipPolygon(onFace[0], onFace[1]))) * Math.min(shapes[0].depth, shapes[1].depth);
-      const { bodies, overlap } = await roundTrip(await generate(box, face));
+      const { bodies, overlaps } = await roundTrip(await generate(box, face));
       const measured = bodies.map((body) => signedVolume(body.mesh));
       for (const [i, expected] of [4000 - (a + b - common), a, b].entries()) {
         expect(Math.abs(measured[i] - expected), context).toBeLessThanOrEqual(1e-2);
       }
       checkPairs(bodies, (i) => i === 0 ? 0 : common, 1e-2);
       // A sliver at the diagnostic's own threshold may go either way.
-      if (common === 0) expect(overlap, context).toBeNull();
-      else if (common > 1e-2) expect([...overlap!].sort(), context).toEqual(['Top: A', 'Top: B']); // Named left to right.
+      if (common === 0) expect(overlaps, context).toEqual([]);
+      else if (common > 1e-2) expect(overlaps, context).toEqual([['Top: A', 'Top: B']]);
     }
   });
 });
