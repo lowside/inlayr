@@ -62,7 +62,7 @@ A project-level slot table, and a slot on every group and on the source:
 ```ts
 interface FilamentSlot {
   color: string;   // '#rrggbb'; what the 3MF's displaycolor says for this slot
-  name: string;    // free text, e.g. 'PLA Black'; default `Filament N`
+  name: string;    // free text, e.g. 'PLA Black'; default `Filament N`, which follows the slot's number
 }
 
 interface Workspace {
@@ -86,7 +86,8 @@ interface Group {
   outline, by any control, is the colour it prints in:
   1. a slot that already has the colour is reused;
   2. otherwise its own slot changes colour, if nothing else uses it, it is not the
-     source slot and it still has its default name;
+     source slot and it still has the default name for its number (`Filament 3` typed on slot 2
+     is a typed name);
   3. otherwise a new slot is added;
   4. with all 16 in use, its own renamed slot changes colour if nothing else uses it,
      or the edit is refused and says so.
@@ -106,7 +107,9 @@ interface Group {
   each colour prints in its own. At the limit the status names the groups that got the
   closest colour. A merge keeps the first selected group's slot, and moving objects to
   a **New group…** keeps the slot they had. Removing a slot moves its bodies to the source slot and
-  renumbers survivors. The source slot itself cannot be deleted.
+  renumbers survivors. A slot is renamed only if its name was the default for its old number
+  (`Filament 3` on slot 3 becomes `Filament 2`); any other name was typed and never changes.
+  Opening a project changes no name. The source slot itself cannot be deleted.
 
 ## Export
 
@@ -138,6 +141,8 @@ interface Group {
     an existing group leaves it in its place.
   - Opening a project and exporting never reorder: a saved project keeps its order until
     its groups are next changed.
+  - The placement preview and the generated view draw bodies in this order too, so the
+    shape on top before Generate is the one on top after it.
 - **Ambiguity warning.** If two used slots have colours closer than a fixed
   threshold (RGB Euclidean distance < 32 of 441), export still completes and the
   export report names both slots: a colour-matching slicer may put them on one

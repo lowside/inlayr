@@ -501,6 +501,17 @@ describe('AC16 — cluster disagreement', () => {
     expect(notes.join(' ')).toMatch(/B has none/);
   });
 
+  it('names the outlined group when the first group of the shape has none (#146)', async () => {
+    for (const off of [null, { width: 0, color: '#000000', edges: 'inner' } as Outline]) {
+      const built = await generate([
+        makeGroup('A', [rect(-5, -5, 0, 5)], off),
+        makeGroup('B', [rect(0, -5, 5, 5)], outline('outer')),
+      ]);
+      expect(built.names).toEqual(['A', 'B']);
+      expect(built.notes).toEqual(['B has a 0.5 mm outline but A has none; both are one shape, so the outlines must match']);
+    }
+  });
+
   it('the refused bodies are byte-identical to the no-outline path', async () => {
     const bareA = await clipArtwork(box, frame, face, flatOf([makeGroup('A', [rect(-5, -10, 5, 0)], null)])[0]!);
     const plan = planOutlines(flatOf([

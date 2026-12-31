@@ -449,6 +449,13 @@ export class Viewport {
   private drag: null | {
     kind: 'move' | 'rotate' | 'scale';
     handle: HandleKind | null;
+    /**
+     * A press on artwork edits nothing until it has left the click distance, so a
+     * click with a small slip stays a click. A handle press edits at once.
+     */
+    started: boolean;
+    /** The group a ⇧-press makes active if it becomes a drag; as a click it toggles instead. */
+    pressed: string | null;
     /** Pointer position (face mm) where the drag began, for Shift's dominant-axis move. */
     startU: number;
     startV: number;
@@ -1170,7 +1177,7 @@ export class Viewport {
       for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) material.dispose();
       this.shapeMeshes.delete(child.name);
     }
-    for (const shape of shapes) {
+    for (const [index, shape] of shapes.entries()) {
       let entry = this.shapeMeshes.get(shape.id);
       if (!entry) {
         // polygonOffset pulls the preview toward the camera in depth only. A flush
@@ -1186,12 +1193,15 @@ export class Viewport {
         });
         const mesh = new THREE.Mesh(new THREE.BufferGeometry(), [solid, ghost]);
         mesh.name = shape.id;
-        mesh.renderOrder = 2;
         this.previewGroup.add(mesh);
         entry = { mesh, materials: [solid, ghost], owner: shape.owner ?? shape.id };
         this.shapeMeshes.set(shape.id, entry);
       }
       entry.owner = shape.owner ?? shape.id;
+      // Coplanar tops tie in depth and the later draw wins, so draw in the order given, as
+      // the result and the export do. At one renderOrder three sorts by material age.
+      // The fraction keeps every preview mesh above the face tints (1) and under the outlines.
+      entry.mesh.renderOrder = 2 + index / shapes.length;
       entry.materials[0].color.set(shape.color);
       entry.materials[1].color.set(shape.color);
       // A previous draft frame may have left a placement matrix on this mesh;
@@ -1610,13 +1620,15 @@ export class Viewport {
     // keeps editing the active group, and only a plain left press selects: a
     // rotate gesture keeps the active group. It runs before the grab test, so
     // the new active group's own bounding box is what the drag is built from.
+    // A ⇧-press may be a click that adds to or removes from the selection, so it
+    // selects only once it turns into a drag.
     const plainMove = handle === null && event.button === 0 && !event.ctrlKey && !event.metaKey;
     const pressed = plainMove ? this.groupsUnderPoint(point.u, point.v)[0] ?? null : null;
-    if (pressed && this.callbacks.onPressGroup) this.callbacks.onPressGroup(pressed);
+    if (pressed && !event.shiftKey) this.callbacks.onPressGroup?.(pressed);
     // A drag only edits artwork when it starts on a handle, or on the artwork
     // itself. Anywhere else the pointer belongs to the camera, so orbiting works
     // on a trackpad and a stray drag cannot fling the artwork off the part.
-    const onArtwork = handle !== null || this.pointIsOnArtwork(event.clientX, event.clientY);
+    const onArtwork = handle !== null || pressed !== null || this.pointIsOnArtwork(event.clientX, event.clientY);
     const kind: 'move' | 'rotate' | 'scale' | null = handle
       ?? (onArtwork ? (event.button === 2 || event.ctrlKey || event.metaKey ? 'rotate' : event.button === 0 ? 'move' : null) : null);
     if (!kind) {
@@ -1662,6 +1674,8 @@ export class Viewport {
     this.drag = {
       kind,
       handle,
+      started: handle !== null,
+      pressed: event.shiftKey ? pressed : null,
       startU: point.u,
       startV: point.v,
       sentU: 0,
@@ -1714,15 +1728,22 @@ export class Viewport {
       this.hoverPending = true;
       return;
     }
-    if (this.hold && this.downAt.distanceTo(new THREE.Vector2(event.clientX, event.clientY)) > CLICK_PIXELS) {
+    const drag = this.drag;
+    const left = this.downAt.distanceTo(new THREE.Vector2(event.clientX, event.clientY)) > CLICK_PIXELS;
+    if (this.hold && left) {
       // It moved before the timer fired, so this press is a drag, not a menu.
       window.clearTimeout(this.hold.timer);
       this.hold = null;
     }
-    if (event.pointerId !== this.drag.pointerId) return;
+    if (event.pointerId !== drag.pointerId) return;
+    if (!drag.started) {
+      if (!left) return;
+      // The first move sent is measured from the press, so the artwork catches up.
+      drag.started = true;
+      if (drag.pressed) this.callbacks.onPressGroup?.(drag.pressed);
+    }
     const point = this.planePoint(event);
     if (!point) return;
-    const drag = this.drag;
     drag.at = [point.u, point.v];
     this.dirty = true;
     if (drag.kind === 'rotate') {
@@ -1852,12 +1873,14 @@ export class Viewport {
     // but must not clear the selection.
     const claimed = this.drag !== null;
     if (this.drag) {
+      // Artwork dragged away and back to where it was pressed is still a drag, not a click.
+      const dragged = moved || (this.drag.handle === null && this.drag.started);
       this.drag = null;
       this.readout.hidden = true;
       this.hoverAt = this.canvasPoint(event);
       this.hoverPending = true;
       this.dirty = true;
-      if (moved) { this.callbacks.onDragEnd(); return; }
+      if (dragged) { this.callbacks.onDragEnd(); return; }
     }
     // A press that opened or dismissed the picker is not also a click.
     if (!this.model || moved || spent) return;

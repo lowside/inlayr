@@ -34,14 +34,14 @@ import {
 } from '../core/workspace';
 import type { CopiedLayout, FaceWork, Generated, Workspace } from '../core/workspace';
 import { sourceBodies } from '../core/mesh';
-import { assignSlots, MAX_SLOTS, paintColor, sourcePalette, printSlot, visitPaints } from '../core/filaments';
+import { assignSlots, MAX_SLOTS, paintColor, sourcePalette, printSlot, removeSlot, visitPaints } from '../core/filaments';
 import type { MeshData } from '../core/mesh';
 import type { Manifold as Solid, Vec2 } from 'manifold-3d';
 import * as THREE from 'three';
 import { Viewport } from './viewport';
 import { depthStatus, focusGroupDepth, nameGroup, renderGroupRows, transformSummary, wallWarning } from './group-rows';
 import type { GroupRowContext } from './group-rows';
-import { download, wireExportButtons } from './export';
+import { download, overlapWarning, wireExportButtons } from './export';
 import { hasUnsavedChanges } from './dirty-state';
 import { createAutosave, findOffer, jobKey, openRecovery, recoveryExists } from './recovery';
 import type { Autosave, Draft, DraftSource, DraftStore } from './recovery';
@@ -358,7 +358,7 @@ root.innerHTML = `
         <dt>Clip to owning body</dt><dd>New faces clip artwork and cut pockets only on the connected body you clicked. Uncheck this on a face to let inward artwork span bodies. Older projects open with it off. Touching STL parts can weld into one body. Pocketed 3MF files list each source body separately; raw export keeps one untouched source.</dd>
         <dt>Colour groups</dt><dd>Regions from your SVG grouped by &lt;g&gt; elements (or by fill colour). Each group exports as one body with one colour.</dd>
         <dt>Change colour</dt><dd>Use a swatch for a new colour or its name for the job palette. The colour you choose is the colour that prints, and other groups keep theirs. ≈ means the nearest name. Moving objects keeps the destination colour; merging keeps the first selection’s colour. A group prints in one colour: if its artwork has several, <strong>By fill colour</strong> regroups the face so each prints in its own. <strong>Use artwork colour</strong> restores the most common original fill without changing the SVG.</dd>
-        <dt>Print slots</dt><dd>Each artwork colour gets its own filament slot, on import and with <strong>By fill colour</strong>. Choosing a colour uses the slot that has it, or adds one, up to 16. You can also choose a print slot on each group, base and outline. Change slot names, colours and the source slot in Settings. Model colour seeds new projects only. Preview and 3MF use the assigned slots. Standard 3MF carries names, colours and a legend, not guaranteed slicer or AMS assignments. Check similar colours in your slicer.</dd>
+        <dt>Print slots</dt><dd>Each artwork colour gets its own filament slot, on import and with <strong>By fill colour</strong>. Choosing a colour uses the slot that has it, or adds one, up to 16. You can also choose a print slot on each group, base and outline. Change slot names, colours and the source slot in Settings. When you remove a slot, later slots renumber; a slot still named “Filament” plus its own number takes the new one, and any other name stays. Model colour seeds new projects only. Preview and 3MF use the assigned slots. Standard 3MF carries names, colours and a legend, not guaranteed slicer or AMS assignments. Check similar colours in your slicer.</dd>
         <dt>Apply to selection</dt><dd>⇧-click groups, choose a fill, base layer or outline, then Apply. Missing layers and outlines are skipped. For outlines you can include the other groups in the shape; conflicting settings leave the border out.</dd>
         <dt>Pick and replace</dt><dd><strong>Pick from artwork</strong> takes the exact original colour of the next object you click. Escape cancels. Where available, <strong>Pick from screen</strong> samples a pixel, so lighting can change the colour. Use … beside a palette chip to replace that exact colour on every face in one undo step. The model colour stays in Settings.</dd>
         <dt>Depth — inward / outward</dt><dd>Negative depth (e.g. −<span class="helpHalf">0.5</span> <span class="helpUnit">mm</span>) carves a pocket. Positive depth stands proud of the surface. In layers, enter a signed whole count: −5 cuts inward, 5 raises the artwork. Underprint base counts must be positive. Set the printer layer height in Settings or per group; inlayr cannot read your slicer's settings. Enter or Tab commits a depth edit; Escape cancels.</dd>
@@ -366,7 +366,7 @@ root.innerHTML = `
         <dt>Clearance</dt><dd>An optional per-group offset in <span class="helpUnit">mm</span>. Positive grows the insert for a looser fit; negative shrinks it for a tighter one.</dd>
         <dt>Outline</dt><dd>A solid border of a width you choose, in the chosen units, around the <strong>whole shape</strong> a group belongs to: groups whose regions touch or overlap are one shape and get one border, so the seam between two adjacent colours stays a seam and never grows a second band. Groups in one shape must agree on width, colour, edges and depth, or the border is left out and the message says so. The width does not scale with the artwork.</dd>
         <dt>One body per group</dt><dd>All objects inside a group are unioned into one body. Use separate groups for separate colours in the slicer. All model bodies use the project’s source slot.</dd>
-        <dt>Overlapping artwork</dt><dd>Export names a pair of artwork bodies that share volume. Bodies are listed in drawing order, because slicers print the later one where two overlap. Check the shared area in the slicer. The file still downloads, and neither body is trimmed against the other.</dd>
+        <dt>Overlapping artwork</dt><dd>Generate and export name each pair of artwork bodies that share volume and which one prints on top, five pairs at most, then count the rest. Bodies are listed in drawing order, because slicers print the later one where two overlap. Check the shared areas in the slicer. The file still downloads, and neither body is trimmed against the other.</dd>
         <dt>Underprint</dt><dd>One or two base-colour layers stacked past a group's depth, so a translucent insert prints over white instead of the part's own material. Each layer is its own body with its own colour, and the pocket is cut to the whole stack — the group card states the total depth.</dd>
       </dl>
     </section>
@@ -431,8 +431,8 @@ root.innerHTML = `
       <p class="hint">Shortcuts are ignored while you are typing in a field, except Save (⌘/Ctrl+S) and Open (⌘/Ctrl+O). Text fields keep their own undo and redo.</p>
       <h3>Feedback</h3>
       <p>Use <strong>Edit placement</strong> and <strong>View result</strong> on the canvas to inspect a generated job without losing Export. Editing artwork or switching faces makes it stale. Generate again to export.</p>
-      <p>Look at the bottom of the 3D view for progress, errors and warnings. Choose <strong>Show all</strong> and scroll for more. Errors stay until dismissed or successfully retried. <strong>Go to group</strong> opens the right face and focuses its depth or layer count. Wall warnings follow edits; <strong>Previous generate</strong> refers to the old result.</p>
-      <p>Open <strong>Latest export</strong> for pocket splits, overlaps, body names and filament colours. Check assignments in your slicer, especially similar colours.</p>
+      <p>Look at the bottom of the 3D view for progress, errors and warnings. Choose <strong>Show all</strong> and scroll for more warnings; progress, success and Latest export always show below them. Errors stay until dismissed or successfully retried. <strong>Go to group</strong> opens the right face and focuses its depth or layer count. Wall warnings follow edits; <strong>Previous generate</strong> refers to the old result.</p>
+      <p>If artwork bodies overlap, Generate names which one prints on top. Open <strong>Latest export</strong> for pocket splits, overlaps, body names and filament colours. Check assignments in your slicer, especially similar colours.</p>
       <p>Press and hold overlapping artwork to choose a group. The first press shows a hint. Escape dismisses the hint or picker. Enter or Space activates the result and feedback buttons.</p>
     </section>
     <section class="dialog-footer-links">
@@ -1194,6 +1194,14 @@ function activePlacement(): Placement | null {
 }
 
 /**
+ * The edited placement as it lands on the face. X and Y are typed and shown in
+ * face millimetres in both scopes; a group stores them in the shared layer's units.
+ */
+function onFace(placement: Placement): Placement {
+  return groupScope === 'all' ? placement : effectivePlacement(placement, current()!.shared);
+}
+
+/**
  * Objects for the placement-size Width/Height display and Fit action (spec 0036).
  *
  * All-groups scope: exported groups only, matching the canvas frame (finding 7 owner
@@ -1489,8 +1497,11 @@ function syncTransformInputs(): void {
   // Transform fields show the same scope tag (all vs single-group).
   const xyScopeTag = groupScope !== 'all' ? group!.name : totalGroups > 1 ? `all ${totalGroups}` : '';
   for (const id of ['xScope', 'yScope', 'rotationScope', 'scaleXScope', 'scaleYScope']) get(id).textContent = xyScopeTag;
-  get<HTMLInputElement>('x').value = formatField(placement.x, getPreferences().units);
-  get<HTMLInputElement>('y').value = formatField(placement.y, getPreferences().units);
+  const at = onFace(placement);
+  for (const axis of ['x', 'y'] as const) {
+    // Converting to the stored units and back leaves noise that would read -0.00.
+    get<HTMLInputElement>(axis).value = formatField(Math.abs(at[axis]) < 1e-4 ? 0 : at[axis], getPreferences().units);
+  }
   get<HTMLInputElement>('rotation').value = placement.rotation.toFixed(1);
   get<HTMLInputElement>('scaleX').value = (placement.scaleX * 100).toFixed(1);
   get<HTMLInputElement>('scaleY').value = (placement.scaleY * 100).toFixed(1);
@@ -1516,12 +1527,25 @@ function applyTransformInputs(field: string): void {
   if (!placement) return;
   const value = numberField(field, { positive: field === 'scaleX' || field === 'scaleY' });
   if (value === null) return;
-  const next = field === 'x' || field === 'y' ? toMillimetres(value, getPreferences().units)
-    : field === 'scaleX' || field === 'scaleY' ? resizedScale(placement[field], value / 100) : value;
-  const key = field as keyof Placement;
-  if (placement[key] === next) return;
-  checkpoint(`field:${field}`);
-  placement[key] = next;
+  if (field === 'x' || field === 'y') {
+    const at = onFace(placement);
+    const next = toMillimetres(value, getPreferences().units);
+    if (at[field] === next) return;
+    checkpoint(`field:${field}`);
+    if (groupScope === 'all') placement[field] = next;
+    else {
+      // A turned shared layer mixes the axes, so both stored offsets change.
+      const { x, y } = relativePlacement({ ...at, [field]: next }, current()!.shared);
+      placement.x = x;
+      placement.y = y;
+    }
+  } else {
+    const next = field === 'scaleX' || field === 'scaleY' ? resizedScale(placement[field], value / 100) : value;
+    const key = field as keyof Placement;
+    if (placement[key] === next) return;
+    checkpoint(`field:${field}`);
+    placement[key] = next;
+  }
   updateHandleSummary();
   renderGroups();
   queuePreview();
@@ -2981,52 +3005,10 @@ function renderSlots(): void {
   const used = new Set<number>([state.sourceSlot]);
   visitPaints(state.faces, (paint) => used.add(paint.slot!));
 
-  list.replaceChildren();
-  for (const [i, slot] of slots.entries()) {
-    const n = i + 1;
-    const row = document.createElement('div');
-    row.className = 'slotRow';
-    row.dataset.slot = String(n);
-    const isSource = n === state.sourceSlot;
-    row.innerHTML = `<span class="slotNum">${n}</span>
-      <input class="slotColor" type="color" title="Slot ${n} colour">
-      <input class="slotName" type="text" placeholder="Filament ${n}" aria-label="Slot ${n} name">
-      ${isSource ? '<span class="slotTag">Source</span>' : `<button class="slotDelete" type="button" title="Remove slot ${n}">✕</button>`}`;
-    const colorInput = row.querySelector<HTMLInputElement>('.slotColor')!;
-    colorInput.value = slot.color;
-    const nameInput = row.querySelector<HTMLInputElement>('.slotName')!;
-    nameInput.value = slot.name;
-
-    // AC8: changing a slot colour recolours every group on that slot as one undo step.
-    colorInput.oninput = () => {
-      checkpoint(`slotColor:${n}`);
-      slot.color = colorInput.value;
-      if (isSource) viewport.setSourceColor(slot.color);
-      queuePreview();
-    };
-    colorInput.onchange = () => { seal(); renderGroups(); };
-    nameInput.onchange = () => {
-      checkpoint();
-      slot.name = nameInput.value.trim() || `Filament ${n}`;
-      renderGroups();
-      queuePreview();
-    };
-
-    row.querySelector<HTMLButtonElement>('.slotDelete')?.addEventListener('click', () => {
-      if (slots.length <= 1) return;
-      checkpoint();
-      state.slots.splice(i, 1);
-      if (state.sourceSlot > n) state.sourceSlot--;
-      visitPaints(state.faces, (paint) => {
-        if (paint.slot === n) paint.slot = state.sourceSlot;
-        else if (paint.slot! > n) paint.slot = paint.slot! - 1;
-      });
-      renderGroups();
-      queuePreview();
-      status(`Removed slot ${n}. Its bodies now use source slot ${state.sourceSlot}.`);
-    });
-
-    list.appendChild(row);
+  // Rows are updated in place, so a focused control keeps focus through a re-render.
+  while (list.children.length > slots.length) list.lastElementChild!.remove();
+  for (let n = 1; n <= slots.length; n++) {
+    syncSlotRow((list.children[n - 1] as HTMLElement | undefined) ?? list.appendChild(buildSlotRow(n)), n);
   }
 
   // Warn when two used slots look the same to a colour-matching slicer (spec 0009 AC6).
@@ -3048,6 +3030,57 @@ function renderSlots(): void {
   // Live risk on the canvas: visible whenever the slot count exceeds the AMS limit,
   // independent of Generate (finding 11). setSlots(null) clears it when ≤ 4.
   sc.setSlots(slots.length > 4 ? `${slots.length} slots exceed a four-spool AMS.` : null);
+}
+
+/** One row of the table. `n` is the one-based slot number; handlers read the slot when they run. */
+function buildSlotRow(n: number): HTMLElement {
+  const row = document.createElement('div');
+  row.className = 'slotRow';
+  row.dataset.slot = String(n);
+  row.innerHTML = `<span class="slotNum">${n}</span>
+      <input class="slotColor" type="color" title="Slot ${n} colour">
+      <input class="slotName" type="text" placeholder="Filament ${n}" aria-label="Slot ${n} name">
+      <span class="slotTag">Source</span>
+      <button class="slotDelete" type="button" title="Remove slot ${n}">✕</button>`;
+  const colorInput = row.querySelector<HTMLInputElement>('.slotColor')!;
+  const nameInput = row.querySelector<HTMLInputElement>('.slotName')!;
+
+  // AC8: changing a slot colour recolours every group on that slot as one undo step.
+  colorInput.oninput = () => {
+    checkpoint(`slotColor:${n}`);
+    state.slots[n - 1].color = colorInput.value;
+    if (n === state.sourceSlot) viewport.setSourceColor(colorInput.value);
+    queuePreview();
+  };
+  colorInput.onchange = () => { seal(); renderGroups(); };
+  nameInput.onchange = () => {
+    checkpoint();
+    state.slots[n - 1].name = nameInput.value.trim() || `Filament ${n}`;
+    renderGroups();
+    queuePreview();
+  };
+
+  const remove = row.querySelector<HTMLButtonElement>('.slotDelete')!;
+  remove.onclick = () => {
+    checkpoint();
+    removeSlot(state, n);
+    renderGroups();
+    // This button now removes the slot that took the number, so a second Enter must not press it.
+    remove.blur();
+    queuePreview();
+    status(`Removed slot ${n}. Its bodies now use source slot ${state.sourceSlot}.`);
+  };
+  return row;
+}
+
+/** Brings a row up to date with its slot. */
+function syncSlotRow(row: HTMLElement, n: number): void {
+  const slot = state.slots[n - 1];
+  row.querySelector<HTMLInputElement>('.slotColor')!.value = slot.color;
+  const nameInput = row.querySelector<HTMLInputElement>('.slotName')!;
+  if (nameInput.value !== slot.name) nameInput.value = slot.name;
+  row.querySelector<HTMLElement>('.slotTag')!.hidden = n !== state.sourceSlot;
+  row.querySelector<HTMLElement>('.slotDelete')!.hidden = n === state.sourceSlot;
 }
 
 get<HTMLButtonElement>('addSlot').onclick = () => {
@@ -3599,6 +3632,7 @@ get('generate').onclick = async () => {
     const faces = state.faces.filter((face) => face.groups.some(exportsGroup)).length;
     finish();
     success('generate', `Generated ${count} bod${count === 1 ? 'y' : 'ies'} on ${faces} face${faces === 1 ? '' : 's'}.${closed}${note} Ready to export.`);
+    void warnOfOverlap(produced);
   } catch (err) {
     if (job !== source) return;
     invalidate();
@@ -3609,6 +3643,16 @@ get('generate').onclick = async () => {
     get<HTMLButtonElement>('generate').disabled = false;
   }
 };
+
+/** Starts after Generate shows as done, so the check never delays it (spec 0002 AC7). */
+async function warnOfOverlap(produced: Generated): Promise<void> {
+  // An edit drops the result, and the next Generate runs its own check.
+  const wanted = () => result === produced && !generating;
+  await nextPaint();
+  if (!wanted()) return;
+  const warning = await overlapWarning(produced.bodies, wanted);
+  if (wanted()) sc.setOverlap(warning);
+}
 
 get('viewResult').onclick = () => {
   if (viewMode === 'result') {

@@ -4,12 +4,12 @@ import { JSDOM } from 'jsdom';
 import { selectFace } from '../src/core/faces';
 import { cutPockets, solidFromMesh } from '../src/core/geometry';
 import {
-  createGroup, defaultOutline, defaultPlacement, defaultUnderLayer, deleteGroup, effectivePlacement, groupsByColor, mergeGroups,
+  createGroup, defaultOutline, defaultPlacement, defaultUnderLayer, deleteGroup, effectivePlacement, flattenGroups, groupsByColor, mergeGroups,
   placedBounds,
 } from '../src/core/groups';
 import { artworkDimensions, centerGroups, fitGroups, groupsBox, sizeGroups, widthToScale } from '../src/core/dimensions';
 import { applyColor, paletteOf, replaceColor } from '../src/core/group-colors';
-import { assignSlots, sourcePalette, useSlot } from '../src/core/filaments';
+import { assignSlots, removeSlot, sourcePalette, useSlot } from '../src/core/filaments';
 import { write3mf } from '../src/core/threemf';
 import { History } from '../src/core/history';
 import { signedVolume } from '../src/core/mesh';
@@ -206,6 +206,41 @@ describe('0009 — a chosen colour is what prints', () => {
     applyColor(workspace, [green], 'fill', '#222222', save);
     expect(workspace.slots.slice(0, 4)).toEqual(kept);
     expect([red.slot, green.slot]).toEqual([5, 6]);
+  });
+
+  it('counts a typed Filament N as a name, unless N is the slot\'s own number (issue 114)', () => {
+    const { workspace, red, save } = slotted();
+    workspace.slots[1].name = 'Filament 4';
+    applyColor(workspace, [red], 'fill', '#123456', save);
+    expect(workspace.slots[1]).toEqual({ color: '#ff0000', name: 'Filament 4' });
+    expect(workspace.slots[4]).toEqual({ color: '#123456', name: 'Filament 5' });
+    expect(red.slot).toBe(5);
+    // Nor is the last slot dropped when a choice strands it, while its name is typed.
+    workspace.slots[4].name = 'Filament 2';
+    applyColor(workspace, [red], 'fill', '#ff0000', save);
+    expect(red.slot).toBe(2);
+    expect(workspace.slots[4]).toEqual({ color: '#123456', name: 'Filament 2' });
+  });
+
+  it('keeps every slot name on project open', async () => {
+    const { workspace } = slotted();
+    workspace.slots[1].name = 'Filament 3';
+    workspace.slots[3].name = 'Filament 3';
+    const model = { name: 'box.stl', bytes: new Uint8Array([1]) };
+    const restored = restoreWorkspace((await parse(await serialize({ model, ...workspace }))).project, box, options);
+    expect(restored.slots).toEqual(workspace.slots);
+  });
+
+  it('removes a slot: its bodies go to the source, default names follow their numbers and typed ones stay', () => {
+    const { workspace, red, green, wolf, save } = slotted();
+    workspace.slots.push({ color: '#0000ff', name: 'Filament 3' });
+    removeSlot(workspace, 2);
+    expect([red.slot, green.slot, wolf.slot]).toEqual([1, 2, 3]);
+    expect(workspace.slots.map((slot) => slot.name)).toEqual(['Filament 1', 'Filament 2', 'Filament 3', 'Filament 3']);
+    // A slot that moved is still unnamed, so a new colour changes it instead of adding one.
+    applyColor(workspace, [green], 'fill', '#123456', save);
+    expect(workspace.slots[1]).toEqual({ color: '#123456', name: 'Filament 2' });
+    expect(workspace.slots).toHaveLength(4);
   });
 
   it('changes nothing when all 16 slots are taken, but still recolours a slot of its own', () => {
@@ -735,6 +770,24 @@ describe('apply artwork to another face (0033)', () => {
       expect(() => prepareArtworkCopy(workspace, id, 'x', options)).toThrow(/another face|no groups/);
       expect(workspace).toEqual(before);
     }
+  });
+
+  it('mirrors a group that has its own angle', () => {
+    const workspace = twoFaces();
+    const [target, source] = workspace.faces;
+    Object.assign(source.shared, { x: 1, y: 2, rotation: 25 });
+    Object.assign(source.groups[0].placement, { x: 3, rotation: 30 });
+    const outline = (face: typeof source) => flattenGroups(face.groups, face.shared)[0].contours.flat();
+    const before = outline(source);
+    for (const axis of ['x', 'y'] as const) {
+      const after = outline(prepareArtworkCopy(workspace, target.id, axis, options).replacement);
+      expect(after).toHaveLength(before.length);
+      after.forEach(([u, v], i) => {
+        expect(u).toBeCloseTo(axis === 'x' ? -before[i][0] : before[i][0], 6);
+        expect(v).toBeCloseTo(axis === 'y' ? -before[i][1] : before[i][1], 6);
+      });
+    }
+    expect(source.groups[0].placement.rotation).toBe(30);
   });
 
   it.each(['evenodd', 'nonzero'] as const)('round-trips signed scales and exports a through-hole under %s', async (rule) => {
