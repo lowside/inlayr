@@ -12,7 +12,7 @@ import { parse3mf, write3mf } from '../../src/core/threemf';
 import { strFromU8, unzipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openSection, startHarness, type Harness } from './harness';
-import { boxStl, oneGroupSvg, twoGroupsSvg } from './fixtures';
+import { boxStl, hollowBoxStl, oneGroupSvg, twoGroupsSvg } from './fixtures';
 
 let harness: Harness;
 beforeEach(async () => { harness = await startHarness(); }, 180_000);
@@ -111,6 +111,29 @@ describe('multi-face authoring', () => {
     await download();
     if (await page.isVisible('#statusToggle[aria-expanded="false"]')) await page.click('#statusToggle');
     expect(await harness.text('.sc-export')).toContain('split Body 2 into 2 pieces');
+    expect(harness.failures).toEqual([]);
+  }, 240_000);
+
+  it('exports a model with a sealed cavity as one hollow body', async () => {
+    const { page } = harness;
+    await harness.upload('#model', 'hollow.stl', hollowBoxStl());
+    await waitStatus('Click a flat face');
+    await page.mouse.click(900, 450);
+    await waitStatus('Added Face 1');
+    await harness.upload('#svg', 'mark.svg', oneGroupSvg);
+    await waitStatus('onto Face 1');
+    await openSection(page, 'facesSection');
+    expect(await page.locator('#faces .face').count()).toBe(1);
+    expect(await page.locator('.body-scope').count()).toBe(0);
+    await page.fill('#depth', '-1');
+    await page.click('#generate');
+    await page.waitForFunction(() => window.inlayr.viewMode() === 'result');
+    const [file] = await Promise.all([page.waitForEvent('download'), page.click('#export3mf')]);
+    const [model, insert, ...rest] = parse3mf(new Uint8Array(await readFile((await file.path())!)).buffer);
+    expect([model.name, insert.name, rest.length]).toEqual(['Model', 'Face 1: wolf', 0]);
+    expect(signedVolume(insert.mesh)).toBeGreaterThan(0);
+    // 6,384 mm³ of walls less the pocket; filled solid it would be 12,000.
+    expect(signedVolume(model.mesh) + signedVolume(insert.mesh)).toBeCloseTo(40 * 30 * 10 - 36 * 26 * 6, 0);
     expect(harness.failures).toEqual([]);
   }, 240_000);
 

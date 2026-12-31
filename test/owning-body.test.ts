@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { JSDOM } from 'jsdom';
 import { selectFace } from '../src/core/faces';
@@ -10,7 +11,7 @@ import { parseStl } from '../src/core/stl';
 import { mergeMeshes, parse3mf, write3mf } from '../src/core/threemf';
 import { addFace, createFace, faceTarget, generateBodies, importArtwork, restoreWorkspace, snapshot, type FaceWork } from '../src/core/workspace';
 import { toMesh } from './fixtures';
-import { boxStl } from './e2e/fixtures';
+import { boxStl, hollowBoxStl } from './e2e/fixtures';
 
 await kernelReady;
 const m = manifoldKernel();
@@ -28,6 +29,13 @@ function stripe(source: MeshData, triangle: number, x = 15, width = 50): FaceWor
   face.shared = { ...defaultPlacement(), x, scaleX: width / 10, scaleY: 0.4 };
   face.groups[0].depth = -2;
   return face;
+}
+
+/** The same shells with inside and outside swapped. */
+function insideOut(mesh: MeshData): MeshData {
+  const triVerts = mesh.triVerts.slice();
+  for (let i = 0; i < triVerts.length; i += 3) [triVerts[i], triVerts[i + 1]] = [triVerts[i + 1], triVerts[i]];
+  return { vertProperties: mesh.vertProperties, triVerts };
 }
 
 function preview(source: MeshData, face: FaceWork) {
@@ -167,6 +175,122 @@ describe('object-scoped inlay (0032)', () => {
     stl.set(a); stl.set(b.subarray(84), a.length);
     new DataView(stl.buffer).setUint32(80, 24, true);
     expect(sourceBodies(parseStl(stl.buffer)).meshes).toHaveLength(1);
+  });
+
+  describe('sealed cavities', () => {
+    // 40x30x10 with 2 mm walls around a 36x26x6 cavity.
+    const HOLLOW = 40 * 30 * 10 - 36 * 26 * 6;
+    const hollow = parseStl(hollowBoxStl().buffer as ArrayBuffer);
+
+    it('keeps a hollow box one hollow body, and cuts a shallow pocket in its wall only', async () => {
+      const bodies = sourceBodies(hollow);
+      expect(bodies.meshes).toEqual([hollow]);
+      const face = stripe(hollow, 2, 0, 10);
+      face.groups[0].depth = -1;
+      const result = await generateBodies(hollow, [face]);
+      expect(result.trimmed).toEqual([]);
+      const [cut, ...rest] = await cutPockets(hollow, result.inserts);
+      expect(rest).toEqual([]);
+      expect(cut.pieces).toBe(1);
+      expect(signedVolume(cut.mesh)).toBeCloseTo(HOLLOW - 10 * 4, 2);
+      expect(parse3mf(write3mf([{ name: 'Model', color: '#ff0000', mesh: cut.mesh }]).buffer as ArrayBuffer)
+        .map(({ mesh }) => Math.round(signedVolume(mesh)))).toEqual([HOLLOW - 40]);
+    });
+
+    it('stops deep artwork at the cavity in preview, export and the wall warning', async () => {
+      const face = stripe(hollow, 2, 0, 10);
+      face.groups[0].depth = -3;
+      const [art] = flattenGroups(face.groups, face.shared);
+      expect(groupRisk(faceTarget(hollow, face).mesh, face.frame, art.contours, 3, 'inward')?.wall).toBeCloseTo(2);
+      const result = await generateBodies(hollow, [face]);
+      expect(signedVolume(result.bodies[0].mesh)).toBeCloseTo(10 * 4 * 2, 2);
+      expect(signedVolume(preview(hollow, face)!.mesh)).toBeCloseTo(10 * 4 * 2, 2);
+      expect(result.trimmed).toEqual(['Scale: stripe']);
+      const [cut] = await cutPockets(hollow, result.inserts);
+      expect(signedVolume(cut.mesh)).toBeCloseTo(HOLLOW - 10 * 4 * 2, 2);
+      expect(cut.pieces).toBe(1);
+    });
+
+    it('exports a hollow project saved by v0.1.3 as v0.1.3 did', async () => {
+      // Written by v0.1.3, which exported a 100 x 2 mm insert and one 6,184 mm³ model from it.
+      const saved = readFileSync(new URL('./project-v0.1.3-hollow.inlayr', import.meta.url), 'utf8');
+      const { project, modelBytes } = await parse(saved);
+      const source = parseStl(modelBytes.buffer as ArrayBuffer);
+      const { faces } = restoreWorkspace(project, source, options);
+      expect(faces[0].scope).toBe('whole-source');
+      const result = await generateBodies(source, faces);
+      expect(result.bodies.map(({ mesh }) => Math.round(signedVolume(mesh)))).toEqual([200]);
+      const cut = await cutPockets(source, result.inserts);
+      expect(cut.map(({ mesh }) => Math.round(signedVolume(mesh)))).toEqual([HOLLOW - 200]);
+    });
+
+    it('keeps a separate solid inside the cavity as its own uncut body', async () => {
+      const source = parseStl(hollowBoxStl(true).buffer as ArrayBuffer);
+      const bodies = sourceBodies(source);
+      expect(bodies.meshes.map((mesh) => Math.round(signedVolume(mesh)))).toEqual([HOLLOW, 200]);
+      const face = stripe(source, 2, 0, 10);
+      // Deep enough to reach through the wall and the loose solid.
+      face.groups[0].depth = -7;
+      const result = await generateBodies(source, [face]);
+      expect(signedVolume(result.bodies[0].mesh)).toBeCloseTo(10 * 4 * 2, 2);
+      const cut = await cutPockets(source, result.inserts);
+      expect(signedVolume(cut[0].mesh)).toBeCloseTo(HOLLOW - 80, 2);
+      expect(cut[1]).toEqual({ mesh: bodies.meshes[1], pieces: 1 });
+    });
+
+    it.each([
+      ['resting on the cavity floor', boxStl(20, 16, 2, [40, 25, 1])],
+      ['filling the cavity exactly', boxStl(36, 26, 6, [40, 25, 5])],
+      ['crossing the cavity as a pillar', boxStl(20, 16, 8, [40, 25, 6])],
+    ])('keeps the model hollow around a separate part %s', async (_, stl) => {
+      const part = parseStl(stl.buffer as ArrayBuffer);
+      const source = mergeMeshes([hollow, part]);
+      expect(sourceBodies(source).meshes.map((mesh) => Math.round(signedVolume(mesh)))).toEqual([HOLLOW, Math.round(signedVolume(part))]);
+      const face = stripe(source, 2, 0, 10);
+      face.groups[0].depth = -1;
+      const result = await generateBodies(source, [face]);
+      const cut = await cutPockets(source, result.inserts);
+      expect(signedVolume(cut[0].mesh)).toBeCloseTo(HOLLOW - 40, 2);
+      expect(signedVolume(cut[1].mesh)).toBeCloseTo(signedVolume(part), 2);
+    });
+
+    it('keeps the model hollow around a slanted rod whose bounds hold the whole cavity', () => {
+      const cube = m.Manifold.cube([24, 24, 18], true), space = m.Manifold.cube([14, 14, 8], true);
+      const bar = m.Manifold.cube([10, 10, 60], true), rod = bar.rotate([15, 15, 0]);
+      const block = cube.subtract(space);
+      const source = mergeMeshes([toMesh(block), toMesh(rod)]);
+      const { min, max } = bounds(toMesh(rod));
+      expect(Math.max(...min)).toBeLessThan(-7);
+      expect(Math.min(...max)).toBeGreaterThan(7);
+      expect(sourceBodies(source).meshes.map((mesh) => Math.round(signedVolume(mesh)))).toEqual([24 * 24 * 18 - 14 * 14 * 8, 10 * 10 * 60]);
+      for (const solid of [cube, space, bar, rod, block]) solid.delete();
+    });
+
+    it('gives a cavity to the part standing in another cavity, not to the part around both', () => {
+      // A hollow 20x16x4 part on the floor of the outer cavity.
+      const standing = mergeMeshes([
+        parseStl(boxStl(20, 16, 4, [40, 25, 3]).buffer as ArrayBuffer),
+        insideOut(parseStl(boxStl(18, 14, 2, [40, 25, 2]).buffer as ArrayBuffer)),
+      ]);
+      expect(sourceBodies(mergeMeshes([hollow, standing])).meshes.map((mesh) => Math.round(signedVolume(mesh))))
+        .toEqual([HOLLOW, 20 * 16 * 4 - 18 * 14 * 2]);
+    });
+
+    it('gives each cavity to the innermost body around it, wherever its triangles sit in the file', () => {
+      const nested = parseStl(boxStl(10, 10, 4, [40, 25, 4]).buffer as ArrayBuffer);
+      const bubble = insideOut(parseStl(boxStl(4, 4, 2, [40, 25, 3]).buffer as ArrayBuffer));
+      const beside = translateMesh(bubble, 100, 0, 0);
+      // Bubble first; the last shell faces inward but nothing encloses it.
+      const { byTriangle, meshes } = sourceBodies(mergeMeshes([bubble, hollow, nested, beside]));
+      expect(meshes.map((mesh) => Math.round(signedVolume(mesh)))).toEqual([400 - 32, HOLLOW, -32]);
+      expect([0, 12, 24, 36, 48].map((triangle) => byTriangle[triangle])).toEqual([0, 1, 1, 0, 2]);
+    });
+
+    it('leaves an open inward shell apart, so it cannot spoil the body around it', () => {
+      const torn = insideOut(parseStl(boxStl(4, 4, 2, [0, 0, -3]).buffer as ArrayBuffer));
+      const source = mergeMeshes([box, { ...torn, triVerts: torn.triVerts.slice(3) }]);
+      expect(sourceBodies(source).meshes.map(({ triVerts }) => triVerts.length / 3)).toEqual([12, 11]);
+    });
   });
 
   it('round-trips the workspace byte-for-byte; v7 keeps its old output on pre-existing faces only', async () => {

@@ -21,14 +21,14 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 ## Features
 
 **Loading models**
-- Load STL (binary and ASCII) and 3MF models with a full 3D viewport (orbit, zoom, pan).
+- Load STL (binary and ASCII) and 3MF models, including files saved by Bambu Studio or OrcaSlicer, with a full 3D viewport (orbit, zoom, pan).
 - Drop an STL, 3MF or SVG anywhere on the page to load it as **Load model** and **Add SVG** do.
 - Try either example from Welcome or Help. Both load a slab with the artwork already placed.
 
 **Faces and artwork**
 - Click any connected coplanar region to add it as a face. Each face holds its own SVG list, text, groups and shared placement.
 - **Faces list**: editable label, number of objects, Edit/Delete; click a face already listed to activate it.
-- **Clip to owning body** is on for new faces. A face marked `Body 2 of 3` clips and pockets only the second connected shell. Uncheck it to let inward artwork span bodies. Older projects keep whole-source clipping until you opt in. Touching STL parts can weld into a single body.
+- **Clip to owning body** is on for new faces. A face marked `Body 2 of 3` clips and pockets only the second connected shell. Uncheck it to let inward artwork span bodies. Older projects keep whole-source clipping until you opt in. Touching STL parts can weld into a single body. A sealed cavity belongs to the body around it, so a hollow model stays hollow.
 - Add one SVG at a time to build a list on the active face. The first fits the face; later SVGs share that placement. Change stroke mode or remove one SVG without losing the others or typed text.
 - **Import notes**: when an SVG comes in differently from the drawing, an amber list under its name says what was left out, changed or added, and names the parts. It stays through Generate and edits. Strokes import with their real width, joins and caps. Projects saved before version 13 keep the outlines they were saved with; remove the SVG and add it again to get the corrected ones.
 - Select several SVGs together to **assign each to a different face**. Review or change the filename-ordered assignments before importing. This replaces the first SVG on each chosen face as one undoable edit.

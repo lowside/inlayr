@@ -1,14 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import createManifold from 'manifold-3d';
 import { unzipSync, zipSync, strFromU8, strToU8 } from 'fflate';
-import { clipArtwork, edgeCounts } from '../src/core/geometry';
+import { clipArtwork, cutPockets, edgeCounts } from '../src/core/geometry';
 import type { Artwork } from '../src/core/geometry';
 import type { Vec2 } from 'manifold-3d';
-import { write3mf, parse3mf } from '../src/core/threemf';
+import { write3mf, parse3mf, read3mf } from '../src/core/threemf';
 import { signedVolume } from '../src/core/mesh';
 import type { MeshData } from '../src/core/mesh';
 
 import { FRAME as frame, rectangle, FACE as face } from './fixtures';
+import { slicer3mf, type SlicerPart } from './e2e/fixtures';
 const art: Artwork = {name:'art',color:'#ff0000',contours:[rectangle(-5,-5,5,5)],fillRule:'evenodd',direction:'outward',depth:4};
 const wasm = await createManifold(); wasm.setup();
 const box = wasm.Manifold.cube([20,20,10],true).translate([0,0,-5]);
@@ -133,5 +134,143 @@ describe('clipped surface bodies', () => {
     const restored = parse3mf(bytes.buffer as ArrayBuffer);
     expect(restored.map(x=>x.color)).toEqual(['#ffffff','#ff0000','#0000ff']);
     expect(restored.map(x=>x.name)).toEqual(['source','art','inlay']);
+  });
+});
+
+const load = (bytes: Uint8Array) => parse3mf(bytes.slice().buffer);
+const bounds = ({ vertProperties: v }: MeshData, axis: number) => {
+  const values = Array.from(v).filter((_, index) => index % 3 === axis);
+  return [Math.min(...values), Math.max(...values)];
+};
+
+describe('slicer-saved 3MF files', () => {
+  // Both slicers number mesh files their own way; the rest of the layout is shared.
+  const layouts = { 'Bambu Studio': ['object_1.model', 'object_2.model'], OrcaSlicer: ['a.stl_1.model', 'b.stl_2.model'] };
+
+  for (const [slicer, [first, second]] of Object.entries(layouts)) {
+    it(`reads meshes from other model files (${slicer} layout)`, () => {
+      const bodies = load(slicer3mf([
+        { object: 2, id: 1, file: first, size: [20, 20, 10], at: [40, 25, 5] },
+        { object: 4, id: 3, file: second, size: [10, 10, 5], at: [0, 0, 2.5] },
+      ]));
+      expect(bodies).toHaveLength(2);
+      expect(signedVolume(bodies[0].mesh)).toBeCloseTo(4000, 3);
+      expect(signedVolume(bodies[1].mesh)).toBeCloseTo(500, 3);
+      expect([0, 1, 2].map((axis) => bounds(bodies[0].mesh, axis))).toEqual([[30, 50], [15, 35], [0, 10]]);
+    });
+  }
+
+  it('keeps the same object number in two files apart', () => {
+    const bodies = load(slicer3mf([
+      { object: 2, id: 1, file: 'object_1.model', size: [20, 20, 10] },
+      { object: 4, id: 1, file: 'object_2.model', size: [10, 10, 5] },
+    ]));
+    expect(bodies.map((body) => signedVolume(body.mesh))).toEqual([4000, 500]);
+  });
+
+  it('refuses a missing model file, a missing object and a reference loop across files', () => {
+    const files = unzipSync(slicer3mf([{ object: 2, id: 1, file: 'object_1.model', size: [1, 1, 1] }]));
+    const path = '3D/Objects/object_1.model';
+    const withPart = (xml?: string) => {
+      const next = { ...files };
+      if (xml === undefined) delete next[path];
+      else next[path] = strToU8(xml);
+      return () => load(zipSync(next));
+    };
+    const component = (target: string) =>
+      `<model><resources><object id="1"><components>${target}</components></object></resources></model>`;
+    expect(withPart()).toThrow(`3MF references missing model part ${path}`);
+    expect(withPart('<model><resources/></model>')).toThrow(`3MF references missing object 1 in ${path}`);
+    expect(withPart(component(`<component p:path="/${path}" objectid="1"/>`))).toThrow(`3MF component cycle at object 1 in ${path}`);
+    expect(withPart(component('<component p:path="/3D/3dmodel.model" objectid="2"/>'))).toThrow('3MF component cycle at object 2');
+  });
+
+  const solid: SlicerPart = { object: 2, id: 1, file: 'object_1.model', size: [20, 20, 10] };
+
+  it('leaves out modifier and support parts, naming them, and refuses a negative part', () => {
+    const extra = (subtype: string): SlicerPart => ({ object: 2, id: 2, file: 'object_1b.model', size: [4, 4, 20], subtype, name: 'extra' });
+    for (const role of ['modifier_part', 'support_blocker', 'support_enforcer']) {
+      const read = read3mf(slicer3mf([solid, extra(role)]).slice().buffer);
+      expect(signedVolume(read.bodies[0].mesh)).toBe(4000);
+      expect(read.leftOut).toEqual([{ role, name: 'extra' }]);
+    }
+    expect(() => load(slicer3mf([solid, extra('negative_part')]))).toThrow('negative part');
+  });
+
+  it('matches roles by order when parts share a mesh', () => {
+    const modifier: SlicerPart = { ...solid, subtype: 'modifier_part' };
+    for (const parts of [[solid, modifier], [modifier, solid]]) {
+      expect(signedVolume(load(slicer3mf(parts))[0].mesh)).toBe(4000);
+    }
+    expect(() => load(slicer3mf([{ ...solid, subtype: 'negative_part' }, solid]))).toThrow('negative part');
+  });
+
+  it('applies transforms of a mirrored build item and component, and cancels a double mirror', () => {
+    const read = (onItem: boolean, onComponent: boolean) => {
+      const files = unzipSync(slicer3mf([{ ...solid, at: [11, 0, 0] }]));
+      const key = '3D/3dmodel.model';
+      let xml = strFromU8(files[key]);
+      if (onComponent) xml = xml.replace('transform="1 ', 'transform="-1 ');
+      if (onItem) xml = xml.replace('printable="1"', 'printable="1" transform="-1 0 0 0 1 0 0 0 1 0 0 0"');
+      files[key] = strToU8(xml);
+      return load(zipSync(files))[0].mesh;
+    };
+    for (const [item, component] of [[true, false], [false, true]]) {
+      expect(signedVolume(read(item, component))).toBeCloseTo(4000, 3);
+    }
+    expect(bounds(read(true, false), 0)).toEqual([-21, -1]);
+    expect(read(true, true).triVerts).toEqual(read(false, false).triVerts);
+  });
+
+  it('cuts a pocket of the expected volume into a mirrored box', async () => {
+    const files = unzipSync(slicer3mf([{ ...solid, at: [11, 0, -5] }]));
+    const key = '3D/3dmodel.model';
+    files[key] = strToU8(strFromU8(files[key]).replace('printable="1"', 'printable="1" transform="-1 0 0 0 1 0 0 0 1 0 0 0"'));
+    const source = load(zipSync(files))[0].mesh;
+    const pocket: Artwork = { ...art, contours: [rectangle(-16, -5, -6, 5)], direction: 'inward' };
+    const insert = await clipArtwork(source, frame, [rectangle(-21, -10, -1, 10)], pocket);
+    const [result] = await cutPockets(source, [{ art: pocket, mesh: insert! }]);
+    expect(signedVolume(source) - signedVolume(result.mesh)).toBeCloseTo(10 * 10 * 4, 2);
+  });
+});
+
+/**
+ * Saved projects hold the model file and name faces by triangle index, so a file
+ * the plain reading loads must keep its triangles, their order and their winding.
+ */
+describe('3MF files that already loaded', () => {
+  const block = { ...mesh(box) };
+  const move = (sign: number, x: number) => `${sign} 0 0 0 1 0 0 0 1 ${x} 0 0`;
+  /** Root-model meshes: objects A (with a second component), B and C. */
+  const rootFile = (itemSign: number, config?: string, extraItem = '') => {
+    const files = unzipSync(write3mf(['a', 'b', 'c'].map((name) => ({ name, color: '#ffffff', mesh: block }))));
+    const key = '3D/3dmodel.model';
+    files[key] = strToU8(strFromU8(files[key])
+      .replace('</resources>', `<object id="10"><components><component objectid="2"/><component objectid="3" transform="${move(1, 100)}"/></components></object></resources>`)
+      .replace(/<build>[^]*<\/build>/, `<build><item objectid="10" transform="${move(itemSign, 0)}"/><item objectid="4" transform="${move(1, 40)}"/>${extraItem}</build>`));
+    if (config) files['Metadata/model_settings.config'] = strToU8(config);
+    return read3mf(zipSync(files).slice().buffer);
+  };
+  const moved = (sign: number, x: number) => Array.from(block.vertProperties, (value, index) => index % 3 === 0 ? sign * value + x : value);
+  const expectUntouched = (read: ReturnType<typeof rootFile>, sign: number) => {
+    expect(read.leftOut).toEqual([]);
+    expect(read.bodies).toHaveLength(2);
+    const [assembly, c] = read.bodies;
+    expect(Array.from(assembly.mesh.vertProperties)).toEqual([...moved(sign, 0), ...moved(sign, sign * 100)]);
+    const count = block.vertProperties.length / 3;
+    expect(Array.from(assembly.mesh.triVerts)).toEqual([...block.triVerts, ...Array.from(block.triVerts, (index) => index + count)]);
+    expect(Array.from(c.mesh.vertProperties)).toEqual(moved(1, 40));
+  };
+
+  it('keeps a mirrored build item as it loaded before, inside out', () => {
+    expectUntouched(rootFile(-1), -1);
+  });
+
+  it.each(['modifier_part', 'negative_part'])('keeps a %s listed in model_settings.config', (role) => {
+    expectUntouched(rootFile(1, `<config><object id="10"><part id="2" subtype="normal_part"/><part id="3" subtype="${role}"/></object></config>`), 1);
+  });
+
+  it('still skips a build item that points at a missing object', () => {
+    expectUntouched(rootFile(1, undefined, '<item objectid="99"/>'), 1);
   });
 });

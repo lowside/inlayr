@@ -2,7 +2,7 @@ name: Test & Build
 
 on:
   push:
-    branches: [main, staging]
+    branches: [main, staging, next]
   pull_request:
     # Include feature bases and base edits (even when the head SHA is unchanged).
     types: [opened, synchronize, reopened, edited, ready_for_review]
@@ -63,11 +63,13 @@ jobs:
         run: exit 1
 
   order:
-    # Checks follow the head SHA across retargets. Never issue the staging
-    # context for a feature base, even as a skipped (therefore passing) job.
+    # Checks follow the head SHA across retargets. Each destination has its own
+    # context: never issue the staging one for another base, even as a skipped
+    # (therefore passing) job.
     name: >-
       ${{ github.event_name == 'push' && 'no-pr' ||
           github.base_ref == 'staging' && 'stack-order' ||
+          github.base_ref == 'next' && 'next-order' ||
           github.base_ref == 'main' && 'release-order' || 'stack-fixup' }}
     needs: [test, e2e]
     if: always() && github.event_name == 'pull_request'
@@ -86,4 +88,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           STACK_EVENT: ${{ github.event_path }}
-          STACK_CONTEXT: ${{ github.base_ref == 'staging' && 'stack-order' || github.base_ref == 'main' && 'release-order' || 'stack-fixup' }}
+          STACK_CONTEXT: ${{ github.base_ref == 'staging' && 'stack-order' || github.base_ref == 'next' && 'next-order' || github.base_ref == 'main' && 'release-order' || 'stack-fixup' }}
