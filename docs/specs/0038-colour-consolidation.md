@@ -53,9 +53,9 @@ the 3MF all show the target slot's colour (0009).
 band on the slot together, so bands that matched before still match. The first draft's partial
 selection conflict cannot occur.
 
-**Export order follows 0009:** source bodies first, then inserts by slot, keeping their order within
-a slot. A merge can therefore move a body earlier or later in the file. This replaces the first
-draft's rule that order never changes, which contradicts the shipped writer.
+**Export order follows 0009:** source bodies first, then inserts in drawing order, whatever their
+slots. A merge therefore never moves a body in the file, so it cannot change which of two overlapping
+bodies prints.
 
 ## Where it appears
 

@@ -388,7 +388,8 @@ interface Material { name: string; color: string }
 export interface AssignedBody extends ExportBody { slot: number; source?: boolean }
 type Probe = 'triangles' | 'extruders';
 
-/** The source objects precede all inserts. Slot numbers are one-based;
+/** The source objects come first, then inserts in the order given: slicers print the
+ * later of two bodies that overlap (spec 0009). Slot numbers are one-based;
  * only the used slots receive dense, zero-based 3MF property indices. */
 export function writeFilament3mf(
   bodies: readonly AssignedBody[],
@@ -405,8 +406,6 @@ export function writeFilament3mf(
   }
 
   const palette: Material[] = [];
-  const objects: { body: AssignedBody; pindex: number }[] = [];
-  let sourceCount = 0;
   const sentences: string[] = [];
   const warnings: string[] = [];
   const used = [...grouped.keys()].sort((a, b) => a - b);
@@ -417,15 +416,19 @@ export function writeFilament3mf(
     // AC4 (spec 0045): omit (name) when it is the default "Filament N".
     const nameLabel = name === `Filament ${slot}` ? '' : ` (${name})`;
     sentences.push(`Filament ${slot}${nameLabel}: ${group.map((body) => body.name).join(', ')} · ${palette[pindex].color}.`);
-    for (const body of group) {
-      if (body.source ?? body === bodies[0]) objects.splice(sourceCount++, 0, { body, pindex });
-      else objects.push({ body, pindex });
-    }
     for (let i = 0; i < pindex; i++) {
       if (colorsNear(palette[i].color, color)) {
         warnings.push(`Filament ${used[i]} and Filament ${slot} are close in colour. A slicer may map both to one filament.`);
       }
     }
+  }
+  const objects: { body: AssignedBody; pindex: number }[] = [];
+  let sourceCount = 0;
+  for (const body of bodies) {
+    if (!body.mesh.triVerts.length) continue;
+    const object = { body, pindex: used.indexOf(body.slot) };
+    if (body.source ?? body === bodies[0]) objects.splice(sourceCount++, 0, object);
+    else objects.push(object);
   }
   const legend = sentences.join(' ');
   // Only the Node probe and tests may request experimental files. Vite strips

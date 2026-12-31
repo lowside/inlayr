@@ -127,7 +127,7 @@ describe('device units and model colour', () => {
     expect(xml).toContain('name="Filament 2 · Ocean &amp; sky" displaycolor="#330099FF"');
     expect(xml).not.toContain('Filament 1 ·');
     expect(xml).not.toContain('Filament 4 ·');
-    expect(parse3mf(bytes.buffer).map((body) => body.color)).toEqual(['#888888', '#330099', '#00ff00', '#00ff00', '#abcdef']);
+    expect(parse3mf(bytes.buffer).map((body) => body.color)).toEqual(['#888888', '#abcdef', '#00ff00', '#330099', '#00ff00']);
     expect(await harness.text('.sc-transient')).toContain('Filament 2 (Ocean & sky):');
     expect(await page.locator('.color').first().inputValue()).toBe('#abcdef');
     await page.locator('.slotDelete').first().click();

@@ -15,7 +15,7 @@ import { clipBand, kernelReady, manifoldKernel, planOutlines, solidFromMesh } fr
 import type { Frame } from './geometry.js';
 import {
   createGroup, defaultPlacement, directionOf, effectivePlacement, excludedObjects, exportsGroup, faceExtent, fitScale,
-  flattenGroups, centerArtwork, copyFaceLayout, groupsFromSvg, mirrorPlacement, pasteFaceLayout, regroupKeepingScale,
+  flattenGroups, centerArtwork, copyFaceLayout, groupsFromSvg, inDrawingOrder, mirrorPlacement, pasteFaceLayout, regroupKeepingScale,
   relativePlacement, scaleKey,
 } from './groups.js';
 import type { ExportGroup, FaceLayout, FilamentSlot, Group, Placement, Scale } from './groups.js';
@@ -228,7 +228,7 @@ export function importArtwork(face: FaceWork, text: string, name: string, stroke
     for (const group of svgGroups) Object.assign(group.placement, entry.ownScale);
     const index = retained.findIndex((group) => group.objects.some((object) => !before.has(object)));
     retained.splice(index < 0 ? retained.length : index, 0, ...svgGroups);
-    face.groups = retained;
+    face.groups = inDrawingOrder(retained, objects);
     face.selectedGroupIds = svgGroups.length ? [svgGroups[0].id] : [];
   }
   face.objects = objects;
@@ -309,9 +309,9 @@ export function prepareArtworkCopy(
     const absolute = effectivePlacement(group.placement, target.shared);
     groups.push({ ...group, objects, placement: relativePlacement(absolute, replacement.shared) });
   }
-  replacement.groups = groups;
   replacement.texts = target.texts.map((text) => ({ ...text, ownScale: restateScale(text.ownScale, target.shared, replacement.shared) }));
   for (const text of target.texts) replacement.objects.push(...text.objects);
+  replacement.groups = inDrawingOrder(groups, replacement.objects);
   return { target, replacement, count, recoloured };
 }
 
@@ -415,7 +415,10 @@ export function resetGroupPlacement(face: FaceWork, group: Group): Placement {
  */
 export function regroupObjects(face: FaceWork, build: (objects: Artwork[]) => Group[]): Group[] {
   const own = drawingsOf(face).map(({ objects, ownScale }) => ({ objects, placement: ownScale }));
-  return regroupKeepingScale(face.objects, [...own, ...face.groups], build);
+  // Built one scale at a time, so put the groups back in order of their first object.
+  const drawn = new Map(face.objects.map((object, i) => [object, i]));
+  return regroupKeepingScale(face.objects, [...own, ...face.groups], build)
+    .sort((a, b) => drawn.get(a.objects[0])! - drawn.get(b.objects[0])!);
 }
 
 /** A copied layout, with what its scales are measured in (specs 0014 and 0034). */
@@ -504,8 +507,8 @@ export function removeArtwork(face: FaceWork, artworkIndex: number): void {
   const count = face.artworks[artworkIndex].objectCount;
   const artObjects = new Set(face.objects.slice(start, start + count));
 
-  face.groups = withoutObjects(face.groups, artObjects);
   face.objects = [...face.objects.slice(0, start), ...face.objects.slice(start + count)];
+  face.groups = inDrawingOrder(withoutObjects(face.groups, artObjects), face.objects);
   face.artworks = face.artworks.filter((_, i) => i !== artworkIndex);
   restateForFirst(face);
 

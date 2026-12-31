@@ -704,9 +704,9 @@ describe('apply artwork to another face (0033)', () => {
     target.groups[1].color = '#654321';
     const { replacement } = prepareArtworkCopy(workspace, target.id, undefined, options);
     expect(replacement.groups.map(({ name, color }) => [name, color])).toEqual([
-      ['Leaf', '#654321'], ['red', '#123456'],
+      ['red', '#123456'], ['Leaf', '#654321'],
     ]);
-    expect(replacement.groups[0].objects[0]).toBe(replacement.objects[1]);
+    expect(replacement.groups[1].objects[0]).toBe(replacement.objects[1]);
   });
 
   it('reports only the groups that took a colour from the target', () => {
