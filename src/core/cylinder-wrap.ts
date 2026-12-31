@@ -19,8 +19,8 @@ export const AREA_TOLERANCE = 1e-3;
 /** A point this close to a fold line, in millimetres, is on it. */
 const ON_LINE = 1e-6;
 
-/** Each wall's area grown by the margin, kept because a preview asks for it on every frame. */
-const supports = new WeakMap<CylinderWall, CrossSection>();
+/** Each wall's area, and that area with the margin, kept because a preview asks for them on every frame. */
+const supports = new WeakMap<CylinderWall, { area: CrossSection; near: CrossSection }>();
 
 export interface WrappedInlay {
   /** One entry per artwork in the order given; null where it misses the wall. */
@@ -78,7 +78,7 @@ export function wrapInlay(m: ManifoldToplevel, solid: Solid, wall: CylinderWall,
       if (drawn.isEmpty()) return { art, index, top, floor, section: drawn, trimmed: false };
       const box = drawn.bounds();
       if (box.max[0] - box.min[0] > wall.period + ON_LINE) throw new Error(`${art.name} is wider than one full turn`);
-      const section = own(drawn.intersect(wallUnder(m, own, wall, box)));
+      const section = own(drawn.intersect(wallUnder(m, own, wall, box).near));
       return { art, index, top, floor, section, trimmed: drawn.area() - section.area() > AREA_TOLERANCE };
     }).filter(({ section }) => !section.isEmpty());
 
@@ -116,12 +116,16 @@ function closedMesh(solid: Solid, name: string) {
   return mesh;
 }
 
-/** Where a drawing within `box` can be cut: the wall and its margin, once for every turn the box reaches. */
-export function wallUnder(m: ManifoldToplevel, own: Own, wall: CylinderWall, box: Rect): CrossSection {
-  let support = supports.get(wall);
-  if (!support) supports.set(wall, support = own(m.CrossSection.nonZero(wall.region)).offset(EDGE_MARGIN, 'Miter'));
-  const once = support;
-  return own(m.CrossSection.union(shifts(box, once.bounds(), wall.period).map((x) => own(once.translate([x, 0])))));
+/** The wall under a drawing within `box`, once for every turn the box reaches, and the same with the margin a cut may use. */
+export function wallUnder(m: ManifoldToplevel, own: Own, wall: CylinderWall, box: Rect): { area: CrossSection; near: CrossSection } {
+  let once = supports.get(wall);
+  if (!once) {
+    const area = m.CrossSection.nonZero(wall.region);
+    supports.set(wall, once = { area, near: area.offset(EDGE_MARGIN, 'Miter') });
+  }
+  const turns = shifts(box, once.near.bounds(), wall.period);
+  const repeated = (part: CrossSection): CrossSection => own(m.CrossSection.union(turns.map((x) => own(part.translate([x, 0])))));
+  return { area: repeated(once.area), near: repeated(once.near) };
 }
 
 /** Whole turns, in millimetres, that bring `b` into X range of `a`. */
