@@ -9,15 +9,19 @@ screen, and saying in words what a hex is. Underprint layers (spec 0025) and
 outlines (spec 0026) added two more swatches per group, each with its own colour
 rule, so the number of colour edits per job has roughly tripled.
 
-**With spec 0009:** swatches, names, palette, picks and replacements edit
-artwork colours. Each band also has an independent print selector. The source
-chip uses the project's selected source slot. Colour edits never rewrite slot
-assignments, the original SVG, or another group's print colour. Preview and
-export use print colours; review the slot legend for actual assignments.
+**With spec 0009:** swatches, names, palette, picks and replacements show and
+set print colours. Each band also has a print slot selector. The source chip
+uses the project's selected source slot. A colour edit moves the band to a slot
+of that colour (0009, "Choosing a colour chooses a slot"). It never rewrites the
+original SVG or another group's print colour.
 
 > **Amendment (spec [0045](0045-sidebar-legend-polish.md), 2026-12-25):** the shared-colour notices
 > compare print slots, not artwork colours, because the export assigns filaments by slot (spec 0009).
-> Recolouring no longer causes one by itself. The rules and AC8 below are updated.
+> The rules and AC8 below are updated.
+
+> **Amendment (2026-12-31):** colour edits used to change only the stored artwork colour, so a chosen
+> colour did not print. They now choose the print slot, and a group with several artwork colours says
+> that it prints in one. Feature 5, feature 7, AC1, AC9 and AC11 below are updated.
 
 ## Before this change
 
@@ -65,9 +69,9 @@ rule. This spec keeps every rule and makes the edits reach more groups.
 | **Base layer N** — `group.underprint[N-1].color` | That underprint band (spec 0025) | None today. A base on its own group's slot is a wasted band: the print looks like a thicker insert. This spec adds a warning, never a refusal |
 | **Outline** — `group.outline.color` | The cluster's band (spec 0026) | Every group in one cluster must carry the same outline colour, or the band is refused (ADR-0027) |
 
-**One colour on many groups.** Applying one fill to several groups changes their
-artwork colour, not their print slots. To print them as one material, give them
-the same slot. Two consequences the UI must state, not hide:
+**One colour on many groups.** Applying one fill to several groups puts them on
+one print slot, so they print as one material. Two consequences the UI must
+state, not hide:
 
 - **Touching groups on one slot print as one shape.** The seam between them is
   invisible in print, whatever their artwork colours are. That is often the
@@ -158,9 +162,9 @@ Two different pickers, kept apart because they behave differently:
 ### 5. Find and replace a colour
 
 - In the palette, a chip's menu offers **Replace everywhere…**: pick a new colour
-  and every fill, layer and outline in the project using the old hex changes to
-  it, on every face, as one undo entry. The status line counts the bodies
-  changed.
+  and every fill, layer and outline in the project that prints in the old hex
+  changes to it, on every face, as one undo entry. The status line counts the
+  bodies changed.
   A cluster outline counts as one body, not one per card. Matching hidden groups
   are updated too. The source is available for picking but its colour stays in
   Settings, outside the project and its undo history.
@@ -181,12 +185,14 @@ Two different pickers, kept apart because they behave differently:
   than one colour or a colour other than the group's, and offers **Use artwork
   colour** (the dominant one) to undo an override. This is what makes the
   one-colour-per-group rule visible instead of surprising.
+- When the objects carry more than one colour, the card, folded or open, also says
+  that they print in one and that **By fill colour** splits them, for the whole face.
 
 ## The SVG colour override question
 
 **No separate SVG override is needed.** The group colour already *is* the
 override: artwork fills only seed it, the exported and previewed colour is
-always `group.color`, and the project keeps the SVG text unchanged so the
+the group's print slot, and the project keeps the SVG text unchanged so the
 original fills are recoverable (feature 7). Writing a recoloured SVG back into
 the project would add a second place a colour lives, and every regroup would
 have to choose between them.
@@ -208,9 +214,9 @@ Per-object colour inside a group is a non-goal, recorded in ADR-0030.
 
 ## Acceptance criteria
 
-- **AC1** — Bulk fill: three groups selected, Apply `#ff0000` to Fill sets all
-  three `group.color`, leaves every other field byte-identical, and one undo
-  restores all three.
+- **AC1** — Bulk fill: three groups selected, Apply `#ff0000` to Fill puts all
+  three on the slot that prints `#ff0000`, changes no other group's print colour,
+  and one undo restores the groups and the slot table.
 - **AC2** — Bulk skip: Apply to `Base layer 2` with one selected group that has
   two layers and one that has none changes only the first, creates no layer, and
   the status names the skipped group.
@@ -233,14 +239,19 @@ Per-object colour inside a group is a non-goal, recorded in ADR-0030.
   bulk edit touched); two touching groups. Each pair is named when it shares a
   print slot, or uses two slots whose colours are closer than RGB distance 32
   (ADR-0035). Wording: spec 0045.
-- **AC9** — Replace everywhere: every body of the old hex on every face takes the
+- **AC9** — Replace everywhere: every body printing the old hex on every face takes the
   new hex, in one undo entry, and the status line counts them.
 - **AC10** — Move and merge keep colour: moving an object into a group leaves
   that group's colour whatever the object was filled with, merging keeps the
   first selected group's colour, and **Use artwork colour** then restores the
   dominant colour of the merged objects.
-- **AC11** — Colour editing adds no fields. Saving retains the original SVG,
-  and editing an artwork colour preserves the assigned print slots (0009).
+- **AC11** — Colour editing adds no fields. Saving retains the original SVG.
+- **AC12** — **By fill colour** on six colours exports six filaments, as a layered
+  import does. A colour then chosen on one card is the only colour that changes in
+  the preview and the 3MF, even when another group shares its slot. With no slot
+  free, the edit is refused and the swatch goes back.
+- **AC13** — A group whose artwork has several colours says that it prints in one
+  and how to split it, on a folded or open card.
 
 ## Test mapping
 

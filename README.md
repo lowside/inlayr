@@ -44,14 +44,14 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 - X/Y/Rotation/Scale/Depth fields update live during a drag.
 - Type the width or height before rotation and clipping, in millimetres or inches. Unlock the aspect ratio to stretch one axis, or fit and centre the artwork on demand.
 - **Draft preview** (default on) skips clipping for fast placement of large SVGs. Uncheck for exact clipped result.
-- Merge groups, regroup by fill colour or one per object; drag a row to move objects between groups.
+- Merge groups, regroup by fill colour or one per object; drag a row to move objects between groups. A regroup gives each artwork colour its own print slot, as an import does.
 - **Colour**: ⇧-click groups and apply one colour to their fills, a specific base layer, or their outlines. Missing layers and outlines are skipped. You can extend an outline edit to the rest of its shape. One Apply is one undo step.
 - Click the **colour name** beside a swatch for colours already in the job, then unused artwork colours on this face. `≈` marks a nearest name. **Pick from artwork** takes the original colour of the next object you click; Escape cancels. **Pick from screen**, where available, samples a pixel including any lighting.
-- **Replace everywhere…** in a palette chip’s menu changes that exact colour on every face in one undo step. It leaves the model colour in Settings alone. Print slots stay as they are, so the new colour can still print on the old filament. The app warns when touching groups, or a group and its base or outline, share a slot or use slots with similar colours. It never blocks the change.
+- **Replace everywhere…** in a palette chip’s menu changes that exact colour on every face in one undo step. It leaves the model colour in Settings alone. The app warns when touching groups, or a group and its base or outline, share a slot or use slots with similar colours. It never blocks the change.
 - **Export:** one body per visible, non-zero-depth group on every face; objects inside a group union into one body.
 
 **Filaments and export**
-- Artwork fills seed the **print slots** on groups, underprint layers and outlines. Edit artwork independently or select a different slot to change how it prints. **Settings → Filament slots** names and recolours spools across all faces. The source slot controls every source body; the device model colour seeds new or migrated projects only.
+- Artwork fills seed the **print slots** on groups, underprint layers and outlines. Choosing a colour uses the slot that has it, or adds one, and leaves other groups as they are. You can also select a slot directly. **Settings → Filament slots** names and recolours spools across all faces. The source slot controls every source body; the device model colour seeds new or migrated projects only.
 - The project holds up to 16 slots. At the limit, check the closest-colour assignments. Each used slot exports as one standard material, with a body legend in the file and export status. Review assignments in the slicer: similar colours may map to one filament, and standard 3MF cannot enforce AMS slot numbers.
 - **Generate bodies** clips every visible non-zero-depth group at its depth across every face, then switches the viewport to the generated bodies.
 - **Inspect the result** — the canvas button switches between **Edit placement** and **View result** without losing Export. Editing artwork or switching faces makes the result stale. Generate again to export.
@@ -223,7 +223,7 @@ The bundled font Atkinson Hyperlegible Bold is © Braille Institute under SIL OF
 - **Not listed there:** partial opacity, filters, dash patterns, markers, percentage sizes, nested `<svg>` positions, `<foreignObject>`, and CSS rules other than a single class or id. An SVG without a list can still differ from the drawing.
 - **SVGs that are refused:** a `slice` root viewBox, or a percentage width or height on the root.
 - **Text:** one font per text block, horizontal left-to-right only (no RTL, vertical text, or text on a path). Size is cap height.
-- **One colour per group:** mixed fills start with the most common artwork colour. Moving objects preserves the destination colour; merging preserves the first selected colour. **Use artwork colour** restores the most common original fill. The SVG stays unchanged.
+- **One colour per group:** mixed fills print in the most common artwork colour, and the group card says so. **By fill colour** splits them. Moving objects preserves the destination colour; merging preserves the first selected colour. **Use artwork colour** restores the most common original fill. The SVG stays unchanged.
 - **Nested groups:** a drawable object belongs to its innermost `<g>`; a parent group exports only its directly owned objects.
 - **Pockets deeper than the wall** punch through; the export reports if the part ends up in more than one piece.
 - **vectorizer.ai "Fill gaps":** disable this option before tracing artwork. Fill gaps produces overlapping stroke and fill regions between adjacent colour groups, causing incorrect colour blending in the preview and wrong bodies on export.

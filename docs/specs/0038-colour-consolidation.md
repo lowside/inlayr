@@ -46,9 +46,8 @@ One operation, `mergeSlot(from, to)`, replaces the ✕ behaviour in the slot tab
 - An unused slot keeps ✕, which removes it at once.
 - Slot scope is the only scope. For part of a slot, use the existing Print slot selectors.
 
-Artwork fills, group names, geometry, depth, visibility and outlines do not change. Artwork colours
-and print slots are separate (0029), so the card swatch keeps the artwork colour while the preview
-and 3MF use the target slot's colour.
+Group names, geometry, depth, visibility and the SVG do not change. The card swatch, the preview and
+the 3MF all show the target slot's colour (0009).
 
 **Outlines cannot start to disagree.** Bands in one shape must share a slot. A merge moves every
 band on the slot together, so bands that matched before still match. The first draft's partial

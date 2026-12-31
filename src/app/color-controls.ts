@@ -1,6 +1,6 @@
 import { artworkAt, nearestColorName } from '../core/groups';
 import type { Group } from '../core/groups';
-import { applyColor, colorTargets, extendOutlines, MODEL_BODY, paletteOf, replaceColor, slotWarnings } from '../core/group-colors';
+import { applyColor, colorTargets, extendOutlines, MODEL_BODY, paletteOf, replaceColor, SLOTS_FULL, slotWarnings } from '../core/group-colors';
 import type { ColorTarget, Palette } from '../core/group-colors';
 import { activeFace } from '../core/workspace';
 import type { FaceWork, Workspace } from '../core/workspace';
@@ -148,8 +148,9 @@ export function createColorControls(toolbar: HTMLElement, view: HTMLElement, con
           form.onsubmit = (event) => {
             event.preventDefault();
             close();
-            const touched = replaceColor(workspace, hex, input.value, context.checkpoint);
-            if (!touched.size) return;
+            const { touched, changed, full } = replaceColor(workspace, hex, input.value, context.checkpoint);
+            if (full) context.status(SLOTS_FULL);
+            if (!changed) return;
             const clusters = workspace.faces.flatMap((entry) => entry.groups.some((group) => touched.has(group)) ? context.clusters(entry) : []);
             context.refresh();
             context.status([`Replaced ${hex} with ${input.value} on ${count} ${count === 1 ? 'body' : 'bodies'}.`, ...slotWarnings(touched, clusters, workspace.slots)].join(' '));
@@ -209,7 +210,8 @@ export function createColorControls(toolbar: HTMLElement, view: HTMLElement, con
     const names = (groups: Group[]) => groups.map((group) => group.name).join(', ');
     const groups = kind === 'outline' ? extendOutlines(selected, clusters, (members, others) =>
       window.confirm(`Apply to ${names(others)} as well? They are one shape with ${names(members)}. Cancel applies only to the selection.`)) : selected;
-    const { applied, skipped, changed } = applyColor(groups, kind, swatch.value, context.checkpoint);
+    const { applied, skipped, changed, full } = applyColor(context.workspace(), groups, kind, swatch.value, context.checkpoint);
+    if (full) { context.status(SLOTS_FULL); return; }
     if (changed) context.refresh();
     const messages = applied.length ? [`Applied to ${names(applied)}.`] : [];
     for (const group of skipped) messages.push(`${group.name} has no ${colorTargets[kind].toLowerCase()}.`);

@@ -523,6 +523,12 @@ stored print palette, so storing another would be a third truth.
 inside a group, a new body-naming rule and a pocket-union change); low for every
 editing feature, since none is stored.
 
+**Amendment (2026-12-31).** With spec 0009's slots, `group.color` stopped being the
+printed colour, so these edits changed a stored value and nothing else. A colour
+edit now also chooses the print slot, and every swatch shows the slot's colour. The
+stored colour still seeds a slot and an automatic name. No field was added, and
+opening an older project changes neither its slots nor its colours.
+
 **Build order (owner, 2026-12-16, `docs/open-questions.md` item 16).** Bulk apply
 over the selection, the palette of colours in use, and keeping a chosen colour
 through move and merge come first — the three that remove the most repeated work

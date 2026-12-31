@@ -81,16 +81,17 @@ describe('0029 — partial outline colour selections', () => {
     const c = makeGroup('C', [rect(0, -2, 4, 2)], outline('outer'));
     const d = makeGroup('D', [rect(6, -2, 8, 2)], null);
     const groups = [a, b, c, d];
+    const palette = { faces: [{ groups }], slots: [], sourceSlot: 1 };
     const clusters = outlineClusters(flatOf(groups)).map((cluster) => cluster.map((art) => art.group));
     const declined = extendOutlines([a], clusters, () => false);
-    applyColor(declined, 'outline', '#000080', () => {});
+    applyColor(palette, declined, 'outline', '#000080', () => {});
     expect((await generate(groups)).notes[0]).toContain('A has outline colour #000080 but B has #ffffff');
     const accepted = extendOutlines([a, d], clusters, (selected, others) => {
       expect(selected).toEqual([a]);
       expect(others).toEqual([b, c]);
       return true;
     });
-    expect(applyColor(accepted, 'outline', '#000080', () => {}).skipped).toEqual([d]);
+    expect(applyColor(palette, accepted, 'outline', '#000080', () => {}).skipped).toEqual([d]);
     expect(d.outline).toBeNull();
     const built = await generate(groups);
     expect(built.notes).toEqual([]);

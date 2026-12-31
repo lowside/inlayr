@@ -78,11 +78,21 @@ interface Group {
 ```
 
 - **The slot's colour is the printed colour.** The preview and the export use
-  `slots[group.slot - 1].color`. `group.color` stays as the artwork's own fill
-  colour. It is kept for round-trips and for the default assignment below, and is
-  no longer exported. Group, underprint and outline swatches remain independently
-  editable alongside print slot selectors. Editing a slot changes every body on that
-  slot, because a slot is one spool.
+  `slots[group.slot - 1].color`, and every swatch, chip and name shows it.
+  `group.color` is kept for round-trips and for the default assignment below, and is
+  not exported. Editing a slot changes every body on that slot, because a slot is
+  one spool.
+- **Choosing a colour chooses a slot.** A colour set on a group, underprint layer or
+  outline, by any control, is the colour it prints in:
+  1. a slot that already has the colour is reused;
+  2. otherwise its own slot changes colour, if nothing else uses it, it is not the
+     source slot and it still has its default name;
+  3. otherwise a new slot is added;
+  4. with all 16 in use, its own renamed slot changes colour if nothing else uses it,
+     or the edit is refused and says so.
+
+  Bodies that share the old slot keep it and their colour. A swatch drag therefore
+  adds one slot at most, and none if it ends on a colour a slot already has.
 - **Default assignment** (import, and migrating older projects): the source gets
   slot 1, seeded from the device's model colour (default `#aab5c4`, spec 0028).
   Each new colour in face/group order, then base layers and outlines, gets the
@@ -91,9 +101,11 @@ interface Group {
   reminder to check assignments; the artwork colour is never discarded.
 - Version 10 stores `slots`, `sourceSlot` and one-based `slot` on groups, base
   layers and outlines. A shared outline requires matching assignments. Imported
-  colours extend the palette without renumbering existing entries. Splits keep
-  the original slot; regroup uses the first member's assignment, merge the first
-  selected group's. Removing a slot moves its bodies to the source slot and
+  colours extend the palette without renumbering existing entries. **By fill colour**
+  and **One per object** assign slots from the artwork colours, as an import does, so
+  each colour prints in its own. At the limit the status names the groups that got the
+  closest colour. A merge keeps the first selected group's slot, and moving objects to
+  a **New group…** keeps the slot they had. Removing a slot moves its bodies to the source slot and
   renumbers survivors. The source slot itself cannot be deleted.
 
 ## Export
@@ -214,5 +226,5 @@ spec 0028 AC6 and this spec's AC6 both call it).
 
 - Standard materials describe intended colours, not a binding to physical slots.
   A slicer can combine similar colours. Review the legend before printing.
-- The two adjacent controls serve different jobs: artwork editing and spool
-  assignment. Changing the artwork fill does not change the chosen filament.
+- The swatch and the slot selector set the same thing. The swatch picks by colour and
+  may add a slot; the selector picks a spool already in the table.
