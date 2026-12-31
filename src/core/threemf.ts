@@ -365,7 +365,7 @@ export interface ExportBody {
 }
 
 /** Serialises bodies into a 3MF package with one object per body and one material per colour. */
-export function write3mf(bodies: ExportBody[], title = 'svg-to-3mf'): Uint8Array {
+export function write3mf(bodies: ExportBody[]): Uint8Array {
   const solid = bodies.filter((b) => b.mesh.triVerts.length > 0);
 
   // Deduplicate colours into a basematerials group; each object points at its index.
@@ -381,7 +381,7 @@ export function write3mf(bodies: ExportBody[], title = 'svg-to-3mf'): Uint8Array
     }
     return { body, pindex };
   });
-  return serialize3mf(objects, palette, title);
+  return serialize3mf(objects, palette);
 }
 
 interface Material { name: string; color: string }
@@ -431,14 +431,13 @@ export function writeFilament3mf(
   // Only the Node probe and tests may request experimental files. Vite strips
   // these branches, including the private archive part, from the browser build.
   const extruders = import.meta.env.SSR && probe === 'extruders' ? objects.map(({ body }) => body.slot) : undefined;
-  const bytes = serialize3mf(objects, palette, 'svg-to-3mf', legend, import.meta.env.SSR && probe === 'triangles', extruders);
+  const bytes = serialize3mf(objects, palette, legend, import.meta.env.SSR && probe === 'triangles', extruders);
   return { bytes, legend, warnings };
 }
 
 function serialize3mf(
   objects: { body: ExportBody; pindex: number }[],
   palette: Material[],
-  title: string,
   legend = '',
   triangles = false,
   extruders?: number[],
@@ -479,8 +478,8 @@ function serialize3mf(
   const model =
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
     '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n' +
-    ` <metadata name="Title">${escapeXml(title)}</metadata>\n` +
-    ' <metadata name="Application">svg-to-3mf</metadata>\n' +
+    ' <metadata name="Title">inlayr</metadata>\n' +
+    ' <metadata name="Application">inlayr</metadata>\n' +
     (legend ? ` <metadata name="Description">${escapeXml(legend)}</metadata>\n` : '') +
     ' <resources>\n' +
     resources.join('\n') +
