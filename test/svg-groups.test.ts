@@ -487,7 +487,7 @@ describe('group authoring', () => {
     expect(moved[1].color).toBe('#123456');
     const [merged] = mergeGroups(groups, [groups[2].id, groups[0].id, groups[1].id], 'Badge');
     expect(merged).toMatchObject({ id: groups[2].id, name: 'Badge', color: '#123456' });
-    applyColor([merged], 'fill', dominantColor(merged.objects), () => {});
+    applyColor({ faces: [], slots: [], sourceSlot: 1 }, [merged], 'fill', dominantColor(merged.objects), () => {});
     expect(merged.color).toBe('#ff0000');
     expect(merged.name).toBe('Badge');
   });
@@ -500,7 +500,7 @@ describe('group authoring', () => {
     Object.assign(navy, { name: 'Navy', color: '#000080' });
     Object.assign(custom, { name: 'Panel', color: '#000080' });
     Object.assign(unknown, { name: 'Color #abcdef', color: '#ABCDEF' });
-    applyColor([navy, custom, unknown], 'fill', '#008000', () => {});
+    applyColor({ faces: [], slots: [], sourceSlot: 1 }, [navy, custom, unknown], 'fill', '#008000', () => {});
     expect([navy.name, custom.name, unknown.name]).toEqual(['Green', 'Panel', 'Green']);
     expect(colorsNear('#000', '#00001FFF')).toBe(true);
     expect(colorsNear('#000000', '#000020')).toBe(false);

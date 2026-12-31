@@ -126,4 +126,4 @@ meets WCAG AA against its background. Status-centre cards are unchanged.
 - **AC6:** The face list count span shows SVG objects, not triangle count.
 - **AC7:** The "Clip to owning body" row is hidden when the model has one body.
 - **AC8:** The colour-match notices follow the table above for fills, base layers and
-  outlines. Recolouring artwork without changing its slot never causes one.
+  outlines. Artwork colours that differ from the print slot never cause one.

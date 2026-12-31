@@ -18,7 +18,7 @@ function block(name, slot, x, height) {
   return { name, slot, color: slots[slot - 1].color, mesh };
 }
 // Different heights identify the bodies even if an importer rearranges or renames them.
-const bodies = [block('Source', 3, 0, 4), block('Medium green', 2, 16, 8), block('Tall red', 1, 32, 12)];
+const bodies = [block('Source', 3, 0, 4), block('Tall red', 1, 32, 12), block('Medium green', 2, 16, 8)];
 const directory = await mkdtemp(join(tmpdir(), 'inlayr-filaments-'));
 for (const [file, probe] of [['01-objects', undefined], ['02-triangles', 'triangles'], ['03-extruders', 'extruders']]) {
   const { bytes } = writeFilament3mf(bodies, slots, probe);

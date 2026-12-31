@@ -70,6 +70,53 @@ it('shortens a long list of overlapping pairs with a count', async () => {
     'Face 1: B and Face 1: C; Face 1: B and Face 1: D; and 1 more pair overlap. Check which colour prints in the shared areas.');
 });
 
+it('exports in drawing order after a colour split, a merge, a new group and undo', async () => {
+  const { page } = harness;
+  const order = async () => (await exportFile()).bodies.slice(1).map((body) => body.name.replace('Face 1: ', ''));
+  const cards = () => page.locator('#groups .name').evaluateAll((all) => all.map((el) => (el as HTMLInputElement).value));
+  const regenerate = async () => {
+    await page.click('#generate');
+    await page.waitForFunction(() => window.inlayr.viewMode() === 'result');
+  };
+  const create = async (name: string) => {
+    const dialog = page.getByRole('dialog', { name: 'New group' });
+    await dialog.getByLabel('Group name').fill(name);
+    await dialog.getByRole('button', { name: 'Create group' }).click();
+    await dialog.waitFor({ state: 'detached' });
+  };
+  // White on both sides of the dark disc in the drawing, and so in the file.
+  await generate(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+    <g id="plate"><rect width="100" height="100" fill="#ffffff"/></g>
+    <g id="disc"><circle cx="50" cy="50" r="45" fill="#111111"/></g>
+    <g id="star"><rect x="30" y="30" width="40" height="40" fill="#ffffff"/></g>
+  </svg>`);
+  expect(await order()).toEqual(['plate', 'disc', 'star']);
+
+  await page.check('input[name=scope][value=group]');
+  const rows = page.locator('#groups fieldset.group');
+  await rows.nth(1).locator('legend .count').click();
+  await rows.nth(2).locator('legend .count').click({ modifiers: ['Shift'] });
+  await page.click('#merge');
+  await create('Badge');
+  await expect.poll(cards).toEqual(['plate', 'Badge']);
+  await regenerate();
+  expect(await order()).toEqual(['plate', 'Badge']);
+
+  await page.click('#undo');
+  await expect.poll(cards).toEqual(['plate', 'disc', 'star']);
+  if (await rows.first().locator('.fold').getAttribute('aria-expanded') !== 'true') await rows.first().locator('.fold').click();
+  await rows.first().locator('.target').selectOption('__new');
+  await create('Base');
+  await expect.poll(cards).toEqual(['Base', 'disc', 'star']);
+  await regenerate();
+  expect(await order()).toEqual(['Base', 'disc', 'star']);
+
+  await page.click('#byColor');
+  await expect.poll(async () => (await cards()).length).toBe(2);
+  await regenerate();
+  expect((await exportFile()).bodies.slice(1).map((body) => body.color)).toEqual(['#ffffff', '#111111']);
+}, 120_000);
+
 it('does not warn about the intentional intersection with the uncut raw model', async () => {
   await generate(twoGroupsSvg);
   await harness.page.evaluate(() => window.inlayr.setRawExport(true));
