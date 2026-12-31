@@ -192,7 +192,8 @@ describe('group colour editing', () => {
   });
 
   it('keeps the first selected palette choice through merge and recovers the dominant artwork colour', async () => {
-    const rows = await setup(adjacent.replace('</g>', '<rect x="-5" y="-1" width="2" height="2" fill="#ff0000"/></g>'));
+    // Beside the red square, so red shows more area than blue.
+    const rows = await setup(adjacent.replace('</g>', '<rect x="-5" y="4" width="2" height="2" fill="#ff0000"/></g>'));
     const { page } = harness;
     await rows.last().locator('legend .count').click();
     await rows.last().locator('.slotSelect').selectOption('1');

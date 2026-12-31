@@ -47,7 +47,7 @@ const INPUTS = [
 const LIMITS = [
   'SVG import leaves out text, pictures, links to other files and the outline of a filled shape, turns gradients and patterns white, and ignores clips and masks; the app lists these under the SVG. It does not report partial opacity, filters, dash patterns or markers. Strokes import as outlines; a closed stroke imports as a solid unless you choose Extrude outline.',
   'Text layout is horizontal left-to-right only; one font per text block.',
-  'One colour per group — mixed fills use the group\'s dominant fill unless you change it.',
+  'One colour per group — mixed fills use the fill that shows the most area unless you change it.',
   'In raw export mode inward bodies overlap the model; designate them as negative parts in the slicer.',
 ];
 const PRIVACY = [

@@ -21,6 +21,7 @@ import {
   toLayerUnits, directionOf, exportsGroup, fitScaleInBox, flattenGroups, groupsAt, groupsByColor, hasOutline, inDrawingOrder, localBounds,
   mergeGroups, placeContour, placedBounds, relativePlacement, stackDepth,
 } from '../core/groups';
+import { splitCovered } from '../core/fill-groups';
 import { createGroupPicker } from './group-picker';
 import { createColorControls } from './color-controls';
 import { History } from '../core/history';
@@ -2943,8 +2944,14 @@ function splitStatus(message: string): void {
 get('byColor').onclick = () => {
   const face = current();
   if (!face?.objects.length) return;
-  regroup(regroupObjects(face, groupsByColor));
-  splitStatus(`Grouped ${face.objects.length} objects into ${face.groups.length} fill colours.`);
+  const whole = regroupObjects(face, groupsByColor);
+  const groups = splitCovered(whole, face.objects);
+  const split = new Set(whole.filter((group) => !groups.includes(group)).map((group) => group.name));
+  regroup(groups);
+  splitStatus(split.size
+    ? `Grouped ${face.objects.length} objects into ${groups.length} groups. ${[...split].map((name) =>
+      `${name} has ${groups.filter((group) => group.name === name).length}`).join(', ')}, because other colours are drawn in between.`
+    : `Grouped ${face.objects.length} objects into ${groups.length} fill colours.`);
 };
 
 get('byObject').onclick = () => {
