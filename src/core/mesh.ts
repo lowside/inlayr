@@ -74,7 +74,7 @@ export function sourceBodies(source: MeshData): SourceBodies {
   // Assign ids only after all joins. The first encounter is the minimum
   // triangle of a shell, even when two bodies' triangles are interleaved.
   let { byTriangle, sizes } = numberInOrder(count, root);
-  const owners = sizes.length > 1 ? cavityOwners(source, byTriangle, sizes.length) : null;
+  const owners = sizes.length > 1 ? cavityOwners(source, byTriangle, sizes) : null;
   if (owners) {
     const shells = byTriangle;
     ({ byTriangle, sizes } = numberInOrder(count, (i) => owners[shells[i]]));
@@ -112,77 +112,147 @@ function numberInOrder(count: number, keyOf: (triangle: number) => number): { by
  * the innermost one, when a hollow part sits inside another part's cavity. An
  * inward shell nothing encloses, or an open one, stays a body of its own.
  */
-function cavityOwners(source: MeshData, byTriangle: Uint32Array, shells: number): Uint32Array | null {
-  const p = source.vertProperties, t = source.triVerts;
+function cavityOwners(source: MeshData, byTriangle: Uint32Array, sizes: number[]): Uint32Array | null {
+  const p = source.vertProperties, t = source.triVerts, shells = sizes.length;
   // Measure from each shell's own first vertex: far from the origin, a small
   // shell's sign would otherwise drown in rounding.
   const anchor = new Int32Array(shells).fill(-1);
   const volume = new Float64Array(shells);
-  // The largest triangle's centroid stands for its shell. A corner could touch
-  // the enclosing shell; the middle of a face cannot.
-  const largest = new Uint32Array(shells);
-  const area = new Float64Array(shells).fill(-1);
   for (let i = 0; i < byTriangle.length; i++) {
-    const id = byTriangle[i];
-    const a = 3 * t[3 * i], b = 3 * t[3 * i + 1], c = 3 * t[3 * i + 2];
+    const id = byTriangle[i], a = 3 * t[3 * i];
     if (anchor[id] < 0) anchor[id] = a;
-    const o = anchor[id];
-    const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2];
-    const vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
-    const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    const o = anchor[id], [nx, ny, nz] = triangleNormal(p, t, i);
     volume[id] += nx * (p[a] - p[o]) + ny * (p[a + 1] - p[o + 1]) + nz * (p[a + 2] - p[o + 2]);
-    const size = nx * nx + ny * ny + nz * nz;
-    if (size > area[id]) { area[id] = size; largest[id] = i; }
   }
   if (volume.every((value) => value >= 0)) return null;
 
+  const triangles = sizes.map((size) => new Uint32Array(size / 3));
+  const filled = new Uint32Array(shells);
+  for (let i = 0; i < byTriangle.length; i++) triangles[byTriangle[i]][filled[byTriangle[i]]++] = i;
+  const boxes = triangles.map((list) => boxOf(p, t, list));
+  const solids = [...volume.keys()].filter((id) => volume[id] > 0).sort((a, b) => volume[a] - volume[b]);
+  const inside = new Map<number, PointTest>();
   const open = openShells(source, byTriangle, volume);
-  const cavities: { id: number; x: number; y: number; z: number; crossings: Map<number, number> }[] = [];
-  for (let id = 0; id < shells; id++) {
-    if (volume[id] >= 0 || open.has(id)) continue;
-    const at = (k: number) => {
-      const i = 3 * largest[id];
-      return (p[3 * t[i] + k] + p[3 * t[i + 1] + k] + p[3 * t[i + 2] + k]) / 3;
-    };
-    cavities.push({ id, x: at(0), y: at(1), z: at(2), crossings: new Map() });
-  }
-
-  // One pass over the outward shells, casting a ray up from every cavity. Sorted
-  // by x, a triangle meets only the cavities below or above it.
-  cavities.sort((a, b) => a.x - b.x);
-  for (let i = 0; i < byTriangle.length; i++) {
-    const id = byTriangle[i];
-    if (!(volume[id] > 0)) continue;
-    const a = 3 * t[3 * i], b = 3 * t[3 * i + 1], c = 3 * t[3 * i + 2];
-    const minX = Math.min(p[a], p[b], p[c]), maxX = Math.max(p[a], p[b], p[c]);
-    let lo = 0, hi = cavities.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >> 1;
-      if (cavities[mid].x < minX) lo = mid + 1; else hi = mid;
-    }
-    for (; lo < cavities.length && cavities[lo].x <= maxX; lo++) {
-      const { x, y, z, crossings } = cavities[lo];
-      const turn = edgeTurn(p, a, b, x, y) + edgeTurn(p, b, c, x, y) + edgeTurn(p, c, a, x, y);
-      if (!turn) continue;
-      const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2];
-      const vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
-      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-      const height = p[a + 2] - (nx * (x - p[a]) + ny * (y - p[a + 1])) / nz;
-      if (height > z) crossings.set(id, (crossings.get(id) ?? 0) + turn);
-    }
-  }
 
   const owners = Uint32Array.from({ length: shells }, (_, id) => id);
   let joined = false;
-  for (const { id, crossings } of cavities) {
-    let owner = id;
-    for (const [shell, turns] of crossings) {
-      if (turns > 0 && (owner === id || volume[shell] < volume[owner])) owner = shell;
-    }
-    if (owner !== id) joined = true;
+  for (let id = 0; id < shells; id++) {
+    if (volume[id] >= 0 || open.has(id)) continue;
+    const { min, max } = boxes[id];
+    const owner = solids.find((solid) => {
+      const box = boxes[solid];
+      for (let k = 0; k < 3; k++) if (box.min[k] > min[k] || box.max[k] < max[k]) return false;
+      let test = inside.get(solid);
+      if (!test) inside.set(solid, test = pointTest(p, t, triangles[solid], box));
+      return surrounds(p, t, triangles[id], box, test);
+    });
+    if (owner === undefined) continue;
     owners[id] = owner;
+    joined = true;
   }
   return joined ? owners : null;
+}
+
+/** Twice the area, along the outward normal. */
+function triangleNormal(p: Float32Array, t: Uint32Array, i: number): [number, number, number] {
+  const a = 3 * t[3 * i], b = 3 * t[3 * i + 1], c = 3 * t[3 * i + 2];
+  const ux = p[b] - p[a], uy = p[b + 1] - p[a + 1], uz = p[b + 2] - p[a + 2];
+  const vx = p[c] - p[a], vy = p[c + 1] - p[a + 1], vz = p[c + 2] - p[a + 2];
+  return [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+}
+
+function boxOf(p: Float32Array, t: Uint32Array, triangles: Uint32Array): Box3 {
+  const min: Box3['min'] = [Infinity, Infinity, Infinity], max: Box3['max'] = [-Infinity, -Infinity, -Infinity];
+  for (const i of triangles) for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) {
+    const value = p[3 * t[3 * i + j] + k];
+    if (value < min[k]) min[k] = value;
+    if (value > max[k]) max[k] = value;
+  }
+  return { min, max };
+}
+
+/** The middle of a triangle and a point just inside each corner. */
+const SAMPLES = [[1 / 3, 1 / 3, 1 / 3], [0.98, 0.01, 0.01], [0.01, 0.98, 0.01], [0.01, 0.01, 0.98]];
+
+/**
+ * True when a solid holds the material behind the whole cavity wall.
+ *
+ * One point is not enough: a part standing in the cavity can touch the wall, and
+ * one that crosses it covers some of the wall. Each sample is nudged off the wall
+ * into the material, past float32 rounding, so a part that only touches is out.
+ */
+function surrounds(p: Float32Array, t: Uint32Array, cavity: Uint32Array, solid: Box3, inside: PointTest): boolean {
+  const nudge = 1e-6 * Math.max(...solid.min.map(Math.abs), ...solid.max.map(Math.abs));
+  for (const i of cavity) {
+    const [nx, ny, nz] = triangleNormal(p, t, i);
+    const length = Math.hypot(nx, ny, nz);
+    if (!length) continue;
+    const a = 3 * t[3 * i], b = 3 * t[3 * i + 1], c = 3 * t[3 * i + 2], step = nudge / length;
+    for (const [u, v, w] of SAMPLES) {
+      if (!inside(
+        u * p[a] + v * p[b] + w * p[c] - step * nx,
+        u * p[a + 1] + v * p[b + 1] + w * p[c + 1] - step * ny,
+        u * p[a + 2] + v * p[b + 2] + w * p[c + 2] - step * nz,
+      )) return false;
+    }
+  }
+  return true;
+}
+
+type PointTest = (x: number, y: number, z: number) => boolean;
+
+/** Casts a ray up from a point, against only the shell's triangles in its grid column. */
+function pointTest(p: Float32Array, t: Uint32Array, triangles: Uint32Array, { min, max }: Box3): PointTest {
+  const side = Math.min(256, Math.ceil(Math.sqrt(triangles.length)));
+  const wide = max[0] - min[0], deep = max[1] - min[1];
+  const cellOf = (part: number) => Math.max(0, Math.min(side - 1, Math.floor(part * side)));
+  // Row by row, only the columns a triangle crosses: a long slanted sliver would
+  // otherwise be listed all over its bounding rectangle.
+  const eachColumn = (visit: (column: number, triangle: number) => void) => {
+    for (const i of triangles) {
+      const corners = [3 * t[3 * i], 3 * t[3 * i + 1], 3 * t[3 * i + 2]];
+      const ys = corners.map((at) => p[at + 1]);
+      const last = cellOf((Math.max(...ys) - min[1]) / deep);
+      for (let row = cellOf((Math.min(...ys) - min[1]) / deep); row <= last; row++) {
+        // A hair wider than the row, so rounding never drops a column.
+        const from = min[1] + deep * (row / side - 1e-9), to = min[1] + deep * ((row + 1) / side + 1e-9);
+        let left = Infinity, right = -Infinity;
+        for (let j = 0; j < 3; j++) {
+          const lo = corners[j], hi = corners[(j + 1) % 3];
+          const rise = p[hi + 1] - p[lo + 1], run = p[hi] - p[lo];
+          if (Math.max(p[lo + 1], p[hi + 1]) < from || Math.min(p[lo + 1], p[hi + 1]) > to) continue;
+          for (const y of [from, to]) {
+            const along = rise ? Math.max(0, Math.min(1, (y - p[lo + 1]) / rise)) : y === from ? 0 : 1;
+            left = Math.min(left, p[lo] + along * run);
+            right = Math.max(right, p[lo] + along * run);
+          }
+        }
+        const end = cellOf((right - min[0]) / wide + 1e-9);
+        for (let x = cellOf((left - min[0]) / wide - 1e-9); x <= end; x++) visit(row * side + x, i);
+      }
+    }
+  };
+  // Column c lists triangles listed[starts[c]] up to listed[starts[c + 1]].
+  const starts = new Uint32Array(side * side + 1);
+  eachColumn((column) => { starts[column + 1]++; });
+  for (let c = 0; c < side * side; c++) starts[c + 1] += starts[c];
+  const listed = new Uint32Array(starts[side * side]);
+  const next = starts.slice();
+  eachColumn((column, i) => { listed[next[column]++] = i; });
+
+  return (x, y, z) => {
+    const column = cellOf((y - min[1]) / deep) * side + cellOf((x - min[0]) / wide);
+    let winding = 0;
+    for (let at = starts[column]; at < starts[column + 1]; at++) {
+      const i = listed[at];
+      const a = 3 * t[3 * i], b = 3 * t[3 * i + 1], c = 3 * t[3 * i + 2];
+      const turn = edgeTurn(p, a, b, x, y) + edgeTurn(p, b, c, x, y) + edgeTurn(p, c, a, x, y);
+      if (!turn) continue;
+      const [nx, ny, nz] = triangleNormal(p, t, i);
+      if (p[a + 2] - (nx * (x - p[a]) + ny * (y - p[a + 1])) / nz > z) winding += turn;
+    }
+    return winding > 0;
+  };
 }
 
 /** Inward shells with an unpaired edge. Joining one would make a sound body unusable. */

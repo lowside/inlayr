@@ -766,7 +766,9 @@ the same hash-checked model re-derives the same component order.
 
 A closed, inward-facing shell is the wall of a sealed cavity, not a component of
 its own: it belongs to the innermost outward-facing shell enclosing it. Treated
-as a body, it would export as a solid plug and fill the cavity.
+as a body, it would export as a solid plug and fill the cavity. Enclosing means
+holding the material behind the whole wall. One sample point or a bounding box
+is not enough: a separate part that touches or crosses the wall can pass both.
 
 New faces default to **Clip to owning body**. Version 8 stores only the face's
 `scope` choice (`owning-body` or `whole-source`); earlier faces open as

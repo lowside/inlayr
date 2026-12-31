@@ -238,6 +238,44 @@ describe('object-scoped inlay (0032)', () => {
       expect(cut[1]).toEqual({ mesh: bodies.meshes[1], pieces: 1 });
     });
 
+    it.each([
+      ['resting on the cavity floor', boxStl(20, 16, 2, [40, 25, 1])],
+      ['filling the cavity exactly', boxStl(36, 26, 6, [40, 25, 5])],
+      ['crossing the cavity as a pillar', boxStl(20, 16, 8, [40, 25, 6])],
+    ])('keeps the model hollow around a separate part %s', async (_, stl) => {
+      const part = parseStl(stl.buffer as ArrayBuffer);
+      const source = mergeMeshes([hollow, part]);
+      expect(sourceBodies(source).meshes.map((mesh) => Math.round(signedVolume(mesh)))).toEqual([HOLLOW, Math.round(signedVolume(part))]);
+      const face = stripe(source, 2, 0, 10);
+      face.groups[0].depth = -1;
+      const result = await generateBodies(source, [face]);
+      const cut = await cutPockets(source, result.inserts);
+      expect(signedVolume(cut[0].mesh)).toBeCloseTo(HOLLOW - 40, 2);
+      expect(signedVolume(cut[1].mesh)).toBeCloseTo(signedVolume(part), 2);
+    });
+
+    it('keeps the model hollow around a slanted rod whose bounds hold the whole cavity', () => {
+      const cube = m.Manifold.cube([24, 24, 18], true), space = m.Manifold.cube([14, 14, 8], true);
+      const bar = m.Manifold.cube([10, 10, 60], true), rod = bar.rotate([15, 15, 0]);
+      const block = cube.subtract(space);
+      const source = mergeMeshes([toMesh(block), toMesh(rod)]);
+      const { min, max } = bounds(toMesh(rod));
+      expect(Math.max(...min)).toBeLessThan(-7);
+      expect(Math.min(...max)).toBeGreaterThan(7);
+      expect(sourceBodies(source).meshes.map((mesh) => Math.round(signedVolume(mesh)))).toEqual([24 * 24 * 18 - 14 * 14 * 8, 10 * 10 * 60]);
+      for (const solid of [cube, space, bar, rod, block]) solid.delete();
+    });
+
+    it('gives a cavity to the part standing in another cavity, not to the part around both', () => {
+      // A hollow 20x16x4 part on the floor of the outer cavity.
+      const standing = mergeMeshes([
+        parseStl(boxStl(20, 16, 4, [40, 25, 3]).buffer as ArrayBuffer),
+        insideOut(parseStl(boxStl(18, 14, 2, [40, 25, 2]).buffer as ArrayBuffer)),
+      ]);
+      expect(sourceBodies(mergeMeshes([hollow, standing])).meshes.map((mesh) => Math.round(signedVolume(mesh))))
+        .toEqual([HOLLOW, 20 * 16 * 4 - 18 * 14 * 2]);
+    });
+
     it('gives each cavity to the innermost body around it, wherever its triangles sit in the file', () => {
       const nested = parseStl(boxStl(10, 10, 4, [40, 25, 4]).buffer as ArrayBuffer);
       const bubble = insideOut(parseStl(boxStl(4, 4, 2, [40, 25, 3]).buffer as ArrayBuffer));

@@ -47,8 +47,10 @@ Verified by code reading and the report's six Manifold experiments (no app run):
 - **A sealed cavity is part of the body around it.** A closed shell that faces
   inward joins the smallest outward-facing shell enclosing it, so a hollow model
   is one body and stays hollow. Artwork deeper than the wall stops at the cavity.
-  A separate solid inside a cavity faces outward and remains its own body. An
-  inward shell that nothing encloses, or that is not closed, also stays separate.
+  A separate solid inside a cavity faces outward and remains its own body, even
+  when it rests on the wall, fills the cavity or crosses it: a shell encloses a
+  cavity only if it holds the material behind the whole wall. An inward shell
+  that nothing encloses, or that is not closed, also stays separate.
 - Components are ordered deterministically by minimum triangle index, independent
   of Manifold's internal ordering.
 - Only the picked `triangle = face.triangles[0]` identifies the body. Its index
@@ -118,7 +120,8 @@ Verified by code reading and the report's six Manifold experiments (no app run):
 - **AC9** — A box with a sealed cavity is one body: pocketed export writes one
   hollow `Model`, artwork deeper than the wall ends at the cavity, and a hollow
   project saved by v0.1.3 exports the volumes v0.1.3 did. A separate solid in
-  the cavity is its own body, uncut.
+  the cavity is its own body, uncut, whether it floats, touches the wall, fills
+  the cavity or crosses it.
 
 ## Policy
 
