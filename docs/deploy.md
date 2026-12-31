@@ -460,7 +460,7 @@ The in-app feedback form posts to `/api/feedback`, handled by
 
    `TURNSTILE_ACTION` is optional and defaults to `feedback`; it must equal the
    `action` the client passes to `window.turnstile.render` in
-   `src/app/main.ts`. A token's action is baked in at render time, so changing
+   `src/app/feedback-form.ts`. A token's action is baked in at render time, so changing
    one side without the other rejects every submission with `403`.
 
    Server-side validation is not success-only, and any failure is treated as a

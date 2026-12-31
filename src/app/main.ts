@@ -10,11 +10,10 @@ import type { LeftOutPart } from '../core/threemf';
 import { selectFace } from '../core/faces';
 import { edgeCounts, groupRisk, kernelModuleReady, kernelReady, manifoldKernel, outlineClusters, outlineErases, planOutlines, previewArtwork, solidFromMesh, wallFootprint } from '../core/geometry';
 import type { Artwork, StrokeMode } from '../core/svg-artwork';
-import { PROJECT_VERSION, parse as parseProject, serialize as serializeProject, sha256 } from '../core/project';
+import { parse as parseProject, serialize as serializeProject } from '../core/project';
 import { fileStem, safeStem } from '../core/file-name';
-import { BUNDLED_FONT_ID, fontIdOf, loadFont } from '../core/text';
-import type { TextAlign, TextFont } from '../core/text';
-import bundledFontUrl from '../assets/fonts/AtkinsonHyperlegible-Bold.ttf?url';
+import { loadFont } from '../core/text';
+import type { TextFont } from '../core/text';
 import type { Band, ExportGroup, Group, Outline, OutlineEdges, Placement } from '../core/groups';
 import {
   bandShapeId, bandsOf, contoursBounds, createGroup, defaultOutline, defaultPlacement, deleteGroup, effectivePlacement,
@@ -25,7 +24,7 @@ import { createGroupPicker } from './group-picker';
 import { createColorControls } from './color-controls';
 import { History } from '../core/history';
 import {
-  activeFace, addArtwork, addFace, addText, captureLayout, faceAt, faceTarget, generateBodies, importArtwork, pasteLayout,
+  activeFace, addArtwork, addFace, captureLayout, faceAt, faceTarget, generateBodies, importArtwork, pasteLayout,
   prepareArtworkCopy, regroupObjects, removeArtwork, removeFace, resetGroupPlacement, restoreWorkspace, snapshot,
 } from '../core/workspace';
 import type { CopiedLayout, FaceWork, Generated, Workspace } from '../core/workspace';
@@ -41,13 +40,15 @@ import { renderSlotEditor, wireSlotEditor } from './slot-editor';
 import type { SlotEditorContext } from './slot-editor';
 import { download, wireExportButtons } from './export';
 import { hasUnsavedChanges } from './dirty-state';
-import { createAutosave, findOffer, jobKey, openRecovery, recoveryExists } from './recovery';
-import type { Autosave, Draft, DraftSource, DraftStore } from './recovery';
+import { wireRecoveryPanel } from './recovery-panel';
+import type { RecoveryPanel } from './recovery-panel';
+import { resetFeedbackForm, wireFeedbackForm } from './feedback-form';
+import { wireTextPanel } from './text-panel';
 import { getPreferences, onPreferencesChange, setPreference } from './preferences-store';
 import { createDepthEntry } from './depth-entry';
 import { depthDisplay, layerText, setDepthForm, setGroupDepth } from './depth-display';
 import { sameDepth, snapToLayers, type DepthForm } from '../core/depth-form';
-import { convertStep, formatField, formatSummary, toMillimetres, unitSuffix } from '../core/units';
+import { convertStep, formatField, toMillimetres, unitSuffix } from '../core/units';
 import { artworkDimensions, centerGroups, centerPlacement, fitAndCenter, fitGroups, groupsBox, heightToScale, sizeGroups, widthToScale } from '../core/dimensions';
 import { createPlacementSizeControl } from './placement-size';
 import type { PlacementSizeControl, PlacementSizeState } from './placement-size';
@@ -311,11 +312,11 @@ let layoutClipboard: CopiedLayout | null = null;
 /** Undo covers authoring state only; generated bodies are cheap to re-derive. */
 const history = new History<Workspace>(50);
 /**
- * The recovery autosave, assigned once its collaborators exist further down.
+ * Recovery drafts, assigned once their collaborators exist further down.
  * `invalidate()` runs during module setup, before that, and must not touch a
  * store that has not been built yet.
  */
-let autosave: Autosave | null = null;
+let recovery: RecoveryPanel | null = null;
 /**
  * Bumped by every authoring edit, so an async generate can tell whether the state
  * it started from still exists when it finishes.
@@ -599,11 +600,6 @@ function warnBeforeLeaving(event: BeforeUnloadEvent): void {
   event.returnValue = 'Unsaved changes';
 }
 
-/** Whether autosave has been permanently disabled this session. */
-let autosaveIsOff = false;
-/** Whether a recovery draft is currently being offered (drawer open, not yet acted on). */
-let draftIsOffered = false;
-
 /**
  * Updates the thin state line below the action row with brief project cues.
  * Segments in display order: Unsaved, Changed — generate again to export,
@@ -616,8 +612,8 @@ function syncStateLine(): void {
   const dirty = !savedState || hasUnsavedChanges(state, savedState);
   if (dirty) parts.push('Unsaved');
   if (resultIsStale) parts.push('Changed — generate again to export');
-  if (autosaveIsOff) parts.push('Recovery off');
-  if (draftIsOffered) parts.push('Draft available');
+  if (recovery?.off) parts.push('Recovery off');
+  if (recovery?.offered) parts.push('Draft available');
   const line = get('stateLine');
   line.textContent = parts.length ? parts.join(' · ') : (source ? 'No unsaved changes' : 'No model loaded');
   line.title = line.textContent;
@@ -635,7 +631,7 @@ function syncDirtyState(): void {
   syncStateLine();
   // Every transition this guard sees is also a transition worth a draft, or the
   // end of one: a face switch persists, and a clean job must leave nothing behind.
-  autosave?.schedule(draftSource);
+  recovery?.schedule();
 }
 
 /** Download name stem: the open project, else the model. */
@@ -1675,7 +1671,7 @@ function showActiveFace({ frame = true }: { frame?: boolean } = {}): void {
   if (face && frame) viewport.frameFace(face);
   get<HTMLInputElement>('svg').disabled = !face;
   // Artwork belongs to a face, typed or imported.
-  for (const id of ['textValue', 'textFont', 'textSize', 'textSpacing', 'textAlign', 'addText']) get<HTMLInputElement>(id).disabled = !face;
+  textPanel.setEnabled(Boolean(face));
   // Before the lists are redrawn: that drops the focused button, and a section holding focus must not fold.
   syncGuidedSections();
   renderArtworkList();
@@ -1871,7 +1867,7 @@ async function replaceJob(control: string, loading: string, action: string, prep
     // A previous job's faces index a different mesh. Its history, generated
     // output and pending saves must not cross the swap.
     saveSerial++;
-    autosave?.replace(next.restoredKey);
+    recovery!.replace(next.restoredKey);
     invalidate();
     sourceSolid?.delete();
     sourceSolid = solid;
@@ -1889,17 +1885,14 @@ async function replaceJob(control: string, loading: string, action: string, prep
     lastError = '';
     hideHoldHint();
     history.clear();
-    if (next.embeddedFonts?.size) {
-      for (const [id, font] of next.embeddedFonts) fonts.set(id, font);
-      renderFontOptions();
-    }
+    if (next.embeddedFonts?.size) textPanel.addFonts(next.embeddedFonts);
     syncHistoryButtons();
     viewport.setModel(next.mesh);
     showActiveFace();
     refreshWallWarnings();
     // A job the user chose replaces the old one; a leftover offer would describe a
     // draft of something that is no longer on screen.
-    hideRecovery();
+    recovery!.hide();
     // `invalidate()` queued a comparison that ran before the baseline was set.
     syncDirtyState();
     status(next.message);
@@ -2302,8 +2295,11 @@ function wireDialogOpener(buttonId: string, dialogId: string, before?: () => voi
   });
 }
 
+const feedbackDialog = get<HTMLDialogElement>('feedback');
+const resetFeedback = () => resetFeedbackForm(feedbackDialog);
+
 for (const [buttonId, dialogId] of dialogTriggers) {
-  wireDialogOpener(buttonId, dialogId, dialogId === 'feedback' ? resetFeedbackForm : undefined);
+  wireDialogOpener(buttonId, dialogId, dialogId === 'feedback' ? resetFeedback : undefined);
 }
 
 // More drawer: open/close, Escape handling, and drawer-contained dialog triggers.
@@ -2322,7 +2318,7 @@ get<HTMLButtonElement>('moreClose').addEventListener('click', () => {
 // More drawer Support section wires to the same dialogs as the footer triggers.
 wireDialogOpener('sidebarHelp', 'help', undefined);
 wireDialogOpener('moreHelp', 'help', undefined);
-wireDialogOpener('moreFeedback', 'feedback', resetFeedbackForm);
+wireDialogOpener('moreFeedback', 'feedback', resetFeedback);
 wireDialogOpener('morePrivacy', 'privacy', undefined);
 
 // Compact model source: Load model / Replace triggers the hidden file input.
@@ -2444,7 +2440,7 @@ get<HTMLButtonElement>('welcomeHelp').addEventListener('click', () => {
 });
 
 /**
- * The first-run welcome is opened by `lookForDraft()` below, not here, and only
+ * The first-run welcome is opened by the recovery panel's `lookForDraft()`, not here, and only
  * when no draft is on offer. It is a modal, so opening it first would cover the
  * recovery bar: a maker would have to dismiss a dialog they cannot connect to the
  * draft in order to reach Restore, and nothing on screen would say work survives.
@@ -2534,38 +2530,39 @@ function syncMinFloor(): void {
   input.step = String(convertStep(0.05, units));
   get('minFloorUnit').textContent = unitSuffix(units);
 }
-let textSizeMm = 8;
-let textSpacingMm = 0;
-for (const id of ['textSize', 'textSpacing']) {
-  get<HTMLInputElement>(id).addEventListener('input', () => {
-    const value = numberField(id);
-    if (value === null) return;
-    if (id === 'textSize') textSizeMm = toMillimetres(value, getPreferences().units);
-    else textSpacingMm = toMillimetres(value, getPreferences().units);
-  });
-}
+const textPanel = wireTextPanel(get<HTMLDetailsElement>('textSection'), {
+  workspace: () => state,
+  face: current,
+  numberField,
+  record: (before) => {
+    history.record(() => before);
+    invalidate();
+    syncHistoryButtons();
+  },
+  refresh: () => {
+    syncTransformInputs();
+    renderFaces();
+    renderGroups();
+  },
+  queuePreview,
+  progress: (control, message) => sc.progress(control, message),
+  success,
+  statusError,
+});
 let displayedUnits: 'metric' | 'imperial' = 'metric';
 function syncUnitControls(): void {
   const units = getPreferences().units;
   const changed = units !== displayedUnits;
-  if (changed) {
-    for (const id of ['textSize', 'textSpacing']) {
-      const input = get<HTMLInputElement>(id);
-      if (input.value !== '') input.value = formatField(id === 'textSize' ? textSizeMm : textSpacingMm, units);
-    }
-    displayedUnits = units;
-  }
+  if (changed) displayedUnits = units;
+  textPanel.syncUnits(units, changed);
   get<HTMLSelectElement>('units').value = units;
-  for (const [id, name] of [['x', 'X'], ['y', 'Y'], ['textSize', 'Size'], ['textSpacing', 'Spacing']]) {
+  for (const [id, name] of [['x', 'X'], ['y', 'Y']]) {
     get(`${id}Label`).textContent = `${name} (${unitSuffix(units)})`;
-  }
-  for (const [id, step] of [['x', 0.1], ['y', 0.1], ['textSize', 0.5], ['textSpacing', 0.1]] as const) {
-    get<HTMLInputElement>(id).step = String(convertStep(step, units));
+    get<HTMLInputElement>(id).step = String(convertStep(0.1, units));
   }
   get('nudgeHelp').textContent = units === 'metric' ? 'Nudge artwork 0.1 mm (hold ⇧ for 1 mm)' : 'Nudge artwork 0.004 in (hold ⇧ for 0.039 in)';
   for (const node of document.querySelectorAll('.helpUnit')) node.textContent = unitSuffix(units);
   for (const node of document.querySelectorAll('.helpHalf')) node.textContent = units === 'metric' ? '0.5' : formatField(0.5, units);
-  get<HTMLInputElement>('textSize').min = String(convertStep(0.1, units));
   get<HTMLInputElement>('presetWidth').min = units === 'metric' ? '0.01' : '0.0004';
   placementDepthEntry.sync(changed);
 }
@@ -2625,214 +2622,12 @@ for (const id of ['help', 'privacy', 'feedback', 'welcome']) {
   });
 }
 
-/* ---------- feedback form (Commit 6) ---------- */
-
-/** Collect diagnostics from the current app state. */
-function collectDiagnostics(): string {
-  const face = current();
-  const modelSummary = source
-    ? `Model: ${modelName} (${(source.triVerts.length / 3).toLocaleString()} tri)`
-    : 'No model loaded';
-  const artworkSummary = face
-    ? `Face: ${face.label}, ${face.groups.length} groups from ${face.artworks.map((a) => a.name).join(', ') || '(none)'}`
-    : 'No face active';
-  const env = readBrowserEnv();
-  return [
-    `Version: ${appVersion}`,
-    `User agent: ${navigator.userAgent}`,
-    `Viewport: ${window.innerWidth}×${window.innerHeight}`,
-    `WebGL2: ${env.hasWebGL2}`,
-    `WebAssembly: ${env.hasWasm}`,
-    modelSummary,
-    artworkSummary,
-    lastError ? `Last error: ${lastError}` : '',
-  ].filter(Boolean).join('\n');
-}
-
-/** Builds the full feedback report text (also used for the "Copy report" fallback). */
-function buildFeedbackReport(message: string, category: string, contact: string, diag: boolean): string {
-  const parts = [`[${category}] ${message}`];
-  if (contact) parts.push(`Contact: ${contact}`);
-  if (diag) parts.push('\n--- Diagnostics ---\n' + collectDiagnostics());
-  return parts.join('\n');
-}
-
-/** Wire up the character counter. */
-get<HTMLTextAreaElement>('feedbackMessage').addEventListener('input', () => {
-  get('feedbackCount').textContent = String(get<HTMLTextAreaElement>('feedbackMessage').value.length);
+wireFeedbackForm(feedbackDialog, {
+  appVersion,
+  model: () => (source ? { name: modelName, mesh: source } : null),
+  face: current,
+  lastError: () => lastError,
 });
-
-/** Load Turnstile widget if the site key is configured. */
-const tsKeyRaw = import.meta.env['VITE_TURNSTILE_SITE_KEY'];
-const turnstileSiteKey = typeof tsKeyRaw === 'string' ? tsKeyRaw : '';
-if (turnstileSiteKey) {
-  const script = document.createElement('script');
-  script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?onload=onTurnstileLoad';
-  script.defer = true;
-  document.head.appendChild(script);
-  window.onTurnstileLoad = () => {
-    // `action` must match the Worker's expected action (TURNSTILE_ACTION,
-    // default "feedback"); the server rejects tokens with any other action.
-    window.turnstile?.render('#turnstileWidget', { sitekey: turnstileSiteKey, action: 'feedback' });
-  };
-}
-
-function resetFeedbackForm(): void {
-  get<HTMLFormElement>('feedbackForm').reset();
-  get('feedbackCount').textContent = '0';
-  get('feedbackStatus').textContent = '';
-}
-
-get<HTMLFormElement>('feedbackForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const form = e.target as HTMLFormElement;
-  const data = new FormData(form);
-  const message = (data.get('message') as string | null)?.trim() ?? '';
-  const category = data.get('category') as string | null;
-  const contact = ((data.get('contact') as string | null) ?? '').trim();
-  const diag = get<HTMLInputElement>('feedbackDiag').checked;
-
-  if (!message) { get('feedbackStatus').textContent = 'Please enter a message.'; return; }
-  if (!category) { get('feedbackStatus').textContent = 'Please choose a category.'; return; }
-
-  const statusEl = get('feedbackStatus');
-  statusEl.textContent = 'Sending…';
-  get<HTMLButtonElement>('feedbackSubmit').disabled = true;
-
-  const turnstileToken = window.turnstile?.getResponse() ?? undefined;
-
-  try {
-    const res = await fetch('/api/feedback', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        message,
-        category,
-        contact: contact || undefined,
-        diagnostics: diag ? collectDiagnostics() : undefined,
-        turnstileToken,
-        website: (data.get('website') as string | null) ?? '',
-      }),
-    });
-    if (res.ok) {
-      statusEl.textContent = '✓ Feedback sent — thank you!';
-      setTimeout(() => get<HTMLDialogElement>('feedback').close(), 2000);
-    } else {
-      const rawBody: unknown = await res.json();
-      let errorMsg = res.statusText;
-      if (rawBody && typeof rawBody === 'object' && 'error' in rawBody) {
-        // After 'error' in rawBody, TypeScript narrows rawBody to include the key.
-        const error: unknown = rawBody.error;
-        if (typeof error === 'string') errorMsg = error;
-      }
-      statusEl.textContent = `Error: ${errorMsg}. Use "Copy report" to save your feedback.`;
-    }
-  } catch {
-    statusEl.textContent = 'Could not send. Use "Copy report" to save your feedback.';
-  } finally {
-    get<HTMLButtonElement>('feedbackSubmit').disabled = false;
-  }
-});
-
-get<HTMLButtonElement>('feedbackCopy').addEventListener('click', () => {
-  const data = new FormData(get<HTMLFormElement>('feedbackForm'));
-  const message = (data.get('message') as string | null)?.trim() ?? '';
-  const category = data.get('category') as string ?? 'question';
-  const contact = ((data.get('contact') as string | null) ?? '').trim();
-  const diag = get<HTMLInputElement>('feedbackDiag').checked;
-  const report = buildFeedbackReport(message, category, contact, diag);
-  void navigator.clipboard.writeText(report).then(
-    () => { get('feedbackStatus').textContent = '✓ Copied to clipboard.'; },
-    () => { get('feedbackStatus').textContent = 'Could not access clipboard.'; },
-  );
-});
-
-/* ---------- text ---------- */
-
-/** Fonts by id: the bundled one, plus any file loaded this session or embedded in an opened project. */
-const fonts = new Map<string, TextFont>();
-/** Cap heights under this are unlikely to print as legible inlays at nozzle-sized strokes. */
-const SMALL_TEXT_MM = 3;
-
-const bundledFont: Promise<TextFont> = fetch(bundledFontUrl)
-  .then((response) => response.arrayBuffer())
-  .then((buffer) => {
-    const font = loadFont(new Uint8Array(buffer), BUNDLED_FONT_ID, false);
-    fonts.set(font.id, font);
-    renderFontOptions(font.id);
-    return font;
-  });
-bundledFont.catch((err) => statusError('bundledFont', `Bundled font failed to load: ${String(err)}`));
-
-/** Rebuilds the font picker from the library, keeping or switching the selection. */
-function renderFontOptions(selected = get<HTMLSelectElement>('textFont').value): void {
-  const select = get<HTMLSelectElement>('textFont');
-  select.replaceChildren(...[...fonts.values()].map((font) => {
-    const option = document.createElement('option');
-    option.value = font.id;
-    option.textContent = font.bytes ? `${font.name} (loaded)` : font.name;
-    return option;
-  }));
-  if (fonts.has(selected)) select.value = selected;
-}
-
-get<HTMLInputElement>('fontFile').addEventListener('change', async (event) => {
-  const input = event.target as HTMLInputElement;
-  const file = input.files?.[0];
-  if (!file) return;
-  input.value = '';
-  const finish = sc.progress(input, 'Loading font…');
-  try {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const font = loadFont(bytes, await fontIdOf(bytes), true);
-    fonts.set(font.id, font);
-    renderFontOptions(font.id);
-    finish();
-    success('font', `Loaded font ${font.name} from ${file.name}. It is embedded in saved projects that use it.`);
-  } catch (err) {
-    statusError('font', `${file.name}: ${String(err)}`);
-  } finally {
-    finish();
-  }
-});
-
-get('addText').onclick = async () => {
-  const face = current();
-  if (!face) return;
-  try {
-    await bundledFont;
-    if (face !== current()) return;
-    const font = fonts.get(get<HTMLSelectElement>('textFont').value);
-    if (!font) throw new Error('Choose a font first.');
-    const size = get<HTMLInputElement>('textSize').value === '' ? NaN : textSizeMm;
-    const before = snapshot(state);
-    const { group, dropped } = addText(face, font, {
-      text: get<HTMLTextAreaElement>('textValue').value,
-      fontId: font.id,
-      size,
-      spacing: get<HTMLInputElement>('textSpacing').value === '' ? 0 : textSpacingMm,
-      align: get<HTMLSelectElement>('textAlign').value as TextAlign,
-    });
-    // Recorded only once the text rendered, so a rejected one leaves no undo step.
-    history.record(() => before);
-    invalidate();
-    syncHistoryButtons();
-    syncTransformInputs();
-    renderFaces();
-    renderGroups();
-    await kernelReady;
-    queuePreview();
-    const units = getPreferences().units;
-    const small = size < SMALL_TEXT_MM ? ` Text under ${units === 'metric' ? SMALL_TEXT_MM : formatSummary(SMALL_TEXT_MM, units)} ${unitSuffix(units)} tall may not print cleanly.` : '';
-    const lost = dropped.length ? ` Left out: ${dropped.join('; ')}.` : '';
-    success('text', `Added "${group.name}" to ${face.label}: ${group.objects.length} glyphs, ${units === 'metric' ? size : formatField(size, units)} ${unitSuffix(units)} cap height.${small}${lost}`);
-    // One text per placement is the common case: fold the block so the next task
-    // is visible without scrolling past the same form twice.
-    (get('addText').closest('details') as HTMLDetailsElement).open = false;
-  } catch (err) {
-    statusError('text', String(err));
-  }
-};
 
 /* ---------- undo / redo ---------- */
 
@@ -3179,6 +2974,11 @@ wireExportButtons(get('export3mf'), {
 
 /* ---------- project save / open ---------- */
 
+/** The text a Save of `work` writes; a recovery draft holds exactly these bytes. */
+function serializeJob(work: Workspace): Promise<string> {
+  return serializeProject({ ...work, model: { name: modelName, bytes: modelBytes! }, fonts: textPanel.embeddedFonts() });
+}
+
 get('save').onclick = async () => {
   const serial = ++saveSerial;
   const finish = sc.progress(get('save'), 'Saving project…');
@@ -3189,20 +2989,17 @@ get('save').onclick = async () => {
     seal();
     const saving = snapshot(state);
     const name = `${downloadStem()}.inlayr`;
-    const parts = draftParts()!;
-    const text = await serializeProject({
-      ...saving,
-      model: { name: modelName, bytes: modelBytes },
-      fonts: [...fonts.values()].flatMap((font) => (font.bytes ? [{ id: font.id, name: font.name, bytes: font.bytes }] : [])),
-    });
-    const key = jobKey(await parts.hash, parts.stem);
+    // Named by this click too: a rename or a model swap during the await is another job.
+    const pendingKey = recovery!.key()!;
+    const text = await serializeJob(saving);
+    const key = await pendingKey;
     if (serial !== saveSerial) return;
     download(new TextEncoder().encode(text), name, 'application/json');
     savedState = saving;
     // The save names the project: the file is now the record (finding 5).
     projectName = fileStem(name);
     // The file is the record now; a recovery draft would only be a stale duplicate.
-    void autosave?.discard(key).catch(() => {});
+    recovery!.discardSaved(key);
     syncDirtyState();
     syncOpenState();
     const count = saving.faces.length;
@@ -3228,10 +3025,10 @@ async function prepareProject(
   const { project, modelBytes: bytes, fonts: embedded } = await parseProject(await read(), getPreferences().sourceColor);
   const { mesh: model, leftOut } = readModelFile(project.model.name, bytes.buffer as ArrayBuffer);
   if (!model.triVerts.length) throw new Error('Project model has no triangles');
-  await bundledFont;
+  await textPanel.ready;
   const projectFonts = new Map(embedded.map((entry) => [entry.id, loadFont(entry.bytes, entry.id, true)]));
   // Rebuild every face before touching app state, so a bad file changes nothing.
-  const workspace = restoreWorkspace(project, model, { fonts: (id) => fonts.get(id) ?? projectFonts.get(id) });
+  const workspace = restoreWorkspace(project, model, { fonts: (id) => textPanel.fonts.get(id) ?? projectFonts.get(id) });
   // Restore resolves the references, but malformed values can still fail
   // while formatting a card. Reject those before disposing the old job.
   const validPlacement = (p: Placement) => Number.isFinite(p.x) && Number.isFinite(p.y)
@@ -3266,152 +3063,43 @@ get<HTMLInputElement>('projectFile').addEventListener('change', (event) => {
 
 /* ---------- recovery drafts (spec 0040) ---------- */
 
-/**
- * A draft is the exact bytes a Save would write, plus what identifies the job it
- * belongs to. The store is opened lazily: loading the app touches no IndexedDB
- * (spec 0021), and only a write or a look for an existing draft opens it.
- */
-const draftStore: DraftStore = openRecovery();
-
-/** The job key, computed once per model: hashing megabytes on every draft would not pay. */
-let keyed: { bytes: Uint8Array; stem: string; hash: Promise<string> } | null = null;
-
-function draftParts(): { hash: Promise<string>; stem: string } | null {
-  if (!modelBytes) return null;
-  const stem = downloadStem();
-  if (!keyed || keyed.bytes !== modelBytes || keyed.stem !== stem) {
-    keyed = { bytes: modelBytes, stem, hash: sha256(modelBytes) };
-  }
-  return keyed;
-}
-
-autosave = createAutosave({
-  store: draftStore,
-  onDisabled: (message) => {
-    autosaveIsOff = true;
-    get('autosaveOff').textContent = message;
-    get('autosaveOff').hidden = false;
-    syncStateLine();
-    status(message);
+recovery = wireRecoveryPanel(get('recovery'), get('autosaveOff'), {
+  modelBytes: () => modelBytes,
+  stem: downloadStem,
+  projectName: () => projectName,
+  unsaved: () => {
+    if (!source || !modelBytes) return null;
+    // Freeze the same state a Save would: an edit during the hash is not part of it.
+    const saving = snapshot(state);
+    return savedState && !hasUnsavedChanges(saving, savedState) ? null : saving;
   },
-});
-
-/** The live job as a draft, or null when there is nothing a reload could lose. */
-async function draftSource(): Promise<DraftSource | null> {
-  const parts = draftParts();
-  if (!parts || !source || !modelBytes) return null;
-  // Freeze the same state a Save would: an edit during the hash is not part of it.
-  const saving = snapshot(state);
-  if (savedState && !hasUnsavedChanges(saving, savedState)) return null;
-  const bytes = await serializeProject({
-    ...saving,
-    model: { name: modelName, bytes: modelBytes },
-    fonts: [...fonts.values()].flatMap((font) => (font.bytes ? [{ id: font.id, name: font.name, bytes: font.bytes }] : [])),
-  });
-  return { key: jobKey(await parts.hash, parts.stem), version: PROJECT_VERSION, modelHash: await parts.hash, projectName, bytes };
-}
-
-/** Best effort only: the browser can tear down the tab before the transaction commits. */
-window.addEventListener('pagehide', () => { void autosave?.flush(); });
-
-let offeredDraft: Draft | null = null;
-
-function hideRecovery(): void {
-  const wasOffered = draftIsOffered;
-  offeredDraft = null;
-  draftIsOffered = false;
-  get('recovery').hidden = true;
-  syncStateLine();
-  // Close the More drawer that displayed the recovery callout.
-  closeMoreDrawer();
-  // Return focus to the skip link only when a draft was on offer (AC16/AC12:
-  // Tab after Restore/Discard reaches Generate). A plain file load must not
-  // capture focus here; it returns focus to the trigger button instead.
-  if (wasOffered) {
-    focusSkipLink();
-  }
-}
-
-/**
- * The offer, shown once on arrival. Restore and Discard are both clicks; nothing
- * replaces the empty job, and a draft that cannot be opened is either deleted as
- * damaged or offered with the same refusal a file would get (spec 0003 AC3).
- *
- * The More drawer opens with the callout at the top and focus on Restore (or
- * Discard for a newer draft). The state line shows "Draft" while the offer stands.
- */
-function offerDraft(draft: Draft, usable: boolean): void {
-  offeredDraft = draft;
-  draftIsOffered = true;
-  const when = new Date(draft.savedAt).toLocaleString();
-  get<HTMLButtonElement>('recoveryRestore').hidden = !usable;
-  // Unhide before writing the text, so the live region is on screen when it
-  // changes; a region revealed in the same task as its content is not announced.
-  get('recovery').hidden = false;
-  get('recoveryText').textContent = usable
-    ? `Unsaved draft of ${draft.projectName ?? 'this job'} from ${when}.`
-    : `A draft of ${draft.projectName ?? 'this job'} from ${when} was written by a newer inlayr and cannot be opened here.`;
-  // Open the More drawer so the callout is visible; focus on Restore (or Discard).
-  openMoreDrawer();
-  syncStateLine();
-}
-
-async function lookForDraft(): Promise<void> {
-  if (typeof indexedDB === 'undefined') {
-    if (welcomeDue) openDialog('welcome');
-    return;
-  }
-  let offered = false;
-  try {
-    // Listing first, because opening would create an empty database for a visitor
-    // who has never made a draft (spec 0021's no-storage-on-load invariant).
-    // `findOffer` skips a damaged record and deletes it on a best-effort basis, so
-    // a browser that refuses deletes still offers the newest good draft behind it.
-    if (await recoveryExists(indexedDB)) {
-      const found = await findOffer(draftStore, PROJECT_VERSION);
-      if (found) {
-        offerDraft(found.draft, found.usable);
-        offered = true;
-      }
-    }
-  } catch {
-    // A browser that refuses to read its database has no draft to offer; the
-    // write path reports the same failure once, beside the project controls.
-  }
+  serialize: serializeJob,
+  restore: (draft) => {
+    void replaceJob(
+      'recoveryRestore', 'Restoring draft…', 'restore this draft',
+      () => prepareProject('your unsaved draft', () => Promise.resolve(draft.bytes), draft.projectName, draft.key),
+      'Draft: ',
+    );
+  },
   // A draft, when there is one, is the first thing on screen: the welcome would
   // be a modal over it, so this visit skips the tour entirely. Someone with
   // unsaved work is not being onboarded, and a welcome that appeared after
   // Restore would cover the job they just asked for. Nothing is lost: the flag is
   // not written, so the welcome is due again on the next clean visit (spec 0024).
-  if (!offered && welcomeDue) openDialog('welcome');
-}
-
-get('recoveryRestore').addEventListener('click', () => {
-  const draft = offeredDraft;
-  if (!draft) return;
-  hideRecovery();
-  void replaceJob(
-    'recoveryRestore', 'Restoring draft…', 'restore this draft',
-    () => prepareProject('your unsaved draft', () => Promise.resolve(draft.bytes), draft.projectName, draft.key),
-    'Draft: ',
-  );
-});
-
-get('recoveryDiscard').addEventListener('click', () => {
-  const draft = offeredDraft;
-  if (!draft) return;
-  hideRecovery();
-  if (!autosave) return;
-  void autosave.discard(draft.key).then(
-    () => success('discard', 'Recovery draft discarded.'),
-    () => statusError('discard', 'Could not delete the recovery draft. It may be offered again.'),
-  );
+  noDraft: () => { if (welcomeDue) openDialog('welcome'); },
+  openDrawer: openMoreDrawer,
+  closeDrawer: closeMoreDrawer,
+  focusSkipLink,
+  syncStateLine,
+  status,
+  success,
+  statusError,
 });
 
 showActiveFace();
 syncDirtyState();
 syncExportButtons();
-void lookForDraft();
+void recovery.lookForDraft();
 
 /* ---- WebGL context loss + WASM init failure (Commit 4) ---- */
 function showRuntimeSupportPanel(reason: string): void {
@@ -3443,13 +3131,6 @@ kernelReady.catch((err: unknown) => {
  */
 declare global {
   interface Window {
-    /** Cloudflare Turnstile widget API (loaded on demand from challenges.cloudflare.com). */
-    turnstile?: {
-      render(el: string | HTMLElement, opts: { sitekey: string; action?: string }): void;
-      getResponse(): string | undefined;
-    };
-    /** Callback invoked by the Turnstile script once it has loaded. */
-    onTurnstileLoad?(): void;
     inlayr: {
       faceScreenPoint(faceId: string | null, u: number, v: number): { x: number; y: number } | null;
       faces(): { id: string; label: string; triangles: number; groups: string[] }[];
