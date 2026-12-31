@@ -1,0 +1,148 @@
+{
+  "version": 13,
+  "model": {
+    "name": "box.stl",
+    "data": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAAAADwQQAAcEEAAEDAAABIQgAADEIAAEDAAABIQgAAcEEAAEDAAAAAAAAAAAAAAAAAAAAAAPBBAABwQQAAQMAAAPBBAAAMQgAAQMAAAEhCAAAMQgAAQMAAAAAAAAAAAAAAAAAAAAAA8EEAAHBBAADgQAAASEIAAHBBAADgQAAASEIAAAxCAADgQAAAAAAAAAAAAAAAAAAAAADwQQAAcEEAAOBAAABIQgAADEIAAOBAAADwQQAADEIAAOBAAAAAAAAAAAAAAAAAAAAAAPBBAABwQQAAQMAAAEhCAABwQQAAQMAAAEhCAABwQQAA4EAAAAAAAAAAAAAAAAAAAAAA8EEAAHBBAABAwAAASEIAAHBBAADgQAAA8EEAAHBBAADgQAAAAAAAAAAAAAAAAAAAAABIQgAAcEEAAEDAAABIQgAADEIAAEDAAABIQgAADEIAAOBAAAAAAAAAAAAAAAAAAAAAAEhCAABwQQAAQMAAAEhCAAAMQgAA4EAAAEhCAABwQQAA4EAAAAAAAAAAAAAAAAAAAAAASEIAAAxCAABAwAAA8EEAAAxCAABAwAAA8EEAAAxCAADgQAAAAAAAAAAAAAAAAAAAAABIQgAADEIAAEDAAADwQQAADEIAAOBAAABIQgAADEIAAOBAAAAAAAAAAAAAAAAAAAAAAPBBAAAMQgAAQMAAAPBBAABwQQAAQMAAAPBBAABwQQAA4EAAAAAAAAAAAAAAAAAAAAAA8EEAAAxCAABAwAAA8EEAAHBBAADgQAAA8EEAAAxCAADgQAAA",
+    "sha256": "a1635a8901341943b83044bad0faf2a122c00b3fa57e6c0a1f25c1aa77776d19"
+  },
+  "faces": [
+    {
+      "id": "face-1",
+      "label": "Face 1",
+      "triangle": 2,
+      "scope": "owning-body",
+      "artworks": [
+        {
+          "name": "mixed.svg",
+          "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\"><g id=\"art\">\n  <rect id=\"background\" width=\"100\" height=\"100\" fill=\"none\"/>\n  <rect id=\"square\" x=\"20\" y=\"20\" width=\"30\" height=\"30\" fill=\"#ff0000\"/>\n  <line id=\"rule\" x1=\"10\" y1=\"80\" x2=\"90\" y2=\"80\" stroke=\"#0000ff\" stroke-width=\"4\"/>\n  <image id=\"photo\" x=\"60\" y=\"20\" width=\"20\" height=\"20\" href=\"data:image/gif;base64,R0lGODlhAQABAAAAACw=\"/>\n</g><g id=\"guides\" display=\"none\"><rect id=\"guide\" x=\"5\" y=\"5\" width=\"10\" height=\"10\" fill=\"#00ff00\"/></g><g id=\"memo\" visibility=\"hidden\"><rect id=\"scribble\" x=\"70\" y=\"60\" width=\"10\" height=\"10\" fill=\"#ff00ff\"/></g><mask id=\"fog\"><rect id=\"fogged\" width=\"10\" height=\"10\" fill=\"#ffffff\"/></mask></svg>",
+          "strokeMode": "fill"
+        }
+      ],
+      "shared": {
+        "x": 0,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 0.09,
+        "scaleY": 0.09
+      },
+      "groups": [
+        {
+          "id": "group-1",
+          "name": "art",
+          "color": "#ffffff",
+          "depth": -0.5,
+          "direction": "inward",
+          "visible": true,
+          "fillRule": "evenodd",
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "objectIndexes": [
+            0,
+            1,
+            2
+          ],
+          "clearance": 0,
+          "underprint": [],
+          "outline": null,
+          "slot": 2
+        },
+        {
+          "id": "group-2",
+          "name": "guides",
+          "color": "#00ff00",
+          "depth": -0.5,
+          "direction": "inward",
+          "visible": true,
+          "fillRule": "evenodd",
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "objectIndexes": [
+            3
+          ],
+          "clearance": 0,
+          "underprint": [],
+          "outline": null,
+          "slot": 3
+        },
+        {
+          "id": "group-3",
+          "name": "memo",
+          "color": "#ff00ff",
+          "depth": -0.5,
+          "direction": "inward",
+          "visible": false,
+          "fillRule": "evenodd",
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "objectIndexes": [
+            4
+          ],
+          "clearance": 0,
+          "underprint": [],
+          "outline": null,
+          "slot": 4
+        },
+        {
+          "id": "group-4",
+          "name": "Ungrouped",
+          "color": "#ffffff",
+          "depth": -0.5,
+          "direction": "inward",
+          "visible": true,
+          "fillRule": "evenodd",
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "objectIndexes": [
+            5
+          ],
+          "clearance": 0,
+          "underprint": [],
+          "outline": null,
+          "slot": 2
+        }
+      ],
+      "texts": []
+    }
+  ],
+  "activeFaceId": "face-1",
+  "fonts": [],
+  "slots": [
+    {
+      "color": "#aab5c4",
+      "name": "Filament 1"
+    },
+    {
+      "color": "#ffffff",
+      "name": "Filament 2"
+    },
+    {
+      "color": "#00ff00",
+      "name": "Filament 3"
+    },
+    {
+      "color": "#ff00ff",
+      "name": "Filament 4"
+    }
+  ],
+  "sourceSlot": 1
+}

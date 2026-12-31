@@ -2,7 +2,7 @@
 
 **Status:** decided by the owner on 2026-12-25 and split in two:
 **Part 1 is a public-beta release gate**; **Part 2 is a later, separate change** with its own project
-version bump. **Part 1 is implemented** (see Implementation notes); Part 2 is not ·
+version bump. **Both parts are implemented** (see the Implementation notes of each) ·
 **Extends:** [0034](0034-multi-svg-workflow.md) · **Touches:**
 [0016](0016-wall-thickness-warnings.md) feedback list, [0033](0033-apply-artwork-to-face.md),
 [0003](0003-project-file.md), ADR-0005
@@ -84,7 +84,7 @@ notes ignore elements that are hidden in the file or sit inside a definition.
 | `unpainted` | neither fill nor stroke | white solid | Has no fill or stroke, but was imported as a solid. |
 | `definition` | child of a mask, clip path, pattern, marker or symbol outside `<defs>` | solid shape | Part of a mask, clip or pattern, but imported as a shape. |
 
-The last three are reported until Part 2 stops importing them.
+The last three appear only for projects saved before Part 2; new imports leave those shapes out.
 
 **Known gaps, not reported:** partial opacity, filters, dash patterns, markers, percentage sizes,
 nested `<svg>` positions, `<foreignObject>`, and CSS rules other than a single class or id. The app
@@ -261,26 +261,27 @@ same objects.
 - **Page setup errors** (a `slice` root, a percentage or invalid size) are readable files, so they say
   what to change instead of "not a readable SVG".
 
-## Part 2 — later: stop importing what the file does not show
+## Part 2 — stop importing what the file does not show
 
 Decided as a separate change with its own project version bump; not a release gate.
 
-`ARTWORK_PARSER` becomes 3. New imports skip:
+`ARTWORK_PARSER` is 3. New imports skip:
 
 - any element hidden by `display:none`, `visibility:hidden` or zero opacity, own or inherited;
 - any element with neither fill nor stroke;
 - any mask, clip-path, pattern, marker or symbol child outside `<defs>`.
 
-The `hidden`, `unpainted` and `definition` notes then no longer appear, since those elements never
+The `hidden`, `unpainted` and `definition` notes no longer appear for them, since those elements never
 reach the artwork. Projects saved with `parser` 1 or 2 keep their reading, so an old file reopens
 unchanged and its invisible solids stay in its export until the maker re-imports that SVG. The
-project version becomes **14**. The migration must write `parser: 2` on every version 13 entry that has none:
-version 13 omits the number when it is current, and "current" will then mean 3.
+project version is **14**. The migration writes `parser: 2` on every version 13 entry that has none:
+version 13 omitted the number when it was current, and "current" now means 3.
 
 ### Acceptance criteria (Part 2)
 
-- **B1** — The mixed fixture now imports one group holding only the red square, with no white
-  background body, and its export has one body named after the square.
+- **B1** — The mixed fixture now imports one group with no white background body, and its export has
+  one body besides the model, named after that group. The group holds the red square and the blue
+  line, which Part 1 imports; without the line it holds only the square.
 - **B2** — The same fixture saved with `parser: 2` and reopened imports the background body again
   and reports `unpainted`. Saving it again keeps `parser: 2` and reopens unchanged.
 - **B3** — A `<mask>`, `<clipPath>` and `<pattern>` outside `<defs>` each yield no object; the same
@@ -289,6 +290,17 @@ version 13 omits the number when it is current, and "current" will then mean 3.
   visibility flag on reopen, and gains none.
 - **B5** — A file with only hidden content fails with the "no shapes to inlay" error, not an empty
   import, and the file is named.
+
+Part 1's AC4 and AC5 were written for reading 2. The same file now reads "1 part differs from your
+file" and "2 shapes in 1 group", because the background is neither imported nor reported.
+
+### Implementation notes (Part 2)
+
+- **A `<use>` still draws what it points to**, including a symbol. Only shapes nobody asked to draw are
+  definitions.
+- **A zero-width line is reported as `stroke-lost`, whatever its shape.** Reading 2 imported bent and
+  closed ones as `unpainted` solids. The maker drew a line, so it is named rather than dropped quietly.
+- **Skipped shapes take no number**, so unnamed shapes that remain are still "rect 1", "rect 2".
 
 ## Test mapping
 
