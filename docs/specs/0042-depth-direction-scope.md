@@ -117,7 +117,7 @@ The depth scope tag reads `"N of M · K excluded, J hidden"` where:
 A group that is both excluded and hidden is never counted twice as an editing target
 (it appears in K, not J). The same breakdown appears in bulk-depth status messages.
 
-X/Y/rotation/scale scope tags continue to read `"all M"` unchanged.
+X/Y/rotation/scale scope tags read `"all M"`, and are empty when the face has one group.
 
 ## 5. One shared naming dialog
 

@@ -65,6 +65,9 @@ moves the objects into a named group; Cancel or Escape moves nothing.
 Files stays open while artwork on the active face carries import notes (spec
 0039), so the warning is never folded away.
 
+Until the active face lists an artwork, Files holds a one-line hint saying that
+added SVGs appear there.
+
 The model and Add SVG controls remain reachable when Files is compact. A user
 toggle wins over later automatic step changes for that section for the session.
 Automatic changes never close a section containing focus or change sidebar scroll,
@@ -72,7 +75,9 @@ and do not modify project data, undo history, or unsaved state. Placement itself
 is a keyboard-operable disclosure, including after artwork is added. Its scope controls
 stay visible with no selected group. The no-selection hint and `#placementControls` sit
 inside `.transform-content`, and `#placementControls` retains the grid gap and full-width
-fields required by spec 0011 AC15. With no model, the Add SVG notice names that prerequisite;
+fields required by spec 0011 AC15. In Active-group scope with no selected group, the
+numeric and size fields are hidden while Draft preview and Reset placement stay visible,
+Reset disabled. With no model, the Add SVG notice names that prerequisite;
 the closed Faces section does not repeat it in a second notice box.
 
 ## Acceptance criteria

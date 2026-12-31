@@ -18,7 +18,7 @@
 import { mkdir } from 'node:fs/promises';
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
 import { startHarness, type Harness } from './harness';
-import { boxStl, twoGroupsSvg } from './fixtures';
+import { boxStl, oneGroupSvg, twoGroupsSvg } from './fixtures';
 
 let harness: Harness;
 beforeEach(async () => {
@@ -117,13 +117,33 @@ describe('Escape clears selection — 1280×720', () => {
     await harness.page.keyboard.press('Escape');
     expect(await placementHintVisible()).toBe(true);
     expect(await harness.page.locator('.transform-content').isVisible()).toBe(true);
-    expect(await harness.page.locator('#placementControls').isHidden()).toBe(true);
+    expect(await harness.page.locator('#placementControls .grid').isHidden()).toBe(true);
+    expect(await harness.page.locator('#placementControls .fitBtn').isHidden()).toBe(true);
+    expect(await harness.page.locator('#draft').isVisible()).toBe(true);
+    expect(await harness.page.locator('#reset').isVisible()).toBe(true);
+    expect(await harness.page.locator('#reset').isDisabled()).toBe(true);
+    expect(await harness.page.getByText('Select a group to edit').filter({ visible: true }).count()).toBe(1);
     expect(await harness.page.locator('input[name=scope][value=all]').isVisible()).toBe(true);
 
     // Click the first group's card to re-select it.
     await harness.page.locator(`#groups fieldset[data-id="${first}"]`).click();
     expect(await placementHintVisible()).toBe(false);
     expect(await selectionIds()).toContain(first);
+  });
+
+  it('removing an artwork keeps a cleared selection cleared', async () => {
+    await setup();
+    const { page } = harness;
+    await harness.upload('#svg', 'one.svg', oneGroupSvg);
+    await page.waitForFunction(() => document.querySelectorAll('.remove-artwork').length === 2);
+    await page.locator('#view canvas').focus();
+    await page.keyboard.press('Escape');
+    expect(await selectionIds()).toEqual([]);
+    if (!(await page.locator('#filesSection').evaluate((element: HTMLDetailsElement) => element.open))) {
+      await page.locator('#filesSection > summary').click();
+    }
+    await page.locator('.remove-artwork').last().click();
+    expect(await selectionIds()).toEqual([]);
   });
 
   it('regrouping and deleting the selected group leave a group selected', async () => {

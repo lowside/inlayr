@@ -41,6 +41,7 @@ describe('guided sidebar sections', () => {
       expect(await page.locator('#svgLoaded').innerText()).toContain('Load a model first');
       expect(await page.locator('#faces').innerText()).toBe('');
       expect(await page.locator('#addSvgBtn').isVisible()).toBe(true);
+      expect(await page.locator('#filesHint').isVisible()).toBe(true);
       expect(await page.locator('#facesSection > summary').evaluate(el => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
       await model();
       expect(await open('#facesSection')).toBe(true);
@@ -49,6 +50,9 @@ describe('guided sidebar sections', () => {
       expect(await open('#groupsSection')).toBe(true);
       expect(await open('#transform')).toBe(true);
       expect(await open('#filesSection')).toBe(false);
+      expect(await page.locator('#filesHint').evaluate((element: HTMLElement) => element.hidden)).toBe(true);
+      // One group: there is no "all of them" to count.
+      expect(await page.locator('#xScope').textContent()).toBe('');
       expect(await page.locator('#addSvgBtn').isVisible()).toBe(true);
       expect(harness.failures).toEqual([]);
     }, 180_000);
