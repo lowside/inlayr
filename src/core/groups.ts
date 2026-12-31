@@ -75,6 +75,8 @@ export const defaultOutline = (): Outline => ({ width: 0.4, color: '#ffffff', ed
 export interface FilamentSlot {
   color: string;  // '#rrggbb'
   name: string;   // e.g. 'PLA Black'; default `Filament N`
+  /** The maker added or coloured it, so a colour change never takes it away. Not saved. */
+  byMaker?: true;
 }
 
 export interface Group {
