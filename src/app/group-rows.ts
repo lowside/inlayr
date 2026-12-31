@@ -176,12 +176,13 @@ export function wallWarning(faceLabel: string, group: Group, total: number, wall
 
 /**
  * The thin-floor hint (spec 0037 Part A). Field precision, so what is left never
- * reads as a rounded zero.
+ * reads as a rounded zero, and "just under" where it would print as the minimum.
  */
 export function floorHint(faceLabel: string, group: Group, left: number): string {
-  const units = getPreferences().units;
+  const { units, minFloor } = getPreferences();
   // The slack keeps float noise on an exact 0.01 mm from reading as less.
-  const amount = left < 0.01 - 1e-6 ? `less than ${formatField(0.01, units)}` : formatField(left, units);
+  let amount = left < 0.01 - 1e-6 ? `less than ${formatField(0.01, units)}` : formatField(left, units);
+  if (amount === formatField(minFloor, units)) amount = `just under ${amount}`;
   return `${faceLabel}: ${group.name} leaves ${amount} ${unitSuffix(units)} of material under it.`;
 }
 

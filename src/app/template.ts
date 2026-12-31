@@ -104,7 +104,7 @@ export function pageTemplate(appVersion: string): string {
       <button id="resetSourceColor" type="button">Reset model colour</button>
       <label>Default depth form <select id="depthForm"><option value="distance">Distance</option><option value="printer-layers">Printer layers</option></select></label>
       <label><span id="layerHeightLabel">Default layer height (mm)</span><input id="layerHeight" type="number" min="0.001" step="0.01"></label>
-      <label class="minFloor">Warn when less than <input id="minFloor" type="number" min="0"> <span id="minFloorUnit">mm</span> is left under an inlay</label>
+      <label class="minFloor">Warn when less than <input id="minFloor" type="number" min="0"> <span id="minFloorUnit">mm</span> is left under an inlay (0 turns it off)</label>
       <fieldset class="outlinePreset">
         <legend>Default outline</legend>
         <p class="hint inline-notice">These outline settings are a preset. Apply them to a chosen group with <strong>Use default</strong>.</p>

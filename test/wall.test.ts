@@ -6,6 +6,7 @@ import type { Vec2 } from 'manifold-3d';
 
 import { createGroup, stackDepth } from '../src/core/groups';
 import { floorHint, wallWarning } from '../src/app/group-rows';
+import { setPreference } from '../src/app/preferences-store';
 import { FRAME as frame, rectangle as rect } from './fixtures';
 
 const wasm = await createManifold(); wasm.setup();
@@ -166,6 +167,21 @@ describe('wall thickness guard', () => {
     expect(floorHint('Face 1', group, risk!.floor!)).toBe('Face 1: green leaves less than 0.01 mm of material under it.');
     // Float noise on an exact hundredth stays that hundredth.
     expect(floorHint('Face 1', group, 10 - 9.99)).toBe('Face 1: green leaves 0.01 mm of material under it.');
+  });
+
+  it('0037 A10 — an amount that would print as the minimum reads "just under", in both units', () => {
+    const group = createGroup('green', [], '#00ff00');
+    const hint = (depth: number) =>
+      floorHint('Face 1', group, groupRisk(boxMesh, frame, [rect(-5,-5,5,5)], depth, 'inward', 0.4)!.floor!);
+    expect(hint(9.602)).toBe('Face 1: green leaves just under 0.40 mm of material under it.');
+    expect(hint(9.61)).toBe('Face 1: green leaves 0.39 mm of material under it.');
+    try {
+      setPreference('units', 'imperial');
+      expect(hint(9.602)).toBe('Face 1: green leaves just under 0.016 in of material under it.');
+      expect(hint(9.7)).toBe('Face 1: green leaves 0.012 in of material under it.');
+    } finally {
+      setPreference('units', 'metric');
+    }
   });
 
   it('finding 10 — wall warning uses owner-approved sentence (cuts through, thinnest)', () => {

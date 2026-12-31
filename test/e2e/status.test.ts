@@ -428,6 +428,17 @@ describe('thin floor (spec 0037 Part A)', () => {
     expect(await page.inputValue('#minFloor')).toBe('0.40');
   });
 
+  it('A11, A12 — a minimum that reads 0.00 is off, and the setting says what 0 does', async () => {
+    const { page } = harness;
+    await setUp(oneGroupSvg);
+    await fillDepth('-9.998');
+    await expect.poll(() => floors().allTextContents()).toEqual([hint('wolf', 'less than 0.01 mm')]);
+    await setMinimum('0.004');
+    expect(await page.inputValue('#minFloor')).toBe('0.00');
+    expect(await floors().count()).toBe(0);
+    expect(await page.locator('label.minFloor').innerText()).toContain('(0 turns it off)');
+  });
+
   it('A7 — hidden, excluded and outward groups give no hint; Go to group only focuses the depth', async () => {
     const { page } = harness;
     await setUp();

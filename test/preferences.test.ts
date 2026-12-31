@@ -155,6 +155,19 @@ describe('thin-floor minimum (spec 0037)', () => {
     expect(serializePreferences(preferences)).toBe(raw);
   });
 
+  it('A11 — a minimum that would read 0.00 is 0, so what shows is what applies', () => {
+    for (const [minFloor, expected] of [[0.004, 0], [0.005, 0.005]] as const) {
+      for (const storage of [new FakeStorage(), blockedStorage]) {
+        const store = createPreferencesStore(storage);
+        store.setPreference('minFloor', minFloor);
+        expect(store.getPreferences().minFloor).toBe(expected);
+      }
+    }
+    const { preferences, repaired } = parsePreferences('{"version":1,"minFloor":0.002}');
+    expect(preferences.minFloor).toBe(0);
+    expect(repaired).toBe(false);
+  });
+
   it.each([-0.1, '0.2', null])('repairs an invalid minimum %s without losing other settings', (minFloor) => {
     const { preferences, repaired } = parsePreferences(JSON.stringify({ version: 1, units: 'imperial', minFloor }));
     expect(repaired).toBe(true);
