@@ -255,9 +255,9 @@ function statusError(operation: string, message: string): void {
   sc.setError(operation, message);
 }
 
-function success(operation: string, message: string): void {
+function success(operation: string, message: string, full?: boolean): void {
   sc.clearError(operation);
-  sc.setTransient(message);
+  sc.setTransient(message, undefined, full);
 }
 
 const { setTransient: status } = sc;
@@ -3217,6 +3217,8 @@ declare global {
       hoverOutlineDrawn(): boolean;
       /** Whether the solid active-group outline is drawn on the canvas. */
       activeOutlineDrawn(): boolean;
+      /** Line segments in that outline as drawn, so a test can tell which shapes it traces. */
+      activeOutlineSegments(): number;
       /** Ids drawn with the dashed "also selected" outline, in selection order. */
       selectionOutlineIds(): string[];
       /** A face-plane point whose topmost group is `id`, or null if fully covered. */
@@ -3298,6 +3300,7 @@ window.inlayr = {
   hoveredGroupId: () => viewport.hoveredGroupId(),
   hoverOutlineDrawn: () => viewport.hoverOutlineVisible(),
   activeOutlineDrawn: () => viewport.activeOutlineVisible(),
+  activeOutlineSegments: () => viewport.activeOutlineSegments(),
   selectionOutlineIds: () => viewport.selectionOutlineIds(),
   groupPoint: (groupId) => {
     const face = current();

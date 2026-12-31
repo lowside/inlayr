@@ -33,7 +33,7 @@ export interface TextPanelContext {
   refresh: () => void;
   queuePreview: () => void;
   progress: (control: HTMLElement, message: string) => () => void;
-  success: (operation: string, message: string) => void;
+  success: (operation: string, message: string, full?: boolean) => void;
   statusError: (operation: string, message: string) => void;
 }
 
@@ -250,7 +250,7 @@ export function wireTextPanel(panel: HTMLDetailsElement, context: TextPanelConte
       const off = context.runsOffFace(face, saved.group)
         ? ` The text no longer fits ${face.label}: it reaches past the edge or into a hole. Move, shrink or shorten it.`
         : '';
-      context.success('text', `${describe(`Saved "${saved.group.name}" on ${face.label}`, saved.group, params.size * scale.y, saved.dropped)}${off}`);
+      context.success('text', `${describe(`Saved "${saved.group.name}" on ${face.label}`, saved.group, params.size * scale.y, saved.dropped)}${off}`, true);
     } catch (err) {
       context.statusError('text', String(err));
     }
@@ -279,7 +279,7 @@ export function wireTextPanel(panel: HTMLDetailsElement, context: TextPanelConte
       context.refresh();
       await kernelReady;
       context.queuePreview();
-      context.success('text', describe(`Added "${group.name}" to ${face.label}`, group, size, dropped));
+      context.success('text', describe(`Added "${group.name}" to ${face.label}`, group, size, dropped), true);
       // One text per placement is the common case: fold the block so the next task
       // is visible without scrolling past the same form twice.
       panel.open = false;

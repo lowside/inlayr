@@ -158,9 +158,29 @@ describe('text', () => {
     await page.locator('#textValue').fill('A very long name that cannot fit');
     await page.locator('#addText').click();
     await waitStatus('no longer fits Face 1');
+    // The warning ends the message, so none of it may be clipped.
+    expect(await page.locator('#statusDone .sc-transient .sc-text').evaluate((text) => text.scrollHeight - text.clientHeight)).toBeLessThanOrEqual(1);
     // The drawn letters are the new ones: "Gary" was under 25 mm wide.
     await expect.poll(() => page.evaluate(() => Math.max(...window.inlayr.previewBounds().map((mesh) => mesh.max[0] - mesh.min[0]))))
       .toBeGreaterThan(40);
+    expect(harness.failures).toEqual([]);
+  }, 240_000);
+
+  it('redraws the outline after an edit of the same length', async () => {
+    const { page } = harness;
+    await placed('Jahn');
+    const drawn = () => page.evaluate(() => window.inlayr.activeOutlineSegments());
+    const jahn = await drawn();
+    expect(jahn).toBeGreaterThan(0);
+
+    await page.locator('#groups .editTextButton').click();
+    await page.locator('#textValue').fill('John');
+    await page.locator('#addText').click();
+    await waitStatus('Saved "John"');
+    // Same letter count, same anchor: only the shapes differ.
+    await expect.poll(drawn).not.toBe(jahn);
+    await page.locator('#undo').click();
+    await expect.poll(drawn).toBe(jahn);
     expect(harness.failures).toEqual([]);
   }, 240_000);
 

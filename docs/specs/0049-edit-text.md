@@ -25,6 +25,10 @@ Issue: [#131](https://github.com/lowside/inlayr/issues/131). Builds on [0006](00
   as it was. A text whose font is not loaded cannot be opened, and says so.
 - A saved text that reaches past the edge of the face, or into a hole in it, is
   reported in the save message. It is still saved.
+- The Add and Save text messages are not cut to two lines like other success
+  messages, so this warning and **Left out** are readable without scrolling.
+- The view's outline traces the saved letters, also when the letter count and
+  position are unchanged.
 - The form leaves edit mode, without saving, on Cancel or Escape, and when the
   text being edited is no longer there: undo, redo, another face, its group
   deleted or its letters moved, or another model or project loaded. The Add text
@@ -51,3 +55,5 @@ Issue: [#131](https://github.com/lowside/inlayr/issues/131). Builds on [0006](00
 | 9 | Letters past the face edge or over a hole are detected | unit: `reports letters that leave the face` |
 | 10 | Form prefills with the size on the face; save, cancel, undo and redo; Add values return; the preview draws the new letters; adding takes no new step | e2e: `edits text in place` |
 | 11 | A recovery draft restores the edited text | e2e: `restores an edited text from a draft` |
+| 12 | The outline is redrawn after a same-length edit and its undo | e2e: `redraws the outline after an edit of the same length` |
+| 13 | The save warning is not clipped | e2e: `edits text in place` |
