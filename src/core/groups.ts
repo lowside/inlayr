@@ -355,6 +355,25 @@ const COLOR_NAMES: Record<string, string> = {
   '#ffa500': 'Orange', '#ffc0cb': 'Pink', '#a52a2a': 'Brown',
 };
 
+/**
+ * Regroups without resizing (spec 0034): a group holds one scale, so `build` runs
+ * once per distinct previous scale and its groups keep it.
+ */
+export function regroupKeepingScale(objects: Artwork[], previous: Group[], build: (objects: Artwork[]) => Group[]): Group[] {
+  const placements = new Map<Artwork, Placement>();
+  for (const group of previous) for (const object of group.objects) placements.set(object, group.placement);
+  const buckets = new Map<string, { scaleX: number; scaleY: number; objects: Artwork[] }>();
+  for (const object of objects) {
+    const { scaleX, scaleY } = placements.get(object) ?? defaultPlacement();
+    const key = `${scaleX} ${scaleY}`;
+    const bucket = buckets.get(key);
+    if (bucket) bucket.objects.push(object);
+    else buckets.set(key, { scaleX, scaleY, objects: [object] });
+  }
+  return [...buckets.values()].flatMap(({ scaleX, scaleY, objects: members }) =>
+    build(members).map((group) => ({ ...group, placement: { ...group.placement, scaleX, scaleY } })));
+}
+
 /** Human-readable name for a hex fill; unknown colours become `Color #abcdef`. */
 export function colorName(color: string): string {
   return COLOR_NAMES[color.toLowerCase()] ?? `Color ${color.toLowerCase()}`;

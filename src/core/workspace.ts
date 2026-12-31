@@ -159,7 +159,11 @@ export function removeFace(workspace: Workspace, id: string): void {
   workspace.activeFaceId = (workspace.faces[index] ?? workspace.faces[index - 1])?.id ?? null;
 }
 
-/** Fit only the first SVG. Later entries share that placement without moving it. */
+/**
+ * Each SVG is sized to the face on its own (spec 0034). A face's sole SVG sets the
+ * shared placement; any other keeps the difference in its groups' placements, so
+ * artwork already on the face does not move.
+ */
 export function importArtwork(face: FaceWork, text: string, name: string, strokeMode: StrokeMode, options: ParseOptions = {}, artworkIndex = 0): ParsedArtwork {
   const parsed = parseArtwork(text, { ...options, strokeMode });
   if (!parsed.objects.length) throw new NoShapesError(parsed.notes);
@@ -198,11 +202,15 @@ export function importArtwork(face: FaceWork, text: string, name: string, stroke
         if (match >= 0) group.slot = replaced.splice(match, 1)[0].slot;
       }
     }
+    const scale = fitScale(fittedRef, faceExtent(face.contours));
     if (artworkIndex === 0 && face.artworks.length <= 1) {
-      const scale = fitScale(fittedRef, faceExtent(face.contours));
       const shared = { ...defaultPlacement(), scaleX: scale, scaleY: scale };
       for (const group of retained) group.placement = relativePlacement(effectivePlacement(group.placement, face.shared), shared);
       face.shared = shared;
+    }
+    for (const group of svgGroups) {
+      group.placement.scaleX = scale / face.shared.scaleX;
+      group.placement.scaleY = scale / face.shared.scaleY;
     }
     const index = retained.findIndex((group) => group.objects.some((object) => !before.has(object)));
     retained.splice(index < 0 ? retained.length : index, 0, ...svgGroups);

@@ -23,7 +23,7 @@ import type { Band, ExportGroup, Group, Outline, OutlineEdges, Placement } from 
 import {
   bandShapeId, bandsOf, contoursBounds, copyFaceLayout, createGroup, defaultOutline, defaultPlacement, deleteGroup, effectivePlacement,
   toLayerUnits, directionOf, exportsGroup, fitScaleInBox, flattenGroups, groupsAt, groupsByColor, hasOutline, localBounds,
-  mergeGroups, pasteFaceLayout, placeContour, placedBounds, relativePlacement, stackDepth,
+  mergeGroups, pasteFaceLayout, placeContour, placedBounds, regroupKeepingScale, relativePlacement, stackDepth,
 } from '../core/groups';
 import type { FaceLayout } from '../core/groups';
 import { createGroupPicker } from './group-picker';
@@ -341,7 +341,7 @@ root.innerHTML = `
       <ol>
         <li><strong>Load a model</strong> — click <strong>Load model</strong> at the top of the sidebar and pick an STL or 3MF, drop the file anywhere on the page, or try a bundled example: <button type="button" class="example-btn-inline" id="helpExample">▶ Logo inlay</button> or <button type="button" class="example-btn-inline" id="helpIntro">▶ Simple intro</button></li>
         <li><strong>Click a flat face</strong> on the 3D model to add it. Spin the view by dragging the background.</li>
-        <li><strong>Add artwork</strong> — click <strong>Add SVG</strong>, available once you have added a face, or drop the file on the page to add an SVG to the active face (additive; use the Remove button in the artwork list to remove one). Select several SVGs to assign each to a different existing face; those assignments replace the first artwork on each face. You can also type text in the Add text section.</li>
+        <li><strong>Add artwork</strong> — click <strong>Add SVG</strong>, available once you have added a face, or drop the file on the page to add an SVG to the active face (additive; use the Remove button in the artwork list to remove one). Each SVG is sized to fit the face on its own. Select several SVGs to assign each to a different existing face; those assignments replace the first artwork on each face. You can also type text in the Add text section.</li>
         <li><strong>Place and size</strong> the artwork using the handles on screen, the arrow keys, or the X/Y/Rotation/Scale/Depth fields. Drag inside the bounding box to move the artwork; corner and edge squares scale it, the centre dot moves it, and the ring rotates it. Depth (<span class="helpUnit">mm</span>) controls how deep the inlay cuts or how proud it stands: negative = inward pocket, positive = proud of surface.</li>
         <li><strong>Generate bodies</strong>, then <strong>Export 3MF</strong>. Each colour group becomes a separate body in the file. After generating, the viewport shows the generated bodies. A <strong>Generated result · Edit placement</strong> chip appears in the top-left corner of the view — click it (or press Enter/Space) to return to editing; any depth or placement edit returns automatically. Project files (Save project… / Open project…) and other options are in <strong>More</strong>.</li>
       </ol>
@@ -3367,14 +3367,14 @@ function regroup(groups: Group[], selected: string[] = groups.slice(0, 1).map((g
 get('byColor').onclick = () => {
   const face = current();
   if (!face?.objects.length) return;
-  regroup(groupsByColor(face.objects));
+  regroup(regroupKeepingScale(face.objects, face.groups, groupsByColor));
   status(`Grouped ${face.objects.length} objects into ${face.groups.length} fill colours.`);
 };
 
 get('byObject').onclick = () => {
   const face = current();
   if (!face?.objects.length) return;
-  regroup(face.objects.map((object) => createGroup(object.name, [object], object.color)));
+  regroup(regroupKeepingScale(face.objects, face.groups, (objects) => objects.map((object) => createGroup(object.name, [object], object.color))));
 };
 
 get('merge').onclick = () => {

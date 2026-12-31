@@ -3,7 +3,9 @@ import createManifold from 'manifold-3d';
 import { JSDOM } from 'jsdom';
 import { selectFace } from '../src/core/faces';
 import { cutPockets, solidFromMesh } from '../src/core/geometry';
-import { createGroup, defaultOutline, defaultUnderLayer, deleteGroup, mergeGroups } from '../src/core/groups';
+import {
+  createGroup, defaultOutline, defaultUnderLayer, deleteGroup, groupsByColor, mergeGroups, placedBounds, regroupKeepingScale,
+} from '../src/core/groups';
 import { applyColor, paletteOf, replaceColor } from '../src/core/group-colors';
 import { assignSlots, sourcePalette } from '../src/core/filaments';
 import { write3mf } from '../src/core/threemf';
@@ -12,7 +14,7 @@ import { signedVolume } from '../src/core/mesh';
 import type { MeshData } from '../src/core/mesh';
 import { parse, serialize } from '../src/core/project';
 import {
-  activeFace, addFace, faceAt, generateBodies, importArtwork, prepareArtworkCopy, removeFace, restoreWorkspace, snapshot,
+  activeFace, addArtwork, addFace, faceAt, generateBodies, importArtwork, prepareArtworkCopy, removeFace, restoreWorkspace, snapshot,
 } from '../src/core/workspace';
 import type { Workspace } from '../src/core/workspace';
 
@@ -227,6 +229,65 @@ describe('multi-face workspace', () => {
     expect(restored.faces[1].shared.rotation).toBe(45);
     expect(restored.faces[1].triangles.sort()).toEqual([...bottom].sort());
     expect(restored.faces[0].groups[0].objects[0]).toBe(restored.faces[0].objects[0]);
+  });
+});
+
+describe('each SVG keeps its own scale (0034)', () => {
+  const sized = (size: number) =>
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}"><rect width="${size}" height="${size}" fill="#ff0000"/></svg>`;
+  const face = () => {
+    const workspace: Workspace = { faces: [], activeFaceId: null, slots: [], sourceSlot: 1 };
+    return { workspace, face: addFace(workspace, selectFace(box, top[0])) };
+  };
+  /** Placed width of each group, in face millimetres. */
+  const widths = (target: Workspace['faces'][number]) => target.groups.map((group) => {
+    const { min, max } = placedBounds([group], target.shared);
+    return max[0] - min[0];
+  });
+  /** A 20 mm face: the default rule is 0.9 of the 10 mm contour radius. */
+  const fitted = 9;
+
+  it.each([[20, 600], [600, 20]])('fits a %i then a %i unit SVG, moving neither', (first, second) => {
+    const { face: target } = face();
+    addArtwork(target, sized(first), 'a.svg', 'fill', options);
+    Object.assign(target.shared, { x: 3, rotation: 90 });
+    const shared = { ...target.shared };
+    addArtwork(target, sized(second), 'b.svg', 'fill', options);
+    expect(target.shared).toEqual(shared);
+    for (const width of widths(target)) expect(width).toBeCloseTo(fitted);
+  });
+
+  it('fits a file that replaces the first of several, as multi-file import does', () => {
+    const { face: target } = face();
+    addArtwork(target, sized(20), 'a.svg', 'fill', options);
+    addArtwork(target, sized(20), 'b.svg', 'fill', options);
+    importArtwork(target, sized(600), 'c.svg', 'fill', options);
+    expect(widths(target)).toHaveLength(2);
+    for (const width of widths(target)) expect(width).toBeCloseTo(fitted);
+  });
+
+  it('reopens stored scales unchanged, both its own and the inherited ones saved before', async () => {
+    for (const inherited of [false, true]) {
+      const { workspace, face: target } = face();
+      addArtwork(target, sized(20), 'a.svg', 'fill', options);
+      addArtwork(target, sized(600), 'b.svg', 'fill', options);
+      if (inherited) target.groups[1].placement = { ...target.groups[0].placement };
+      const saved = await serialize({ model: { name: 'box.stl', bytes: new Uint8Array([1]) }, ...workspace });
+      const restored = restoreWorkspace((await parse(saved)).project, box, options);
+      const [first, second] = widths(restored.faces[0]);
+      expect(first).toBeCloseTo(fitted);
+      expect(second).toBeCloseTo(inherited ? fitted * 30 : fitted, 1);
+      expect(await serialize({ model: { name: 'box.stl', bytes: new Uint8Array([1]) }, ...restored })).toBe(saved);
+    }
+  });
+
+  it('regroups by colour without resizing, splitting a fill used at two scales', () => {
+    const { face: target } = face();
+    addArtwork(target, sized(20), 'a.svg', 'fill', options);
+    addArtwork(target, sized(600), 'b.svg', 'fill', options);
+    target.groups = regroupKeepingScale(target.objects, target.groups, groupsByColor);
+    expect(target.groups.map((group) => group.color)).toEqual(['#ff0000', '#ff0000']);
+    for (const width of widths(target)) expect(width).toBeCloseTo(fitted);
   });
 });
 

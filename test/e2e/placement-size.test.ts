@@ -227,6 +227,22 @@ describe('inches entry', () => {
   }, 240_000);
 });
 
+describe('a second SVG', () => {
+  it('is sized on its own, not with the first one\'s scale', async () => {
+    await setUp();
+    const width = () => harness.page.evaluate(() => window.inlayr.placementSizeState().dimensions.width);
+    const first = await width();
+    await harness.page.setInputFiles('#svg', {
+      name: 'big.svg', mimeType: 'image/svg+xml',
+      buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600"><circle cx="300" cy="300" r="300" fill="#0000ff"/></svg>'),
+    });
+    await waitStatus(/Loaded big\.svg/);
+    // Adding selects the new SVG's first group.
+    await harness.page.click('input[name=scope][value=group]');
+    expect(await width()).toBeCloseTo(first, 1);
+  }, 240_000);
+});
+
 // ── Fit to face ───────────────────────────────────────────────────────────────
 
 describe('fit to face', () => {
