@@ -13,7 +13,7 @@ import { Color, Vector2 } from 'three';
 import type { ShapePath, Shape } from 'three';
 import type { StrokeStyle } from 'three/examples/jsm/loaders/SVGLoader.js';
 import type { Vec2 } from 'manifold-3d';
-import { ImportNotes } from './import-notes.js';
+import { ImportNotes, paints } from './import-notes.js';
 import type { ImportNote, PathStyle } from './import-notes.js';
 import { strokeRegions } from './stroke-outline.js';
 import type { Point } from './stroke-outline.js';
@@ -289,11 +289,17 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
   let strokeObjects = 0;
 
   const loaded = new SVGLoader().parse(text);
-  const notes = new ImportNotes(loaded.xml as unknown as Element);
+  const notes = new ImportNotes(loaded.xml as unknown as Element, parser);
   for (const [index, path] of (loaded.paths as ShapePath[]).entries()) {
     const node = path.userData?.node as Element | undefined;
     if (!node) continue;
-    const style = path.userData?.style as (PathStyle & Partial<StrokeStyle>) | undefined;
+    const written = path.userData?.style as (PathStyle & Partial<StrokeStyle>) | undefined;
+    // From reading 3 a clear fill or stroke reads as `none`: the shape is built from what shows.
+    const style = parser < 3 || !written ? written : {
+      ...written,
+      fill: paints(written.fill, written.fillOpacity, parser) ? written.fill : 'none',
+      stroke: paints(written.stroke, written.strokeOpacity, parser) ? written.stroke : 'none',
+    };
     if (parser >= 3 && notes.unseen(index, style ?? {})) continue;
     const stroked = style?.stroke !== undefined && style.stroke !== 'none';
     const filled = (style?.fill ?? 'none') !== 'none';
