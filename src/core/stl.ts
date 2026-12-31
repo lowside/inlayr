@@ -62,13 +62,36 @@ function quantize(v: number): number {
 /**
  * A corner with whatever stands where its numbers should, or the free-text name
  * on a `solid` line, which can hold the word "vertex". A file written on one line
- * has its first facet after the name.
+ * has its first facet after the name. The numbers are only looked at, so a corner
+ * that lacks one does not swallow the corner after it.
  */
-const CORNER = /^[ \t]*(?:end)?solid\b(?:.*?(?=\bfacet[ \t]+(?:normal|outer)\b)|.*)|vertex(?=\s|$)(?:\s+(\S+))?(?:\s+(\S+))?(?:\s+(\S+))?/gm;
+const CORNER = /^[ \t]*(?:end)?solid\b(?:.*?(?=\bfacet[ \t]+(?:normal|outer)\b)|.*)|vertex(?=\s|$)(?=(?:\s+(\S+))?(?:\s+(\S+))?(?:\s+(\S+))?)/gm;
+const FACET = /\b(?:facet\s+normal|outer\s+loop)\b[^]*?(?:\bend(?:loop|facet)\b|$)/gi;
 const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 const lineOf = (text: string, index: number): number => text.slice(0, index).split(/\r\n|\r|\n/).length;
 const isMissing = (token: string | undefined) => token === undefined || token === 'endloop' || token === 'vertex';
 const isDamaged = (token: string) => !NUMBER.test(token) || !Number.isFinite(Number(token));
+/** `parseFloat` gets a value from it, as it did for v0.2.0, which skipped a corner without three. */
+const STARTS_AS_NUMBER = /^[+-]?\.?\d/;
+
+/**
+ * Where the damaged corners start. A facet with three sound corners has them all,
+ * so any other "vertex" in the file is plain text, such as a comment.
+ */
+function damagedCorners(text: string): Set<number> {
+  const damaged = new Set<number>();
+  for (const facet of text.matchAll(FACET)) {
+    const suspects: number[] = [];
+    let sound = 0;
+    for (const found of facet[0].matchAll(CORNER)) {
+      if (found[0] !== 'vertex') continue;
+      if ([found[1], found[2], found[3]].some(isDamaged)) suspects.push(facet.index + found.index);
+      else sound++;
+    }
+    if (sound < 3) for (const index of suspects) damaged.add(index);
+  }
+  return damaged;
+}
 
 interface TextStl {
   mesh: MeshData;
@@ -80,7 +103,8 @@ interface TextStl {
 
 /**
  * The one reading of a text STL. A file loaded now is refused when a number is
- * damaged. A saved project keeps opening: its number is read up to the damage.
+ * damaged. A saved project keeps opening: its number is read up to the damage, and
+ * a corner without one is skipped.
  */
 function readTextStl(text: string, saved: boolean, exponents: boolean): TextStl {
   const refuse = (index: number, problem: string): never => {
@@ -88,19 +112,23 @@ function readTextStl(text: string, saved: boolean, exponents: boolean): TextStl 
   };
   const weld = welder();
   const corners: number[] = [];
+  let damaged: Set<number> | undefined;
   let damagedAt: number | undefined;
   for (const found of text.matchAll(CORNER)) {
-    if (!found[0].startsWith('vertex')) continue;
+    if (found[0] !== 'vertex') continue;
     const tokens = [found[1], found[2], found[3]];
     if (!saved) {
       if (tokens.some(isMissing)) refuse(found.index, 'has a vertex with fewer than three numbers');
-      const damaged = tokens.find(isDamaged);
-      if (damaged !== undefined) refuse(found.index, `has a damaged number, “${damaged.slice(0, 24)}”`);
+      const bad = tokens.find(isDamaged);
+      if (bad !== undefined) refuse(found.index, `has a damaged number, “${bad.slice(0, 24)}”`);
       const small = exponents ? undefined : tokens.find((token) => /e-/i.test(token));
       if (small !== undefined) refuse(found.index, `writes “${small}”, a negative exponent that inlayr would read wrongly`);
-    } else if (tokens.some((token) => isMissing(token) || !Number.isFinite(parseFloat(token)))) {
-      throw new Error(`The text STL in this project has a corner without a readable number on line ${lineOf(text, found.index)}. inlayr v0.2.0 is the last version that opens it.`);
-    } else if (damagedAt === undefined && tokens.some(isDamaged)) damagedAt = found.index;
+    } else if (tokens.some(isDamaged)) {
+      damaged ??= damagedCorners(text);
+      if (!damaged.has(found.index)) continue;
+      damagedAt ??= found.index;
+      if (!tokens.every((token) => STARTS_AS_NUMBER.test(token))) continue;
+    }
     corners.push(found.index);
     weld.corner(parseFloat(tokens[0]), parseFloat(tokens[1]), parseFloat(tokens[2]));
   }

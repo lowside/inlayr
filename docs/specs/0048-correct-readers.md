@@ -140,6 +140,8 @@ damaged, or is inside out. Names and sizes come from the file.
   differently before does not return. The damaged-number and inside-out notices return each time the
   project or draft is opened, because the model is still wrong. So does an SVG notice, because the
   drawing is still wrong.
+- **After restoring a draft.** The stored draft is not rewritten until something changes, so every notice
+  returns if the page is reloaded before that.
 - An SVG on reading 1 or 2 also gets the notice where 0039's corrected strokes or left-out shapes would
   change it. The notice names up to three shapes, then a count, as import notes do.
 - A project whose files read the same shows nothing.
@@ -154,7 +156,8 @@ every face that uses the drawing, in one undo step.
 **Faces that no longer match.** This needs a text STL that lost corners, so either a file with several
 bodies or a project that never gave a result. It should be very rare. The face is left out, not moved to
 a guessed place. The job is then named "badge (corrected)", so Save does not overwrite the opened file by
-name, and a draft is written beside the old one, which stays on offer until it is discarded.
+name. From its first change a draft is written beside the old one, which stays on offer until it is
+discarded.
 
 ## Project file, version 15
 
@@ -180,9 +183,10 @@ Drafts hold the same bytes as a saved file and open through the same code, so al
 
 **Text STL.** The reader and the load check become one step, so they cannot disagree. It reads every
 well-formed number, including negative exponents, and skips `solid` lines. In a new file a damaged or
-missing number is refused with today's message. In a saved project a damaged number is read up to the
-damage, as today, with a notice. If a corner has no number to read at all, the project is refused,
-naming the line and v0.2.0 as the last version that opens it.
+missing number is refused with today's message. A saved project that v0.2.0 opens is never refused for
+one: a damaged number is read up to the damage, and a corner with no number to read is skipped, both as
+v0.2.0 does and with the damaged-number notice. The word "vertex" outside a facet, or in a facet that has
+three sound corners, is plain text such as a comment. It adds no corner and gives no notice.
 
 **Comparing an older text STL.** For projects before version 15, the old pattern runs once more to find
 the old size and the first corner it lost, or counted when it was not there. Faces picked before that
@@ -342,7 +346,7 @@ fixture. The fixtures are:
 - **AC11** — In the recorded three-body project the face on the first body, picked before the first lost
   corner, keeps its place and its artwork. The face on the last body is left out and named, with its
   artwork. The job is named "… (corrected)". Restored from a draft, the old draft is still offered after
-  the new one is written.
+  the new one is written, which happens at the first change.
 - **AC12** — Each notice is in the status centre and counted, with Files closed, for a face that is not
   active, after Generate, after ten seconds, and at 390 px wide. The export message repeats it, and Export
   stays enabled. A project with a binary STL and an ordinary SVG shows none.
@@ -356,6 +360,13 @@ fixture. The fixtures are:
   above the newest known, is refused and the job is unchanged.
 - **AC17** — A version 15 project, and a restored draft, whose model has a damaged number or an inside-out
   body shows that notice each time it is opened. Only the "was read differently before" notices stop.
+- **AC18** — An older project whose text STL has "vertex" in a comment, in a line before the first facet or
+  after the end, or in an uppercase `SOLID` name opens and exports the same bodies as in v0.2.0, with no
+  notice. One with a corner lost to `nan`, `inf`, `--5` or the end of the file opens with the same
+  triangles as in v0.2.0 and the damaged-number notice, naming the line. New files with any of these are
+  still refused.
+- **AC19** — A restored draft from before version 15 is stored unchanged, and shows its notice again after a
+  reload, until something in the job changes. That change is then written.
 
 **Backing out**
 
@@ -373,7 +384,7 @@ fixture. The fixtures are:
 | PR | Content | Ends with |
 |---|---|---|
 | 1 | Recorded fixtures. `parser` always written. The two SVG constants. Format stays at 14 and nothing reads differently. | AC9 for readings 1 to 3 |
-| 2 | Models: one reading, version 15, the comparison, the notices, two switches. ADR-0043 supersedes ADR-0041. | AC1–AC5, AC10–AC12, AC14, AC15 for models, AC17 |
+| 2 | Models: one reading, version 15, the comparison, the notices, two switches. ADR-0043 supersedes ADR-0041. | AC1–AC5, AC10–AC12, AC14, AC15 for models, AC17–AC19 |
 | 3 | SVG reading 4, its notice and Correct drawing, its switch. After issue 132. | AC6–AC9, AC12–AC15 for SVGs |
 | 4 | The three upgrade. Only when the 3D view needs it. | AC16 |
 
@@ -395,7 +406,8 @@ AC1 to AC3: `test/stl-misread.test.ts` and its e2e file. AC4 and AC5: `test/geom
 "keeps a mirrored build item as it loaded before, inside out" becomes the test of AC4. AC6 to AC9:
 `test/svg-groups.test.ts` and `test/e2e/import-notes.test.ts`; AC7 and the `<style>` rows need the
 browser. AC10, AC11, AC14 and AC15: `test/project.test.ts` and `test/recovery.test.ts`. AC12, AC13 and
-AC17: `test/e2e/persistence.test.ts`, `status.test.ts` and `recovery.test.ts`.
+AC17: `test/e2e/persistence.test.ts`, `status.test.ts` and `recovery.test.ts`. AC18 and AC19:
+`test/saved-models.test.ts` and `test/e2e/stl-misread.test.ts`.
 
 ## Seams touched
 
@@ -425,7 +437,7 @@ AC17: `test/e2e/persistence.test.ts`, `status.test.ts` and `recovery.test.ts`.
   thought of stays wrong, and a bad correction could change a good file. The table comes from the full
   source diff, AC7 compares generated files with a browser, and the switch turns it off for new files.
 - **A maker misses the notice that a model was read differently, saves and comes back later.** That notice
-  does not return, and neither does it in a draft written after opening. The model is right by then, but
+  does not return, and neither does it in a draft written after a change. The model is right by then, but
   the artwork may not have been checked. Accepted under principle 4, because no field is stored for it.
 - **PR 3 depends on issue 132.** Its swap must also work from stored text and for several faces.
 - **No 3MF mirrored in a real program's window was tried.** PrusaSlicer's command line, given a

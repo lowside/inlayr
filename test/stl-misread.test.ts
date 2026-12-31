@@ -114,7 +114,22 @@ describe('a text STL in a saved project', () => {
     expect(saved(box(['0', '20'], ['0', '20'], ['0', '10']).replace('endsolid box', 'endsolid box vertex 90 2 -300')).old).toBeUndefined();
   });
 
-  it('refuses a corner with no number to read, naming the version that opens it', () => {
-    expect(() => saved(tetrahedron({ z: 'nan' }))).toThrow(/on line \d+\. inlayr v0\.2\.0 is the last version/);
+  it('skips a corner with no number to read, as before, and no corner after it', () => {
+    const whole = tetrahedron(), text = whole.replace('vertex 0 10 0', 'vertex 0 nan');
+    const { mesh, damagedLine, old } = saved(text);
+    expect(damagedLine).toBe(5);
+    expect(old).toBeUndefined();
+    expect(mesh.triVerts).toHaveLength(9);
+    // The corner after it is the second one read.
+    expect([...mesh.vertProperties.slice(0, 6)]).toEqual([0, 0, 0, 10, 0, 0]);
+  });
+
+  it('names the damaged corner, not a comment before it', () => {
+    const text = tetrahedron({ z: 'nan' }).replace('\n', '\n# 12 vertex records\n');
+    expect(text.split('\n')[saved(text).damagedLine! - 1]).toBe('vertex 0 0 nan');
+  });
+
+  it.each(['# 12 vertex records follow', '; vertex count: 4'])('still refuses a new file with %j', (line) => {
+    expect(() => load(tetrahedron().replace('\n', `\n${line}\n`))).toThrow('This text STL was not loaded: line 2 has a damaged number');
   });
 });

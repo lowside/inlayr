@@ -276,6 +276,11 @@ function newWorkspace(): Workspace {
 }
 let state = newWorkspace();
 let savedState: Workspace | null = snapshot(state);
+/**
+ * An unsaved job as it opened, until its first change. The draft or file it came
+ * from still holds the work, and can still say how its model was read before.
+ */
+let openedState: Workspace | null = null;
 /** Bodies from the last generate, across every face. */
 let result: Generated | null = null;
 /** True while `result` still matches the authoring state; any edit clears it. */
@@ -638,6 +643,8 @@ function syncDirtyState(): void {
   syncStateLine();
   // Every transition this guard sees is also a transition worth a draft, or the
   // end of one: a face switch persists, and a clean job must leave nothing behind.
+  if (openedState && !hasUnsavedChanges(state, openedState)) return;
+  openedState = null;
   recovery?.schedule();
 }
 
@@ -1926,6 +1933,7 @@ async function replaceJob(control: string, loading: string, action: string, prep
     state = next.workspace;
     // A restored draft has no saved baseline, even if it contains only a palette.
     savedState = next.restoredKey || next.corrected ? null : snapshot(state);
+    openedState = savedState ? null : snapshot(state);
     result = null;
     sc.clearAll();
     sc.setModelNotices(modelNotices, goToFace);

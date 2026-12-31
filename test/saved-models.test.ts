@@ -56,6 +56,16 @@ function reversed(stl: Uint8Array): Uint8Array {
   return out;
 }
 
+/** What v0.1.3 saved for a text STL: its project of the 20 mm plate, or of the three bodies with artwork on the first, holding other text. */
+async function onText(name: 'v0.1.3-unit' | 'v0.1.3-bodies', edit: (stl: string) => string): Promise<string> {
+  const project = JSON.parse(file(name));
+  const stl = Buffer.from(project.model.data, 'base64').toString().replaceAll('5mm', '5').replaceAll('e-01', '');
+  const bytes = new TextEncoder().encode(edit(stl));
+  Object.assign(project.model, { data: Buffer.from(bytes).toString('base64'), sha256: await sha256(bytes) });
+  project.faces.length = 1;
+  return JSON.stringify(project);
+}
+
 const texts = (opened: OpenedProject) => opened.notices.map((notice) => notice.text);
 const insideOut = 'A body in box.stl is inside out, so inlays in it come out empty. Repair it in your slicer or CAD program and load it with Replace. That starts a new job.';
 
@@ -102,6 +112,40 @@ describe('a project saved before version 15', () => {
     const opened = await open(file('v0.1.3-unit'));
     expect(texts(opened)).toEqual([expect.stringMatching(/^box\.stl has a damaged number on line \d+, so its size or shape may be wrong\. Export it again as a binary STL and load it with Replace\. That starts a new job\.$/)]);
     await expectExport(opened, [['Model', 1985.6], ['logo', 14.4]]);
+  });
+
+  it.each([
+    ['a comment under the name', (stl: string) => stl.replace('\n', '\n# 36 vertex records follow\n')],
+    ['a count before the first facet', (stl: string) => stl.replace('\n', '\nvertex count 36\n')],
+    ['a comment after the end', (stl: string) => `${stl}; vertex count: 8\n`],
+    ['an uppercase SOLID name', (stl: string) => stl.replace('solid unit', 'SOLID low vertex part')],
+    ['a comment that ends on the word, before a corner', (stl: string) => stl.replace('outer loop\n', 'outer loop\n# first vertex\n')],
+    ['a comment with numbers and commas', (stl: string) => stl.replace('\n', '\n# vertex 8, 12, 6\n')],
+  ])('AC18: the word vertex in %s changes nothing', async (_, edit) => {
+    const opened = await open(await onText('v0.1.3-unit', edit));
+    expect(opened.notices).toEqual([]);
+    expect(opened.mesh).toEqual((await open(await onText('v0.1.3-unit', (stl) => stl))).mesh);
+    await expectExport(opened, [['Model', 1985.6], ['logo', 14.4]]);
+  });
+
+  it.each([
+    ['nan', (stl: string) => stl.replace(/10(\s+endloop\s+endfacet\s+endsolid bodies\s*)$/, 'nan$1')],
+    ['inf', (stl: string) => stl.replace(/10(\s+endloop\s+endfacet\s+endsolid bodies\s*)$/, 'inf$1')],
+    ['a doubled sign', (stl: string) => stl.replace(/10(\s+endloop\s+endfacet\s+endsolid bodies\s*)$/, '--5$1')],
+    ['a file cut off inside a corner', (stl: string) => stl.replace(/ 10\s+endloop\s+endfacet\s+endsolid bodies\s*$/, '')],
+  ])('AC18: a corner lost to %s opens as it was, with the notice', async (_, edit) => {
+    const whole = await open(await onText('v0.1.3-bodies', (stl) => stl));
+    const project = JSON.parse(await onText('v0.1.3-bodies', edit));
+    const opened = await open(JSON.stringify(project));
+    const stl = Buffer.from(project.model.data, 'base64').toString();
+    const line = stl.slice(0, stl.lastIndexOf('vertex')).split('\n').length;
+    expect(texts(opened)).toEqual([`box.stl has a damaged number on line ${line}, so its size or shape may be wrong. Export it again as a binary STL and load it with Replace. That starts a new job.`]);
+    expect(opened.mesh.triVerts).toEqual(whole.mesh.triVerts.slice(0, -3));
+    expect(opened.workspace.faces.map((face) => face.label)).toEqual(['Top']);
+    // As in v0.2.0, an intact body exports once the face cuts only its own.
+    opened.workspace.faces[0].scope = 'owning-body';
+    const { bodies } = await generateBodies(opened.mesh, opened.workspace.faces);
+    expect(signedVolume(bodies[0].mesh)).toBeCloseTo(14.4, 2);
   });
 
   // Volumes the release before this change exported.

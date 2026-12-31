@@ -4,6 +4,7 @@
  * opens corrected, with a notice that stays (spec 0048).
  */
 
+import { createHash } from 'node:crypto';
 import { readFile, mkdir } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { bounds, signedVolume } from '../../src/core/mesh';
@@ -73,18 +74,20 @@ async function shoot(name: string) {
   await page.setViewportSize({ width: 1280, height: 900 });
 }
 
-/** The keys of the stored drafts. */
-const draftKeys = (): Promise<string[]> => harness.page.evaluate(() => new Promise<string[]>((resolve, reject) => {
+interface StoredDraft { key: string; bytes: string; version: number }
+
+const drafts = (): Promise<StoredDraft[]> => harness.page.evaluate(() => new Promise<StoredDraft[]>((resolve, reject) => {
   const request = indexedDB.open('inlayr-recovery', 1);
   request.onupgradeneeded = () => { request.result.createObjectStore('drafts', { keyPath: 'key' }); };
   request.onerror = () => reject(request.error);
   request.onsuccess = () => {
     const db = request.result;
-    const all = db.transaction('drafts', 'readonly').objectStore('drafts').getAllKeys();
-    all.onsuccess = () => { db.close(); resolve(all.result as string[]); };
+    const all = db.transaction('drafts', 'readonly').objectStore('drafts').getAll();
+    all.onsuccess = () => { db.close(); resolve(all.result as StoredDraft[]); };
     all.onerror = () => { db.close(); reject(all.error); };
   };
 }));
+const draftKeys = async (): Promise<string[]> => (await drafts()).map((draft) => draft.key);
 
 async function restoreAsDraft(text: string): Promise<string> {
   const { page } = harness;
@@ -193,6 +196,43 @@ describe('a project whose model was read wrongly before', () => {
     expect(harness.failures).toEqual([]);
   }, 180_000);
 
+  it('AC18: the word vertex in a comment opens and exports without a notice', async () => {
+    const saved = JSON.parse(await project('v0.1.3-unit'));
+    const stl = Buffer.from(saved.model.data, 'base64').toString().replaceAll('5mm', '5').replace('\n', '\n# 36 vertex records follow\n');
+    Object.assign(saved.model, { data: Buffer.from(stl).toString('base64'), sha256: createHash('sha256').update(stl).digest('hex') });
+    await put('#projectFile', 'keycap.inlayr', JSON.stringify(saved));
+    await waitStatus('Opened keycap.inlayr: 1 face, 1 group');
+    expect(await modelNotices().count()).toBe(0);
+    await generate();
+    const [model, logo] = await exportBodies();
+    expect(signedVolume(model.mesh)).toBeCloseTo(1985.6, 2);
+    expect(signedVolume(logo.mesh)).toBeCloseTo(14.4, 2);
+    expect(harness.failures).toEqual([]);
+  }, 180_000);
+
+  it('AC19: a restored draft stays as it was stored, with its notice, until something changes', async () => {
+    const { page } = harness;
+    const text = await project('v0.1.3-plate');
+    const before = 'box.stl was read as 40 × 30 × 8 mm before.';
+    await restoreAsDraft(text);
+    await waitStatus(before);
+    // Several times the pause after which an edit is written.
+    await page.waitForTimeout(4_000);
+    expect((await drafts()).map(({ bytes }) => bytes)).toEqual([text]);
+    page.on('dialog', (dialog) => { void dialog.accept(); });
+    await page.reload();
+    await page.locator('#recoveryRestore').click();
+    await waitStatus(before);
+
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(async () => (await drafts()).map(({ version }) => version), { timeout: 30_000 }).toEqual([15]);
+    // Going back to what was restored is a change too: the store holds the edit.
+    const edited = (await drafts())[0].bytes;
+    await page.click('#undo');
+    await expect.poll(async () => (await drafts())[0].bytes, { timeout: 30_000 }).not.toBe(edited);
+    expect(harness.failures).toEqual([]);
+  }, 180_000);
+
   it('AC10, AC14: exports a mirrored model with its pocket, and is quiet once saved', async () => {
     await put('#projectFile', 'keycap.inlayr', await project('v0.1.3-mirrored'));
     await waitStatus('Plate in box.3mf is mirrored, and was read inside out before.');
@@ -217,6 +257,7 @@ describe('a project whose model was read wrongly before', () => {
     expect(await modelNotices().count()).toBe(2);
     expect(await harness.text('#projectLoaded')).toContain('keycap (corrected)');
     expect(await page.evaluate(() => window.inlayr.faces().map((face) => face.label))).toEqual(['Top']);
+    await page.keyboard.press('ArrowRight');
     await expect.poll(draftKeys, { timeout: 30_000 }).toHaveLength(2);
     expect(await draftKeys()).toContain(old);
     await shoot('0048-face-left-out');
