@@ -42,7 +42,7 @@ Skill: `adversarial-review`. Repo-specific facts only. No line numbers.
 | placement→clipper | `widthToScale` / `effectivePlacement` | `clipArtwork` | `grep -rn "effectivePlacement" src/core/workspace.ts` |
 | dirty state→replacement | `hasUnsavedChanges` | `replaceJob` | `grep -rn "hasUnsavedChanges(state, savedState)" src/app/main.ts` |
 | draft→project parser | `inspectDraft` | `parse` (project) | `grep -n "export function inspectDraft" src/app/recovery.ts` |
-| export bodies→overlap check | `output` | `artworkOverlaps` | `grep -rn "artworkOverlaps" src/app/export.ts` |
+| export bodies→overlap check | `output` | `overlapSearch` | `grep -rn "overlapSearch" src/app/export.ts` |
 | slot/colour→3MF materials | group colour | `write3mf` basematerials | `grep -rn "basematerials" src/core/threemf.ts` |
 
 ## Class instances
@@ -66,7 +66,7 @@ Skill: `adversarial-review`. Repo-specific facts only. No line numbers.
 
 | Commit | Symbol | What was wrong | Verified against |
 |---|---|---|---|
-| `7222faf` | `firstArtworkOverlap` | Watertightness alone was read as no overlap | spec 0002 AC7 |
+| `7222faf` | `artworkOverlaps` (then `firstArtworkOverlap`) | Watertightness alone was read as no overlap | spec 0002 AC7 |
 | `abe854f` | `jobKey` | A reload destroyed unsaved work | spec 0040 |
 | `48d7db7` | `widthToScale` | Scale percentage was the only size control | spec 0036 |
 
