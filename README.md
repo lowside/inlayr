@@ -21,7 +21,7 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 ## Features
 
 **Loading models**
-- Load STL (binary and ASCII) and 3MF models, including files saved by Bambu Studio or OrcaSlicer, with a full 3D viewport (orbit, zoom, pan).
+- Load STL (binary and ASCII) and 3MF models, including files saved by Bambu Studio or OrcaSlicer, with a full 3D viewport (orbit, zoom, pan). A text STL with negative exponents (`5.000000e-01`) or damaged numbers is not loaded, because it would read at the wrong size or shape: export it as a binary STL. Projects already saved with such a model open as before.
 - Drop an STL, 3MF or SVG anywhere on the page to load it as **Load model** and **Add SVG** do.
 - Try either example from Welcome or Help. Both load a slab with the artwork already placed.
 
