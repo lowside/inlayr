@@ -170,8 +170,8 @@ describe('text', () => {
     const { page } = harness;
     await placed('Jahn');
     const drawn = () => page.evaluate(() => window.inlayr.activeOutlineSegments());
+    await expect.poll(drawn).toBeGreaterThan(0);
     const jahn = await drawn();
-    expect(jahn).toBeGreaterThan(0);
 
     await page.locator('#groups .editTextButton').click();
     await page.locator('#textValue').fill('John');
