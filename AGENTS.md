@@ -18,7 +18,9 @@ conventions; do not repeat them here.
 Every PR author must:
 
 - Identify the relevant roadmap item(s); update `docs/roadmap.md` when scope
-  or status changes, and mark shipped items done in the same PR.
+  or status changes, and mark shipped items done in the same PR. PRs into
+  `next` do not edit it: state the item and status change in the PR body
+  (see [Branches and merging](#branches-and-merging)).
 - Update affected specs, README, Help and other user-facing docs when behavior
   or copy changes; keep ADRs and open questions consistent when decisions change.
 - If no docs or roadmap update is warranted, explain why in the PR body or
@@ -36,13 +38,28 @@ Every PR author must:
   `.tmp/` inside your own worktree and delete them before committing.
 - Never leave `zz-dbg` tests in `test/e2e`.
 
+## Branches and merging
+
+- Branch from `staging` and open PRs into `staging`, unless the task names
+  `next`; then branch from `next` and open the PR into `next`. Never `main`.
+- Never merge your own PR.
+- `next` only: a fresh reviewer agent, one that took no part in writing the PR,
+  may merge it once it has reviewed the diff and `test`, `e2e` and `next-order`
+  are green on the current head.
+- `staging` and `main` stay with the owner. No agent merges into them or enables
+  auto-merge on a PR that targets them.
+- PRs into `next` do not edit `docs/roadmap.md`. The batch updates it once, in
+  a PR into `next` that changes only that file, opened just before the batch PR.
+  A sync of `staging` into `next` may carry `staging`'s roadmap edits.
+- The batch PR from `next` to `staging` is merged with a **merge commit**, never
+  squashed or rebased.
+
 ## Git
 
 - Force-push and `git reset --hard` are fine only on your own feature branch
-  in your own worktree — never on `staging` or `main`.
-- If `origin/staging` moved, rebase your branch onto it; do not reset.
-- Do not merge your own PR. A human merges.
-- Branch from `staging` and open PRs into `staging`, not `main`.
+  in your own worktree — never on `next`, `staging` or `main`.
+- If your PR's base branch (`origin/staging` or `origin/next`) moved, rebase
+  your branch onto it; do not reset.
 
 ## Hygiene
 
