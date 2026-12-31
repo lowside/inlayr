@@ -42,8 +42,9 @@ any local changes; hashes vary between captures.
 
 ## Automated check: OrcaSlicer in CI
 
-`.github/workflows/slicer.yml` captures both files as above, slices them with
-OrcaSlicer 2.5.4 on Linux and compares the result with
+`.github/workflows/slicer.yml` captures the four files as above, slices
+`example.3mf` and `coupon.3mf` with OrcaSlicer 2.5.4 on Linux and compares the
+result with
 `test/slicer-gate/expected.json`. It is **advisory**: a failure shows as a red
 `slicer-gate` check with a warning, but the check is not required and the
 workflow does not fail. The download is pinned by SHA-256 and cached.
@@ -103,7 +104,7 @@ Do not print, connect a printer or save over a project of yours.
 | 1 | `example.3mf` | A flat 60 × 25 × 6 mm bar with a logo flush in the top. 7 parts: `Model` (light blue-grey) and `Face 1:` `cube-top`, `cube-left`, `cube-right` (three dark greys), `inlay-top`, `inlay-side` (two limes), `wordmark` (near black). 7 different filaments. |
 | 2 | `example-4-slots.3mf` | The same shape and 7 part names in only **4 filaments**, no lime: bar light blue-grey; `cube-top` + `inlay-top` one grey; `cube-left` + `inlay-side` a darker grey; `cube-right` + `wordmark` the darkest. |
 | 3 | `coupon.3mf` | A 40 × 40 mm box, 10.5 mm tall with the text. 4 parts, grey, red, white, black. Top: red square ring, grey showing in its hole. In Preview the ring is red for the top 0.5 mm and white for the 0.4 mm below it. Underside: black `BO` standing out 0.5 mm, readable (not mirrored), holes in B and O open. The box rests on the letters, so a support or floating warning is about that. |
-| 4 | `hollow.3mf` | A closed hollow 40 × 30 × 10 mm box. 3 parts, grey, red, white. Top: red ring with a thin white border round its outside. Drag the layer slider to the middle: only a 2 mm wall, **empty inside**, no infill. A warning about the unsupported cavity roof is expected geometry. |
+| 4 | `hollow.3mf` | A closed hollow 40 × 30 × 10 mm box. 3 parts, grey, red, white. Top: red ring with a thin white border along both its outer edge and the edge of its square hole. Drag the layer slider to the middle: only a 2 mm wall, **empty inside**, no infill. A warning about the unsupported cavity roof is expected geometry. |
 
 **If something differs:** write it in the table, and take a screenshot of the
 window (with the parts list visible) into the folder that holds the files. Do
@@ -142,15 +143,20 @@ for each captured file, follow the hand check above and also record:
 
 - the exact menu choice and all dialog wording; whether multiple parts become
   one object or separate objects, and whether it rearranged them;
-- any repair prompt and the choice made. Report no prompt only when observed;
-- every manual filament assignment needed. Imported display colours alone do
-  not prove extruder or filament assignment;
-- the slice settings, and layer numbers and Z heights below, through and above
-  the white base, the red insert and the raised text.
+- any repair prompt and the choice made, keeping pre-repair evidence when
+  possible. Report no prompt only when observed;
+- the colours the mapping window discovers, the mappings it proposes, every
+  manual filament assignment needed and any filament-count limitation. Imported
+  display colours alone do not prove extruder or filament assignment;
+- the slice settings and warnings, and layer numbers and Z heights below,
+  through and above the white base, the red insert and the raised text,
+  including layers through the text's counters.
 
-If the export is refused or a check cannot be made, record the reason and mark
-the remaining observations untested. Reproduce an apparent product failure on
-the same hash in a fresh session before escalation.
+Do not claim success from the object list or a single screenshot. If the export
+is refused or a check cannot be made, record the reason and mark the remaining
+observations untested, not passed. Reproduce an apparent product failure on the
+same hash in a fresh session before escalation; retain prompts, settings and
+screenshots.
 
 ## Slicer-authored 3MF input (separate check)
 
@@ -188,8 +194,9 @@ legend match the table above.
 
 - `--info` reports each body as manifold, 7 / 7 / 4 / 3 entries.
 - `--arrange 0 --orient 0 --slice 0` fails on all four: Bambu Studio returns 155
-  (G-code path conflict between the source and an insert), OrcaSlicer 205 (the
-  command line's default profile is invalid).
+  (G-code path conflict between the source and an insert). OrcaSlicer returns
+  205 with the command line's invalid default profile and, with the
+  `test/slicer-gate/` profile, the same 155.
 - `--export-3mf` shows the command-line loader makes each body a **separate
   object and drops it to the plate**: top-face inserts end at Z 0, inside the
   source. A window that does the same would put every insert in the wrong place,
@@ -204,6 +211,23 @@ profile. Every filament received plastic (four only for the merged file), and
 printed volume was within 0.7% of the files' total. A middle layer of the hollow
 box has 25.7 mm³ against 120 mm³ for a solid one, so the cavity stays empty.
 This says nothing about colour mapping or the window import.
+
+### Why the unmodified files fail: evidence for multi-part export
+
+Found in the review of this check and reproduced. inlayr writes one build
+`<item>` per body, and the command line loads each as a separate object dropped
+to the plate, so inserts collide with the source. The meshes are not the cause.
+Changing only the build to one object made of `<components>` (standard 3MF, no
+slicer metadata, no filament assignment), placed at 100, 100:
+
+- Bambu Studio 02.09.02.65, default profile: all four slice (exit 0).
+- OrcaSlicer 2.5.4, `test/slicer-gate/` profile: all four slice (exit 0).
+
+This supports the proposed multi-part export work. It is command-line evidence
+only and **unobserved in the windows**, and it says nothing about colour mapping.
+From reading slicer source (`looks_like_multipart_object`, not observed), the
+windows can merge our separate objects where the command line does not: Bambu
+Studio 02.09.02.65 without asking, OrcaSlicer 2.5.4 only on a Yes.
 
 All window behaviour remains **untested** until the hand check is filled in.
 
