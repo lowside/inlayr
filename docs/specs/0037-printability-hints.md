@@ -71,7 +71,7 @@ bars do not.
 
 | Place | Part A | Part B |
 |---|---|---|
-| Canvas feedback | One notice per group, with **Go to group**. Listed after cut-through warnings and before other risks, and counted as a risk. | One notice for the job, with the other Generate results |
+| Canvas feedback | One notice per group, with **Go to group**. Listed after cut-through warnings and the artwork overlap warning, before other risks, and counted as a risk. | One notice for the job, with the other Generate results |
 | Updates | Live, with the wall warnings | On Generate; "Previous generate:" once stale; replaced by the next Generate |
 | Settings | Minimum floor | Minimum width |
 | More drawer | Nothing | Nothing |
@@ -79,6 +79,15 @@ bars do not.
 A group gets a cut-through warning or a thin-floor hint, never both. Neither blocks Generate or
 Export, or changes any value. The folded list shows two notices, so cut-through warnings must sort
 first even when a thin-floor hint appeared earlier.
+
+**Artwork overlap** ([0002](0002-pocket-export.md) AC7) is its own warning, raised by Generate. The
+check never delays Generate: it starts once Generate shows as done, runs in slices, and an edit drops
+its result. It matters more than a thin floor, so it ranks below cut-through and above thin floor,
+reads "Previous generate:" once stale, and is replaced by the next Generate. It is never folded: it
+holds one of the folded list's two places, so only the highest other notice shows beside it and a
+second cut-through waits behind **Show all**. When the list is too crowded for any notice and
+collapses to its button, the button reads "Check overlap". Latest export keeps its own overlap
+sentence.
 
 ## Acceptance criteria
 

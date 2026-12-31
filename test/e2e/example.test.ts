@@ -121,7 +121,7 @@ describe('example loader', () => {
     await page.waitForFunction(() => document.querySelectorAll('.sc-wall').length === 6);
     const kinds = (selector: string) => page.locator(selector).evaluateAll((items) => items.map((item) => item.getAttribute('data-kind')));
     expect((await kinds('.sc-item')).slice(0, 7)).toEqual([...Array(6).fill('wall'), 'slots']);
-    expect(await kinds('.sc-item:visible')).toEqual(['wall', 'wall']);
+    expect(await kinds('.sc-item:visible')).toEqual(['wall', 'wall', 'transient']);
   }, 180_000);
 
   it('the sidebar Help button opens Help and the sidebar itself has no inline example trigger', async () => {
