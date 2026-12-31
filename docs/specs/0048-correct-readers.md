@@ -135,8 +135,10 @@ damaged, or is inside out. Names and sizes come from the file.
 - **At export.** The export message repeats it, as it does for overlaps. Nothing is blocked.
 - **How long.** Generate does not clear it. A model notice stays until another job is loaded. An SVG
   notice stays until that drawing is corrected, replaced or removed, and Undo brings it back.
-- **After saving.** The saved project holds the correct model reading, so its model notice does not
-  return. An SVG notice does return, because the drawing is still wrong.
+- **After saving.** The saved project holds the correct model reading, so a notice that a model was read
+  differently before does not return. The damaged-number and inside-out notices return each time the
+  project or draft is opened, because the model is still wrong. So does an SVG notice, because the
+  drawing is still wrong.
 - An SVG on reading 1 or 2 also gets the notice where 0039's corrected strokes or left-out shapes would
   change it. The notice names up to three shapes, then a count, as import notes do.
 - A project whose files read the same shows nothing.
@@ -144,8 +146,9 @@ damaged, or is inside out. Names and sizes come from the file.
 **Correct drawing** swaps the drawing for itself, read correctly. It uses the swap from
 [issue 132](https://github.com/lowside/inlayr/issues/132) with the SVG text already in the project, so
 there is no file to find and no second copy. Placement, size, colours and depth carry over by group
-name, and 132's message says what did not. It corrects every face that uses the drawing, in one undo
-step.
+name, and 132's message says what did not. Groups named after a single shape, such as "polygon 1", are
+matched by their element in the SVG instead, because a corrected shape can shift those names. It corrects
+every face that uses the drawing, in one undo step.
 
 **Faces that no longer match.** This needs a text STL that lost corners, so either a file with several
 bodies or a project that never gave a result. It should be very rare. The face is left out, not moved to
@@ -181,15 +184,17 @@ damage, as today, with a notice. If a corner has no number to read at all, the p
 naming the line and v0.2.0 as the last version that opens it.
 
 **Comparing an older text STL.** For projects before version 15, the old pattern runs once more to find
-the old size and the first corner where the two readings part. Faces picked before that corner keep
-their number and stay. A later face is left out and named. This belongs to the migration, like the
+the old size and the first corner it lost, or counted when it was not there. Faces picked before that
+corner keep their number and stay. A later face is left out and named. A corner whose value only
+changed, as in the 0.8 mm plate, leaves every face in place. This belongs to the migration, like the
 version 1 steps, and is not a reading anything is saved with.
 
 **3MF.** A mirrored component or build item is turned the right way out when it comes out with a
 negative volume. This holds for plain and slicer files alike and replaces the slicer-only rule of 0017
 AC8. Two mirrors cancel. Nothing else about plain files changes: modifier and negative parts and dangling
-items stay as 0017 AC10 says. For an older project the reader also reports which objects it now turns,
-and faces on them are named.
+items stay as 0017 AC10 says. For an older project the reader also reports which objects now read
+differently, and faces on them are named. That includes a slicer object whose triangles were already
+turned: it is flipped today and will not be.
 
 **Inside-out bodies.** After reading, any body with a negative volume gives the notice. It is not
 repaired.
@@ -292,7 +297,7 @@ Instead turn off what is wrong, for **new files only**. There are three switches
 fixture. The fixtures are:
 
 - two projects with a misread text STL from v0.1.3, which still accepted them: the 0.8 mm plate, and a
-  two-body file in which the first body is lost;
+  three-body file in which the middle body is lost;
 - one with artwork on a mirrored 3MF object, and one with `5mm` in Z, from v0.1.3;
 - SVG projects on reading 2 from v0.2.0 and on reading 3 from `43bf9c9`. Each has an `rx="20"` rectangle
   and a polygon that is dropped today (`points="2 ,9 …"`) before other shapes.
@@ -333,7 +338,8 @@ fixture. The fixtures are:
   settings. The mirrored project exports an inward pocket of the right volume. The `5mm` project opens at
   the same size. Each shows its notice with the right names and sizes. The existing v12, v13 and v0.1.3
   fixtures export the same bodies as before.
-- **AC11** — In the recorded two-body project the face on the kept body is left out and named, with its
+- **AC11** — In the recorded three-body project the face on the first body, picked before the first lost
+  corner, keeps its place and its artwork. The face on the last body is left out and named, with its
   artwork. The job is named "… (corrected)". Restored from a draft, the old draft is still offered after
   the new one is written.
 - **AC12** — Each notice is in the status centre and counted, with Files closed, for a face that is not
@@ -341,11 +347,14 @@ fixture. The fixtures are:
   stays enabled. A project with a binary STL and an ordinary SVG shows none.
 - **AC13** — In the recorded SVG projects, Correct drawing gives the 40 × 10 rectangle and the polygon,
   with **one** set of bodies on each face that uses the drawing. Placement, colour and depth of groups
-  with the same name are kept. The notice goes. Undo restores drawing and notice. Changing stroke mode and
-  copying to another face keep the old reading.
+  with the same name are kept. With the drawing split into one group per shape, each shape keeps its own
+  settings and the new polygon gets defaults. The notice goes. Undo restores drawing and notice. Changing
+  stroke mode and copying to another face keep the old reading.
 - **AC14** — A migrated project saves as version 15 with every `parser` written, and saving it again after
   reopening is byte-identical. Drafts behave like files. A missing `parser` in a version 15 file, or one
   above the newest known, is refused and the job is unchanged.
+- **AC17** — A version 15 project, and a restored draft, whose model has a damaged number or an inside-out
+  body shows that notice each time it is opened. Only the "was read differently before" notices stop.
 
 **Backing out**
 
@@ -363,7 +372,7 @@ fixture. The fixtures are:
 | PR | Content | Ends with |
 |---|---|---|
 | 1 | Recorded fixtures. `parser` always written. The two SVG constants. Format stays at 14 and nothing reads differently. | AC9 for readings 1 to 3 |
-| 2 | Models: one reading, version 15, the comparison, the notices, two switches. ADR-0043 supersedes ADR-0041. | AC1–AC5, AC10–AC12, AC14, AC15 for models |
+| 2 | Models: one reading, version 15, the comparison, the notices, two switches. ADR-0043 supersedes ADR-0041. | AC1–AC5, AC10–AC12, AC14, AC15 for models, AC17 |
 | 3 | SVG reading 4, its notice and Correct drawing, its switch. After issue 132. | AC6–AC9, AC12–AC15 for SVGs |
 | 4 | The three upgrade. Only when the 3D view needs it. | AC16 |
 
@@ -384,8 +393,8 @@ The batch closes the roadmap's "Known limit — text STL numbers".
 AC1 to AC3: `test/stl-misread.test.ts` and its e2e file. AC4 and AC5: `test/geometry.test.ts`, where
 "keeps a mirrored build item as it loaded before, inside out" becomes the test of AC4. AC6 to AC9:
 `test/svg-groups.test.ts` and `test/e2e/import-notes.test.ts`; AC7 and the `<style>` rows need the
-browser. AC10, AC11, AC14 and AC15: `test/project.test.ts` and `test/recovery.test.ts`. AC12 and AC13:
-`test/e2e/persistence.test.ts`, `status.test.ts` and `recovery.test.ts`.
+browser. AC10, AC11, AC14 and AC15: `test/project.test.ts` and `test/recovery.test.ts`. AC12, AC13 and
+AC17: `test/e2e/persistence.test.ts`, `status.test.ts` and `recovery.test.ts`.
 
 ## Seams touched
 
@@ -404,6 +413,9 @@ browser. AC10, AC11, AC14 and AC15: `test/project.test.ts` and `test/recovery.te
 - SVG that neither loader reads: `viewBox` on `<symbol>`, CSS `transform`, compound CSS selectors,
   `rgb(255 0 0)`, `rx` in CSS, percentages, filters, dash patterns, and choosing one language in
   `<switch>`.
+- An outline that crosses itself, such as a five-point star. A browser fills the middle; inlayr leaves it
+  empty and shows no note ([issue 137](https://github.com/lowside/inlayr/issues/137)).
+- A stroke on a filled shape. inlayr leaves the stroke out, with a `stroke-dropped` note.
 - Naming shapes by their place in the document.
 
 ## Risks
@@ -411,9 +423,9 @@ browser. AC10, AC11, AC14 and AC15: `test/project.test.ts` and `test/recovery.te
 - **The SVG corrections miss or overreach (largest).** They are our own list, so a construct nobody
   thought of stays wrong, and a bad correction could change a good file. The table comes from the full
   source diff, AC7 compares generated files with a browser, and the switch turns it off for new files.
-- **A maker misses the model notice, saves and comes back later.** The model notice does not return, and
-  neither does it in a draft written after opening. The model is right by then, but the artwork may not
-  have been checked. Accepted under principle 4, because no field is stored for it.
+- **A maker misses the notice that a model was read differently, saves and comes back later.** That notice
+  does not return, and neither does it in a draft written after opening. The model is right by then, but
+  the artwork may not have been checked. Accepted under principle 4, because no field is stored for it.
 - **PR 3 depends on issue 132.** Its swap must also work from stored text and for several faces.
 - **No mirrored 3MF from a real program was tried.** PR 2 should try one from PrusaSlicer.
 - **Reading twice slows opening.** Only older projects with a text STL are read twice. The engineer
