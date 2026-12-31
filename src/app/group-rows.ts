@@ -174,6 +174,17 @@ export function wallWarning(faceLabel: string, group: Group, total: number, wall
   return `${faceLabel}: ${group.name} cuts through the part: ${depthPart}, ${formatSummary(wall, units)} ${unitSuffix(units)} of material at its thinnest.`;
 }
 
+/**
+ * The thin-floor hint (spec 0037 Part A). Field precision, so what is left never
+ * reads as a rounded zero.
+ */
+export function floorHint(faceLabel: string, group: Group, left: number): string {
+  const units = getPreferences().units;
+  // The slack keeps float noise on an exact 0.01 mm from reading as less.
+  const amount = left < 0.01 - 1e-6 ? `less than ${formatField(0.01, units)}` : formatField(left, units);
+  return `${faceLabel}: ${group.name} leaves ${amount} ${unitSuffix(units)} of material under it.`;
+}
+
 /** One-line transform readout, so a row can be understood without opening it. */
 export function transformSummary(group: Group, shared: Placement): string {
   const { x, y, rotation, scaleX, scaleY } = effectivePlacement(group.placement, shared);

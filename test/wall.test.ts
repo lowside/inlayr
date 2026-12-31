@@ -5,7 +5,7 @@ import type { MeshData } from '../src/core/mesh';
 import type { Vec2 } from 'manifold-3d';
 
 import { createGroup, stackDepth } from '../src/core/groups';
-import { wallWarning } from '../src/app/group-rows';
+import { floorHint, wallWarning } from '../src/app/group-rows';
 import { FRAME as frame, rectangle as rect } from './fixtures';
 
 const wasm = await createManifold(); wasm.setup();
@@ -134,6 +134,38 @@ describe('wall thickness guard', () => {
     // Manifold intersects the prism with the solid, so the result is clamped to
     // the actual material — it should produce a mesh, not throw.
     expect(result).not.toBeNull();
+  });
+
+  it('0037 A1 — thin-floor hint under 0.4 mm; cut-through alone at and past the wall', () => {
+    const risk = (depth: number) => groupRisk(boxMesh, frame, [rect(-5,-5,5,5)], depth, 'inward', 0.4);
+    expect(risk(9.5)).toBeNull();
+    expect(risk(9.6)).toBeNull();
+    const group = createGroup('green', [], '#00ff00');
+    for (const [depth, left] of [[9.7, '0.30'], [9.9, '0.10']] as const) {
+      group.depth = -depth;
+      expect(floorHint('Face 1', group, risk(depth)!.floor!))
+        .toBe(`Face 1: green leaves ${left} mm of material under it.`);
+    }
+    for (const depth of [10, 12]) {
+      expect(risk(depth)!.wall).toBeCloseTo(10);
+      expect(risk(depth)).not.toHaveProperty('floor');
+    }
+  });
+
+  it('0037 A2 — underprint layers spend the floor too', () => {
+    const group = createGroup('green', [], '#00ff00');
+    group.depth = -9;
+    group.underprint = [{ thickness: 0.4, color: '#ffffff' }, { thickness: 0.4, color: '#000000' }];
+    const risk = groupRisk(boxMesh, frame, [rect(-5,-5,5,5)], stackDepth(group), 'inward', 0.4);
+    expect(floorHint('Face 1', group, risk!.floor!)).toBe('Face 1: green leaves 0.20 mm of material under it.');
+  });
+
+  it('0037 A3 — a floor under 0.01 mm never reads as 0.00', () => {
+    const risk = groupRisk(boxMesh, frame, [rect(-5,-5,5,5)], 9.996, 'inward', 0.4);
+    const group = createGroup('green', [], '#00ff00');
+    expect(floorHint('Face 1', group, risk!.floor!)).toBe('Face 1: green leaves less than 0.01 mm of material under it.');
+    // Float noise on an exact hundredth stays that hundredth.
+    expect(floorHint('Face 1', group, 10 - 9.99)).toBe('Face 1: green leaves 0.01 mm of material under it.');
   });
 
   it('finding 10 — wall warning uses owner-approved sentence (cuts through, thinnest)', () => {

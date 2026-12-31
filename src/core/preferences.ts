@@ -19,6 +19,8 @@ export interface Preferences {
   sourceColor: string;
   depthForm: DepthForm;
   layerHeight: number;
+  /** Thin-floor hint threshold in millimetres (spec 0037 Part A); 0 turns it off. */
+  minFloor: number;
   /**
    * The outline a group card applies by an explicit **Use default** (spec 0026):
    * a template, never applied on its own and never on project open. `null` is no
@@ -43,6 +45,7 @@ export const DEFAULT_PREFERENCES: Preferences = Object.freeze({
   sourceColor: DEFAULT_SOURCE_COLOR,
   depthForm: 'distance',
   layerHeight: 0.2,
+  minFloor: 0.4,
   outlinePreset: null,
   underprintPreset: Object.freeze([]) as unknown as UnderLayer[],
 } as Preferences);
@@ -115,6 +118,12 @@ export function parsePreferences(raw: string | null): { preferences: Preferences
   if (typeof document.layerHeight === 'number' && Number.isFinite(document.layerHeight) && document.layerHeight > 0) {
     preferences.layerHeight = document.layerHeight;
   } else if ('layerHeight' in document) {
+    repaired = true;
+  }
+
+  if (typeof document.minFloor === 'number' && Number.isFinite(document.minFloor) && document.minFloor >= 0) {
+    preferences.minFloor = document.minFloor;
+  } else if ('minFloor' in document) {
     repaired = true;
   }
 
@@ -220,6 +229,7 @@ export function serializePreferences(preferences: Preferences): string {
     sourceColor: preferences.sourceColor,
     ...(preferences.depthForm !== 'distance' ? { depthForm: preferences.depthForm } : {}),
     ...(preferences.layerHeight !== 0.2 ? { layerHeight: preferences.layerHeight } : {}),
+    ...(preferences.minFloor !== 0.4 ? { minFloor: preferences.minFloor } : {}),
     ...(preferences.outlinePreset ? { outlinePreset: copyOutline(preferences.outlinePreset) } : {}),
     ...(preferences.underprintPreset.length ? { underprintPreset: copyUnderprint(preferences.underprintPreset) } : {}),
   });

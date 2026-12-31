@@ -137,6 +137,31 @@ describe('printer layer preferences', () => {
   });
 });
 
+describe('thin-floor minimum (spec 0037)', () => {
+  it('A6 — 0.4 mm unless written; a written value, zero included, survives a new store', () => {
+    const storage = new FakeStorage();
+    expect(createPreferencesStore(storage).getPreferences().minFloor).toBe(0.4);
+    for (const minFloor of [0.2, 0]) {
+      createPreferencesStore(storage).setPreference('minFloor', minFloor);
+      expect(createPreferencesStore(storage).getPreferences().minFloor).toBe(minFloor);
+    }
+  });
+
+  it('a document from before the field loads unrepaired, and keeps its bytes', () => {
+    const raw = '{"version":1,"welcomeDismissed":true,"units":"imperial","sourceColor":"#aab5c4"}';
+    const { preferences, repaired } = parsePreferences(raw);
+    expect(preferences.minFloor).toBe(0.4);
+    expect(repaired).toBe(false);
+    expect(serializePreferences(preferences)).toBe(raw);
+  });
+
+  it.each([-0.1, '0.2', null])('repairs an invalid minimum %s without losing other settings', (minFloor) => {
+    const { preferences, repaired } = parsePreferences(JSON.stringify({ version: 1, units: 'imperial', minFloor }));
+    expect(repaired).toBe(true);
+    expect(preferences).toMatchObject({ units: 'imperial', minFloor: 0.4 });
+  });
+});
+
 describe('underprint preset (spec 0025 AC12)', () => {
   const preset = [
     { thickness: 0.4, color: '#ffffff', material: 'White base' },
