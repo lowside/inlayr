@@ -12,6 +12,7 @@ import {
     MAX_UNDERPRINT_LAYERS, createGroup, defaultOutline, defaultUnderLayer, directionOf, effectivePlacement,
     dominantColor, hasOutline, moveObjects, regroupKeepingScale, stackDepth
 } from '../core/groups';
+import { slotLabel } from '../core/filaments';
 import { applyColor, slotWarnings } from '../core/group-colors';
 import type { ColorTarget } from '../core/group-colors';
 import { bindSwatch, colorChip } from './color-controls';
@@ -78,6 +79,8 @@ export interface GroupRowContext {
   /** Stores a stack as the device preset: one preferences write, no undo step. */
   saveUnderprintPreset: (layers: UnderLayer[]) => void;
   slots: () => FilamentSlot[];
+  /** Redraws the slot table after an edit that leaves the cards as they are. */
+  renderSlots: () => void;
 }
 
 /** Two stacks are the same preset when every layer's stored fields match. */
@@ -464,7 +467,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
 
   const bindSlot = (select: HTMLSelectElement, paint: { slot?: number }) => {
     const slots = context.slots();
-    for (const [i, slot] of slots.entries()) select.add(new Option(`${i + 1} · ${slot.name} · ${slot.color}`, String(i + 1)));
+    for (const [i, slot] of slots.entries()) select.add(new Option(slotLabel(slot, i + 1), String(i + 1)));
     if (!paint.slot) return;
     select.value = String(paint.slot);
     select.style.borderLeft = `8px solid ${slots[paint.slot - 1].color}`;
@@ -829,7 +832,11 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     checkpoint(`outline:${group.id}`);
     group.outline = next;
     if (next && !next.slot && context.slots().length) context.renderGroups();
-    else syncOutline();
+    else {
+      syncOutline();
+      // Turning the outline off can leave its slot unused.
+      context.renderSlots();
+    }
     context.syncBulk?.();
     summaryLine();
     queuePreview();

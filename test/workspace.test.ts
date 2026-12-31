@@ -777,7 +777,26 @@ describe('merge a filament slot (0038)', () => {
     const other = logo();
     mergeSlot(other, 3, 2);
     expect(assigned(other)).toEqual([2, 2, 3, 4, 5, 6]);
-    expect(other.slots).toEqual([...before.slice(0, 2), ...before.slice(3)]);
+    expect(other.slots).toEqual([...before.slice(0, 2), ...before.slice(3).map(({ color }, i) => ({ color, name: `Filament ${i + 3}` }))]);
+  });
+
+  it('keeps typed names, renumbers default ones and returns the target\'s new number', () => {
+    const workspace = logo();
+    workspace.slots[4].name = 'Ocean';
+    expect(mergeSlot(workspace, 2, 5)).toBe(4);
+    expect(workspace.slots.map((slot) => slot.name)).toEqual(['Filament 1', 'Filament 2', 'Filament 3', 'Ocean', 'Filament 5', 'Filament 6']);
+  });
+
+  it('opens stale and repeated default names under their own numbers, with the same assignments', async () => {
+    const workspace = logo();
+    workspace.slots[1].name = 'Filament 9';
+    workspace.slots[3].name = 'Ocean';
+    workspace.slots[5].name = 'Filament 5';
+    const model = { name: 'box.stl', bytes: new Uint8Array([1]) };
+    const restored = restoreWorkspace((await parse(await serialize({ model, ...workspace }))).project, box, options);
+    expect(restored.slots.map((slot) => slot.name)).toEqual(['Filament 1', 'Filament 2', 'Filament 3', 'Ocean', 'Filament 5', 'Filament 6', 'Filament 7']);
+    expect(restored.slots.map((slot) => slot.color)).toEqual(workspace.slots.map((slot) => slot.color));
+    expect(assigned(restored)).toEqual(assigned(workspace));
   });
 
   it('AC3 names and moves fills, base layers, outlines, hidden and excluded groups on every face', () => {

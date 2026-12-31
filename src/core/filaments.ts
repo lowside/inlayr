@@ -13,9 +13,20 @@ interface Palette {
   faces: { groups: Printable[] }[];
 }
 
+const DEFAULT_NAME = /^Filament \d+$/;
+const defaultName = (slot: number) => `Filament ${slot}`;
+
 export function sourcePalette(color = DEFAULT_SOURCE_COLOR) {
-  return { slots: [{ color, name: 'Filament 1' }], sourceSlot: 1 };
+  return { slots: [{ color, name: defaultName(1) }], sourceSlot: 1 };
 }
+
+/** A `Filament N` name is nobody's typing, so it follows the slot's number (spec 0038). */
+export function numberDefaultNames(slots: FilamentSlot[]): void {
+  for (const [i, slot] of slots.entries()) if (DEFAULT_NAME.test(slot.name)) slot.name = defaultName(i + 1);
+}
+
+/** The one-based slot `n` as the Print slot and Merge into lists name it. */
+export const slotLabel = (slot: FilamentSlot, n: number) => `${n} · ${slot.name} · ${slot.color}`;
 
 /** Visit inserts first, in face/group order. Additional bands must not renumber them. */
 export function visitPaints(faces: Palette['faces'], visit: (paint: Paint) => void): void {
@@ -34,7 +45,7 @@ export function assignSlots({ slots, faces }: Palette): void {
     let index = slots.findIndex((entry) => entry.color.toLowerCase() === color);
     if (index < 0 && slots.length < MAX_SLOTS) {
       index = slots.length;
-      slots.push({ color, name: `Filament ${index + 1}` });
+      slots.push({ color, name: defaultName(index + 1) });
     } else if (index < 0) {
       // Keep the original artwork intact at capacity; the editor flags the limit.
       let best = Infinity;
@@ -72,14 +83,16 @@ export function slotBodies(faces: NamedFace[], slot: number): string[] {
 /**
  * Moves every fill, base layer and outline on slot `from` to slot `to`, then
  * removes `from` and renumbers later slots (spec 0038). `from` is never the
- * source slot, and differs from `to`.
+ * source slot, and differs from `to`. Returns the number `to` has afterwards.
  */
-export function mergeSlot(palette: Palette, from: number, to: number): void {
+export function mergeSlot(palette: Palette, from: number, to: number): number {
   const renumber = (slot: number) => slot > from ? slot - 1 : slot;
   const target = renumber(to);
   palette.slots.splice(from - 1, 1);
+  numberDefaultNames(palette.slots);
   palette.sourceSlot = renumber(palette.sourceSlot);
   visitPaints(palette.faces, (paint) => { paint.slot = paint.slot === from ? target : renumber(paint.slot!); });
+  return target;
 }
 
 export function validateSlots(project: Palette): void {

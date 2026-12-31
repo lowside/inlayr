@@ -62,7 +62,7 @@ A project-level slot table, and a slot on every group and on the source:
 ```ts
 interface FilamentSlot {
   color: string;   // '#rrggbb'; what the 3MF's displaycolor says for this slot
-  name: string;    // free text, e.g. 'PLA Black'; default `Filament N`
+  name: string;    // free text, e.g. 'PLA Black'; default `Filament N`, which follows the slot's number (0038)
 }
 
 interface Workspace {

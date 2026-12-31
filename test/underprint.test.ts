@@ -373,6 +373,7 @@ function rendered(group: Group, preferences: PreferencesStore = createPreference
     refreshWallWarnings: () => {},
     underprintPreset: () => preferences.getPreferences().underprintPreset,
     saveUnderprintPreset: (layers) => preferences.setPreference('underprintPreset', layers),
+    renderSlots: () => {},
     slots: () => [],
   };
   // main.ts re-renders on the store's change event; the test wires the same.

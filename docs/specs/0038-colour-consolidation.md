@@ -36,7 +36,8 @@ One operation, `mergeSlot(from, to)`, replaces the ✕ behaviour in the slot tab
 
 - Each slot row except the source has **Merge…**. It opens one inline form under the row, with a
   **Merge into** list of the other slots, no slot preselected, and **Merge** and **Cancel**. Merge
-  stays disabled until a slot is chosen.
+  stays disabled until a slot is chosen. The list labels each slot as Print slot does, number, name
+  and colour ("2 · Filament 2 · #ff0000"), and the chosen one shows its colour on its edge.
 - The open form keeps its two slots, not their numbers: it follows them when another removal
   renumbers the list, and closes if either goes. Undo, Redo and opening another project close it.
 - Once a slot is chosen, the form names what moves: "Moves Face 1: Yellow, Face 1: Yellow base 1
@@ -44,7 +45,13 @@ One operation, `mergeSlot(from, to)`, replaces the ✕ behaviour in the slot tab
 - If the target is the source slot, it adds "This is the model's colour, so these will not show."
 - Merging moves every fill, base layer and outline on that slot, on every face, including hidden
   and excluded groups. It then removes the slot and renumbers later ones, as ✕ does today.
-- An unused slot keeps ✕, which removes it at once.
+- An unused slot keeps ✕, which removes it at once. A slot becomes unused the moment its last body
+  leaves it, including by turning an outline off.
+- A name matching `Filament N` counts as untyped and follows its slot's number, so removals never
+  leave two slots with one default name. Any other name is kept. Opening a project applies the same
+  rule to names saved before it, without changing colours or assignments.
+- After a merge or ✕, focus goes to the target's (or next row's) **Merge…**, or to the source row's
+  colour, never a text box, so Ctrl/⌘+Z undoes it at once. Undo and Redo dismiss the confirmation.
 - Slot scope is the only scope. For part of a slot, use the existing Print slot selectors.
 
 Artwork fills, group names, geometry, depth, visibility and outlines do not change. Artwork colours
@@ -65,7 +72,7 @@ draft's rule that order never changes, which contradicts the shipped writer.
 |---|---|
 | Sidebar, Settings, Filament slots | The control and its form |
 | Canvas feedback | "7 slots exceed a four-spool AMS." with **Open filament slots**, which shows the sidebar, opens Settings and focuses the first Merge… button. It changes no value and no selection. |
-| Canvas feedback, six-second message | "Merged slot 5 into slot 2. 6 slots left." |
+| Canvas feedback, six-second message | "Merged slot 5 into slot 2. 6 slots left." When the target's number moves: "Merged slot 2 into slot 5, now slot 4. 6 slots left." |
 | More drawer | Nothing. Slots are project editing, not a file or export option. |
 
 **The slot-count notice must be live.** The play review asks for a lasting amber notice instead of a
@@ -81,7 +88,8 @@ alone. Add to its form: "Print slots do not change. To use fewer filaments, merg
 
 - **AC1** — On the Logo inlay, whose groups use slots 2–7, merging 7 into 6 leaves six slots and
   assignments `2,3,4,5,6,6`. Merging 3 into 2 from the original state gives `2,2,3,4,5,6`, and
-  slots 3–6 keep the names and colours of the former 4–7.
+  slots 3–6 keep the colours and any typed names of the former 4–7; default names follow the new
+  numbers.
 - **AC2** — Generate and export before and after merging 7 into 6. The set of object names and each
   object's vertices and triangles are identical, there is one fewer `<base>`, and both merged
   bodies share a `pindex`. Order follows 0009 AC5.

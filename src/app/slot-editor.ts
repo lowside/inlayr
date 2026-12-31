@@ -7,7 +7,7 @@
  */
 
 import { colorsNear } from '../core/color';
-import { MAX_SLOTS, mergeSlot, slotBodies, visitPaints } from '../core/filaments';
+import { MAX_SLOTS, mergeSlot, numberDefaultNames, slotBodies, slotLabel, visitPaints } from '../core/filaments';
 import type { FilamentSlot } from '../core/groups';
 import type { Workspace } from '../core/workspace';
 
@@ -122,6 +122,7 @@ function buildSlotRow(n: number, context: SlotEditorContext): HTMLElement {
   nameInput.onchange = () => {
     context.checkpoint();
     slot().name = nameInput.value.trim() || `Filament ${n}`;
+    numberDefaultNames(context.workspace().slots);
     context.renderGroups();
     context.queuePreview();
   };
@@ -219,8 +220,9 @@ function refreshMergeForm(form: MergeForm, context: SlotEditorContext): void {
   form.setAttribute('aria-label', `Merge slot ${from}`);
   const placeholder = new Option('Choose a slot', '');
   placeholder.disabled = true;
-  select.replaceChildren(placeholder, ...slots.flatMap(({ name }, i) => i + 1 === from ? [] : new Option(`${i + 1} · ${name}`, String(i + 1))));
+  select.replaceChildren(placeholder, ...slots.flatMap((slot, i) => i + 1 === from ? [] : new Option(slotLabel(slot, i + 1), String(i + 1))));
   select.value = to ? String(to) : '';
+  select.style.borderLeft = to ? `8px solid ${slots[to - 1].color}` : '';
   form.querySelector<HTMLButtonElement>('button[type=submit]')!.disabled = !to;
   const summary = form.querySelector<HTMLElement>('.slotMergeSummary')!;
   if (!to) { summary.textContent = ''; return; }
@@ -237,10 +239,13 @@ function refreshMergeForm(form: MergeForm, context: SlotEditorContext): void {
 
 const slotsLeft = (count: number) => `${count} slot${count === 1 ? '' : 's'} left.`;
 
-/** Focus for a row whose previous control has gone: its Merge…, or the source row's name. */
+/**
+ * Focus for a row whose previous control has gone: its Merge…, or the source row's
+ * colour. Not its name: a text box would keep Ctrl/⌘+Z from undoing the merge.
+ */
 function focusRow(list: Element, n: number): void {
   const row = list.children[n - 1];
-  (row.querySelector<HTMLElement>('.slotMergeBtn') ?? row.querySelector<HTMLElement>('.slotName')!).focus();
+  (row.querySelector<HTMLElement>('.slotMergeBtn') ?? row.querySelector<HTMLElement>('.slotColor')!).focus();
 }
 
 /** One undo step: the bodies move, the slot goes and later slots renumber (spec 0038). */
@@ -251,11 +256,13 @@ function merge(form: MergeForm, context: SlotEditorContext): void {
   const to = workspace.slots.indexOf(form.to!) + 1;
   closeMergeForm(form);
   context.checkpoint();
-  mergeSlot(workspace, from, to);
+  const target = mergeSlot(workspace, from, to);
   context.renderGroups();
   context.queuePreview();
-  context.status(`Merged slot ${from} into slot ${to}. ${slotsLeft(workspace.slots.length)}`);
-  focusRow(list, to > from ? to - 1 : to);
+  // The number the target has now; its old one is said too when it moved.
+  const into = target === to ? `slot ${to}` : `slot ${to}, now slot ${target}`;
+  context.status(`Merged slot ${from} into ${into}. ${slotsLeft(workspace.slots.length)}`);
+  focusRow(list, target);
 }
 
 /** Removes a slot no body uses; later slots renumber. */

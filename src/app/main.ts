@@ -38,7 +38,7 @@ import { depthStatus, floorHint, focusGroupDepth, nameGroup, renderGroupRows, tr
 import type { GroupRowContext } from './group-rows';
 import { renderSlotEditor, wireSlotEditor } from './slot-editor';
 import type { SlotEditorContext } from './slot-editor';
-import { download, wireExportButtons } from './export';
+import { download, overlapWarning, wireExportButtons } from './export';
 import { hasUnsavedChanges } from './dirty-state';
 import { wireRecoveryPanel } from './recovery-panel';
 import type { RecoveryPanel } from './recovery-panel';
@@ -1773,6 +1773,7 @@ function groupRowContext(): GroupRowContext {
     underprintPreset: () => getPreferences().underprintPreset,
     saveUnderprintPreset: (layers) => setPreference('underprintPreset', layers),
     slots: () => state.slots,
+    renderSlots: () => renderSlotEditor(get('slotsEditor'), slotEditorContext()),
   };
 }
 
@@ -2635,6 +2636,8 @@ wireFeedbackForm(feedbackDialog, {
 function restore(next: Workspace | null): void {
   if (!next) return;
   state = next;
+  // A confirmation on screen may describe the edit this just took back.
+  sc.clearTransient();
   invalidate();
   syncHistoryButtons();
   showActiveFace({ frame: false });
@@ -2927,7 +2930,7 @@ get('generate').onclick = async () => {
     const closed = open.length ? ` Not watertight: ${open.join(', ')}; a slicer may need to repair ${open.length === 1 ? 'it' : 'them'}.` : ' All watertight.';
     for (const [i, name] of open.entries()) generateRisks.set(`open:${i}`, `Not watertight: ${name}. Check repairs in your slicer.`);
     for (const [i, name] of produced.trimmed.entries()) generateRisks.set(`trim:${i}`, `Trimmed to owning body: ${name}`);
-    sc.setGenerated(generateRisks);
+    sc.setGenerated(generateRisks, overlapWarning(produced.bodies));
     refreshWallWarnings();
     const faces = state.faces.filter((face) => face.groups.some(exportsGroup)).length;
     finish();

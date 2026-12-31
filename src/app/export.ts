@@ -107,17 +107,29 @@ export async function output(
 /** Pairs named in the status line before the rest are only counted. */
 const NAMED_OVERLAPS = 5;
 
-/** An advisory only: failure to check must not turn a completed download into an error. */
-function overlapNotice(artwork: ExportBody[]): string {
+/** Generate and Export ask about the same bodies; intersect them once. */
+const overlapWarnings = new WeakMap<ExportBody[], string>();
+
+/**
+ * Names the artwork bodies that share material; empty when none do. An advisory
+ * only: failure to check must not turn a completed generate or download into an error.
+ */
+export function overlapWarning(artwork: ExportBody[]): string {
+  let warning = overlapWarnings.get(artwork);
+  if (warning === undefined) overlapWarnings.set(artwork, warning = checkOverlap(artwork));
+  return warning;
+}
+
+function checkOverlap(artwork: ExportBody[]): string {
   try {
     const pairs = artworkOverlaps(artwork);
     if (!pairs.length) return '';
     const named = pairs.slice(0, NAMED_OVERLAPS).map(([a, b]) => `${a} and ${b}`).join('; ');
     const rest = pairs.length - NAMED_OVERLAPS;
     const more = rest > 0 ? `; and ${rest} more pair${rest === 1 ? '' : 's'}` : '';
-    return ` ${named}${more} overlap. Check which colour prints in the shared area${pairs.length === 1 ? '' : 's'}.`;
+    return `${named}${more} overlap. Check which colour prints in the shared area${pairs.length === 1 ? '' : 's'}.`;
   } catch {
-    return ' Could not check for overlapping artwork. Check the layers in your slicer.';
+    return 'Could not check for overlapping artwork. Check the layers in your slicer.';
   }
 }
 
@@ -142,7 +154,8 @@ export function wireExportButtons(threeMf: HTMLElement, ctx: ExportContext): voi
       const same = artwork.filter((body) => colorsNear(body.color, inputs.slots[inputs.sourceSlot - 1].color));
       if (same.length) warnings.push(`The model and ${same.map((body) => body.name).join(', ')} share colour or a close match, so a slicer may put them on one filament.`);
       finish();
-      ctx.onExportComplete(`${name}: ${summary}${overlapNotice(artwork)} ${legend} ${warnings.join(' ')}`.trimEnd());
+      const overlap = overlapWarning(artwork);
+      ctx.onExportComplete(`${name}: ${summary}${overlap && ` ${overlap}`} ${legend} ${warnings.join(' ')}`.trimEnd());
     } catch (err) {
       if (state().source === inputs.source) ctx.onError(String(err));
     } finally {

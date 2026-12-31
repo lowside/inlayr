@@ -51,7 +51,7 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 - **Export:** one body per visible, non-zero-depth group on every face; objects inside a group union into one body.
 
 **Filaments and export**
-- Artwork fills seed the **print slots** on groups, underprint layers and outlines. Edit artwork independently or select a different slot to change how it prints. **Settings → Filament slots** names and recolours spools across all faces. The source slot controls every source body; the device model colour seeds new or migrated projects only. **Merge…** beside a slot moves every fill, base layer and outline on it to another slot, removes it and renumbers the later ones, in one Undo step; when a job has more than four slots, the canvas notice’s **Open filament slots** goes there.
+- Artwork fills seed the **print slots** on groups, underprint layers and outlines. Edit artwork independently or select a different slot to change how it prints. **Settings → Filament slots** names and recolours spools across all faces. The source slot controls every source body; the device model colour seeds new or migrated projects only. **Merge…** beside a slot moves every fill, base layer and outline on it to another slot, removes it and renumbers the later ones, in one Undo step (slots still called `Filament N` take their new number; names you typed stay); when a job has more than four slots, the canvas notice’s **Open filament slots** goes there.
 - The project holds up to 16 slots. At the limit, check the closest-colour assignments. Each used slot exports as one standard material, with a body legend in the file and export status. Review assignments in the slicer: similar colours may map to one filament, and standard 3MF cannot enforce AMS slot numbers.
 - **Generate bodies** clips every visible non-zero-depth group at its depth across every face, then switches the viewport to the generated bodies.
 - **Inspect the result** — the canvas button switches between **Edit placement** and **View result** without losing Export. Editing artwork or switching faces makes the result stale. Generate again to export.
@@ -59,7 +59,7 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 - Press and hold overlapping artwork to choose a group. A hint appears on the first such press each session; Escape dismisses it.
 - **Pocketed export** (default): each source body is a separate 3MF object, with its inward inserts cut out. Generate names artwork trimmed to its body; export reports any body split by a cut. **Raw export** keeps the original model in one untouched object for slicers that use negative parts.
 - One body per group; named `Face label: group` and unique. 3MF download named after the open project or model.
-- If artwork bodies overlap, export names each overlapping pair (five at most, then a count) without blocking the download. Check the shared areas in your slicer. Contact alone is not overlap.
+- If artwork bodies overlap, Generate and export name each overlapping pair (five at most, then a count) without blocking either. Check the shared areas in your slicer. Contact alone is not overlap.
 
 **Keyboard shortcuts**
 | Key | Action |

@@ -1,6 +1,6 @@
 /** Canvas feedback: an item's lifetime is independent of whether it fits in the list. */
-type Kind = 'error' | 'wall' | 'floor' | 'other' | 'slots' | 'export' | 'progress' | 'transient' | 'stale';
-const priority: Kind[] = ['error', 'wall', 'floor', 'other', 'slots', 'export', 'progress', 'transient', 'stale'];
+type Kind = 'error' | 'wall' | 'overlap' | 'floor' | 'other' | 'slots' | 'export' | 'progress' | 'transient' | 'stale';
+const priority: Kind[] = ['error', 'wall', 'overlap', 'floor', 'other', 'slots', 'export', 'progress', 'transient', 'stale'];
 /** A live per-group depth risk: a cut-through (spec 0016) or a thin floor (spec 0037). */
 export interface WallNotice { kind: 'wall' | 'floor'; text: string }
 const staleText = 'Artwork changed since the last generate — regenerate to export.';
@@ -102,7 +102,8 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     if (existing?.text === text) return existing.element;
     const element = existing?.element ?? document.createElement('div');
     if (!existing) {
-      element.className = `sc-item sc-${kind}`;
+      // Overlap is a Generate result like any other, with its own rank.
+      element.className = kind === 'overlap' ? 'sc-item sc-other sc-overlap' : `sc-item sc-${kind}`;
       element.setAttribute('role', 'listitem');
       const next = [...items.children].find(child => priority.indexOf((child as HTMLElement).dataset.kind as Kind) > priority.indexOf(kind));
       element.dataset.kind = kind;
@@ -145,7 +146,8 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     let area = placement(width, height, w, h, obstacles, bar, drawer);
     const compact = !expanded && area.collision;
     if (compact) area = placement(width, height, w, 28, obstacles, bar, drawer);
-    const label = compact ? toggleLabel('Show all') : summary;
+    // The collapsed button hides every notice, so it names the overlap itself.
+    const label = compact ? `${notices.has('overlap') ? 'Check overlap · ' : ''}${toggleLabel('Show all')}` : summary;
     if (toggle.textContent !== label) toggle.textContent = label;
     toggle.hidden = !compact && !summary;
     items.hidden = compact;
@@ -163,6 +165,8 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
   function render() {
     centre.hidden = !notices.size;
     if (centre.hidden) { expanded = false; persistentCount = 0; return; }
+    // The folded list shows two notices. Overlap is never the one folded away, so it holds a place.
+    const room = notices.has('overlap') ? 1 : 2;
     let count = 0, hasHiddenDom = false, persistentHidden = 0;
     persistentCount = 0;
     for (const child of items.children) {
@@ -170,7 +174,7 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
       const kind = item.dataset.kind as Kind;
       const isStale = kind === 'stale';
       const isShortLived = kind === 'transient' || kind === 'progress';
-      const hide = !isStale && ++count > 2 && !expanded;
+      const hide = !isStale && !expanded && kind !== 'overlap' && ++count > room;
       item.hidden = hide;
       if (hide) hasHiddenDom = true;
       if (!isShortLived) {
@@ -186,7 +190,7 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     let errors = 0, risks = 0;
     for (const { kind } of notices.values()) {
       if (kind === 'error') errors++;
-      if (kind === 'wall' || kind === 'floor' || kind === 'other' || kind === 'slots') risks++;
+      if (kind === 'wall' || kind === 'overlap' || kind === 'floor' || kind === 'other' || kind === 'slots') risks++;
     }
     if (errors) parts.push(`${errors} error${errors === 1 ? '' : 's'}`);
     if (notices.has('stale')) parts.push('1 stale');
@@ -280,6 +284,10 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
 
   return {
     progress, clearError,
+    clearTransient() {
+      stopTimer();
+      if (remove('transient')) render();
+    },
     setError(operation: string, message: string) {
       put(`error:${operation}`, 'error', message, () => {
         clearError(operation);
@@ -304,14 +312,17 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
       remove('transient');
       put('stale', 'stale', staleText);
       for (const [key, notice] of notices) {
-        if (notice.kind === 'other') put(key, 'other', `Previous generate: ${notice.text}`);
+        if (notice.kind === 'other' || notice.kind === 'overlap') put(key, notice.kind, `Previous generate: ${notice.text}`);
       }
       render();
     },
-    setGenerated(risks: Map<string, string>) {
+    /** `overlap` is empty when no artwork bodies share material. */
+    setGenerated(risks: Map<string, string>, overlap: string) {
       remove('stale');
       for (const [key, notice] of notices) if (notice.kind === 'other' && !risks.has(key)) remove(key);
       for (const [key, text] of risks) put(key, 'other', text);
+      if (overlap) put('overlap', 'overlap', overlap);
+      else remove('overlap');
       render();
     },
     setWalls(warnings: Map<string, WallNotice>) {

@@ -194,9 +194,9 @@ describe('merge a filament slot (spec 0038)', () => {
     expect(await form.innerText()).toContain('to slot 3 · Sea. Slots 3–5 become 2–4.');
     expect(await form.locator('select').inputValue()).toBe('3');
     await submit.click();
-    expect(await slotNames()).toEqual(['Filament 1', 'Sea', 'Filament 4', 'Filament 5']);
+    expect(await slotNames()).toEqual(['Filament 1', 'Sea', 'Filament 3', 'Filament 4']);
     expect(await page.inputValue('#sourceSlot')).toBe('1');
-    expect(await harness.text('.sc-transient')).toContain('Merged slot 2 into slot 3. 4 slots left.');
+    expect(await harness.text('.sc-transient')).toContain('Merged slot 2 into slot 3, now slot 2. 4 slots left.');
     expect(await focused()).toBe('2:slotMergeBtn');
     expect(await page.isDisabled('#export3mf')).toBe(true);
     await expect.poll(() => page.evaluate(() => window.inlayr.previewBounds().map(({ color }) => color).sort()))
@@ -222,18 +222,18 @@ describe('merge a filament slot (spec 0038)', () => {
 
     // Removing an unused slot below the target renumbers it.
     await rows().nth(5).locator('.slotDelete').click();
-    expect(await chosen()).toBe('6 · Target');
+    expect(await chosen()).toMatch(/^6 · Target · #[\da-f]{6}$/);
     expect(await under()).toBe('5');
     // Removing one below the form's own slot moves the form, here off the trimmed last row.
     await rows().nth(0).locator('.slotDelete').click();
-    expect(await chosen()).toBe('5 · Target');
+    expect(await chosen()).toMatch(/^5 · Target · #[\da-f]{6}$/);
     expect(await under()).toBe('4');
     expect(await form.getAttribute('aria-label')).toBe('Merge slot 4');
     expect(await form.innerText()).toContain('Moves Face 1: c4 to slot 5 · Target.');
     expect(await page.locator('.slotMergeBtn[aria-expanded="true"]').count()).toBe(1);
     await form.locator('button[type=submit]').click();
-    expect(await harness.text('.sc-transient')).toContain('Merged slot 4 into slot 5.');
-    expect(await slotNames()).toEqual(['Filament 2', 'Filament 3', 'Filament 4', 'Target', 'Filament 8']);
+    expect(await harness.text('.sc-transient')).toContain('Merged slot 4 into slot 5, now slot 4.');
+    expect(await slotNames()).toEqual(['Filament 1', 'Filament 2', 'Filament 3', 'Target', 'Filament 5']);
 
     // Removing the chosen target closes the form.
     await page.click('#addSlot');
@@ -306,6 +306,33 @@ describe('merge a filament slot (spec 0038)', () => {
     page.once('dialog', (dialog) => void dialog.accept());
     await harness.upload('#projectFile', 'same.inlayr', project);
     await expect.poll(() => page.locator('.slotMerge').count()).toBe(0);
+    expect(await rows().count()).toBe(5);
+  }, 240_000);
+
+  it('undoes a merge into the source by keyboard and drops its confirmation', async () => {
+    const { page } = harness;
+    await setup(fourColourSvg);
+    await page.click('#settingsSection summary');
+    await rows().nth(4).locator('.slotMergeBtn').click();
+    await page.locator('.slotMerge select').selectOption('1');
+    await page.locator('.slotMerge button[type=submit]').click();
+    expect(await focused()).toBe('1:slotColor');
+    expect(await harness.text('.sc-transient')).toContain('Merged slot 5 into slot 1. 4 slots left.');
+    await page.keyboard.press('ControlOrMeta+z');
+    expect(await rows().count()).toBe(5);
+    expect(await page.locator('.sc-transient').count()).toBe(0);
+  }, 240_000);
+
+  it('offers ✕ on the slot an outline leaves unused', async () => {
+    const { page } = harness;
+    await setup(fourColourSvg);
+    await page.click('#settingsSection summary');
+    const outline = () => page.locator('.outlineOn').first().evaluate((el) => (el as HTMLInputElement).click());
+    await outline();
+    expect(await rows().count()).toBe(6);
+    expect(await rows().nth(5).locator('.slotDelete').count()).toBe(0);
+    await outline();
+    await rows().nth(5).locator('.slotDelete').click();
     expect(await rows().count()).toBe(5);
   }, 240_000);
 
