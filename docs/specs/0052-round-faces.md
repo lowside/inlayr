@@ -59,10 +59,12 @@ and nobody has used this on a real part.**
 piece is narrower than 3 mm, runs gently into a neighbour, and is not more than four times as large as its
 largest such neighbour. A wall that the wrapping code cannot lay out counts as no wall.
 
-**Wide flats.** A click on a flat more than twice as wide as the facets of the wall adds that flat alone. This
-holds when the wall is already in the list. Both can be listed, and a click on the flat then means the flat.
-**This rule is not measured,** because no downloaded round wall had a true flat on it. PR 2 measures it. If it
-does not hold up, every click on the wall takes the whole wall, and one Undo removes it.
+**Wide flats.** A click on a flat at least 5 mm wide, and more than twice as wide as the middle (median) facet
+of the wall, adds that flat alone. This holds when the wall is already in the list. Both can be listed, and a
+click on the flat then means the flat. The 5 mm matters: some downloaded walls have uneven facets, and on 12 of
+the 158 areas the prototype found, some facets were over twice as wide as the rest, up to 4.1 mm. No downloaded
+round wall had a true flat on it, so PR 2 tests the rule itself. If it does not hold up, every click on the wall
+takes the whole wall, and one Undo removes it.
 
 **What is never a wall.** An area is not a round wall if a single flat makes up more than half of it.
 Otherwise the side of a box with rounded edges reads as one. A flat that takes up more than about 30° of the
@@ -262,7 +264,8 @@ keeps the feature off until PR 5.
 
 ## Pull requests
 
-The two parts proved only in prototypes come first and do not depend on each other. The rest go in order.
+The two parts proved only in prototypes come first. They can be built side by side, but PR 2 merges second,
+because its layout check hands its list to `unrollCylinder`. The rest go in order.
 
 | PR | Content | Ends with |
 |---|---|---|
@@ -278,7 +281,8 @@ parts; its rules for declining and spec 0046 are replaced.
 **When the work stops:**
 
 - **PR 1:** if AC2, AC3 or AC14 fails for the cut, the work stops. If only the AC7 numbers fail, the work
-  continues: the note uses the worst facet of the whole wall, and the faint drawing is dropped.
+  continues: the note uses the worst facet of the whole wall, the faint drawing is dropped, and AC7 changes to
+  match.
 - **PR 2:** the work stops on any of these:
   - Fewer than 750 of the 800 downloaded clicks answered, or a wrong area on more than the 3 known walls.
   - Any flat face 5 mm or wider refused or read as round (as AC11 counts them), or more than 25 of the 1,694
