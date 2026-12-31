@@ -13,16 +13,10 @@ interface Palette {
   faces: { groups: Printable[] }[];
 }
 
-const DEFAULT_NAME = /^Filament \d+$/;
 const defaultName = (slot: number) => `Filament ${slot}`;
 
 export function sourcePalette(color = DEFAULT_SOURCE_COLOR) {
   return { slots: [{ color, name: defaultName(1) }], sourceSlot: 1 };
-}
-
-/** A `Filament N` name is nobody's typing, so it follows the slot's number (spec 0038). */
-export function numberDefaultNames(slots: FilamentSlot[]): void {
-  for (const [i, slot] of slots.entries()) if (DEFAULT_NAME.test(slot.name)) slot.name = defaultName(i + 1);
 }
 
 /** The one-based slot `n` as the Print slot and Merge into lists name it. */
@@ -89,7 +83,11 @@ export function mergeSlot(palette: Palette, from: number, to: number): number {
   const renumber = (slot: number) => slot > from ? slot - 1 : slot;
   const target = renumber(to);
   palette.slots.splice(from - 1, 1);
-  numberDefaultNames(palette.slots);
+  // A name that is the default for the old number follows the new one. Any other was typed.
+  for (let i = from - 1; i < palette.slots.length; i++) {
+    const slot = palette.slots[i];
+    if (slot.name === defaultName(i + 2)) slot.name = defaultName(i + 1);
+  }
   palette.sourceSlot = renumber(palette.sourceSlot);
   visitPaints(palette.faces, (paint) => { paint.slot = paint.slot === from ? target : renumber(paint.slot!); });
   return target;

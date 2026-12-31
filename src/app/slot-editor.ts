@@ -7,7 +7,7 @@
  */
 
 import { colorsNear } from '../core/color';
-import { MAX_SLOTS, mergeSlot, numberDefaultNames, slotBodies, slotLabel, visitPaints } from '../core/filaments';
+import { MAX_SLOTS, mergeSlot, slotBodies, slotLabel, visitPaints } from '../core/filaments';
 import type { FilamentSlot } from '../core/groups';
 import type { Workspace } from '../core/workspace';
 
@@ -122,7 +122,6 @@ function buildSlotRow(n: number, context: SlotEditorContext): HTMLElement {
   nameInput.onchange = () => {
     context.checkpoint();
     slot().name = nameInput.value.trim() || `Filament ${n}`;
-    numberDefaultNames(context.workspace().slots);
     context.renderGroups();
     context.queuePreview();
   };

@@ -351,5 +351,10 @@ describe('merge a filament slot (spec 0038)', () => {
     await name.press('Shift+Tab');
     expect(await focused()).toBe('2:slotColor');
     expect(await name.inputValue()).toBe('Lake');
+    // A typed name stays typed, even one that reads like another slot's default.
+    const last = rows().nth(4).locator('.slotName');
+    await last.fill('Filament 3');
+    await last.press('Tab');
+    expect(await last.inputValue()).toBe('Filament 3');
   }, 240_000);
 });

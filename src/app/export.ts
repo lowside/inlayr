@@ -14,7 +14,7 @@ import type { MeshData } from '../core/mesh';
 import type { FilamentSlot } from '../core/groups';
 import { printSlot } from '../core/filaments';
 import { MODEL_BODY } from '../core/group-colors';
-import { artworkOverlaps } from '../core/overlap';
+import { overlapSearch } from '../core/overlap';
 import type { Generated } from '../core/workspace';
 
 /** App state an export reads, taken fresh for every click. */
@@ -109,28 +109,46 @@ const NAMED_OVERLAPS = 5;
 
 /** Generate and Export ask about the same bodies; intersect them once. */
 const overlapWarnings = new WeakMap<ExportBody[], string>();
+/** How long the check holds the page before it lets input and paint through. */
+const SLICE_MS = 16;
 
 /**
- * Names the artwork bodies that share material; empty when none do. An advisory
- * only: failure to check must not turn a completed generate or download into an error.
+ * Names the artwork bodies that share material; empty when none do, or once
+ * `wanted` turns false part-way. An advisory only: failure to check must not turn
+ * a completed generate or download into an error.
  */
-export function overlapWarning(artwork: ExportBody[]): string {
+export async function overlapWarning(artwork: ExportBody[], wanted = () => true): Promise<string> {
   let warning = overlapWarnings.get(artwork);
-  if (warning === undefined) overlapWarnings.set(artwork, warning = checkOverlap(artwork));
+  if (warning !== undefined) return warning;
+  try {
+    const search = overlapSearch(artwork);
+    let slice = performance.now();
+    let step = search.next();
+    while (!step.done) {
+      if (performance.now() - slice >= SLICE_MS) {
+        await new Promise((resolve) => setTimeout(resolve));
+        if (!wanted()) {
+          search.return([]);
+          return '';
+        }
+        slice = performance.now();
+      }
+      step = search.next();
+    }
+    warning = describeOverlaps(step.value);
+  } catch {
+    warning = 'Could not check for overlapping artwork. Check the layers in your slicer.';
+  }
+  overlapWarnings.set(artwork, warning);
   return warning;
 }
 
-function checkOverlap(artwork: ExportBody[]): string {
-  try {
-    const pairs = artworkOverlaps(artwork);
-    if (!pairs.length) return '';
-    const named = pairs.slice(0, NAMED_OVERLAPS).map(([a, b]) => `${a} and ${b}`).join('; ');
-    const rest = pairs.length - NAMED_OVERLAPS;
-    const more = rest > 0 ? `; and ${rest} more pair${rest === 1 ? '' : 's'}` : '';
-    return `${named}${more} overlap. Check which colour prints in the shared area${pairs.length === 1 ? '' : 's'}.`;
-  } catch {
-    return 'Could not check for overlapping artwork. Check the layers in your slicer.';
-  }
+function describeOverlaps(pairs: [string, string][]): string {
+  if (!pairs.length) return '';
+  const named = pairs.slice(0, NAMED_OVERLAPS).map(([a, b]) => `${a} and ${b}`).join('; ');
+  const rest = pairs.length - NAMED_OVERLAPS;
+  const more = rest > 0 ? `; and ${rest} more pair${rest === 1 ? '' : 's'}` : '';
+  return `${named}${more} overlap. Check which colour prints in the shared area${pairs.length === 1 ? '' : 's'}.`;
 }
 
 /** Wires the 3MF export button. */
@@ -153,8 +171,9 @@ export function wireExportButtons(threeMf: HTMLElement, ctx: ExportContext): voi
       const artwork = inputs.result!.bodies;
       const same = artwork.filter((body) => colorsNear(body.color, inputs.slots[inputs.sourceSlot - 1].color));
       if (same.length) warnings.push(`The model and ${same.map((body) => body.name).join(', ')} share colour or a close match, so a slicer may put them on one filament.`);
+      const overlap = await overlapWarning(artwork);
+      if (state().source !== inputs.source) return;
       finish();
-      const overlap = overlapWarning(artwork);
       ctx.onExportComplete(`${name}: ${summary}${overlap && ` ${overlap}`} ${legend} ${warnings.join(' ')}`.trimEnd());
     } catch (err) {
       if (state().source === inputs.source) ctx.onError(String(err));

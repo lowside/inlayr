@@ -18,16 +18,12 @@ async function generate(svg: string) {
   await harness.upload('#svg', 'blocks.svg', svg);
   await waitStatus('onto Face 1');
   await harness.page.click('#generate');
-  // Behind "Show all" once overlap and the slot notice take the two places.
-  await harness.page.locator('.sc-transient').filter({ hasText: 'Ready to export' }).waitFor({ state: 'attached' });
+  await waitStatus('Ready to export');
 }
 
 async function exportFile() {
   const [file] = await Promise.all([harness.page.waitForEvent('download'), harness.page.click('#export3mf')]);
   const details = harness.page.locator('.sc-export-details');
-  // Two risks fill the folded list, which puts Latest export behind "Show all".
-  const folded = harness.page.locator('#statusToggle[aria-expanded="false"]');
-  if (await folded.isVisible()) await folded.click();
   if (!await details.evaluate(el => el.hasAttribute('open'))) await details.locator('summary').click();
   await details.locator('p').waitFor();
   const bytes = await readFile(await file.path());
@@ -51,7 +47,7 @@ it('warns of overlap at Generate, ranked above thin floor and never folded away'
   const { page } = harness;
   const overlap = page.locator('.sc-overlap');
   const warning = 'Face 1: Ruby and Face 1: Jade overlap. Check which colour prints in the shared area.';
-  expect(await overlap.innerText()).toBe(warning);
+  await expect.poll(() => overlap.innerText()).toBe(warning);
   const shown = () => page.locator('.sc-item:visible').evaluateAll((items) => items.map((item) => (item as HTMLElement).dataset.kind));
 
   await editNumber(page.locator('#depth'), '-9.7');
@@ -65,6 +61,31 @@ it('warns of overlap at Generate, ranked above thin floor and never folded away'
   await editNumber(page.locator('#depth'), '-11');
   await expect.poll(async () => (await shown()).slice(0, 2)).toEqual(['wall', 'overlap']);
   expect(await overlap.evaluate((item) => item.getBoundingClientRect().bottom <= item.closest('#statusList')!.getBoundingClientRect().bottom)).toBe(true);
+});
+
+/** True when the element's first line can be read without a click or a scroll. */
+const inView = (selector: string) => harness.page.locator(selector).evaluate((element) => {
+  const box = element.getBoundingClientRect();
+  const at = document.elementFromPoint(box.left + 12, box.top + 10);
+  return box.height > 0 && !!at && element.contains(at);
+});
+
+it('shows the export succeeded beside an overlap and another risk, at desktop and phone size', async () => {
+  await generate(overlapSvg);
+  const { page } = harness;
+  // A thin floor under both colours: more risks than the folded list shows.
+  await editNumber(page.locator('#depth'), '-9.7');
+  await page.click('#generate');
+  await page.locator('.sc-floor').first().waitFor({ state: 'attached' });
+  await page.locator('.sc-overlap').filter({ hasNotText: 'Previous generate' }).waitFor();
+  await Promise.all([page.waitForEvent('download'), page.click('#export3mf')]);
+  await waitStatus('box-pocketed.3mf');
+  for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
+    await page.setViewportSize(viewport);
+    expect(await page.locator('#statusToggle').getAttribute('aria-expanded')).toBe('false');
+    await expect.poll(() => inView('.sc-transient')).toBe(true);
+    await expect.poll(() => inView('.sc-export-details summary')).toBe(true);
+  }
 });
 
 it('keeps the overlap message at export and still downloads both bodies', async () => {

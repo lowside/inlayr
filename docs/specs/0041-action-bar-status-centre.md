@@ -99,19 +99,21 @@ names/colours and any near-colour warning; the app does not promise slicer auto-
 
 ### Concurrent presentation and overflow
 
-Progress replaces transient success. The centre is **one scroll container**, capped as in C:
+Progress replaces transient success. The centre is a **risk list**, a scroll container capped as in
+C, and below it the **results**: Latest export, progress and transient success. Results are never
+folded, counted or hidden behind the toggle, and they add their height to the list's cap instead of
+taking from it, so a success is visible without a click whatever risks are showing.
 
 1. **Live risks have visual priority**, with wall-depth risks first within the risk list. The
-   subdued stale notice follows the risks and remains in the same scrollable feedback list; it is
+   subdued stale notice follows the risks and remains in the same scrollable list; it is
    reachable but never placed above or over an actionable wall card. Each wall-depth risk includes
    **Go to group**: close More, reveal the sidebar if collapsed, scroll the affected group's card,
    and focus that group's actual editable depth input in view without changing depth, visibility,
    inclusion or scope selection.
-2. A **summary toggle** appears whenever any item is hidden or the list is expanded. Its text
-   counts every persistent notice by class, accurately — e.g. **“4 notices: 1 error · 1 stale ·
+2. A **summary toggle** appears whenever any item in the list is hidden or the list is expanded. Its
+   text counts every notice in the list by class, accurately — e.g. **“4 notices: 1 error · 1 stale ·
    2 risks · 1 hidden — Show all”**. A single risk is counted as one risk.
-3. Below it, errors then **risks (wall-depth first)** then Latest export then transient success,
-   in severity order.
+3. Below it, errors then **risks (wall-depth first)**, in severity order, then the results.
    Collapsed shows the **two** highest-severity non-stale items; expanded shows **all** of them.
    Items that exceed the cap remain reachable by scrolling the container, with stale after them.
 

@@ -47,9 +47,9 @@ One operation, `mergeSlot(from, to)`, replaces the ✕ behaviour in the slot tab
   and excluded groups. It then removes the slot and renumbers later ones, as ✕ does today.
 - An unused slot keeps ✕, which removes it at once. A slot becomes unused the moment its last body
   leaves it, including by turning an outline off.
-- A name matching `Filament N` counts as untyped and follows its slot's number, so removals never
-  leave two slots with one default name. Any other name is kept. Opening a project applies the same
-  rule to names saved before it, without changing colours or assignments.
+- A slot is renumbered only if, when its number changes, its name is the default for the old number
+  (`Filament 3` on slot 3 becomes `Filament 2`). Anything else was typed and never changes, such as
+  `Filament 3` on slot 2. Opening a project changes no name.
 - After a merge or ✕, focus goes to the target's (or next row's) **Merge…**, or to the source row's
   colour, never a text box, so Ctrl/⌘+Z undoes it at once. Undo and Redo dismiss the confirmation.
 - Slot scope is the only scope. For part of a slot, use the existing Print slot selectors.

@@ -20,7 +20,7 @@ import {
 } from './groups.js';
 import type { ExportGroup, FaceLayout, FilamentSlot, Group, Placement, Scale } from './groups.js';
 import { sourceBodies } from './mesh.js';
-import { numberDefaultNames, printSlot } from './filaments.js';
+import { printSlot } from './filaments.js';
 import type { MeshData } from './mesh.js';
 import type { ClipScope, Project } from './project.js';
 import type { ImportNote } from './import-notes.js';
@@ -632,8 +632,6 @@ export function restoreWorkspace(project: Project, mesh: MeshData, options: Rest
   });
   const active = project.activeFaceId === null ? undefined : ids.get(project.activeFaceId);
   const slots = project.slots.map((slot) => ({ ...slot }));
-  // Files saved before default names followed their number can hold stale or repeated ones.
-  numberDefaultNames(slots);
   return { faces, activeFaceId: active ?? faces[0]?.id ?? null, slots, sourceSlot: project.sourceSlot };
 }
 
