@@ -51,7 +51,7 @@ export interface GroupPicker {
 
 const ROW_HEIGHT = 26;
 
-export function createGroupPicker(host: HTMLElement): GroupPicker {
+export function createGroupPicker(host: HTMLElement, colorOf = (group: Group) => group.color): GroupPicker {
   const list = document.createElement('div');
   list.className = 'group-picker';
   list.hidden = true;
@@ -153,7 +153,7 @@ export function createGroupPicker(host: HTMLElement): GroupPicker {
         row.dataset.selected = String(isSelected);
         const swatch = document.createElement('span');
         swatch.className = 'swatch';
-        swatch.style.background = group.color;
+        swatch.style.background = colorOf(group);
         const name = document.createElement('span');
         name.className = 'name';
         name.textContent = group.name;

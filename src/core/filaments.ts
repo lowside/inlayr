@@ -5,9 +5,9 @@ import { DEFAULT_SOURCE_COLOR } from './preferences.js';
 
 export const MAX_SLOTS = 16;
 
-interface Paint { color: string; slot?: number }
+export interface Paint { color: string; slot?: number }
 interface Printable extends Paint { underprint?: UnderLayer[]; outline?: Outline | null }
-interface Palette {
+export interface Palette {
   slots: FilamentSlot[];
   sourceSlot: number;
   faces: { groups: Printable[] }[];
@@ -72,14 +72,63 @@ export function slotBodies(faces: NamedFace[], slot: number): string[] {
 /**
  * Moves every fill, base layer and outline on slot `from` to slot `to`, then
  * removes `from` and renumbers later slots (spec 0038). `from` is never the
- * source slot, and differs from `to`.
+ * source slot, and differs from `to`. Outlines take the colour of the slot they
+ * now share, as when a slot is chosen, so one shape's borders can still agree.
  */
 export function mergeSlot(palette: Palette, from: number, to: number): void {
   const renumber = (slot: number) => slot > from ? slot - 1 : slot;
   const target = renumber(to);
   palette.slots.splice(from - 1, 1);
   palette.sourceSlot = renumber(palette.sourceSlot);
-  visitPaints(palette.faces, (paint) => { paint.slot = paint.slot === from ? target : renumber(paint.slot!); });
+  const moved: Paint[] = [];
+  visitPaints(palette.faces, (paint) => {
+    if (paint.slot === from) moved.push(paint);
+    else paint.slot = renumber(paint.slot!);
+  });
+  useSlot(palette, moved, target);
+}
+
+/** The colour a paint prints in and the app shows. Its own colour only seeds the slot. */
+export function paintColor(slots: readonly FilamentSlot[], paint: Paint): string {
+  return (paint.slot ? slots[paint.slot - 1].color : paint.color).toLowerCase();
+}
+
+export function useSlot({ slots, faces }: Palette, paints: Iterable<Paint>, slot: number): void {
+  for (const paint of paints) paint.slot = slot;
+  // Outlines of one shape are refused unless their stored colours match too.
+  for (const face of faces) for (const { outline } of face.groups) {
+    if (outline?.slot === slot) outline.color = slots[slot - 1].color;
+  }
+}
+
+/** The maker's named spools keep their colour; only default-named slots follow an edit. */
+const unnamed = (slot: FilamentSlot) => /^Filament \d+$/.test(slot.name);
+
+/**
+ * Prints `paints` in `color` without recolouring anything else: on a slot that already has
+ * the colour, else on their own slot, else on a new one. Changing their own slot in place
+ * also keeps a swatch drag from adding a slot per step.
+ *
+ * Returns false, before `checkpoint` and with nothing changed, when no slot can take it.
+ */
+export function printIn(palette: Palette, paints: ReadonlySet<Paint>, color: string, checkpoint: () => void): boolean {
+  const { slots, sourceSlot, faces } = palette;
+  const left = new Set([...paints].map((paint) => paint.slot!));
+  const kept = new Set([sourceSlot]);
+  visitPaints(faces, (paint) => { if (!paints.has(paint)) kept.add(paint.slot!); });
+  const own = [...left].filter((slot) => !kept.has(slot));
+  const slot = slots.findIndex((entry) => entry.color.toLowerCase() === color) + 1
+    || own.find((entry) => unnamed(slots[entry - 1]))
+    || (slots.length < MAX_SLOTS ? slots.length + 1 : own[0]);
+  if (!slot) return false;
+  checkpoint();
+  if (slot > slots.length) slots.push({ color, name: `Filament ${slot}` });
+  slots[slot - 1].color = color;
+  useSlot(palette, paints, slot);
+  // A drag that lands on another slot's colour would strand the slot it had just added.
+  kept.add(slot);
+  for (let last = slots.length; left.has(last) && !kept.has(last) && unnamed(slots[last - 1]); last--) slots.pop();
+  return true;
 }
 
 export function validateSlots(project: Palette): void {

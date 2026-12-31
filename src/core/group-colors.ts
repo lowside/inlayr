@@ -1,5 +1,7 @@
 import { bandsOf, colorName, exportsGroup, flattenGroups, hasOutline } from './groups.js';
-import type { FilamentSlot, Group } from './groups.js';
+import type { FilamentSlot, Group, Outline, UnderLayer } from './groups.js';
+import { paintColor, printIn, printSlot } from './filaments.js';
+import type { Paint, Palette as Filaments } from './filaments.js';
 import { planOutlines } from './geometry.js';
 import { bandName, bodyName } from './workspace.js';
 import type { Workspace } from './workspace.js';
@@ -14,22 +16,33 @@ export const colorTargets = {
 export type ColorTarget = keyof typeof colorTargets;
 const targets = Object.keys(colorTargets) as ColorTarget[];
 
-function colorAt(group: Group, target: ColorTarget): string | undefined {
-  if (target === 'fill') return group.color;
-  if (target === 'outline') return hasOutline(group.outline) ? group.outline.color : undefined;
-  return group.underprint[target === 'base1' ? 0 : 1]?.color;
+export const SLOTS_FULL = 'Colour not changed: all 16 print slots are in use. Choose a colour a slot already has, or remove a slot in Settings.';
+
+type Target = Group | UnderLayer | Outline;
+
+/** Only an existing target can be changed. */
+function targetOf(group: Group, target: ColorTarget): Target | undefined {
+  if (target === 'fill') return group;
+  if (target === 'outline') return hasOutline(group.outline) ? group.outline : undefined;
+  return group.underprint[target === 'base1' ? 0 : 1];
 }
 
-/** Only an existing target can be changed; its print slot is independent. */
-function setColor(group: Group, target: ColorTarget, color: string): void {
-  if (target === 'fill') {
-    if (group.name === colorName(group.color)) group.name = colorName(color);
-    group.color = color;
-  } else if (target === 'outline') {
-    group.outline!.color = color;
-  } else {
-    group.underprint[target === 'base1' ? 0 : 1].color = color;
+/**
+ * Changes what the targets print in, as one checkpoint. `changed` is false when they already
+ * print that way; `full` when no print slot can take the colour, so nothing changed.
+ */
+function recolor(filaments: Filaments, all: Target[], color: string, checkpoint: () => void) {
+  const edits = all.filter((paint) => normalizeColor(paint.color) !== color || paintColor(filaments.slots, paint) !== color);
+  if (!edits.length) return { changed: false, full: false };
+  // An unassigned paint takes its slot from its colour, like an import.
+  const moving = new Set<Paint>(edits.filter((paint) => paint.slot && paintColor(filaments.slots, paint) !== color));
+  if (!moving.size) checkpoint();
+  else if (!printIn(filaments, moving, color, checkpoint)) return { changed: false, full: true };
+  for (const paint of edits) {
+    if ('objects' in paint && paint.name === colorName(paint.color)) paint.name = colorName(color);
+    paint.color = color;
   }
+  return { changed: true, full: false };
 }
 
 /** Offer once per shape, even when several selected groups share it. */
@@ -48,37 +61,27 @@ export function extendOutlines(
 }
 
 /** No checkpoint for missing targets or an unchanged colour, one for the whole edit otherwise. */
-export function applyColor(groups: Group[], target: ColorTarget, color: string, checkpoint: () => void) {
+export function applyColor(filaments: Filaments, groups: Group[], target: ColorTarget, color: string, checkpoint: () => void) {
   const applied: Group[] = [], skipped: Group[] = [];
-  const hex = normalizeColor(color);
-  let changed = false;
-  for (const group of groups) {
-    const previous = colorAt(group, target);
-    if (!previous) { skipped.push(group); continue; }
-    applied.push(group);
-    if (normalizeColor(previous) === hex) continue;
-    if (!changed) checkpoint();
-    changed = true;
-    setColor(group, target, hex);
-  }
-  return { applied, skipped, changed };
+  for (const group of groups) (targetOf(group, target) ? applied : skipped).push(group);
+  const result = recolor(filaments, applied.map((group) => targetOf(group, target)!), normalizeColor(color), checkpoint);
+  return { applied, skipped, ...result };
 }
 
-/** Match exact hex only, including on hidden groups. Source is a device preference. */
-export function replaceColor(workspace: Workspace, from: string, to: string, checkpoint: () => void): Set<Group> {
-  const old = normalizeColor(from), color = normalizeColor(to);
+/** Match exact printed hex only, including on hidden groups. The source keeps its slot. */
+export function replaceColor(workspace: Workspace, from: string, to: string, checkpoint: () => void) {
+  const old = normalizeColor(from);
   const touched = new Set<Group>();
-  if (old === color) return touched;
+  const paints: Target[] = [];
   for (const face of workspace.faces) for (const group of face.groups) {
     for (const target of targets) {
-      const previous = colorAt(group, target);
-      if (!previous || normalizeColor(previous) !== old) continue;
-      if (!touched.size) checkpoint();
+      const paint = targetOf(group, target);
+      if (!paint || paintColor(workspace.slots, paint) !== old) continue;
       touched.add(group);
-      setColor(group, target, color);
+      paints.push(paint);
     }
   }
-  return touched;
+  return { touched, ...recolor(workspace, paints, normalizeColor(to), checkpoint) };
 }
 
 export interface Palette {
@@ -98,12 +101,14 @@ export function paletteOf(workspace: Workspace, sourceColor: string): Palette {
     if (face.groups.some((group) => exportsGroup(group) && hasOutline(group.outline))) {
       // A refused band isn't a body. Use exactly the same plan as Generate.
       const plan = planOutlines(flattenGroups(face.groups, face.shared));
-      for (const art of plan.bodies) add(art.color, bandName(face, art));
+      for (const art of plan.bodies) add(paintColor(workspace.slots, { color: art.color, slot: printSlot(art) }), bandName(face, art));
     } else {
       for (const group of face.groups) {
         if (!exportsGroup(group)) continue;
         const name = bodyName(face, group);
-        for (const band of bandsOf(group)) add(band.color, band.layer ? `${name} base ${band.layer}` : name);
+        for (const { layer } of bandsOf(group)) {
+          add(paintColor(workspace.slots, layer ? group.underprint[layer - 1] : group), layer ? `${name} base ${layer}` : name);
+        }
       }
     }
   }
@@ -119,8 +124,7 @@ export function paletteOf(workspace: Workspace, sourceColor: string): Palette {
 
 /**
  * Says when bodies that should look different end up on one filament. Never a reason to
- * refuse an edit. The export assigns filaments by print slot, so artwork colours don't
- * count: recolouring leaves the slot alone, and different colours can share one.
+ * refuse an edit. The export assigns filaments by print slot, so artwork colours don't count.
  */
 export function slotWarnings(groups: Set<Group>, clusters: Group[][], slots: readonly FilamentSlot[]): string[] {
   const warnings: string[] = [];

@@ -1,0 +1,98 @@
+{
+  "version": 7,
+  "model": {
+    "name": "box.stl",
+    "data": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAAAADwQQAAcEEAAEDAAABIQgAADEIAAEDAAABIQgAAcEEAAEDAAAAAAAAAAAAAAAAAAAAAAPBBAABwQQAAQMAAAPBBAAAMQgAAQMAAAEhCAAAMQgAAQMAAAAAAAAAAAAAAAAAAAAAA8EEAAHBBAADgQAAASEIAAHBBAADgQAAASEIAAAxCAADgQAAAAAAAAAAAAAAAAAAAAADwQQAAcEEAAOBAAABIQgAADEIAAOBAAADwQQAADEIAAOBAAAAAAAAAAAAAAAAAAAAAAPBBAABwQQAAQMAAAEhCAABwQQAAQMAAAEhCAABwQQAA4EAAAAAAAAAAAAAAAAAAAAAA8EEAAHBBAABAwAAASEIAAHBBAADgQAAA8EEAAHBBAADgQAAAAAAAAAAAAAAAAAAAAABIQgAAcEEAAEDAAABIQgAADEIAAEDAAABIQgAADEIAAOBAAAAAAAAAAAAAAAAAAAAAAEhCAABwQQAAQMAAAEhCAAAMQgAA4EAAAEhCAABwQQAA4EAAAAAAAAAAAAAAAAAAAAAASEIAAAxCAABAwAAA8EEAAAxCAABAwAAA8EEAAAxCAADgQAAAAAAAAAAAAAAAAAAAAABIQgAADEIAAEDAAADwQQAADEIAAOBAAABIQgAADEIAAOBAAAAAAAAAAAAAAAAAAAAAAPBBAAAMQgAAQMAAAPBBAABwQQAAQMAAAPBBAABwQQAA4EAAAAAAAAAAAAAAAAAAAAAA8EEAAAxCAABAwAAA8EEAAHBBAADgQAAA8EEAAAxCAADgQAAA",
+    "sha256": "a1635a8901341943b83044bad0faf2a122c00b3fa57e6c0a1f25c1aa77776d19"
+  },
+  "faces": [
+    {
+      "id": "face-1",
+      "label": "Face 1",
+      "triangle": 2,
+      "artwork": {
+        "name": "badge-layers.svg",
+        "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 100 100\"><g id=\"plate\"><rect width=\"100\" height=\"100\" fill=\"#ffffff\"/></g><g id=\"disc\"><circle cx=\"50\" cy=\"50\" r=\"45\" fill=\"#111111\"/></g><g id=\"star\"><path d=\"M50 15 L58 39 L84 39 L63 54 L71 78 L50 63 L29 78 L37 54 L16 39 L42 39 Z\" fill=\"#ffffff\"/></g></svg>"
+      },
+      "strokeMode": "fill",
+      "shared": {
+        "x": 0,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 0.09,
+        "scaleY": 0.09
+      },
+      "groups": [
+        {
+          "id": "group-2",
+          "name": "disc",
+          "color": "#111111",
+          "depth": -0.5,
+          "direction": "inward",
+          "visible": true,
+          "fillRule": "evenodd",
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "objectIndexes": [
+            1
+          ],
+          "clearance": 0,
+          "underprint": [],
+          "outline": null
+        },
+        {
+          "id": "group-3",
+          "name": "star",
+          "color": "#ffffff",
+          "depth": -0.5,
+          "direction": "inward",
+          "visible": true,
+          "fillRule": "evenodd",
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "objectIndexes": [
+            2
+          ],
+          "clearance": 0,
+          "underprint": [],
+          "outline": null
+        },
+        {
+          "id": "group-4",
+          "name": "Group",
+          "color": "#ffffff",
+          "depth": -0.5,
+          "direction": "inward",
+          "visible": true,
+          "fillRule": "evenodd",
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "objectIndexes": [
+            0
+          ],
+          "clearance": 0,
+          "underprint": [],
+          "outline": null
+        }
+      ],
+      "texts": []
+    }
+  ],
+  "activeFaceId": "face-1",
+  "fonts": []
+}
