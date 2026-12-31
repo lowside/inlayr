@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import createManifold from 'manifold-3d';
 import { JSDOM } from 'jsdom';
@@ -9,7 +10,7 @@ import {
 } from '../src/core/groups';
 import { artworkDimensions, centerGroups, fitGroups, groupsBox, sizeGroups, widthToScale } from '../src/core/dimensions';
 import { applyColor, paletteOf, replaceColor } from '../src/core/group-colors';
-import { assignSlots, sourcePalette } from '../src/core/filaments';
+import { assignSlots, mergeSlot, slotBodies, sourcePalette } from '../src/core/filaments';
 import { write3mf } from '../src/core/threemf';
 import { History } from '../src/core/history';
 import { signedVolume } from '../src/core/mesh';
@@ -752,5 +753,88 @@ describe('undo and redo', () => {
     expect(history.canRedo).toBe(true);
     history.record(() => 2);
     expect(history.canRedo).toBe(false);
+  });
+});
+
+describe('merge a filament slot (0038)', () => {
+  /** The bundled Logo inlay: one group per fill, on slots 2–7. */
+  function logo(): Workspace {
+    const workspace: Workspace = { faces: [], activeFaceId: null, ...sourcePalette() };
+    importArtwork(addFace(workspace, selectFace(box, top[0])), readFileSync('public/examples/inlayr-lockup.svg', 'utf8'), 'inlayr-lockup.svg', 'fill', options);
+    assignSlots(workspace);
+    return workspace;
+  }
+  const assigned = (workspace: Workspace) => workspace.faces[0].groups.map((group) => group.slot);
+
+  it('AC1 moves the assignments and renumbers only later slots on the Logo inlay', () => {
+    const workspace = logo();
+    expect(assigned(workspace)).toEqual([2, 3, 4, 5, 6, 7]);
+    const before = workspace.slots.map((slot) => ({ ...slot }));
+    mergeSlot(workspace, 7, 6);
+    expect(assigned(workspace)).toEqual([2, 3, 4, 5, 6, 6]);
+    expect(workspace.slots).toEqual(before.slice(0, 6));
+
+    const other = logo();
+    mergeSlot(other, 3, 2);
+    expect(assigned(other)).toEqual([2, 2, 3, 4, 5, 6]);
+    expect(other.slots).toEqual([...before.slice(0, 2), ...before.slice(3)]);
+  });
+
+  it('AC3 names and moves fills, base layers, outlines, hidden and excluded groups on every face', () => {
+    const workspace = twoFaces();
+    const [first, second] = workspace.faces;
+    const [yellow, frame] = first.groups;
+    const [star] = second.groups;
+    const moon = createGroup('moon', [], '#000080');
+    second.groups.push(moon);
+    Object.assign(yellow, { name: 'Yellow', slot: 3, underprint: [{ ...defaultUnderLayer(), slot: 3 }] });
+    Object.assign(frame, { name: 'Frame', slot: 2, outline: { ...defaultOutline(), slot: 3 } });
+    Object.assign(star, { name: 'Star', slot: 3, visible: false });
+    Object.assign(moon, { slot: 3, depth: 0 });
+    workspace.slots = sourcePalette().slots.concat(['#111111', '#222222', '#333333'].map((color, i) => ({ color, name: `Filament ${i + 2}` })));
+
+    expect(slotBodies(workspace.faces, 3)).toEqual([
+      'Face 1: Yellow', 'Face 1: Yellow base 1', 'Face 1: Frame outline', 'Face 2: Star (hidden)', 'Face 2: moon (excluded)',
+    ]);
+    const stays = workspace.slots[frame.slot! - 1];
+    mergeSlot(workspace, 3, 4);
+    expect([yellow.slot, yellow.underprint[0].slot, frame.outline!.slot, star.slot, moon.slot]).toEqual(Array(5).fill(3));
+    expect(workspace.slots[frame.slot! - 1]).toBe(stays);
+    expect(workspace.slots.map((slot) => slot.color).slice(1)).toEqual(['#111111', '#333333']);
+    expect(slotBodies(workspace.faces, 3)).toHaveLength(5);
+  });
+
+  it('AC5/AC6 keeps the source on its filament, and one Undo and Redo restore the whole state', () => {
+    const workspace = logo();
+    workspace.sourceSlot = 4;
+    workspace.slots[1] = { color: '#113355', name: 'Ocean' };
+    workspace.faces[0].groups[0].outline = { ...defaultOutline(), slot: 7 };
+    const source = workspace.slots[3];
+    const original = snapshot(workspace);
+    const history = new History<Workspace>();
+    history.record(() => snapshot(workspace));
+    mergeSlot(workspace, 2, 5);
+    expect(workspace.sourceSlot).toBe(3);
+    expect(workspace.slots[workspace.sourceSlot - 1]).toBe(source);
+    const merged = snapshot(workspace);
+    const undone = history.undo(workspace)!;
+    expect(undone).toEqual(original);
+    expect(history.redo(undone)).toEqual(merged);
+  });
+
+  it('AC10 leaves artwork colours alone and exports the target slot colour', async () => {
+    const workspace = twoFaces();
+    const [red, green] = workspace.faces[0].groups;
+    red.underprint = [defaultUnderLayer()];
+    green.outline = defaultOutline();
+    assignSlots(workspace);
+    const colours = () => [red.color, green.color, red.underprint[0].color, green.outline!.color];
+    const before = colours();
+    mergeSlot(workspace, green.slot!, red.slot!);
+    expect(colours()).toEqual(before);
+    const { bodies } = await generateBodies(box, workspace.faces, workspace.slots);
+    const color = (name: string) => bodies.find((body) => body.name === name)!.color;
+    expect(color('Face 1: green')).toBe(color('Face 1: red'));
+    expect(color('Face 1: green')).toBe(workspace.slots[red.slot! - 1].color);
   });
 });
