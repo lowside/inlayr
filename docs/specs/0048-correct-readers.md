@@ -1,47 +1,55 @@
-# 0048 — Read files correctly, and keep saved work as it was read
+# 0048 — Read files correctly, and say what changed
 
-**Status:** proposed, for panel review. Nothing is built. ·
+**Status:** proposed, revised after the first panel review. Nothing is built. ·
 **Extends:** [0003](0003-project-file.md), [0017](0017-3mf-model-import.md),
-[0039](0039-svg-diagnostics.md) · **Touches:** [0040](0040-local-recovery.md), ADR-0041 (would be
-superseded)
+[0039](0039-svg-diagnostics.md) · **Touches:** [0040](0040-local-recovery.md),
+[0041](0041-action-bar-status-centre.md), ADR-0041 (would be superseded)
 
 **Charter:** principle 3 (geometry is right), 4 (older projects, best effort) and 5 (say what
-happened). Sensitive: it changes the project format and what is exported, and prepares a dependency
-upgrade.
+happened). Sensitive: it changes the project format, what is exported, and how old projects open.
 
 ## Story
 
-As a maker, I want the part I load to be the part in my file, and I want a project I already saved to
-print the same as before unless inlayr tells me otherwise.
+As a maker, I want the part I load to be the part in my file. If a project I saved was made from a
+wrong reading, I want inlayr to say so and tell me what to do.
 
 ## Recommendation
 
-**New files are read correctly. Saved projects and drafts keep the reading they were made with, and
-say so when that reading is wrong.** The project file records which reading each file was given.
+| | New files | Saved projects and drafts |
+|---|---|---|
+| **Models** (text STL, mirrored 3MF) | Read correctly | Also read correctly. A notice says what changed and which faces to check. |
+| **SVG drawings** | Read correctly | Keep the reading they were made with. If that reading is wrong, a notice says so and one button corrects the drawing. |
 
-- three stays on 0.187 for this work. The SVG mistakes are corrected in the SVG before three reads it.
-- No second SVG reader and no copied code. Each old reading that is kept costs a few lines.
-- The three upgrade becomes a separate change that no longer touches geometry.
-- Keeping old readings is not a promise forever. [When an old reading may go](#when-an-old-reading-may-go)
-  says how one is dropped.
+The two differ for one reason. Correcting a model leaves its triangles in place in almost every project
+that exists, and what it replaces was not usable. Correcting an SVG can shift its shape numbers, and
+then groups silently take the wrong shapes.
+
+- There is one model reading. No reader number is stored for models.
+- three's `SVGLoader` stays at 0.187. Its mistakes are corrected around it, so there is one loader.
+- Backing out never locks anyone out of a project. See [Backing out](#backing-out).
 
 ## What happens today
 
 Measured on `43bf9c9` with throwaway scripts, using a 20 × 20 × 10 mm box unless noted.
 
-### Text STL with negative exponents
+### Text STL
 
-New loads are refused (ADR-0041). Projects saved before that keep the old reading, which goes wrong in
-two ways, depending on where the number stands:
+New files with negative exponents are refused (ADR-0041). v0.1.x accepted them, so a project from then
+can hold one. What the old reading makes of it:
 
-| Negative exponent in | What the old reading makes |
-|---|---|
-| Z only, a box 0.1 mm high | 12 of 12 triangles, but 10 mm high |
-| Y, on one side of the box | 6 of 12 triangles, an open shape |
-| X, on every corner | Nothing: "STL contains no triangles" |
+| In the file | Old reading | Could a project be saved with it? |
+|---|---|---|
+| Plate 40 × 30 × 0.8 mm, small numbers in Z | 40 × 30 × **8** mm, 12 triangles | Yes |
+| `1.5e-16` for zero in Z | 1.5 mm at every such corner | Yes, if the shape stays closed |
+| Small number in X or Y | The corner is lost, 6 of 12 triangles | Not a useful one: "Not manifold" on load |
+| `solid part vertex 90 2 -300` as the name | A corner that is not there | Not a useful one: "Not manifold". It still passes the check today, then fails. |
+| `5mm` or `5,0` in Z | 5, the true size | Yes. New files are refused since v0.2.0. |
 
-So a correct reading can change the size **and** the number of triangles. Saved faces are named by
-triangle number, so they could point at a different face.
+Every release needs a closed solid to make an inlay. So a project that ever produced a print has all
+its triangles, under their old numbers. The exception is a file with several bodies, where one body was
+lost and the rest were numbered on without it. v0.1.x showed the "Not manifold" error but left the model
+on screen, so a project with no result can also exist. It opens after this change, and the faces that no
+longer match are named.
 
 ### Mirrored objects in 3MF files that already open
 
@@ -53,283 +61,360 @@ The box is read inside out: its volume is −4000 mm³. A 6 × 6 mm square, 2 mm
 | Outward | Sits **inside** the model, at 144 mm³, twice its true volume | Stands 2 mm proud, 72 mm³ |
 
 A correct reading keeps every triangle's number and position, but the face turns to point the other
-way. Artwork saved on it moves to the other side of the surface and is mirrored left to right.
+way. Artwork 5 mm right of the centre lands 5 mm left of it, and is no longer drawn mirrored.
+
+A box that is inside out **without** a mirror gives the same empty inlay, also with no error.
 
 ### SVG
 
-0039 lists the differences between three 0.187 and 0.188. In short, 0.187 gets these wrong: rounded
-corners larger than half the rectangle, `translate(…),rotate(…)` with a comma, `translate (…)` with a
-space, some spacing in polygon points, colours inherited from a link, `currentColor`, and rectangles
-with a negative size. Comparing the two loaders' source shows one more: a `<style>` that comes after
-the shapes it styles is ignored.
-
-Some of these change how many shapes a file gives: a polygon goes from nothing to a triangle. Saved
-groups name their shapes by number, so a correct reading can put the wrong shape in a group.
+0.187 gets these wrong: corner radii over half the rectangle, `translate(…),rotate(…)` with a comma,
+`translate (…)` with a space, some spacing in polygon points, `currentColor`, styles set on `<a>`,
+`<switch>` or `<symbol>`, a `<style>` placed after the shapes it styles, and rectangles with a negative
+size. A polygon can go from nothing to a triangle, which moves every later shape number.
 
 ## Approaches compared
 
-| | **A. Keep the reading (recommended)** | **B. Correct everything, plus a notice** | **C. Two SVG loaders** (0039 option B) |
-|---|---|---|---|
-| New files | Correct | Correct | Correct |
-| Saved project | Same print. Says when its reading is wrong. | Print changes. Says so. | Same print |
-| Saved faces and groups | Always match | Must be matched again when triangles or shapes change number | Always match |
-| Project format | Version 15, two small fields | Version 15, or a rule based on version 14 | Version 15 |
-| Old code kept | One STL pattern, one 3MF condition, one SVG condition | None of those, but it needs a way to tell which projects changed | The whole 0.187 loader, 3,297 lines |
-| Download | No change expected | No change expected | +34 kB, 9 kB compressed (measured) |
-| Next three upgrade | Independent | Raises the same question again | Raises the same question again |
+| | **Models** | **SVG** |
+|---|---|---|
+| **A. Keep the old reading, say so** | Rejected. It keeps exporting empty pockets and wrong heights. It needs a stored number and an old reader. | **Chosen.** Numbers shift silently, and the mechanism exists already (0039). One more reading is one more condition. |
+| **B. Correct everything, say so** | **Chosen.** Numbers hold, or the face is named. | Rejected, see below. |
+| **C. A second reader beside the first** | Not needed. | Rejected for now, see [The SVG loader](#the-svg-loader-stays-at-0187). |
 
 ### The simpler option rejected
 
-B looks simpler: one reading, one message, no old code. It is rejected for three reasons:
+One rule for all, B, is simpler: no old readings at all. It is right for models. It is rejected for SVG
+because groups name shapes by number. After a correction a group can hold the wrong shapes, with no
+error and no way to say which. The maker would have to check every group on every face.
 
-1. **It is not less work.** The old reading of a text STL is one pattern and of a mirrored object one
-   condition. Dropping them saves a few lines. In return B must detect which projects changed and
-   match faces and groups again.
-2. **The notice cannot say what to check.** Artwork may be on another face, on the other side of the
-   surface, or in another group. "Check your artwork" leaves the maker to find it.
-3. **It changes work the maker already accepted**, perhaps for a second copy of a part they have.
+The first version of this spec kept the old reading for models too. The review showed that there was
+nothing worth keeping.
 
-The charter allows B. A is preferred because here it is both safer and smaller, not because old
-projects must be kept at any cost.
+### Would old projects lose work that is right today?
 
-Two other options were rejected. **Staying as we are** leaves new prints wrong for mirrored objects
-and SVGs, with no message. **Upgrading three alone** changes saved projects silently (0039).
+Two cases would have, and the design avoids both:
+
+- **A mirrored 3MF whose triangles were already turned.** The 3MF standard says a mirror must not change
+  the sign of a volume, so writers should not do this. Such a file reads correctly today (4000 mm³), and
+  turning on the mirror alone would put it inside out. So an object is turned only when it is mirrored
+  **and** comes out with a negative volume.
+- **A text STL with something after a number**, such as `5mm`. It opens at its true size today. Refusing
+  it, as for new files, would lock the project. So a saved project still opens, with a notice.
+
+One workaround does change. A maker who chose Outward on a mirrored box, to get artwork inside the
+model, now gets it standing proud. The notice asks to check depth on that face.
 
 ## What the user sees
 
-**Loading a new file.** No new message: the file is read as it was drawn.
+**Loading a new file.** No new message, except the last row.
 
 | File | Before | After |
 |---|---|---|
 | Text STL with negative exponents | Refused | Loads at its true size |
+| Text STL with `vertex` in its name | "Not manifold" | Loads |
 | Text STL with damaged or missing numbers | Refused, naming the line | Same |
 | 3MF with a mirrored object | Loads inside out | Loads the right way out |
 | SVG with the constructs above | Wrong shape, place or colour, or missing | As drawn |
+| Any model with a body still inside out | Loads, and inlays come out empty | Loads, with a notice |
 
-**Opening an older project or restoring an older draft.** It looks and prints as it did when it was
-saved. If today's reading of a file in it would give a different result, one line says so and stays
-there:
+**Opening an older project or draft.** A notice appears only when a file in it reads differently, is
+damaged, or is inside out. Names and sizes come from the file.
 
-| File | Where | Text |
+| Case | Notice | Button |
 |---|---|---|
-| Model | Under the model's name in the sidebar | "Kept as this project was saved. An older inlayr misread this model. To read it correctly, start a new job with the model file." |
-| SVG | Under that SVG's row, outside the notes list of 0039 | "Kept as this project was saved. inlayr reads this SVG differently now. Add the file again to use the new reading." |
+| Text STL, other size | "box.stl was read as 40 × 30 × 8 mm before. It is now read correctly, as 40 × 30 × 0.8 mm. Check placement and depth on Top and Left before you export." | Go to Top |
+| Text STL, same size but other shape | As above, starting "box.stl was read with the wrong shape before. It is now read correctly." | Go to Top |
+| Mirrored 3MF | "Plate in box.3mf is mirrored, and was read inside out before. It is now read correctly, so artwork on Top has moved to the other side of that face. Check its placement and depth before you export." | Go to Top |
+| A face that no longer matches | "Side was left out with logo.svg, because that part of box.stl was misread before. Click the face on the model and add the artwork again. The project you opened is unchanged." | None |
+| Damaged numbers | "box.stl has a damaged number on line 12, so its size or shape may be wrong. Export it again as a binary STL and load it with Replace. That starts a new job." | None |
+| Body inside out | "A body in box.stl is inside out, so inlays in it come out empty. Repair it in your slicer or CAD program and load it with Replace. That starts a new job." | None |
+| SVG on an old reading | "logo.svg on Top and Left is not drawn as in the file: #badge and polygon 2 are wrong. It is kept as you saved it." | Correct drawing |
 
-- The open message also ends with "1 file is kept as it was read before; see the note under its name."
-  It names the count, and goes after six seconds as open messages do.
-- The line is information. It does not block Generate, Save or Export, and has no dismiss control.
-- It goes when that SVG is removed or the model is replaced. Undo brings it back.
-- A project whose files read the same both ways shows nothing.
-- An SVG on reading 1 or 2 also shows the line where 0039's corrected strokes or left-out shapes would
-  change it.
+- **Where.** In the status centre, counted as a risk, above wall and depth risks and below errors. It
+  names the face, so it shows without opening Files and for faces that are not active. The same sentence
+  stands under the file's name in the sidebar.
+- **At export.** The export message repeats it, as it does for overlaps. Nothing is blocked.
+- **How long.** Generate does not clear it. A model notice stays until another job is loaded. An SVG
+  notice stays until that drawing is corrected, replaced or removed, and Undo brings it back.
+- **After saving.** The saved project holds the correct model reading, so its model notice does not
+  return. An SVG notice does return, because the drawing is still wrong.
+- An SVG on reading 1 or 2 also gets the notice where 0039's corrected strokes or left-out shapes would
+  change it. The notice names up to three shapes, then a count, as import notes do.
+- A project whose files read the same shows nothing.
 
-**Adding an SVG to an older project** uses the new reading for that SVG only. Changing stroke mode,
-copying artwork to another face and undo keep each SVG's own reading, as they do today.
+**Correct drawing** swaps the drawing for itself, read correctly. It uses the swap from
+[issue 132](https://github.com/lowside/inlayr/issues/132) with the SVG text already in the project, so
+there is no file to find and no second copy. Placement, size, colours and depth carry over by group
+name, and 132's message says what did not. It corrects every face that uses the drawing, in one undo
+step.
+
+**Faces that no longer match.** This needs a text STL that lost corners, so either a file with several
+bodies or a project that never gave a result. It should be very rare. The face is left out, not moved to
+a guessed place. The job is then named "badge (corrected)", so Save does not overwrite the opened file by
+name, and a draft is written beside the old one, which stays on offer until it is discarded.
 
 ## Project file, version 15
 
 ```ts
-interface ProjectModel { /* … */ reader: number }          // new
-interface ProjectArtworkEntry { /* … */ parser: number }   // was optional
+interface ProjectArtworkEntry { /* … */ parser: number }   // was optional; 4 is new
 ```
 
-| Reading | `model.reader` | `artworks[].parser` |
-|---|---|---|
-| Old | 1: as `43bf9c9` reads projects | 1, 2, 3: as in 0039 |
-| New | 2: exponents and mirrored objects correct | 4: reading 3 on a corrected SVG |
+- **Version 15 means the model was read correctly.** Nothing is stored about the model. An older version
+  is what tells inlayr to compare.
+- **`parser` is always written.** Today it is left out when current, so its meaning moves with each new
+  reading. Writing it needs no new version: today's build already reads an explicit 3.
+- **Migration 14 → 15** writes `parser: 3` where there is none.
+- **Two constants, not one.** Today `ARTWORK_PARSER` is both the newest reading inlayr knows and the one
+  new files get. They become separate. Only a number above the newest **known** one is refused, with
+  "saved by a newer inlayr", as a newer version is.
+- Model bytes and SVG text are stored unchanged, as now.
+- Version 15 files do not open in earlier builds, which say so.
+- v0.2.0 writes version 13. Version 14 exists only on `next`, so makers see one format change.
 
-- **Both numbers are always written.** Today `parser` is left out when current, so its meaning moves
-  each time a reading is added, and version 14 needed a migration for that alone. Writing it also
-  makes [backing out](#backing-out) possible.
-- **Migration 14 → 15** writes `reader: 1`, and `parser: 3` where there is none. It does not look
-  inside the files. Older versions go through their existing steps first.
-- A missing or unknown number in a version 15 file is refused, as an unknown `parser` is today.
-- The model bytes and SVG text are stored unchanged, as now.
-- Version 15 files do not open in earlier builds, which say the project is from a newer version.
-
-**Drafts** hold the same bytes as a saved file and open through the same code, so they migrate the
-same way and need no code of their own. A draft written by version 15 and read by an older build is
-kept and offers Discard only (0040).
+Drafts hold the same bytes as a saved file and open through the same code, so all of this covers them.
 
 ## How each file is read
 
-**Text STL, reading 2.** Reads the numbers that the load check accepts today (`NUMBER` in
-`src/core/stl.ts`), including negative exponents. Damaged or missing numbers are still refused, with
-the same message. The reader and the check become one step, so they cannot disagree. Reading 1 keeps
-its pattern. Binary STL is the same in both.
+**Text STL.** The reader and the load check become one step, so they cannot disagree. It reads every
+well-formed number, including negative exponents, and skips `solid` lines. In a new file a damaged or
+missing number is refused with today's message. In a saved project a damaged number is read up to the
+damage, as today, with a notice. If a corner has no number to read at all, the project is refused,
+naming the line and v0.2.0 as the last version that opens it.
 
-**3MF, reading 2.** A transform with a negative determinant turns the triangles the right way out in
-every file, by the rule 0017 AC8 already uses for slicer projects. Two mirrors cancel. Reading 1 does
-this only for slicer projects. Nothing else about plain files changes: modifier and negative parts and
-dangling items stay as 0017 AC10 says.
+**Comparing an older text STL.** For projects before version 15, the old pattern runs once more to find
+the old size and the first corner where the two readings part. Faces picked before that corner keep
+their number and stay. A later face is left out and named. This belongs to the migration, like the
+version 1 steps, and is not a reading anything is saved with.
 
-**SVG, reading 4.** The parsed SVG is corrected before `SVGLoader` sees it, only where 0.187 is known
-to be wrong:
+**3MF.** A mirrored component or build item is turned the right way out when it comes out with a
+negative volume. This holds for plain and slicer files alike and replaces the slicer-only rule of 0017
+AC8. Two mirrors cancel. Nothing else about plain files changes: modifier and negative parts and dangling
+items stay as 0017 AC10 says. For an older project the reader also reports which objects it now turns,
+and faces on them are named.
 
-| In the file | Correction |
+**Inside-out bodies.** After reading, any body with a negative volume gives the notice. It is not
+repaired.
+
+**SVG, reading 4.** This table lists every change from 0.187 to 0.188 that can matter here, taken from
+the source diff, and what inlayr does about it:
+
+| Change in 0.188 | In reading 4 |
 |---|---|
-| Corner radius over half the width or height | Limited to half, for each axis, in the units used |
-| Negative width or height | Set to zero, so it is reported as `no-area` |
-| `),` between transforms, or a space before `(` | Spacing that 0.187 reads |
-| Spacing around polygon and polyline points | Single separators |
-| `<a>` | Read as a `<g>`, but it does not become a group of its own |
-| `<style>` after the shapes | Moved to the front |
-| `currentColor` | The `color` that applies to the shape |
+| Styles are read on every element | **Corrected.** `<a>`, `<switch>`, used `<symbol>` and any other container are read as a `<g>`. They do not become groups of their own. |
+| All `<style>` blocks are read first | **Corrected.** They move to the front together and keep their order. |
+| `currentColor` | **Corrected** for each drawn shape, so one symbol used in blue and in red gives both. |
+| Corner radii limited to half the size | **Corrected**, for each axis, in the units used |
+| Negative width or height gives nothing | **Corrected.** Set to zero, so it is reported as `no-area`. |
+| Comma between transforms, space before `(` | **Corrected** to spacing 0.187 reads |
+| Spacing in polygon and polyline points | **Corrected, and further than 0.188.** The numbers are read as SVG defines them, so `-20-10 20-10 0 20` works. An empty list is left out as `no-area` and no longer stops the import. |
+| Hidden shapes, masks, clip paths, patterns, markers and unused symbols are skipped | Already done by reading 3 |
+| Zero-size circles and ellipses give nothing | Already left out as `no-area` |
+| Stroke outlines: dots, inner joins, vertex order | Not used. inlayr builds strokes itself since reading 2. Reading 1 needs the 0.187 order. |
+| Gradients: offsets, radial shape, texture | Not used. inlayr does not import gradients. |
+| Lookup tables changed from objects to maps | No effect on what is imported |
 
-Groups and import notes are taken from the same corrected SVG, so they still match the loader's shapes
-by position. A file with none of these reads exactly as in reading 3.
+`currentColor` is resolved in `ImportNotes.visit`, which already follows `<use>` in the loader's order
+and already applies class, id and inline rules. So it needs no second copy of the style rules. If no
+`color` is set it is black, as in a browser. A colour that cannot be read keeps its `paint` note.
 
-A prototype of the first six rows, about 25 lines, was run on 46 SVGs: 23 written for this spec and
-the 23 fixtures in `test/import-fixtures.ts`. In 43, 0.187 and 0.188 gave the same shapes, colours and
-positions for the corrected file. The other three were `currentColor` and millimetre radii, which the
-prototype left out, and the negative rectangle, where 0.187 gives an empty path and 0.188 none. The
-late `<style>` needs a browser test: jsdom does not apply class rules.
+Groups and import notes come from the same corrected SVG. An element read as a `<g>` keeps its original
+tag beside it, so an unused symbol is still not imported.
 
-**When the "kept" line shows.** The rule is exact: read the file both ways and compare. For a model,
-compare triangles and positions; for an SVG, compare the shapes' outlines and colours. If the new
-reading refuses the file, that counts as different. Only files with an old number are read twice.
-Binary STL is not. The builder may use a cheaper test if it gives the same answer.
+What was tried:
 
-## The three upgrade
+- A prototype of the first six corrections gave the same shapes in 0.187 and 0.188 for 43 of 46 files.
+- The container, points and `currentColor` rows were then tried on seven files. A symbol used in blue and
+  red, `<switch>` and `<a>` match 0.188. The unspaced and empty points come out right where 0.188 fails.
+- The engineer's review compared its own version with Chromium on 4,000 generated files: 3,118 matched,
+  against 765 today, and no file that was right became wrong. That was before the container and
+  `currentColor` rows were completed, which account for 262 of the 271 that 0.188 still did better.
 
-It stays separate, and comes after this work or never blocks it.
+**When an SVG is on an old reading.** inlayr reads it both ways and compares outlines and colours. It
+compares with the reading new files get now, and only when the stored number is lower.
 
-1. three moves to the current version for the 3D view.
-2. `SVGLoader` stays at 0.187 through an npm alias, for example
-   `"three-svg-reader": "npm:three@0.187.0"`, used by all four readings.
-3. The build needs `resolve.dedupe: ['three']`. Measured with Vite: with it the bundle holds one three
-   core and is no larger than with three's own loader (249 kB for a test page); without it, two cores
-   and 117 kB more.
-4. Dependabot then follows `three` again and ignores only the alias.
+## The SVG loader stays at 0.187
 
-No code is copied, so `THIRD_PARTY_LICENSES.md` gains a row for the second version, not a notice of a
-modified copy. This replaces options A and B in 0039.
+For good, not until the next upgrade. Readings 1 to 3 depend on it, and reading 4 is corrections to it.
+Later fixes in three are ported by hand, each as a new row and a new reading.
 
-**Risk:** a later three core may stop working with the 0.187 loader. The recorded results in
-[AC14](#acceptance-criteria) would fail, and the upgrade would wait or an old reading would go. Because
-reading 4 corrects the SVG first, it should give the same result on a newer loader; readings 1 to 3
-would not.
+A second loader (0039 option B) has a real advantage: three's own code is the reference, so no row can be
+missing. The list is chosen because there is one loader and one code path, and because a missing row
+leaves a file as wrong as today and no worse. Size is not the reason: a second loader is only 9 kB
+compressed.
 
-## When an old reading may go
+**The list gives way to a second loader** at the first fix that needs path data rewritten, or a second
+copy of the style rules.
+
+The lasting cause is that groups name shapes by number. A later format that names them by their place in
+the document would end new readings. That is not part of this work, but it belongs on the roadmap.
+
+### The three upgrade
+
+It is separate and is a plan, not work to do now: 0.188 is the newest three, and the 3D view needs
+nothing from it. When it does:
+
+1. three moves on, and `SVGLoader` stays at 0.187 through an npm alias, for example
+   `"three-svg-reader": "npm:three@0.187.0"`. No code is copied.
+2. The build needs `resolve.dedupe: ['three']`. With it the bundle holds one three core; without it, two,
+   and 117 kB more (measured).
+3. The unit tests need `dedupe` and the alias in `server.deps.inline`. Without both they use a second
+   core that is not shipped, and would pass without testing the app. The e2e harness has its own Vite
+   settings and needs `dedupe` too.
+4. It comes back to the panel as a dependency change, with AC16.
+
+## When an old SVG reading may go
 
 An old reading stays while it is a few lines. When it blocks something, a later change may remove it.
-That change must:
-
-- name the reading and why it is in the way;
-- open the affected projects with the current reading and say so, on the same line under the file's
-  name; or, where faces or groups no longer match, refuse with the last version that opens the project;
-- go through the panel, as any change to old projects does.
-
-The numbers in the file make this exact: inlayr will know which projects to warn about.
+That change must name the reading and why it is in the way, correct the affected drawings and say so in
+the same notice, and go through the panel.
 
 ## Backing out
 
-- **Before release:** revert the pull requests in `next`.
-- **After release:** do not revert the format change. Files saved at version 15 would be refused.
-  Instead set the reading for new files back to `parser: 3` or `reader: 1`, one constant each. For
-  models, also restore today's load check, which PR 2 folds into reading 2, so text STLs with negative
-  exponents are refused again and not misread. Projects saved in between name their own reading, so they
-  still open and print the same.
-- The model and SVG readings can be backed out separately.
+Before release, revert the pull requests in `next`.
+
+After release, **do not redeploy a build from before version 15**: it would refuse projects saved since.
+Instead turn off what is wrong, for **new files only**. There are three switches, one constant each:
+
+| Switch | New files then | Saved projects |
+|---|---|---|
+| Text STL exponents | Refused again, with today's message | Open and export the same |
+| Mirrored 3MF | Refused, asking to apply the mirror and save again. Not loaded inside out as today. | Open and export the same |
+| SVG reading | Read with reading 3 | Drawings on 4 stay on 4 |
+
+- The code for reading 4 stays in the build, so its drawings still open.
+- With the SVG switch off, drawings on reading 3 lose their notice and their button, because there is
+  nothing better to offer.
+- If a model reading itself proves wrong, it is fixed forward. The model file is in every project, so
+  nothing is lost, and the fix can show the same notice.
 
 ## Acceptance criteria
 
-"Recorded" means written by `43bf9c9` before any reader changes, and committed as a fixture.
+"Recorded" means written by the release or commit named, before any reader changes, and committed as a
+fixture. The fixtures are:
+
+- two projects with a misread text STL from v0.1.3, which still accepted them: the 0.8 mm plate, and a
+  two-body file in which the first body is lost;
+- one with artwork on a mirrored 3MF object, and one with `5mm` in Z, from v0.1.3;
+- SVG projects on reading 2 from v0.2.0 and on reading 3 from `43bf9c9`. Each has an `rx="20"` rectangle
+  and a polygon that is dropped today (`points="2 ,9 …"`) before other shapes.
 
 **Models**
 
-- **AC1** — The four STL cases above (a small number in X, in Y on one side, in Z, and `1e-7` in Z) load
-  with 12 triangles and the size in the text. Each gives the same triangles and positions as a binary
-  STL of the same part, to the reader's 0.000001 mm grid.
-- **AC2** — A text STL with `1.2.3`, `1,5`, `5e` or a vertex with two numbers is refused with today's
+- **AC1** — Text STLs with a small number in X, in Y on one side, in Z, and `1e-7` in Z load with 12
+  triangles and the size in the text. Each matches a binary STL of the same part, to the reader's
+  0.000001 mm grid, where `1e-7` is zero.
+- **AC2** — `solid part vertex 90 2 -300` as a name loads as 20 × 20 × 10 mm.
+- **AC3** — A new text STL with `1.2.3`, `1,5`, `5e` or a corner with two numbers is refused with today's
   message and line number. The current job is unchanged.
-- **AC3** — A plain 3MF with a mirrored build item, and one with a mirrored component, load with
-  positive volume. A double mirror is unchanged. A 6 × 6 mm square, 2 mm inward, removes 72 mm³; outward
-  it adds 72 mm³ above the face.
-- **AC4** — A plain 3MF with modifier or negative parts, or a dangling item, reads as recorded in both
-  readings.
+- **AC4** — A plain 3MF with a mirrored build item, and one with a mirrored component, load with positive
+  volume. A double mirror, and a mirrored object whose triangles were already turned, are unchanged. A
+  6 × 6 mm square, 2 mm inward, removes 72 mm³; outward it adds 72 mm³ above the face. The slicer
+  fixtures give the same result as before.
+- **AC5** — A plain 3MF with modifier or negative parts, or a dangling item, reads as before. An STL that
+  is inside out loads with its notice.
 
 **SVG**
 
-- **AC5** — In reading 4 each row of the correction table gives the shape, position and colour a browser
-  draws. `rx="20"` on 40 × 10 is 40 × 10; `translate(5,5),rotate(30)` is rotated; both polygons give one
-  triangle; the link's shape is red; `currentColor` is blue. A radius in millimetres is limited too.
-- **AC6** — A file with a corrected shape beside a hidden shape, a `<symbol>` and a zero-size circle
-  imports only the visible shapes, with a note only for the zero-size one.
-- **AC7** — Every fixture in `test/import-fixtures.ts` and the bundled logo gives the same result in
-  readings 3 and 4.
-- **AC8** — Readings 1, 2 and 3 of every 0039 sample, in both stroke modes, equal the recorded results.
+- **AC6** — In reading 4 each row marked corrected gives the shape, position and colour a browser draws.
+  This includes a symbol used with `color="blue"` and `color="red"`, a styled `<symbol>` and `<switch>`, two
+  late `<style>` blocks whose order matters, `-20-10 20-10 0 20`, and an empty points list beside another
+  shape.
+- **AC7** — A generated set from a fixed seed, at least 500 files mixing these constructs with `<use>`, is
+  compared with Chromium, where a match is at most 60 of 10,000 pixels different. No file that reading 3
+  gets right is wrong in reading 4. Any other mismatch is a listed non-goal.
+- **AC8** — A file with a corrected shape beside a hidden shape, an unused `<symbol>` and a zero-size
+  circle imports only the visible shapes, with a note only for the circle.
+- **AC9** — Every fixture in `test/import-fixtures.ts`, the bundled logo, and one real file each exported
+  from Inkscape, Illustrator and Figma give the same result in readings 3 and 4, or the difference is one
+  a browser confirms. Readings 1 to 3 of every 0039 sample, in both stroke modes, equal recorded results.
 
 **Saved work**
 
-- **AC9** — Recorded version 14 projects, one with a misread text STL, one with artwork on a mirrored
-  3MF object, and one with an `rx="20"` rectangle and a comma-separated points polygon beside other
-  shapes, open with the same mesh, faces, groups and outlines. Their exported 3MF has the same bodies,
-  triangle for triangle. The existing v12, v13 and v0.1.3 fixtures do too.
-- **AC10** — Each of those three shows its line under the right file name, still there after Generate
-  and after ten seconds. Export stays enabled. A recorded version 14 project with a binary STL and
-  `twoGroupsSvg` shows no line; `test/project-v12-strokes.inlayr` shows it for its SVG only.
-- **AC11** — Saving a migrated project writes `reader: 1` and its old `parser` numbers. Saving it again
-  after reopening is byte-identical. A new project writes `reader: 2` and `parser: 4`.
-- **AC12** — In the recorded SVG project, adding the same file again gives the 40 × 10 rectangle, and the
-  first copy stays 40 × 30. Removing the first copy removes its line; Undo restores both. Changing stroke
-  mode and copying to another face keep the old reading.
-- **AC13** — A draft holding a version 14 project restores like the file, line included, and is unsaved.
-  A version 15 file with a missing or unknown `reader` or `parser` is refused and the job is unchanged.
+- **AC10** — The recorded plate project opens at 40 × 30 × 0.8 mm with the same faces, groups and
+  settings. The mirrored project exports an inward pocket of the right volume. The `5mm` project opens at
+  the same size. Each shows its notice with the right names and sizes. The existing v12, v13 and v0.1.3
+  fixtures export the same bodies as before.
+- **AC11** — In the recorded two-body project the face on the kept body is left out and named, with its
+  artwork. The job is named "… (corrected)". Restored from a draft, the old draft is still offered after
+  the new one is written.
+- **AC12** — Each notice is in the status centre and counted, with Files closed, for a face that is not
+  active, after Generate, after ten seconds, and at 390 px wide. The export message repeats it, and Export
+  stays enabled. A project with a binary STL and an ordinary SVG shows none.
+- **AC13** — In the recorded SVG projects, Correct drawing gives the 40 × 10 rectangle and the polygon,
+  with **one** set of bodies on each face that uses the drawing. Placement, colour and depth of groups
+  with the same name are kept. The notice goes. Undo restores drawing and notice. Changing stroke mode and
+  copying to another face keep the old reading.
+- **AC14** — A migrated project saves as version 15 with every `parser` written, and saving it again after
+  reopening is byte-identical. Drafts behave like files. A missing `parser` in a version 15 file, or one
+  above the newest known, is refused and the job is unchanged.
+
+**Backing out**
+
+- **AC15** — With all three switches off, a version 15 project holding a mirrored 3MF or a text STL with
+  exponents, and drawings on readings 3 and 4, opens and exports the same bodies as with them on. No
+  notice appears because of the switches. New files behave as in the table above.
 
 **The three upgrade, in its own pull request**
 
-- **AC14** — With the newer three, every result recorded for AC4, AC7, AC8 and AC9 is unchanged, and the
-  built app contains one three core.
+- **AC16** — With the newer three, every result of AC9 is unchanged, **run against the pairing that
+  ships**: a test fails if the loader's core is not the app's core. The built app holds one three core.
 
 ## Pull requests
 
 | PR | Content | Ends with |
 |---|---|---|
-| 1 | Recorded fixtures, version 15, migration, both numbers always written. No reading changes. | AC8, AC9 without new readings, AC11's migrated half, AC13 |
-| 2 | Model reading 2 and the line under the model. ADR-0043 supersedes ADR-0041. | AC1–AC4, AC9–AC11 for models |
-| 3 | SVG reading 4 and the line under the SVG. | AC5–AC7, AC9–AC12 for SVGs |
-| 4 | The three upgrade. Later, on its own. | AC14 |
+| 1 | Recorded fixtures. `parser` always written. The two SVG constants. Format stays at 14 and nothing reads differently. | AC9 for readings 1 to 3 |
+| 2 | Models: one reading, version 15, the comparison, the notices, two switches. ADR-0043 supersedes ADR-0041. | AC1–AC5, AC10–AC12, AC14, AC15 for models |
+| 3 | SVG reading 4, its notice and Correct drawing, its switch. After issue 132. | AC6–AC9, AC12–AC15 for SVGs |
+| 4 | The three upgrade. Only when the 3D view needs it. | AC16 |
 
-1 to 3 go in order and in **one batch to `staging`**, so makers get one format change with its benefit.
-PR 1 alone would only make files older builds cannot open. PR 2 and PR 3 are independent of each other,
-so if one is held back the other can still go.
+Version 15 starts in PR 2, because that is where its meaning starts: a build that wrote 15 but still
+misread models would hide the notice for good.
 
-Each updates what it changes: 0017 (AC10, the non-goal and "misreads negative exponents"), 0039 ("Why
-three stays on 0.187"), 0003 (version), the Help and README lines on text STLs, and the version check in
-`.agents/play-probes.sh`. The roadmap's "Known limit — text STL numbers" is closed by the batch.
+1 to 3 go to `staging` in **one batch**, so makers get one format change. If issue 132 is late, 1 and 2
+can go first. PR 3 then moves the version to 16, so that a build in between says "saved by a newer
+version" and does not offer a draft it cannot open.
+
+ADR-0043 says that the saved-project half of the owner's decision in ADR-0041 is reversed. The batch
+summary names it. The PRs also update 0017 (AC8, AC10, the non-goal and "misreads negative exponents"),
+0039 ("Why three stays on 0.187"), 0003, Help, README and the version check in `.agents/play-probes.sh`.
+The batch closes the roadmap's "Known limit — text STL numbers".
 
 ## Test mapping
 
-AC1 and AC2: `test/stl-misread.test.ts` and its e2e file. AC3 and AC4: `test/geometry.test.ts`, where
-"keeps a mirrored build item as it loaded before" becomes the test of reading 1. AC5 to AC8:
-`test/svg-groups.test.ts`, with the `<style>` and link rows in `test/e2e/import-notes.test.ts`. AC9,
-AC11 and AC13: `test/project.test.ts` and `test/recovery.test.ts`. AC10 and AC12:
-`test/e2e/persistence.test.ts` and `test/e2e/recovery.test.ts`.
+AC1 to AC3: `test/stl-misread.test.ts` and its e2e file. AC4 and AC5: `test/geometry.test.ts`, where
+"keeps a mirrored build item as it loaded before, inside out" becomes the test of AC4. AC6 to AC9:
+`test/svg-groups.test.ts` and `test/e2e/import-notes.test.ts`; AC7 and the `<style>` rows need the
+browser. AC10, AC11, AC14 and AC15: `test/project.test.ts` and `test/recovery.test.ts`. AC12 and AC13:
+`test/e2e/persistence.test.ts`, `status.test.ts` and `recovery.test.ts`.
 
 ## Seams touched
 
-`src/core/stl.ts`, `src/core/threemf.ts`, `src/core/svg-artwork.ts`, a new file for the SVG corrections,
-`src/core/project.ts`, `src/core/workspace.ts` (`parser` on every entry), and in `src/app`
-`readModelFile` and `prepareProject` in `main.ts`, plus the two lines in the sidebar.
+- `src/core/stl.ts`, `threemf.ts`, `svg-artwork.ts`, `import-notes.ts`, a new file for the SVG
+  corrections, `project.ts`, and `workspace.ts` (`restoreWorkspace` leaves out a face and says which).
+- `src/app/main.ts`: `readModelFile` and `prepareProject`. `PreparedJob` carries the notices, so they are
+  set after `replaceJob` clears the status centre. `loadExample` and `loadIntro` call `parseStl` directly
+  and get the correct reading with no change.
+- `src/app/status-centre.ts`: a new kind of notice, because Generate clears the existing "other" kind.
+- `src/app/export.ts`: the sentence in the export message.
 
 ## Non-goals
 
-- Correcting an old project in place, or a button that does it. Moving artwork between readings has the
-  matching problem that rules out B.
-- Applying part roles in plain 3MF files, and repairing objects that are inside out without a mirror.
+- Applying part roles in plain 3MF files, and repairing bodies that are inside out without a mirror.
 - Guessing damaged numbers in a text STL.
-- SVG features neither loader reads: `rx` in CSS, percentages, filters, dash patterns.
+- SVG that neither loader reads: `viewBox` on `<symbol>`, CSS `transform`, compound CSS selectors,
+  `rgb(255 0 0)`, `rx` in CSS, percentages, filters, dash patterns, and choosing one language in
+  `<switch>`.
+- Naming shapes by their place in the document.
 
 ## Risks
 
-- **The SVG correction misses or overreaches (largest).** It is our reading of what 0.187 gets wrong, so
-  an unlisted case stays wrong, and a bad edit could change a good file without a message. AC5 checks
-  against a browser and AC7 that ordinary files do not change. Backing out is one constant.
-- **A mirrored object that already looks right.** A program could write the mirror and also turn the
-  triangles itself. Reading 2 would turn it inside out. Not seen in any file we have; 0017 already takes
-  this risk for slicer projects. A real file from another program should be tried in PR 2.
-- **A wrong old project stays wrong until the maker acts.** That is the choice made here, and the line
-  under the file is what makes it visible.
-- **Reading twice slows opening** for large older text STL and 3MF projects. PR 2 should time one of
-  about 500,000 triangles, and use a cheaper test if the wait is noticeable.
+- **The SVG corrections miss or overreach (largest).** They are our own list, so a construct nobody
+  thought of stays wrong, and a bad correction could change a good file. The table comes from the full
+  source diff, AC7 compares generated files with a browser, and the switch turns it off for new files.
+- **A maker misses the model notice, saves and comes back later.** The model notice does not return, and
+  neither does it in a draft written after opening. The model is right by then, but the artwork may not
+  have been checked. Accepted under principle 4, because no field is stored for it.
+- **PR 3 depends on issue 132.** Its swap must also work from stored text and for several faces.
+- **No mirrored 3MF from a real program was tried.** PR 2 should try one from PrusaSlicer.
+- **Reading twice slows opening.** Only older projects with a text STL are read twice. The engineer
+  measured 0.8 s for 500,000 triangles in Node; PR 2 should time a browser.
