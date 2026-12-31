@@ -140,6 +140,8 @@ interface Group {
     an existing group leaves it in its place.
   - Opening a project and exporting never reorder: a saved project keeps its order until
     its groups are next changed.
+  - The placement preview and the generated view draw bodies in this order too, so the
+    shape on top before Generate is the one on top after it.
 - **Ambiguity warning.** If two used slots have colours closer than a fixed
   threshold (RGB Euclidean distance < 32 of 441), export still completes and the
   export report names both slots: a colour-matching slicer may put them on one
