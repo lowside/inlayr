@@ -883,7 +883,11 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     const names = group.objects.map((object: Artwork) => object.name).join(', ');
     checkpoint();
     face.groups = context.deleteGroup(face.groups, group.id);
-    face.selectedGroupIds = face.selectedGroupIds.filter((id) => id !== group.id);
+    // Deleting the last selected group moves the selection on; a cleared one stays cleared.
+    if (face.selectedGroupIds.includes(group.id)) {
+      face.selectedGroupIds = face.selectedGroupIds.filter((id) => id !== group.id);
+      if (!face.selectedGroupIds.length && face.groups.length) face.selectedGroupIds = [face.groups[0].id];
+    }
     context.renderGroups();
     context.syncTransformInputs();
     queuePreview();

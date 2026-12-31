@@ -652,7 +652,9 @@ describe('AC15 — the card carries the right rank and keeps the exact control',
       scope: 'group',
       summaryOnly: false,
       status: () => {},
-      // Only the first explicitly selected group carries the active rank.
+      // Mirrors main.ts: the first explicitly selected id, or null when nothing is
+      // selected (clear-selection Dec 2026). Export/depth still use the fallback but
+      // the card rank does not.
       activeGroup: () => groups.find((entry) => entry.id === face_.selectedGroupIds[0]) ?? null,
       applySelection: (ids: string[]) => { face_.selectedGroupIds = ids; },
       onHoverGroup: () => {},
@@ -671,7 +673,8 @@ describe('AC15 — the card carries the right rank and keeps the exact control',
 
   it('all cards are idle when the selection is empty (clear-selection Dec 2026)', () => {
     const { groups, card } = twoGroups([]);
-    // All-groups Placement remains editable; no card carries the active rank.
+    // Empty selectedGroupIds → no card carries the active rank. The activeGroup()
+    // fallback still applies to export and depth but no longer drives the visual state.
     expect(card(groups[0]!.id).classList.contains('active')).toBe(false);
     expect(card(groups[0]!.id).dataset.rank).toBe('idle');
     expect(card(groups[1]!.id).dataset.rank).toBe('idle');

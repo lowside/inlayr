@@ -126,6 +126,36 @@ describe('Escape clears selection — 1280×720', () => {
     expect(await selectionIds()).toContain(first);
   });
 
+  it('regrouping and deleting the selected group leave a group selected', async () => {
+    await setup();
+    const { page } = harness;
+    await page.keyboard.press('Escape');
+    if (!(await page.locator('#groupsSection').evaluate((element: HTMLDetailsElement) => element.open))) {
+      await page.locator('#groupsSection summary').click();
+    }
+    await page.click('#byObject');
+    expect(await selectionIds()).toHaveLength(1);
+    const [selected] = await selectionIds();
+    const card = page.locator(`#groups fieldset[data-id="${selected}"]`);
+    await card.locator('.fold').click();
+    await card.locator('.delete').click();
+    expect(await selectionIds()).toHaveLength(1);
+    expect(await selectionIds()).not.toContain(selected);
+  });
+
+  it('a still click on an edge handle keeps the selection', async () => {
+    const [first] = await setup();
+    const handles = (await harness.page.evaluate(() => window.inlayr.handles()))!;
+    let edge: [number, number] | undefined;
+    for (const point of handles.edges) {
+      if (!(await harness.page.evaluate(([u, v]) => window.inlayr.groupsAtPoint(u, v).length, point))) edge = point;
+    }
+    expect(edge).toBeDefined();
+    const at = await harness.pointOnFace(...edge!);
+    await harness.page.mouse.click(at.x, at.y);
+    expect(await selectionIds()).toEqual([first]);
+  });
+
   it('clears every group in a multi-selection', async () => {
     const [first, second] = await setup();
     if (!(await harness.page.locator('#groupsSection').evaluate((element: HTMLDetailsElement) => element.open))) {

@@ -219,6 +219,7 @@ root.innerHTML = `
           <label class="toggle draft inline-notice notice-warning"><input id="draft" type="checkbox" checked> Draft preview (faster; shapes are not trimmed to the part)</label>
           <button id="reset" type="button">Reset placement</button>
         </div>
+      </div>
     </details>
     <details id="groupsSection" class="sidebar-section">
       <summary>Groups <span id="groupsCount" class="section-count"></span> <span id="groupsHint" class="section-hint"></span></summary>
@@ -1276,7 +1277,7 @@ const viewport = new Viewport(get('view'), {
       face.selectedGroupIds,
     );
   },
-  onFacePicked: (faceIndex) => pickFace(faceIndex),
+  onFacePicked: (faceIndex, claimed) => pickFace(faceIndex, claimed),
   onClickEmptyFace: () => clearSelection(),
   onDrag: (delta) => {
     hideHoldHint();  // drag starts: dismiss hint (spec 0041 D).
@@ -2283,13 +2284,13 @@ get<HTMLInputElement>('model').addEventListener('change', (event) => {
 });
 
 /** A click on the model adds that face, or activates it when it is already listed. */
-function pickFace(triangle: number): void {
+function pickFace(triangle: number, claimed: boolean): void {
   if (!source) return;
   const existing = faceAt(state, triangle);
   if (existing) {
     // Clicking the already-active face outside artwork clears the group selection;
     // activateFace shows a "already active" status which is noise here.
-    if (existing.id === state.activeFaceId) { clearSelection(); return; }
+    if (existing.id === state.activeFaceId) { if (!claimed) clearSelection(); return; }
     activateFace(existing.id);
     return;
   }
@@ -3325,8 +3326,8 @@ function resetPlacement(): void {
 
 get('reset').onclick = resetPlacement;
 
-/** Replaces the active face's groups after a regrouping action. */
-function regroup(groups: Group[], selected: string[] = []): void {
+/** Replaces the active face's groups after a regrouping action and selects one of them. */
+function regroup(groups: Group[], selected: string[] = groups.slice(0, 1).map((group) => group.id)): void {
   const face = current()!;
   checkpoint();
   // A split inherits its previous spool; a regroup takes its first object's

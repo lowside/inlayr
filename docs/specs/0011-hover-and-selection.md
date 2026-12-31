@@ -260,9 +260,11 @@ All browser ACs use `boxStl()` from `test/e2e/fixtures.ts` and a new
   the keyboard where it was. With `selectedGroupIds` empty, every card is idle,
   selection actions show “Select a group to edit”, and no active-group outline is
   drawn. In Active-group scope Placement shows the hint; in All-groups scope its
-  shared controls and handles remain available without selecting a group. Escape outside dialogs,
-  drawers and fields, or a click or tap on empty canvas, clears group selection without changing the
-  active face, undo history, unsaved state or generated result. In a two-group selection
+  shared controls and handles remain available without selecting a group. Escape outside dialogs, drawers and fields,
+  or a click or tap on empty canvas, clears group selection without changing the
+  active face, undo history, unsaved state or generated result. Only the user empties
+  the selection: regrouping, or deleting the last selected group, selects the first
+  group, and a still press on a handle or artwork never clears. In a two-group selection
   exactly one card is `active` and the other is `selected`. Focus inside an
   underprint row survives `renderGroupRows` on the **same** row's control: the unit
   test focuses layer 2's colour field and asserts focus returns to the second

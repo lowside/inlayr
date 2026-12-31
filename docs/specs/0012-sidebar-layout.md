@@ -27,7 +27,7 @@ reach Generate.
 ## Design
 
 **The Text block is a collapsed row, not a section.** A `<details class="text">`
-whose summary is a toolbar row ("＋ Add text · onto Face 1") holding the same
+whose summary is a toolbar row ("▸ Add text · onto Face 1") holding the same
 controls that were there. Collapsed by default; opening it shows the form;
 placing a text folds it again. The summary ends with the same "what is loaded"
 line the artwork picker has, so a returning user can still see what a project
@@ -141,11 +141,10 @@ input, so the browser's default would run if the app missed one.
 
 ## Non-goals
 
-- Persisting fold state across sessions; the fold is a view, and a fresh page
-  starts from the overview.
+- Persisting fold state across sessions or in the project file; the fold is a
+  view, and a fresh page starts from the overview.
 - A modal or side panel for text; the block must stay in the same column the
   other artwork source uses.
-- Persisting section fold state in the project file.
 
 ## Seams touched
 
