@@ -1,0 +1,23 @@
+/* Click-and-hold group picker (spec 0011). Sits at the pointer, takes no focus from
+   the canvas and leaves the model visible, so the choice it offers is visible too. */
+.group-picker{position:fixed;z-index:20;min-width:200px;padding:4px;border:1px solid var(--cube-top);border-radius:5px;background:var(--cube-left);box-shadow:0 6px 18px #0008;display:flex;flex-direction:column;gap:1px}
+.group-picker[hidden]{display:none}
+.group-picker .row{display:flex;align-items:center;gap:8px;padding:4px 7px;border:0;border-left:2px solid transparent;border-radius:3px;background:transparent;color:#dbe3ee;font:inherit;font-size:.8rem;text-align:left;cursor:pointer}
+/* The arrow-key/hover row is marked by a solid accent bar and a heavier weight, not
+   by a wash of colour alone, so it stays the loudest thing in the list. */
+.group-picker .row.highlight{background:var(--accent-soft);border-left-color:var(--accent);font-weight:600}
+/* The row that is already the active group says so: the menu is about changing a
+   choice, and it names the choice it would change. */
+.group-picker .row .currentBadge{font-size:.65rem;text-transform:uppercase;letter-spacing:.06em;color:var(--accent);border:1px solid var(--accent-soft);border-radius:3px;padding:0 4px;flex:none}
+/* The rest of a multi-selection is one rank down: the same dashed border the card
+   and the model use for "also selected", in the quieter text colour, so only one
+   row can ever look primary. */
+.group-picker .row .currentBadge.selected{color:#9fb0c6;border-style:dashed;border-color:var(--cube-top);text-transform:none;letter-spacing:0}
+/* A menu that takes focus must show it, or the arrow-key row looks unowned. A
+   pointer-opened menu does not match :focus-visible, so this only appears when the
+   menu was opened from the keyboard. */
+.group-picker:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.group-picker .row .swatch{width:11px;height:11px;border-radius:2px;border:1px solid #0006;flex:none}
+.group-picker .row .name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.group-picker .row .depth{color:#8fa0b6;font-size:.72rem;white-space:nowrap}
+
