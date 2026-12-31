@@ -2187,7 +2187,7 @@ function replaceArtworkOnFace(face: FaceWork, index: number, text: string, name:
   const old = face.artworks[index];
   let report: Replacement;
   try {
-    report = replaceArtwork(face, index, text, name);
+    report = replaceArtwork(face, index, text, name, { slots: state.slots });
   } catch (err) {
     statusError('svg', importError(name, err, `did not replace ${old.name}`));
     return;

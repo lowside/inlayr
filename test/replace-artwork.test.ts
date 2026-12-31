@@ -8,7 +8,7 @@ import {
   defaultOutline, defaultUnderLayer, effectivePlacement, groupsByColor, mergeGroups, moveObjects, placeContour,
 } from '../src/core/groups';
 import { applyColor } from '../src/core/group-colors';
-import { sourcePalette } from '../src/core/filaments';
+import { assignSlots, sourcePalette } from '../src/core/filaments';
 import type { MeshData } from '../src/core/mesh';
 import { parse, serialize } from '../src/core/project';
 import { replaceArtwork } from '../src/core/replace-artwork';
@@ -24,7 +24,11 @@ wasm.setup();
 // 20 x 20 x 10 box, top face at z = 0.
 const raw = wasm.Manifold.cube([20, 20, 10], true).translate([0, 0, -5]).getMesh();
 const box: MeshData = { vertProperties: new Float32Array(raw.vertProperties), triVerts: new Uint32Array(raw.triVerts) };
-const options = { DOMParser: new JSDOM('').window.DOMParser as unknown as typeof globalThis.DOMParser };
+const options = {
+  DOMParser: new JSDOM('').window.DOMParser as unknown as typeof globalThis.DOMParser,
+  // A full palette, so a test may put a group in any slot.
+  slots: Array.from({ length: 16 }, () => ({ color: '#ffffff', name: '' })),
+};
 const font = loadFont(new Uint8Array(readFileSync('src/assets/fonts/AtkinsonHyperlegible-Bold.ttf')), BUNDLED_FONT_ID, false);
 
 const top = (() => {
@@ -266,6 +270,29 @@ it('says the file\'s new colour was not used on a matched group', () => {
   const report = replaceArtwork(face, 0, cup.replace('#0000ff', '#00ffff'), 'v2.svg', options);
   expect(report).toMatchObject({ kept: ['Body', 'Lid'], recoloured: true });
   expect(groupNamed(face, 'Lid').color).toBe('#0000ff');
+});
+
+const red = rect('r', 10, 10, 20, 20, '#ff0000');
+const blue = rect('b', 40, 10, 20, 20, '#0000ff');
+const secondBlue = rect('b2', 70, 10, 20, 20, '#0000ff');
+
+it.each([
+  ['a shape is added', red + blue + secondBlue, false],
+  ['the shapes are reordered', blue + red, false],
+  ['a less common colour changes', red + blue.replace('#0000ff', '#00ffff'), true],
+])('judges the colours of a mixed group when %s', (_, after, recoloured) => {
+  const { face } = setup(svg(red + blue));
+  expect(replaceArtwork(face, 0, svg(after), 'v2.svg', options)).toMatchObject({ kept: ['Ungrouped'], recoloured });
+});
+
+it.each(['the group swatch', 'its filament slot'])('does not report the colour a group was already given by %s', (by) => {
+  const { workspace, face } = setup();
+  assignSlots(workspace);
+  const lid = groupNamed(face, 'Lid');
+  if (by === 'the group swatch') applyColor(workspace, [lid], 'fill', '#00ffff', () => {});
+  else workspace.slots[lid.slot! - 1].color = '#00ffff';
+  const report = replaceArtwork(face, 0, cup.replace('#0000ff', '#00ffff'), 'v2.svg', { ...options, slots: workspace.slots });
+  expect(report).toMatchObject({ kept: ['Body', 'Lid'], recoloured: false });
 });
 
 it('keeps an edited text in place and editable, through save and reopen', async () => {

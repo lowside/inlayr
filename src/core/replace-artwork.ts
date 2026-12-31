@@ -8,7 +8,8 @@ import {
   artworkBounds, colorName, contoursBounds, createGroup, defaultPlacement, dominantColor, effectivePlacement, exportsGroup,
   fitScaleInBox, groupsByColor, inDrawingOrder, insideEvenOdd, placeContour, relativePlacement,
 } from './groups.js';
-import type { Group, Placement } from './groups.js';
+import type { FilamentSlot, Group, Placement } from './groups.js';
+import { paintColor } from './filaments.js';
 import type { Artwork, ParseOptions, ParsedArtwork } from './svg-artwork.js';
 import { readDrawing, restateForFirst, withoutObjects } from './workspace.js';
 import type { FaceArtwork, FaceWork, ReadDrawing } from './workspace.js';
@@ -28,7 +29,7 @@ export interface Replacement {
   gone: string[];
   /** Groups had been merged or split by hand, so only place and size carried over. */
   byHand: boolean;
-  /** The file changed the colour of a matched group, which keeps its own. */
+  /** The file gave a matched group a colour it neither had nor prints in. */
   recoloured: boolean;
   /** A colour moved, turned or sized on its own is back with the rest. */
   separateLost: boolean;
@@ -38,7 +39,9 @@ export interface Replacement {
 /** Millimetres a point may sit outside the face and still count as on it. */
 const EDGE = 0.01;
 
-export function replaceArtwork(face: FaceWork, index: number, text: string, name: string, options: ParseOptions = {}): Replacement {
+export function replaceArtwork(
+  face: FaceWork, index: number, text: string, name: string, options: ParseOptions & { slots: readonly FilamentSlot[] },
+): Replacement {
   const old = face.artworks[index];
   const start = face.artworks.slice(0, index).reduce((sum, a) => sum + a.objectCount, 0);
   const end = start + old.objectCount;
@@ -116,7 +119,11 @@ export function replaceArtwork(face: FaceWork, index: number, text: string, name
     added: match.groups.flatMap(([group, kept]) => (kept ? [] : group.name)),
     gone: oldGroups.filter((group) => !matched.has(group)).map((group) => group.name),
     byHand: match.byHand,
-    recoloured: match.groups.some(([group, kept]) => kept !== undefined && dominantColor(group.objects) !== dominantColor(kept.objects)),
+    recoloured: match.groups.some(([group, kept]) => {
+      if (!kept) return false;
+      const had = new Set([paintColor(options.slots, kept), ...kept.objects.map((object) => object.color)]);
+      return group.objects.some((object) => !had.has(object.color));
+    }),
     separateLost: (match.byHand || rule !== 'lined-up') && own.some((group) => !samePlacement(group.placement, own[0].placement)),
     parsed: next.parsed,
   };
