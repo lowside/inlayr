@@ -75,7 +75,7 @@ export function edgeCounts(mesh: MeshData): { free: number; nonManifold: number 
  * so an absolute value here is a no-op for app callers. It keeps a directly
  * constructed artwork with a negative depth extruding instead of throwing.
  */
-function depthMagnitude(art: Artwork): number {
+export function depthMagnitude(art: Artwork): number {
   const depth = Math.abs(art.depth);
   if (!(depth > 0) || !Number.isFinite(depth)) throw new Error('Depth must be a positive number');
   return depth;
@@ -137,7 +137,7 @@ function extrudeSection(
   return prism;
 }
 
-function toMesh(result: { vertProperties: Float32Array; triVerts: Uint32Array }): MeshData {
+export function toMesh(result: { vertProperties: Float32Array; triVerts: Uint32Array }): MeshData {
   return { vertProperties: new Float32Array(result.vertProperties), triVerts: new Uint32Array(result.triVerts) };
 }
 
@@ -430,7 +430,7 @@ export interface OutlinePlan {
 const TOUCH_TOLERANCE = 1e-4;
 
 /** The group's section with its clearance applied — the edge a band is measured from. */
-function sectionWithClearance(m: ManifoldToplevel, art: Artwork): CrossSection {
+export function sectionWithClearance(m: ManifoldToplevel, art: Artwork): CrossSection {
   return applyClearance(sectionOf(m, art), art);
 }
 

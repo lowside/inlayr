@@ -794,3 +794,16 @@ edit ownership or a persisted link.
 *Cost of reversing:* linked instances would require a separate design for
 shared state, editing semantics and project persistence; this decision does
 not implement them.
+
+## ADR-0042 — Depth on a cylinder follows the curved surface · accepted (spec 0047)
+
+On a cylinder, inlay depth is measured from the wall inward, at a right angle to
+each facet, so the pocket floor is curved like the wall. Flat faces keep their
+flat floor.
+
+*Reason:* a flat floor under a round wall is deep in the middle and runs out at
+the sides, so wide artwork would need a deep cut to keep any colour at its edges.
+Following the wall gives every part of the artwork the same thickness of colour.
+
+*Cost of reversing:* a flat floor would need a separate cutting path. Nothing is
+stored in the project file yet, so no migration is involved.
