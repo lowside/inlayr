@@ -271,6 +271,10 @@ Decided as a separate change with its own project version bump; not a release ga
 - any element with neither fill nor stroke;
 - any mask, clip-path, pattern, marker or symbol child outside `<defs>`.
 
+A colour with zero alpha is no paint in any CSS notation: `transparent`, `#rgb0`, `#rrggbb00`, and an
+alpha of zero or `0%` in any colour function. A stroke painted that way is treated as no stroke.
+Readings 1 and 2 know only `transparent`, `rgba()` and `hsla()`.
+
 The `hidden`, `unpainted` and `definition` notes no longer appear for them, since those elements never
 reach the artwork. Projects saved with `parser` 1 or 2 keep their reading, so an old file reopens
 unchanged and its invisible solids stay in its export until the maker re-imports that SVG. The

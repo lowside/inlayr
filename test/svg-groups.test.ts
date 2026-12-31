@@ -173,6 +173,54 @@ describe('import notes (spec 0039)', () => {
     expect(parse(text).objects.map((object) => object.name)).toEqual(['w', 'c']);
   });
 
+  const clearColors = [
+    'transparent', 'TRANSPARENT', '#0000', '#f000', '#00000000', '#FF000000',
+    'rgb(0 0 0 / 0)', 'rgb(0 0 0/0%)', 'rgb(0% 0% 0% / 0.0)', 'RGB( 0 0 0 / .0 )', 'rgb(0, 0, 0, 0)',
+    'rgba(0, 0, 0, 0%)', 'rgba(0,0,0,.0)', 'rgba(0 0 0 / 0)', 'rgba(0, 0, 0, -1)', 'rgb(0 0 0 / 0e3)', 'rgb(0 0 0 / none)',
+    'hsl(0 0% 0% / 0)', 'hsl(0, 0%, 0%, 0%)', 'hsla(120deg, 50%, 50%, 0.00)', 'hwb(0 0% 0% / 0)',
+    'lab(50% 0 0 / 0)', 'lch(50% 0 0 / 0%)', 'oklab(0.5 0 0 / 0)', 'oklch(0.5 0 0 / 0)',
+    'color(display-p3 1 0 0 / 0)', 'rgb(calc(255 / 2) 0 0 / 0)',
+  ];
+  const shownColors = [
+    '#000', '#000f', '#0001', '#000000', '#00000001', '#100000', 'rgb(0 0 0)', 'rgb(0, 0, 0)', 'rgb(0 0 0 / 1%)',
+    'rgba(0, 0, 0, 0.01)', 'hsl(0, 0%, 0%)', 'oklch(0.5 0 0)', 'color(srgb 0 0 0)',
+    'color-mix(in srgb, red, rgb(0 0 0 / 0))',
+  ];
+  const painted = (color: string) => svg(`<rect id="f" width="5" height="5" fill="${color}"/>`
+    + `<rect id="s" width="5" height="5" fill="none" stroke="${color}"/><rect id="plain" width="5" height="5"/>`);
+
+  it.each(clearColors)('reading 3 does not import a fill or stroke of %s', (color) => {
+    const parsed = parse(painted(color));
+    expect(parsed.objects.map((object) => object.name)).toEqual(['plain']);
+    expect(parsed.notes).toEqual([]);
+  });
+
+  it.each(shownColors)('reading 3 imports a fill and stroke of %s', (color) => {
+    expect(parse(painted(color)).objects.map((object) => object.name)).toEqual(['f', 's', 'plain']);
+  });
+
+  it('reading 3 ignores a clear stroke beside a fill, and builds no line from one', () => {
+    const text = svg('<rect id="r" width="5" height="5" fill="#f00" stroke="#0000"/>'
+      + '<line id="l" x2="50" stroke="rgb(0 0 0 / 0)"/><path id="p" d="M0 0H50" stroke="#000" stroke-opacity="0"/>');
+    const parsed = parse(text);
+    expect(parsed.objects.map((object) => object.name)).toEqual(['r']);
+    // As with no stroke at all: a default fill on a flat line has nothing to show.
+    expect(parsed.notes).toEqual([{ code: 'no-area', count: 2, names: ['#l', '#p'] }]);
+  });
+
+  it.each([1, 2])('reading %i still imports the clear colours it never knew', (parser) => {
+    const read = (color: string) => parseArtwork(painted(color), { ...options, parser });
+    for (const color of ['#0000', '#00000000', 'rgb(0 0 0 / 0)', 'rgba(0, 0, 0, 0%)']) {
+      const parsed = read(color);
+      expect(parsed.objects.map((object) => object.name)).toEqual(['f', 's', 'plain']);
+      expect(parsed.notes.map((note) => note.code)).not.toContain('unpainted');
+    }
+    expect(read('transparent').notes).toContainEqual({ code: 'unpainted', count: 2, names: ['#f', '#s'] });
+    const line = parseArtwork(svg('<line id="l" x2="50" stroke="transparent"/>'), { ...options, parser });
+    // Reading 1 dropped straight strokes; reading 2 builds them, clear or not.
+    expect(line.objects.map((object) => object.strokeWidth)).toEqual(parser === 2 ? [1] : []);
+  });
+
   it('B1: imports the mixed file without its unpainted background', () => {
     const parsed = parse(mixedSvg);
     const groups = groupsFromSvg(parsed.objects, parsed.groups.map((group) => group.name));

@@ -13,7 +13,7 @@ import { Color, Vector2 } from 'three';
 import type { ShapePath, Shape } from 'three';
 import type { StrokeStyle } from 'three/examples/jsm/loaders/SVGLoader.js';
 import type { Vec2 } from 'manifold-3d';
-import { ImportNotes } from './import-notes.js';
+import { ImportNotes, paints } from './import-notes.js';
 import type { ImportNote, PathStyle } from './import-notes.js';
 import { strokeRegions } from './stroke-outline.js';
 import type { Point } from './stroke-outline.js';
@@ -289,13 +289,15 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
   let strokeObjects = 0;
 
   const loaded = new SVGLoader().parse(text);
-  const notes = new ImportNotes(loaded.xml as unknown as Element);
+  const notes = new ImportNotes(loaded.xml as unknown as Element, parser);
   for (const [index, path] of (loaded.paths as ShapePath[]).entries()) {
     const node = path.userData?.node as Element | undefined;
     if (!node) continue;
     const style = path.userData?.style as (PathStyle & Partial<StrokeStyle>) | undefined;
     if (parser >= 3 && notes.unseen(index, style ?? {})) continue;
-    const stroked = style?.stroke !== undefined && style.stroke !== 'none';
+    // From reading 3 a clear stroke is no stroke: a line must not be built from one.
+    const stroked = style?.stroke !== undefined && style.stroke !== 'none'
+      && (parser < 3 || paints(style.stroke, style.strokeOpacity, parser));
     const filled = (style?.fill ?? 'none') !== 'none';
     const strokeWidth = typeof style?.strokeWidth === 'number' && style.strokeWidth > 0 ? style.strokeWidth : 1;
     const contours: Vec2[][] = [];
