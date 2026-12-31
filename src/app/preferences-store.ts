@@ -12,6 +12,7 @@ import {
   copyOutline,
   copyUnderprint,
   defaultPreferences,
+  floorMinimum,
   parsePreferences,
   serializePreferences,
   storesWelcomeDismissed,
@@ -83,6 +84,7 @@ export function createPreferencesStore(storage: PreferenceStorage): PreferencesS
 
     setPreference(key, value) {
       const next = copy({ ...load(), [key]: value } as Preferences);
+      next.minFloor = floorMinimum(next.minFloor);
       let written = false;
       try {
         storage.setItem(PREFERENCES_KEY, serializePreferences(next));

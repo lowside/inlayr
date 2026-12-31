@@ -77,6 +77,9 @@ function readDocument(raw: string | null): Record<string, unknown> | null {
   return document.version === 1 ? document : null;
 }
 
+/** Under 0.005 mm the Settings box reads 0.00, so such a thin-floor minimum is 0: off. */
+export const floorMinimum = (mm: number): number => (mm < 0.005 ? 0 : mm);
+
 /**
  * Never throws. Returns the merged object and whether anything was repaired.
  *
@@ -122,7 +125,7 @@ export function parsePreferences(raw: string | null): { preferences: Preferences
   }
 
   if (typeof document.minFloor === 'number' && Number.isFinite(document.minFloor) && document.minFloor >= 0) {
-    preferences.minFloor = document.minFloor;
+    preferences.minFloor = floorMinimum(document.minFloor);
   } else if ('minFloor' in document) {
     repaired = true;
   }
