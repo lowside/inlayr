@@ -27,7 +27,9 @@ import {
   activeFace, addArtwork, addFace, captureLayout, faceAt, faceTarget, generateBodies, importArtwork, pasteLayout,
   prepareArtworkCopy, regroupObjects, removeArtwork, removeFace, resetGroupPlacement, restoreWorkspace, snapshot,
 } from '../core/workspace';
-import type { CopiedLayout, FaceWork, Generated, Workspace } from '../core/workspace';
+import type { CopiedLayout, FaceArtwork, FaceWork, Generated, Workspace } from '../core/workspace';
+import { replaceArtwork } from '../core/replace-artwork';
+import type { Replacement } from '../core/replace-artwork';
 import { sourceBodies } from '../core/mesh';
 import { assignSlots, MAX_SLOTS, paintColor, sourcePalette, printSlot } from '../core/filaments';
 import type { MeshData } from '../core/mesh';
@@ -56,7 +58,7 @@ import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
 import type { TransformHandles } from './viewport';
 import { createStatusCentre } from './status-centre';
 import type { WallNotice } from './status-centre';
-import { importError, leftOutSentence, notesPointer, plural, renderImportNotes } from './import-notes';
+import { importError, leftOutSentence, notesPointer, plural, renderImportNotes, replacedMessage } from './import-notes';
 import { pageTemplate } from './template';
 import './style.css';
 
@@ -2148,6 +2150,56 @@ function addArtworkToFace(face: FaceWork, text: string, name: string): void {
   success('svg', `Loaded ${name} onto ${face.label}: ${added}. ${next}`);
 }
 
+/** The drawing whose Replace button opened the file picker. */
+let replacing: { face: FaceWork; artwork: FaceArtwork } | null = null;
+
+get<HTMLInputElement>('replaceSvg').onchange = (event) => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (file && replacing) void replaceFromFile(file, replacing);
+  replacing = null;
+};
+
+async function replaceFromFile(file: File, { face, artwork }: { face: FaceWork; artwork: FaceArtwork }): Promise<void> {
+  const intent = ++artworkIntent;
+  assignmentDialog?.close();
+  const serial = editSerial;
+  const isCurrent = () => intent === artworkIntent && serial === editSerial && current() === face && face.artworks.includes(artwork);
+  const finish = sc.progress(get('svg'), 'Loading artwork…');
+  try {
+    const text = await file.text();
+    finish();
+    if (isCurrent()) replaceArtworkOnFace(face, face.artworks.indexOf(artwork), text, file.name);
+  } catch {
+    if (isCurrent()) statusError('svg', `${file.name} did not replace ${artwork.name}: it could not be opened. Choose the file again.`);
+  } finally {
+    finish();
+  }
+}
+
+/** Swaps one drawing for another and keeps its settings (spec 0050). One undo step. */
+function replaceArtworkOnFace(face: FaceWork, index: number, text: string, name: string): void {
+  const before = snapshot(state);
+  const old = face.artworks[index];
+  let report: Replacement;
+  try {
+    report = replaceArtwork(face, index, text, name);
+  } catch (err) {
+    statusError('svg', importError(name, err, `did not replace ${old.name}`));
+    return;
+  }
+  history.record(() => before);
+  invalidate();
+  syncHistoryButtons();
+  showActiveFace({ frame: false });
+  const others = state.faces.filter((other) => other !== face && other.artworks.some((a) => a.text === old.text));
+  sc.clearError('svg');
+  sc.setReport(replacedMessage(
+    report, { from: old.name, to: name, face: face.label, others: others.map((other) => other.label) }, getPreferences().units,
+  ));
+}
+
 /**
  * Reloads artwork at a slot with a new stroke mode. Recorded as one undo step.
  * Called from the per-artwork stroke-mode selector in the artwork list.
@@ -2182,6 +2234,7 @@ function renderArtworkList(): void {
     const row = document.createElement('div');
     row.className = 'artwork-entry';
     row.innerHTML = `<span class="artwork-name"></span><span class="artwork-count">${artwork.objectCount} obj</span>
+      <button class="replace-artwork" type="button" title="Choose a new version of this drawing and keep its settings">Replace</button>
       <button class="remove-artwork" type="button" title="Remove artwork">Remove</button>`;
     const name = row.querySelector<HTMLElement>('.artwork-name')!;
     name.title = name.textContent = artwork.name;
@@ -2197,7 +2250,13 @@ function renderArtworkList(): void {
     }
     const notes = renderImportNotes(artwork);
     if (notes) row.append(notes);
-    row.querySelector('button')!.onclick = () => {
+    const replace = row.querySelector<HTMLButtonElement>('.replace-artwork')!;
+    replace.setAttribute('aria-label', `Replace ${artwork.name}`);
+    replace.onclick = () => {
+      replacing = { face, artwork };
+      get<HTMLInputElement>('replaceSvg').click();
+    };
+    row.querySelector<HTMLButtonElement>('.remove-artwork')!.onclick = () => {
       checkpoint();
       removeArtwork(face, index);
       showActiveFace({ frame: false });
@@ -2663,8 +2722,9 @@ wireFeedbackForm(feedbackDialog, {
 function restore(next: Workspace | null): void {
   if (!next) return;
   state = next;
-  // A confirmation on screen may describe the edit this just took back.
+  // A confirmation or a report on screen may describe the edit this just took back.
   sc.clearTransient();
+  sc.setReport(null);
   invalidate();
   syncHistoryButtons();
   showActiveFace({ frame: false });

@@ -64,8 +64,9 @@ input[type=color]{padding:2px;height:32px}
 .artwork-entry .artwork-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
 .artwork-entry .artwork-count{color:#9fb0c6;white-space:nowrap}
 .artwork-entry .artwork-stroke{flex-basis:100%;font-size:.8rem;padding:4px}
-.artwork-entry .remove-artwork{font-size:.75rem;padding:2px 6px;background:var(--cube-left);border:1px solid var(--cube-right);border-radius:3px;color:#ffd479;cursor:pointer;white-space:nowrap}
-.artwork-entry .remove-artwork:hover{background:var(--cube-right)}
+.artwork-entry .replace-artwork,.artwork-entry .remove-artwork{font-size:.75rem;padding:2px 6px;background:var(--cube-left);border:1px solid var(--cube-right);border-radius:3px;color:var(--text);cursor:pointer;white-space:nowrap}
+.artwork-entry .remove-artwork{color:#ffd479}
+.artwork-entry .replace-artwork:hover,.artwork-entry .remove-artwork:hover{background:var(--cube-right)}
 .artwork-notes{flex-basis:100%;min-width:0;color:#ffd479;overflow-wrap:anywhere}
 .artwork-notes summary{cursor:pointer;padding:2px 0}
 .artwork-notes h3{font-size:.8rem;margin:8px 0 2px;color:#e9eef6}
