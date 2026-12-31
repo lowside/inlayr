@@ -69,6 +69,10 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
 
   const browser: Browser = await chromium.launch();
   const context: BrowserContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, hasTouch });
+  // A locator that never appears fails in 15 s, not Playwright's 30 s. Waits that
+  // need longer (generation, export) pass their own timeout. Page loads keep 30 s.
+  context.setDefaultTimeout(15_000);
+  context.setDefaultNavigationTimeout(30_000);
   // addInitScript runs before the page's own scripts on every navigation, so the
   // stored document is already there when main.ts decides whether to open the
   // welcome. Seeding the preferences object is what the app itself writes
