@@ -1,7 +1,7 @@
 # 0036 — Physical placement dimensions, fit-with-margin, and centering
 
 **Status:** implemented (D1: core logic + control module; D2: main.ts wiring, e2e tests) · **Horizon:** P1.7 ·
-**Decision:** ADR-0041 (pending) ·
+**Decision:** this spec; no ADR is recorded (`docs/decisions.md` ends at ADR-0040) ·
 **Owner need:** "Scale 250 %" is opaque on a physical part; a maker with calipers
 wants "25 mm wide" and a one-click fit that fills the face.
 

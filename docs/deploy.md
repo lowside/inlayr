@@ -252,11 +252,13 @@ is not created either.
      `{"actor_type": "Integration", "actor_id": <numeric App ID>}`: the
      numeric App ID, not the Client ID used in step 4.
    - Rules: **Require status checks to pass** with `test` and `e2e` (the
-     `ci.yml` job names). That is the only rule the live ruleset (id 29453792,
-     "staging requires CI") carries today; its bypass list is the release app,
-     always-allow, matching the step above. **Block force pushes** and
-     **Restrict deletions** are recommended and not yet enabled: without them
-     `staging` can be force-pushed or deleted by anyone with write access, which
+     `ci.yml` job names), and `stack-order` once the activation steps in the
+     "Activation and rollback" section are done. The live ruleset (id 29453792,
+     "staging requires CI") carries `test` and `e2e` as its status checks; its
+     bypass list is the release app, always-allow, matching the step above.
+     **Block force pushes** and **Restrict deletions** are recommended and not
+     yet enabled: without them `staging` can be force-pushed or deleted by anyone
+     with write access, which
      matters because a released tag lives only on that branch. Add **Require a
      pull request before merging** if feature work should reach `staging` only
      through PRs; the app bypasses it either way.
@@ -388,8 +390,9 @@ extension:
   `ClaudeBot` and `Google-Extended` are `Disallow: /`.
 - `/sitemap.xml` (`public/sitemap.xml`) — Sitemaps 0.9 `urlset` with the
   canonical app URL; the app is a single page, so that is its only entry
-  today. `robots.txt` gains its `Sitemap:` line only when a second URL joins,
-  and the pair carries mirror comments so the two edits happen together.
+  today. `robots.txt` already carries its `Sitemap:` line for that URL (spec
+  0030: a sitemap is referenced whenever one exists), and the pair carries
+  mirror comments so a new URL is added to both files in one change.
 
 Before these files existed, both paths fell through
 `not_found_handling: "single-page-application"` and answered `index.html` as
