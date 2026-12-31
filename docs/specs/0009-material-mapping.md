@@ -115,7 +115,8 @@ interface Group {
   ones renumber as for **Merge…** ([0038](0038-colour-consolidation.md)), in the same undo step.
   **Use default** on an outline or a base stack does the same. A slot the maker named, added with
   **Add slot** or gave a colour in Settings stays. Other edits that empty a slot (choosing another
-  Print slot, turning an outline off, removing a layer or a group) leave it, with ✕ to remove it.
+  Print slot, turning an outline off, removing a layer or a group, replacing a drawing) leave it,
+  with ✕ to remove it.
 - **The file does not record who set a slot up** (no format change). On open, an unnamed slot counts
   as automatic only if it holds bodies and every one stores the slot's colour; any other slot is kept
   as the maker's. Two gaps follow. An added or Settings-coloured slot, still unnamed, whose bodies
