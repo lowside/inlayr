@@ -449,6 +449,11 @@ export class Viewport {
   private drag: null | {
     kind: 'move' | 'rotate' | 'scale';
     handle: HandleKind | null;
+    /**
+     * A press on artwork edits nothing until it has left the click distance, so a
+     * click with a small slip stays a click. A handle press edits at once.
+     */
+    started: boolean;
     /** Pointer position (face mm) where the drag began, for Shift's dominant-axis move. */
     startU: number;
     startV: number;
@@ -1662,6 +1667,7 @@ export class Viewport {
     this.drag = {
       kind,
       handle,
+      started: handle !== null,
       startU: point.u,
       startV: point.v,
       sentU: 0,
@@ -1714,15 +1720,21 @@ export class Viewport {
       this.hoverPending = true;
       return;
     }
-    if (this.hold && this.downAt.distanceTo(new THREE.Vector2(event.clientX, event.clientY)) > CLICK_PIXELS) {
+    const drag = this.drag;
+    const left = this.downAt.distanceTo(new THREE.Vector2(event.clientX, event.clientY)) > CLICK_PIXELS;
+    if (this.hold && left) {
       // It moved before the timer fired, so this press is a drag, not a menu.
       window.clearTimeout(this.hold.timer);
       this.hold = null;
     }
-    if (event.pointerId !== this.drag.pointerId) return;
+    if (event.pointerId !== drag.pointerId) return;
+    if (!drag.started) {
+      if (!left) return;
+      // The first move sent is measured from the press, so the artwork catches up.
+      drag.started = true;
+    }
     const point = this.planePoint(event);
     if (!point) return;
-    const drag = this.drag;
     drag.at = [point.u, point.v];
     this.dirty = true;
     if (drag.kind === 'rotate') {
@@ -1852,12 +1864,14 @@ export class Viewport {
     // but must not clear the selection.
     const claimed = this.drag !== null;
     if (this.drag) {
+      // Artwork dragged away and back to where it was pressed is still a drag, not a click.
+      const dragged = moved || (this.drag.handle === null && this.drag.started);
       this.drag = null;
       this.readout.hidden = true;
       this.hoverAt = this.canvasPoint(event);
       this.hoverPending = true;
       this.dirty = true;
-      if (moved) { this.callbacks.onDragEnd(); return; }
+      if (dragged) { this.callbacks.onDragEnd(); return; }
     }
     // A press that opened or dismissed the picker is not also a click.
     if (!this.model || moved || spent) return;
