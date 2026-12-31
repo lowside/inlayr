@@ -47,10 +47,11 @@ export interface HarnessOptions {
    * preferences object, for the migration read-precedence path.
    */
   legacyWelcomeDismissed?: boolean;
+  hasTouch?: boolean;
 }
 
 export async function startHarness(options: HarnessOptions = {}): Promise<Harness> {
-  const { welcomeDismissed = true, legacyWelcomeDismissed = false } = options;
+  const { welcomeDismissed = true, legacyWelcomeDismissed = false, hasTouch = false } = options;
   const dir = await mkdtemp(join(tmpdir(), 'inlayr-e2e-'));
   const server: ViteDevServer = await createServer({
     configFile: false,
@@ -67,7 +68,7 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
   const url = `http://127.0.0.1:${address.port}/`;
 
   const browser: Browser = await chromium.launch();
-  const context: BrowserContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const context: BrowserContext = await browser.newContext({ viewport: { width: 1280, height: 900 }, hasTouch });
   // addInitScript runs before the page's own scripts on every navigation, so the
   // stored document is already there when main.ts decides whether to open the
   // welcome. Seeding the preferences object is what the app itself writes
