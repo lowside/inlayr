@@ -21,7 +21,7 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 ## Features
 
 **Loading models**
-- Load STL (binary and ASCII) and 3MF models, including files saved by Bambu Studio or OrcaSlicer, with a full 3D viewport (orbit, zoom, pan).
+- Load STL (binary and ASCII) and 3MF models, including files saved by Bambu Studio or OrcaSlicer, with a full 3D viewport (orbit, zoom, pan). A text STL with negative exponents (`5.000000e-01`) or damaged numbers is not loaded, because it would read at the wrong size or shape: export it as a binary STL. Projects already saved with such a model open as before.
 - Drop an STL, 3MF or SVG anywhere on the page to load it as **Load model** and **Add SVG** do.
 - Try either example from Welcome or Help. Both load a slab with the artwork already placed.
 
@@ -29,9 +29,10 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 - Click any connected coplanar region to add it as a face. Each face holds its own SVG list, text, groups and shared placement.
 - **Faces list**: editable label, number of objects, Edit/Delete; click a face already listed to activate it.
 - **Clip to owning body** is on for new faces. A face marked `Body 2 of 3` clips and pockets only the second connected shell. Uncheck it to let inward artwork span bodies. Older projects keep whole-source clipping until you opt in. Touching STL parts can weld into a single body. A sealed cavity belongs to the body around it, so a hollow model stays hollow.
-- Add one SVG at a time to build a list on the active face. The first fits the face; later SVGs share that placement. Change stroke mode or remove one SVG without losing the others or typed text.
+- Add one SVG at a time to build a list on the active face. Each fits the face at its own scale; position and rotation are shared. Change stroke mode or remove one SVG without losing the others or typed text.
 - **Import notes**: when an SVG comes in differently from the drawing, an amber list under its name says what was left out, changed or added, and names the parts. It stays through Generate and edits. Strokes import with their real width, joins and caps. Projects saved before version 13 keep the outlines they were saved with; remove the SVG and add it again to get the corrected ones.
 - Select several SVGs together to **assign each to a different face**. Review or change the filename-ordered assignments before importing. This replaces the first SVG on each chosen face as one undoable edit.
+- Every SVG is sized to fit the face on its own, however large its drawing units are.
 - **Apply artwork to**: open **Layout actions** on the active face, choose another face with at least one group, then apply as-is, with **Mirror X** (left/right) or **Mirror Y** (top/bottom). This replaces the other SVG list and copies your grouping and placement without refitting. The target keeps its colours, print assignments and typed text. Edit either face independently, or undo the whole apply in one step.
 - To transfer only placement and group settings, use **Copy layout** and **Paste layout** instead. Groups match by name.
 
@@ -118,6 +119,7 @@ inlayr/
 ├── src/
 │   ├── app/
 │   │   ├── main.ts          # App entry: UI, state, file loading, keyboard shortcuts
+│   │   ├── template.ts      # Static page markup: sidebar, action bar, dialogs
 │   │   ├── viewport.ts      # Three.js 3D viewport: orbit, face picking, handles
 │   │   ├── style.css        # All app styles (dark theme, brand tokens)
 │   │   ├── feature-detect.ts# Browser feature detection (WebGL2, WASM, Fetch)

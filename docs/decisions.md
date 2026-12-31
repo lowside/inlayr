@@ -801,6 +801,20 @@ edit ownership or a persisted link.
 shared state, editing semantics and project persistence; this decision does
 not implement them.
 
+## ADR-0041 — A misread text STL is refused on load, not re-read in saved projects · accepted (spec 0017)
+
+The text STL reader misreads negative exponents and damaged numbers. Projects
+and drafts embed the model bytes and name faces by triangle index, so correcting
+the reader would change saved work without saying so. The reader stays as it is,
+without a project format change; a newly loaded file that it would misread is
+refused with a message that suggests a binary STL.
+
+*Reason:* the owner's call for this release: no wrong size on a new job, and no
+silent change to a saved one.
+
+*Cost of reversing:* reading these files correctly needs the project to record
+which reading it was made with, so saved work keeps the old one.
+
 ## ADR-0042 — Depth on a cylinder follows the curved surface · accepted (spec 0047)
 
 On a cylinder, inlay depth is measured from the wall inward, at a right angle to

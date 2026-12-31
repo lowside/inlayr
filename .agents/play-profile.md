@@ -57,39 +57,39 @@ Deliberate behaviour. Out of scope for a play review.
 
 | Element | Id | Probe |
 |---|---|---|
-| model file picker | `#model` | `grep -q 'id="model"' src/app/main.ts` |
-| artwork file picker | `#svg` | `grep -q 'id="svg"' src/app/main.ts` |
-| visible Load model / Replace button | `#replaceModelBtn` | `grep -q 'id="replaceModelBtn"' src/app/main.ts` |
-| visible Add SVG button (disabled until a face exists) | `#addSvgBtn` | `grep -q 'id="addSvgBtn"' src/app/main.ts` |
+| model file picker | `#model` | `grep -q 'id="model"' src/app/template.ts` |
+| artwork file picker | `#svg` | `grep -q 'id="svg"' src/app/template.ts` |
+| visible Load model / Replace button | `#replaceModelBtn` | `grep -q 'id="replaceModelBtn"' src/app/template.ts` |
+| visible Add SVG button (disabled until a face exists) | `#addSvgBtn` | `grep -q 'id="addSvgBtn"' src/app/template.ts` |
 | what an SVG import left out, changed or added (only when it did) | `#artworkList .artwork-notes` | `grep -q "className = 'artwork-notes'" src/app/import-notes.ts` |
-| 3D canvas host | `#view` | `grep -q 'id="view"' src/app/main.ts` |
-| face list | `#faces` | `grep -q 'id="faces"' src/app/main.ts` |
-| group list | `#groups` | `grep -q 'id="groups"' src/app/main.ts` |
-| placement X / Y / rotation / scale / depth | `#x` `#y` `#rotation` `#scale` `#depth` | `grep -q 'id="x"' src/app/main.ts` |
-| draft toggle | `#draft` | `grep -q 'id="draft"' src/app/main.ts` |
-| group actions | `#byColor` `#merge` `#byObject` | `grep -q 'id="byColor"' src/app/main.ts` |
-| text controls | `#textValue` `#textFont` `#textSize` `#textSpacing` `#textAlign` `#addText` | `grep -q 'id="addText"' src/app/main.ts` |
-| export | `#generate` `#export3mf` | `grep -q 'id="export3mf"' src/app/main.ts` |
-| project | `#save` `#open` | `grep -q 'id="save"' src/app/main.ts` |
+| 3D canvas host | `#view` | `grep -q 'id="view"' src/app/template.ts` |
+| face list | `#faces` | `grep -q 'id="faces"' src/app/template.ts` |
+| group list | `#groups` | `grep -q 'id="groups"' src/app/template.ts` |
+| placement X / Y / rotation / scale / depth | `#x` `#y` `#rotation` `#scale` `#depth` | `grep -q 'id="x"' src/app/template.ts` |
+| draft toggle | `#draft` | `grep -q 'id="draft"' src/app/template.ts` |
+| group actions | `#byColor` `#merge` `#byObject` | `grep -q 'id="byColor"' src/app/template.ts` |
+| text controls | `#textValue` `#textFont` `#textSize` `#textSpacing` `#textAlign` `#addText` | `grep -q 'id="addText"' src/app/template.ts` |
+| export | `#generate` `#export3mf` | `grep -q 'id="export3mf"' src/app/template.ts` |
+| project | `#save` `#open` | `grep -q 'id="save"' src/app/template.ts` |
 | canvas feedback | `#statusCentre` | `grep -q "centre.id = 'statusCentre'" src/app/status-centre.ts` |
 | expand notices, Escape to collapse | `#statusToggle` | `grep -q 'id="statusToggle"' src/app/status-centre.ts` |
 | scroll notices including wall actions, stale and Latest export | `#statusList` | `grep -q 'id="statusList"' src/app/status-centre.ts` |
-| hold hint | `#holdHint` | `grep -q 'id="holdHint"' src/app/main.ts` |
-| load example button (Help) | `#helpExample` | `grep -q 'id="helpExample"' src/app/main.ts` |
-| load example button (Welcome) | `#welcomeExample` | `grep -q 'id="welcomeExample"' src/app/main.ts` |
-| welcome → Help hand-off | `#welcomeHelp` | `grep -q 'id="welcomeHelp"' src/app/main.ts` |
-| welcome opt-out checkbox | `#welcomeDismiss` | `grep -q 'id="welcomeDismiss"' src/app/main.ts` |
-| privacy open button (desktop) | `#morePrivacy` (open `#moreBtn` first) | `grep -q 'id="morePrivacy"' src/app/main.ts` |
-| privacy open button (phone) | `#openPrivacyCompact` | `grep -q 'id="openPrivacyCompact"' src/app/main.ts` |
-| result chip / view-result toggle | `#viewResult` | `grep -q 'id="viewResult"' src/app/main.ts` |
-| help dialog | `#help` | `grep -q 'id="help"' src/app/main.ts` |
-| help button (sidebar header, all sizes) | `#sidebarHelp` | `grep -q 'id="sidebarHelp"' src/app/main.ts` |
-| help open button (desktop More drawer) | `#moreHelp` (open `#moreBtn` first) | `grep -q 'id="moreHelp"' src/app/main.ts` |
-| help open button (phone compact links) | `#openHelpCompact` | `grep -q 'id="openHelpCompact"' src/app/main.ts` |
-| privacy dialog | `#privacy` | `grep -q 'id="privacy"' src/app/main.ts` |
-| feedback dialog | `#feedback` | `grep -q 'id="feedback"' src/app/main.ts` |
-| feedback open button (desktop) | `#moreFeedback` (open `#moreBtn` first) | `grep -q 'id="moreFeedback"' src/app/main.ts` |
-| feedback open button (phone) | `#openFeedbackCompact` | `grep -q 'id="openFeedbackCompact"' src/app/main.ts` |
+| hold hint | `#holdHint` | `grep -q 'id="holdHint"' src/app/template.ts` |
+| load example button (Help) | `#helpExample` | `grep -q 'id="helpExample"' src/app/template.ts` |
+| load example button (Welcome) | `#welcomeExample` | `grep -q 'id="welcomeExample"' src/app/template.ts` |
+| welcome → Help hand-off | `#welcomeHelp` | `grep -q 'id="welcomeHelp"' src/app/template.ts` |
+| welcome opt-out checkbox | `#welcomeDismiss` | `grep -q 'id="welcomeDismiss"' src/app/template.ts` |
+| privacy open button (desktop) | `#morePrivacy` (open `#moreBtn` first) | `grep -q 'id="morePrivacy"' src/app/template.ts` |
+| privacy open button (phone) | `#openPrivacyCompact` | `grep -q 'id="openPrivacyCompact"' src/app/template.ts` |
+| result chip / view-result toggle | `#viewResult` | `grep -q 'id="viewResult"' src/app/template.ts` |
+| help dialog | `#help` | `grep -q 'id="help"' src/app/template.ts` |
+| help button (sidebar header, all sizes) | `#sidebarHelp` | `grep -q 'id="sidebarHelp"' src/app/template.ts` |
+| help open button (desktop More drawer) | `#moreHelp` (open `#moreBtn` first) | `grep -q 'id="moreHelp"' src/app/template.ts` |
+| help open button (phone compact links) | `#openHelpCompact` | `grep -q 'id="openHelpCompact"' src/app/template.ts` |
+| privacy dialog | `#privacy` | `grep -q 'id="privacy"' src/app/template.ts` |
+| feedback dialog | `#feedback` | `grep -q 'id="feedback"' src/app/template.ts` |
+| feedback open button (desktop) | `#moreFeedback` (open `#moreBtn` first) | `grep -q 'id="moreFeedback"' src/app/template.ts` |
+| feedback open button (phone) | `#openFeedbackCompact` | `grep -q 'id="openFeedbackCompact"' src/app/template.ts` |
 
 Inspect **visible** feedback, expanding and scrolling as needed. Use Edit placement then
 View result before editing; Export should survive inspection, not a nudge. On a fresh

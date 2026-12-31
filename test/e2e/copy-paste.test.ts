@@ -68,6 +68,36 @@ async function chooseTarget(id: string): Promise<void> {
   await row.locator('.artwork-target').selectOption(id);
 }
 
+describe('two SVGs whose groups share a name (0034)', () => {
+  it('keeps each at its own size through Copy layout and Paste layout', async () => {
+    const { topId, bottomId } = await loadTwoFaces();
+    const { page } = harness;
+    const plain = (size: number) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}"><rect width="${size}" height="${size}" fill="#ff0000"/></svg>`;
+    for (const [id, sizes] of [[topId, [20, 600]], [bottomId, [600, 20]]] as const) {
+      await clickFaceButton(id, 'activate');
+      for (const size of sizes) {
+        await page.setInputFiles('#svg', { name: `plain-${size}.svg`, mimeType: 'image/svg+xml', buffer: Buffer.from(plain(size)) });
+        await waitStatus(`plain-${size}.svg`);
+      }
+    }
+    const placements = (id: string) => page.evaluate((faceId) => {
+      const face = window.inlayr.faces().find((candidate) => candidate.id === faceId)!;
+      return { shared: window.inlayr.faceShared(faceId)!, face };
+    }, id);
+    const before = await placements(bottomId);
+    await clickFaceButton(topId, 'copy-layout');
+    await clickFaceButton(bottomId, 'paste-layout');
+    await waitStatus('Pasted layout onto Face 2: 4 of 4');
+    expect((await placements(bottomId)).shared.scaleX).toBeCloseTo(before.shared.scaleX, 9);
+    await page.locator('input[name=scope][value=group]').check();
+    const cards = page.locator('#groups fieldset.group');
+    for (const card of [cards.nth(2), cards.nth(3)]) {
+      await card.press('Enter');
+      expect(await page.evaluate(() => window.inlayr.placementSizeState().dimensions.width)).toBeCloseTo(9, 1);
+    }
+  }, 240_000);
+});
+
 describe('apply artwork (0033)', () => {
   it('does not apply or record history from a collapsed sidebar with a destination still selected', async () => {
     const { topId } = await loadTwoFaces();

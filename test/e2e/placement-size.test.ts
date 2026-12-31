@@ -227,6 +227,99 @@ describe('inches entry', () => {
   }, 240_000);
 });
 
+describe('a second SVG', () => {
+  it('is sized on its own, not with the first one\'s scale', async () => {
+    await setUp();
+    const width = () => harness.page.evaluate(() => window.inlayr.placementSizeState().dimensions.width);
+    const first = await width();
+    await harness.page.setInputFiles('#svg', {
+      name: 'big.svg', mimeType: 'image/svg+xml',
+      buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600"><circle cx="300" cy="300" r="300" fill="#0000ff"/></svg>'),
+    });
+    await waitStatus(/Loaded big\.svg/);
+    // Adding selects the new SVG's first group.
+    await harness.page.click('input[name=scope][value=group]');
+    expect(await width()).toBeCloseTo(first, 1);
+    // Reset placement returns the group to its own size, not the first SVG's scale.
+    await harness.page.click('#reset');
+    expect(await width()).toBeCloseTo(first, 1);
+    // All groups measures the placed artwork (both centred), and Fit fills the face with it.
+    await harness.page.click('input[name=scope][value=all]');
+    expect(await width()).toBeCloseTo(first, 1);
+    await harness.page.click('.fitBtn');
+    expect(await width()).toBeCloseTo(18, 1);
+    // Centre has nothing left to do after Fit.
+    const undo = () => harness.page.evaluate(() => window.inlayr.undoDepth());
+    const fitted = await undo();
+    await harness.page.click('.centreBtn');
+    expect(await undo()).toBe(fitted);
+    // From selection keeps both sizes: one group per scale.
+    const rows = harness.page.locator('#groups fieldset.group');
+    await rows.first().locator('legend .count').click();
+    await rows.last().locator('legend .count').click({ modifiers: ['Shift'] });
+    await harness.page.click('#merge');
+    const dialog = harness.page.getByRole('dialog', { name: 'New group' });
+    await dialog.getByLabel('Group name').fill('Badge');
+    await dialog.getByRole('button', { name: 'Create group' }).click();
+    await waitStatus(/Made 2 “Badge” groups/);
+    expect(await width()).toBeCloseTo(18, 1);
+  }, 240_000);
+
+  it('keeps its size when moved to a new group, and when regrouped after its group was deleted', async () => {
+    await setUp();
+    await harness.page.setInputFiles('#svg', {
+      name: 'big.svg', mimeType: 'image/svg+xml',
+      buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600"><circle cx="300" cy="300" r="300" fill="#0000ff"/></svg>'),
+    });
+    await waitStatus(/Loaded big\.svg/);
+    await harness.page.click('input[name=scope][value=group]');
+    const width = () => harness.page.evaluate(() => window.inlayr.placementSizeState().dimensions.width);
+    const added = await width();
+    const card = harness.page.locator('#groups fieldset.group').last();
+    const unfold = async () => {
+      if (await card.locator('.fold').getAttribute('aria-expanded') !== 'true') await card.locator('.fold').click();
+    };
+    await unfold();
+    await card.locator('.target').selectOption('__new');
+    const dialog = harness.page.getByRole('dialog', { name: 'New group' });
+    await dialog.getByLabel('Group name').fill('Moved');
+    await dialog.getByRole('button', { name: 'Create group' }).click();
+    await expect.poll(() => harness.text('#scaleXScope')).toBe('Moved');
+    expect(await width()).toBeCloseTo(added, 6);
+
+    for (const regroup of ['#byColor', '#byObject']) {
+      await unfold();
+      await card.locator('.delete').click();
+      await harness.page.click(regroup);
+      await card.press('Enter');
+      expect(await width()).toBeCloseTo(added, 6);
+    }
+  }, 240_000);
+
+  it('keeps its size on Reset after All groups Fit, and an unlocked width is reached with it rotated', async () => {
+    await setUp();
+    const size = () => harness.page.evaluate(() => window.inlayr.placementSizeState().dimensions);
+    await harness.page.click('.fitBtn');
+    await harness.page.setInputFiles('#svg', {
+      name: 'wide.svg', mimeType: 'image/svg+xml',
+      buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 4000 2000"><rect width="4000" height="2000" fill="#0000ff"/></svg>'),
+    });
+    await waitStatus(/Loaded wide\.svg/);
+    await harness.page.click('input[name=scope][value=group]');
+    const added = await size();
+    await harness.page.click('#reset');
+    expect((await size()).width).toBeCloseTo(added.width, 6);
+
+    await typeField('#rotation', '35');
+    await harness.page.click('input[name=scope][value=all]');
+    await harness.page.click('.lockInput');
+    for (const [field, key] of [['.widthInput', 'width'], ['.heightInput', 'height']] as const) {
+      await typeField(field, '16');
+      expect((await size())[key]).toBeCloseTo(16, 4);
+    }
+  }, 240_000);
+});
+
 // ── Fit to face ───────────────────────────────────────────────────────────────
 
 describe('fit to face', () => {

@@ -179,6 +179,12 @@ The owner also approved the two layout designs on 2026-12-25:
 | 9 | **V-bit / chamfer profile** for engraved lettering · **deferred, out of scope** (owner, 2026-12-12) | [0010](specs/0010-vbit-profile.md) (deferred) | Engraving is a secondary job and wants a V floor, not a flat one |
 | — | **Preserve first-class imported body identities** — explore retaining source body identities separately from derived mesh components, after initial object-scoped inlay | — | Derived components cannot distinguish STL bodies fused by position welding, and import currently drops 3MF body identity |
 
+### Known limit — text STL numbers
+
+A text STL with negative exponents or damaged numbers is refused on load
+(ADR-0041, spec 0017). Reading negative exponents correctly is open: it must
+keep projects already saved with the old reading unchanged.
+
 ### Won't do (deliberately)
 
 - **Full wrap onto cylinders / strong curvature.** Planar projection onto the
