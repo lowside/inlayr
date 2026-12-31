@@ -1170,7 +1170,7 @@ export class Viewport {
       for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) material.dispose();
       this.shapeMeshes.delete(child.name);
     }
-    for (const shape of shapes) {
+    for (const [index, shape] of shapes.entries()) {
       let entry = this.shapeMeshes.get(shape.id);
       if (!entry) {
         // polygonOffset pulls the preview toward the camera in depth only. A flush
@@ -1186,12 +1186,15 @@ export class Viewport {
         });
         const mesh = new THREE.Mesh(new THREE.BufferGeometry(), [solid, ghost]);
         mesh.name = shape.id;
-        mesh.renderOrder = 2;
         this.previewGroup.add(mesh);
         entry = { mesh, materials: [solid, ghost], owner: shape.owner ?? shape.id };
         this.shapeMeshes.set(shape.id, entry);
       }
       entry.owner = shape.owner ?? shape.id;
+      // Coplanar tops tie in depth and the later draw wins, so draw in the order given, as
+      // the result and the export do. At one renderOrder three sorts by material age.
+      // The fraction keeps every preview mesh above the face tints (1) and under the outlines.
+      entry.mesh.renderOrder = 2 + index / shapes.length;
       entry.materials[0].color.set(shape.color);
       entry.materials[1].color.set(shape.color);
       // A previous draft frame may have left a placement matrix on this mesh;
