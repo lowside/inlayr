@@ -208,6 +208,23 @@ describe('import notes (spec 0039)', () => {
     expect(parsed.notes).toEqual([{ code: 'no-area', count: 2, names: ['#l', '#p'] }]);
   });
 
+  it.each(['fill="transparent"', 'fill="#0000"', 'fill="rgb(0 0 0 / 0%)"', 'fill="#f00" fill-opacity="0"'])(
+    'reading 3 imports a shape with %s and a stroke as its line, as fill="none"', (clearFill) => {
+      const shapes = (fill: string) => svg(`<path id="open" d="M0 0L20 0L20 20" ${fill} stroke="#00f"/>`
+        + `<rect id="closed" x="30" width="10" height="10" ${fill} stroke="#0f0"/>`);
+      for (const strokeMode of ['fill', 'stroke'] as const) {
+        const read = (fill: string) => parseArtwork(shapes(fill), { ...options, strokeMode });
+        expect(read(clearFill)).toEqual(read('fill="none"'));
+        expect(read(clearFill).objects.map((object) => object.color)).toEqual(['#0000ff', '#00ff00']);
+      }
+      // Older readings keep building it from the fill.
+      for (const parser of [1, 2]) {
+        const read = (fill: string) => parseArtwork(shapes(fill), { ...options, parser });
+        expect(read(clearFill).strokeObjects).toBe(0);
+        expect(read('fill="none"').strokeObjects).toBe(2);
+      }
+    });
+
   it.each([1, 2])('reading %i still imports the clear colours it never knew', (parser) => {
     const read = (color: string) => parseArtwork(painted(color), { ...options, parser });
     for (const color of ['#0000', '#00000000', 'rgb(0 0 0 / 0)', 'rgba(0, 0, 0, 0%)']) {

@@ -272,7 +272,8 @@ Decided as a separate change with its own project version bump; not a release ga
 - any mask, clip-path, pattern, marker or symbol child outside `<defs>`.
 
 A colour with zero alpha is no paint in any CSS notation: `transparent`, `#rgb0`, `#rrggbb00`, and an
-alpha of zero or `0%` in any colour function. A stroke painted that way is treated as no stroke.
+alpha of zero or `0%` in any colour function. A fill or stroke painted that way, or with zero `fill-opacity` or `stroke-opacity`, reads as `none`,
+so a shape with a clear fill and a visible stroke imports as its line.
 Readings 1 and 2 know only `transparent`, `rgba()` and `hsla()`.
 
 The `hidden`, `unpainted` and `definition` notes no longer appear for them, since those elements never

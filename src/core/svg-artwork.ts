@@ -293,11 +293,15 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
   for (const [index, path] of (loaded.paths as ShapePath[]).entries()) {
     const node = path.userData?.node as Element | undefined;
     if (!node) continue;
-    const style = path.userData?.style as (PathStyle & Partial<StrokeStyle>) | undefined;
+    const written = path.userData?.style as (PathStyle & Partial<StrokeStyle>) | undefined;
+    // From reading 3 a clear fill or stroke reads as `none`: the shape is built from what shows.
+    const style = parser < 3 || !written ? written : {
+      ...written,
+      fill: paints(written.fill, written.fillOpacity, parser) ? written.fill : 'none',
+      stroke: paints(written.stroke, written.strokeOpacity, parser) ? written.stroke : 'none',
+    };
     if (parser >= 3 && notes.unseen(index, style ?? {})) continue;
-    // From reading 3 a clear stroke is no stroke: a line must not be built from one.
-    const stroked = style?.stroke !== undefined && style.stroke !== 'none'
-      && (parser < 3 || paints(style.stroke, style.strokeOpacity, parser));
+    const stroked = style?.stroke !== undefined && style.stroke !== 'none';
     const filled = (style?.fill ?? 'none') !== 'none';
     const strokeWidth = typeof style?.strokeWidth === 'number' && style.strokeWidth > 0 ? style.strokeWidth : 1;
     const contours: Vec2[][] = [];
