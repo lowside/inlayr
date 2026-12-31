@@ -1,6 +1,6 @@
 # 0052 — Put artwork on a round wall
 
-**Status:** proposed, revised after the panel's first round. Nothing here is built. ·
+**Status:** approved. PR 1 of 5, the cut, is built and not reachable from the app. ·
 **Extends:** [0003](0003-project-file.md) ·
 **Changes:** [0047](0047-wrap-onto-cylinder.md) (which artwork keeps shared material) ·
 **Would replace:** spec 0046 on [PR 87](https://github.com/lowside/inlayr/pull/87), which is not merged ·
@@ -78,8 +78,8 @@ type WallAnswer =
 ```
 
 **One list everywhere.** The tint, the wrapping, the project file and the export all use the search's
-`triangles`, which always holds the clicked one. `unrollCylinder` takes the list in place of its own search,
-which on a cup used 552 triangles where the wall has 178.
+`triangles`, which always holds the clicked one. `unrollCylinder` takes the list, as a `RoundWall`, in place
+of its own search, which on a cup used 552 triangles where the wall has 178.
 
 ## Screens and wording
 
@@ -129,8 +129,8 @@ pointer. Dragging, handles, outlines and the preview ask it, and hold no round-w
   writes that same body.
 - **The later drawing wins.** Where two artworks share material, the one later in the drawing order keeps it,
   at every depth they share, so it looks as it does on a flat face. Base layers stay under their own artwork.
-  This changes spec 0047, where the one nearer the skin wins, or the first in the list when both start level:
-  a letter drawn on a disc got no body.
+  Before PR 1 the one nearer the skin won, or the first in the list when both started level, and a letter
+  drawn on a disc got no body.
 - **Two faces.** Artwork on two faces that share material gives today's overlap warning, naming both. The
   check must look at what each face takes from the uncut model, because a second wall cut from an already cut
   body would lose the shared material with no message.
@@ -234,9 +234,11 @@ keeps the feature off until PR 5.
   Generate refuse by name, with nothing to export. *Check:* `round-face`, `wrap`.
 - **AC9 — Speed.** On a generated wall of 100,000 triangles, the first click finds the wall in under 1 s and
   later ones in under 0.3 s. Laying it out, drawing the preview and reopening the project each take under 1 s,
-  which is a target and not yet measured. On the 449 downloads, no first search takes over 1.5 s and no later
-  one over 0.3 s. *Check:* `pick` and `round-face` for the generated wall; the downloads by a script, with its
-  result in PR 2.
+  which is a target. PR 1 timed the core work for these in Chromium: 0.17 s to lay out, 0.2 s for the first
+  check of a drawing and 0.02 s for each one after it, and 0.53 s to reopen, all at worst. Drawing on the
+  screen is not in those figures. On the 449 downloads, no first search takes over 1.5 s and no later one over
+  0.3 s. *Check:* `pick` and `round-face` for the generated wall; the downloads by a script, with its result in
+  PR 2.
 - **AC10 — Saved work.** A project with a round and a flat face reopens with the same area and placement,
   exports the same bodies, and saves again byte for byte. So does a draft. With the search replaced by one
   that answers differently, the saved area does not change. Projects from every older version give the same

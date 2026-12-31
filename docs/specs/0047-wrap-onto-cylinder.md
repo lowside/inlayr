@@ -12,9 +12,12 @@ artwork that is squeezed towards the edges.
 
 ## What it does
 
-Given a part, a fitted cylinder and one triangle on its wall, inward artwork is
-bent round the wall and cut into it. The result is one insert per artwork and
-the part with their pockets. Flat faces do not use any of this code.
+Given a part, a round wall and one triangle on it, inward artwork is bent round
+the wall and cut into it. The wall is a fitted cylinder and the list of triangles
+that belong to it (`RoundWall`). That list is the wall: nothing is added to it or
+left out of it, so what a maker sees marked is what is cut. The result is one
+insert per artwork and the part with their pockets. Flat faces do not use any of
+this code.
 
 - **Placement.** X runs round the part and Y along its axis, both in
   millimetres. X = 0 is the middle of the picked facet, Y = 0 the middle of the
@@ -29,7 +32,8 @@ the part with their pockets. Flat faces do not use any of this code.
   straight along the axis, which is common in CAD files with a hole in the wall,
   the artwork bends round the fitted cylinder instead. Width and depth are then
   measured from that true curve. The skin lies inside it by up to the file's
-  chord error, and the pocket is that much shallower.
+  chord error, or by the depth of a flat strip in the wall, and the pocket is
+  that much shallower.
 - **Edges of the wall.** Artwork stops where the wall does: at a hole, at the
   part's end, at a flange, or where a round end runs into a flat side. The insert
   is marked as trimmed. An insert that misses the wall altogether is left out.
@@ -37,18 +41,25 @@ the part with their pockets. Flat faces do not use any of this code.
   band. Wider than one turn is refused.
 - **Layers.** A base layer sits under the artwork above it. A base layer that
   reaches past that artwork is refused.
-- **Overlap.** No two bodies share material. Where two artworks overlap, the one
-  nearer the skin keeps the area, or the first in the list when they start level,
-  and a note names both.
+- **Overlap.** No two bodies share material. Where two artworks overlap, the
+  later one in the drawing order keeps the area at every depth they share, as it
+  looks on a flat face, and a note names both. A deeper artwork keeps what lies
+  under the later one.
+- **Before cutting.** `fitOnWall` gives the part of an artwork that lies past the
+  wall and the depth it loses where it comes out shallowest. It makes no body, so
+  it can run while artwork is placed.
 
-Refused with a message: raised artwork, the inside of a bore, a depth that
-reaches the axis, and a cut that removes the whole part.
+Refused with a message: raised artwork, the inside of a bore, a list that does
+not fit its cylinder or lacks the picked triangle, a depth that reaches the axis,
+and a cut that removes the whole part.
 
 ## How it stays exact
 
-`src/core/cylinder-wall.ts` finds the wall and the lines where the drawing folds.
+`src/core/cylinder-wall.ts` lays the wall out flat and finds the lines where the
+drawing folds.
 `src/core/drawing-cells.ts` makes neighbouring outlines share their points.
 `src/core/cylinder-wrap.ts` bends the artwork and cuts the part.
+`src/core/cylinder-under.ts` is the check before cutting.
 
 - Bodies are saved in single precision. Two that meet on a face stay clear of
   each other after that rounding only if the face has the same triangles in both.
@@ -94,3 +105,16 @@ reaches the axis, and a cut that removes the whole part.
 - [x] Tilted parts, uneven facets, spiral facets with a hole, a flange and a
       slot-shaped part work.
 - [x] Flat artwork is unchanged.
+- [x] A drawing that covers the wall is cut into all of the listed area and into
+      nothing outside it beyond the 0.01 mm trim margin, on ten CAD parts. A list
+      with one triangle fewer gives a smaller cut.
+- [x] A star drawn on a disc comes out whole and on top, at equal depths and with
+      either one deeper, before and after a 3MF round trip.
+- [x] `fitOnWall` agrees with the generated bodies to 0.2 mm² and 0.05 mm, at 63
+      positions on nine CAD parts.
+
+Sliced once with OrcaSlicer 2.5.4 from the command line at 0.1 mm layers: the star
+on the disc on a plain cylinder at all three depth pairs and on a cup, and a sheet
+across a wall with flat strips. At 129,000 points of the outer skin at least
+0.4 mm from an outline, none had the wrong colour. Bambu Studio was not run on
+these files.
