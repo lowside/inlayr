@@ -37,6 +37,8 @@ One operation, `mergeSlot(from, to)`, replaces the ✕ behaviour in the slot tab
 - Each slot row except the source has **Merge…**. It opens one inline form under the row, with a
   **Merge into** list of the other slots, no slot preselected, and **Merge** and **Cancel**. Merge
   stays disabled until a slot is chosen.
+- The open form keeps its two slots, not their numbers: it follows them when another removal
+  renumbers the list, and closes if either goes. Undo, Redo and opening another project close it.
 - Once a slot is chosen, the form names what moves: "Moves Face 1: Yellow, Face 1: Yellow base 1
   and Face 2: Star (hidden) to slot 2 · Filament 2. Slots 6–7 become 5–6."
 - If the target is the source slot, it adds "This is the model's colour, so these will not show."

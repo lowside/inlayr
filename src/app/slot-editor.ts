@@ -68,11 +68,14 @@ export function renderSlotEditor(editor: HTMLElement, context: SlotEditorContext
   visitPaints(workspace.faces, (paint) => used.add(paint.slot!));
 
   // Rows are updated in place, so a focused control keeps focus through a re-render.
+  // Rows belong to positions, the merge form to a slot: find it before rows go.
+  const form = list.querySelector<MergeForm>('.slotMerge');
   while (list.children.length > slots.length) list.lastElementChild!.remove();
   for (let n = 1; n <= slots.length; n++) {
     const row = (list.children[n - 1] as HTMLElement | undefined) ?? list.appendChild(buildSlotRow(n, context));
     syncSlotRow(row, n, used.has(n), context);
   }
+  if (form) placeMergeForm(form, list, context);
 
   // Warn when two used slots look the same to a colour-matching slicer (spec 0009 AC6).
   const usedSlots = slots.map((s, i) => ({ slot: i + 1, color: s.color })).filter(({ slot }) => used.has(slot));
@@ -125,7 +128,7 @@ function buildSlotRow(n: number, context: SlotEditorContext): HTMLElement {
   return row;
 }
 
-/** Brings a row up to date: values, the actions its state allows and any open merge form. */
+/** Brings a row up to date: its values and the actions its state allows. */
 function syncSlotRow(row: HTMLElement, n: number, used: boolean, context: SlotEditorContext): void {
   const workspace = context.workspace();
   const slot = workspace.slots[n - 1];
@@ -144,59 +147,76 @@ function syncSlotRow(row: HTMLElement, n: number, used: boolean, context: SlotEd
     actions.querySelector<HTMLButtonElement>('.slotMergeBtn')?.addEventListener('click', () => toggleMergeForm(row, n, context));
     actions.querySelector<HTMLButtonElement>('.slotDelete')?.addEventListener('click', () => removeSlot(row, n, context));
   }
-
-  const form = row.querySelector<MergeForm>('.slotMerge');
-  // A removal, undo or load puts another slot object on this row: the form no longer applies.
-  if (!form) return;
-  if (form.from !== slot || kind === 'source') closeMergeForm(row);
-  else {
-    actions.querySelector('.slotMergeBtn')!.setAttribute('aria-expanded', 'true');
-    refreshMergeForm(form, n, context);
-  }
 }
 
-type MergeForm = HTMLFormElement & { from: FilamentSlot };
+/** The open merge form and the slots it is about, held as objects because removals renumber. */
+type MergeForm = HTMLFormElement & { from: FilamentSlot; to?: FilamentSlot };
 
-function closeMergeForm(row: HTMLElement): void {
-  const form = row.querySelector('.slotMerge');
-  if (!form) return;
+const setExpanded = (row: Element | null, open: boolean) =>
+  row?.querySelector('.slotMergeBtn')?.setAttribute('aria-expanded', String(open));
+
+/**
+ * Moves the form under its slot's row, wherever that is now, and brings it up to
+ * date. It closes once either slot is gone (removal, undo, redo, another job) or
+ * its own slot has become the source.
+ */
+function placeMergeForm(form: MergeForm, list: HTMLElement, context: SlotEditorContext): void {
+  const { slots, sourceSlot } = context.workspace();
+  const from = slots.indexOf(form.from) + 1;
+  if (!from || from === sourceSlot || (form.to && !slots.includes(form.to))) return closeMergeForm(form);
+  const row = list.children[from - 1];
+  if (form.parentElement !== row) {
+    setExpanded(form.parentElement, false);
+    row.append(form);
+  }
+  setExpanded(row, true);
+  refreshMergeForm(form, context);
+}
+
+function closeMergeForm(form: MergeForm): void {
+  const row = form.parentElement;
   const focused = form.contains(document.activeElement);
   form.remove();
-  const button = row.querySelector<HTMLButtonElement>('.slotMergeBtn');
-  button?.setAttribute('aria-expanded', 'false');
-  if (focused) button?.focus();
+  setExpanded(row, false);
+  if (focused) row?.querySelector<HTMLButtonElement>('.slotMergeBtn')?.focus();
 }
 
 /** Opens the one inline merge form under a row, or closes it (spec 0038). */
 function toggleMergeForm(row: HTMLElement, n: number, context: SlotEditorContext): void {
-  const wasOpen = !!row.querySelector('.slotMerge');
-  for (const other of row.parentElement!.children) closeMergeForm(other as HTMLElement);
-  if (wasOpen) return;
+  const list = row.parentElement!;
+  const open = list.querySelector<MergeForm>('.slotMerge');
+  const wasHere = open?.parentElement === row;
+  if (open) closeMergeForm(open);
+  if (wasHere) return;
   const form = document.createElement('form') as MergeForm;
   form.from = context.workspace().slots[n - 1];
   form.className = 'slotMerge';
-  form.setAttribute('aria-label', `Merge slot ${n}`);
   form.innerHTML = `<label>Merge into <select></select></label>
     <p class="hint slotMergeSummary" role="status"></p>
     <div class="slotMergeButtons"><button type="submit">Merge</button><button class="slotMergeCancel" type="button">Cancel</button></div>`;
   const select = form.querySelector('select')!;
-  select.onchange = () => refreshMergeForm(form, n, context);
-  form.querySelector<HTMLButtonElement>('.slotMergeCancel')!.onclick = () => closeMergeForm(row);
+  select.onchange = () => {
+    form.to = context.workspace().slots[Number(select.value) - 1];
+    refreshMergeForm(form, context);
+  };
+  form.querySelector<HTMLButtonElement>('.slotMergeCancel')!.onclick = () => closeMergeForm(form);
   form.onsubmit = (event) => {
     event.preventDefault();
-    if (select.value) merge(row, n, Number(select.value), context);
+    if (form.to) merge(form, context);
   };
   row.append(form);
-  row.querySelector('.slotMergeBtn')!.setAttribute('aria-expanded', 'true');
-  refreshMergeForm(form, n, context);
+  setExpanded(row, true);
+  refreshMergeForm(form, context);
   select.focus();
 }
 
 /** Lists the other slots and, once one is chosen, says what the merge would move. */
-function refreshMergeForm(form: MergeForm, from: number, context: SlotEditorContext): void {
+function refreshMergeForm(form: MergeForm, context: SlotEditorContext): void {
   const { slots, sourceSlot, faces } = context.workspace();
   const select = form.querySelector('select')!;
-  const to = Number(select.value);
+  const from = slots.indexOf(form.from) + 1;
+  const to = form.to ? slots.indexOf(form.to) + 1 : 0;
+  form.setAttribute('aria-label', `Merge slot ${from}`);
   const placeholder = new Option('Choose a slot', '');
   placeholder.disabled = true;
   select.replaceChildren(placeholder, ...slots.flatMap(({ name }, i) => i + 1 === from ? [] : new Option(`${i + 1} · ${name}`, String(i + 1))));
@@ -224,10 +244,12 @@ function focusRow(list: Element, n: number): void {
 }
 
 /** One undo step: the bodies move, the slot goes and later slots renumber (spec 0038). */
-function merge(row: HTMLElement, from: number, to: number, context: SlotEditorContext): void {
-  const list = row.parentElement!;
+function merge(form: MergeForm, context: SlotEditorContext): void {
+  const list = form.closest('.slotRow')!.parentElement!;
   const workspace = context.workspace();
-  closeMergeForm(row);
+  const from = workspace.slots.indexOf(form.from) + 1;
+  const to = workspace.slots.indexOf(form.to!) + 1;
+  closeMergeForm(form);
   context.checkpoint();
   mergeSlot(workspace, from, to);
   context.renderGroups();
