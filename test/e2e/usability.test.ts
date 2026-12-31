@@ -76,6 +76,8 @@ describe('keyboard focus order (req 1)', () => {
   it('tab focus moves in document order through the page at 1280×720 (AC16)', async () => {
     await reloadAt(1280, 720);
     const { page } = harness;
+    // Include the settings controls in the walk; guided defaults fold the form.
+    await page.locator('#settingsSection > summary').click();
 
     // Record focus visits by document-order index to prove focus never goes
     // backward. The new structure: skip link first, then sidebar, then action bar.
@@ -104,10 +106,16 @@ describe('keyboard focus order (req 1)', () => {
       (skip ?? (order.keys().next().value as HTMLElement))?.focus();
     });
 
-    for (let i = 0; i < 14; i++) await page.keyboard.press('Tab');
+    for (let i = 0; i < 80; i++) {
+      await page.keyboard.press('Tab');
+      const focusedId = await page.evaluate(() => document.activeElement?.id);
+      // Generate precedes the sidebar toggle in DOM order; finish the walk at the toggle.
+      if (focusedId === 'sidebarToggle') break;
+    }
 
     const visited = (await page.evaluate(() => window.focusOrderHook?.visited)) ?? [];
     expect(visited.length, `Tab visited at least 14 reachable controls (saw ${JSON.stringify(visited.map((e) => e.label))})`).toBeGreaterThanOrEqual(14);
+    expect(visited.some(entry => entry.label === 'generate'), 'Tab reaches Generate').toBe(true);
 
     // No backward steps in document order.
     const indexes = visited.map((e) => e.index);

@@ -14,6 +14,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { buildDefines } from '../../vite.define';
 
+/** Opens a folded sidebar section by its heading, as a user would (spec 0012). */
+export async function openSection(page: Page, id: 'filesSection' | 'facesSection' | 'settingsSection'): Promise<void> {
+  const section = page.locator(`#${id}`);
+  if (!(await section.evaluate((element) => (element as HTMLDetailsElement).open))) await section.locator(':scope > summary').click();
+}
+
 /** Real input prefixes, followed by a keyboard commit or cancellation. */
 export async function editNumber(field: Locator, value: string, key: 'Enter' | 'Tab' | 'Escape' = 'Enter'): Promise<void> {
   await field.selectText();

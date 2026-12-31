@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { startHarness, type Harness } from './harness';
+import { openSection, startHarness, type Harness } from './harness';
 import { boxStl, twoGroupsSvg } from './fixtures';
 
 let harness: Harness;
@@ -219,6 +219,7 @@ describe('group colour editing', () => {
     expect(await depth()).toBe(before + 1);
     await page.click('#undo');
     expect(await values('.layerColor')).toEqual(['#ff0000']);
+    await openSection(page, 'facesSection');
     await page.locator('#faces .face').first().locator('.activate').click();
     expect(await values('.color')).toEqual(['#ff0000', '#00ff00']);
     expect(await page.evaluate(() => localStorage.getItem('inlayr.preferences'))).toBe(preferences);

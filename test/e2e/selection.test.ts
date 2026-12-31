@@ -6,7 +6,7 @@
  */
 
 import { beforeEach, afterEach, describe, expect, it } from 'vitest';
-import { editNumber, startHarness, type Harness } from './harness';
+import { editNumber, openSection, startHarness, type Harness } from './harness';
 import { boxStl, overlappingGroupsSvg } from './fixtures';
 
 let harness: Harness;
@@ -303,6 +303,7 @@ describe('click and hover select without re-clipping', () => {
 
   it('hovering a group row outlines that group; leaving the list clears it (AC8)', async () => {
     await setup();
+    await openSection(harness.page, 'facesSection');
     const target = await harness.page.evaluate(() => {
       const rows = [...document.querySelectorAll<HTMLElement>('#groups fieldset')];
       const row = rows.find((entry) => !entry.classList.contains('selected')) ?? rows[1]!;

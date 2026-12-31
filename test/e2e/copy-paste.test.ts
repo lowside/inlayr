@@ -7,7 +7,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { startHarness, type Harness } from './harness';
+import { openSection, startHarness, type Harness } from './harness';
 import { boxStl, oneGroupSvg, twoGroupsSvg } from './fixtures';
 
 let harness: Harness;
@@ -41,6 +41,9 @@ async function loadTwoFaces(): Promise<{ topId: string; bottomId: string }> {
   await waitStatus('Added Face 2');
   await harness.upload('#svg', 'two.svg', twoGroupsSvg);
   await waitStatus('onto Face 2');
+  // Both fold once artwork is in; these tests work in the face rows and artwork list.
+  await openSection(harness.page, 'filesSection');
+  await openSection(harness.page, 'facesSection');
 
   const faces = await harness.page.evaluate(() => window.inlayr.faces());
   return { topId: faces[0]!.id, bottomId: faces[1]!.id };
@@ -59,6 +62,7 @@ async function clickFaceButton(faceId: string, buttonClass: string): Promise<voi
 }
 
 async function chooseTarget(id: string): Promise<void> {
+  await openSection(harness.page, 'facesSection');
   const row = harness.page.locator('.face.active .layout-row');
   await row.locator('summary').click();
   await row.locator('.artwork-target').selectOption(id);

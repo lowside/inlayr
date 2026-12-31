@@ -112,9 +112,12 @@ describe('Escape clears selection — 1280×720', () => {
     expect(await placementHintVisible()).toBe(false);
 
     await harness.page.locator('input[name=scope][value=group]').check();
-    await harness.page.locator('#transform h2').click();
+    // Blur the radio so Escape reaches the global handler rather than the input's native handling.
+    await harness.page.locator('input[name=scope][value=group]').blur();
     await harness.page.keyboard.press('Escape');
     expect(await placementHintVisible()).toBe(true);
+    expect(await harness.page.locator('.transform-content').isVisible()).toBe(true);
+    expect(await harness.page.locator('#placementControls').isHidden()).toBe(true);
     expect(await harness.page.locator('input[name=scope][value=all]').isVisible()).toBe(true);
 
     // Click the first group's card to re-select it.
@@ -351,7 +354,8 @@ describe('Placement layout', () => {
       await harness.page.setViewportSize({ width, height });
       await harness.page.keyboard.press('Escape');
       const layout = await harness.page.evaluate(() => {
-        const controls = document.querySelector<HTMLElement>('#placementControls')!;
+        const content = document.querySelector<HTMLElement>('#transform > .transform-content')!;
+        const controls = document.querySelector<HTMLElement>('#transform > .transform-content > #placementControls')!;
         const scope = document.querySelector<HTMLElement>('#transform .scope')!.getBoundingClientRect();
         const grid = controls.querySelector<HTMLElement>('.grid')!.getBoundingClientRect();
         const depth = controls.querySelector<HTMLElement>('.placementDepthRow')!.getBoundingClientRect();
@@ -359,6 +363,7 @@ describe('Placement layout', () => {
         const draft = controls.querySelector<HTMLElement>('.draft')!.getBoundingClientRect();
         const reset = controls.querySelector<HTMLElement>('#reset')!.getBoundingClientRect();
         return {
+          contentDisplay: getComputedStyle(content).display,
           display: getComputedStyle(controls).display, gap: getComputedStyle(controls).rowGap,
           scopeBeforeGrid: scope.bottom <= grid.top,
           depthLeft: depth.left - grid.left, depthRight: grid.right - depth.right,
@@ -366,6 +371,7 @@ describe('Placement layout', () => {
           gridDraftGap: draft.top - grid.bottom, draftResetGap: reset.top - draft.bottom,
         };
       });
+      expect(layout.contentDisplay).toBe('grid');
       expect(layout.display).toBe('grid');
       expect(layout.gap).toBe('8px');
       expect(layout.scopeBeforeGrid).toBe(true);
@@ -403,7 +409,7 @@ describe('screenshots — no-selection state', () => {
     await harness.page.waitForTimeout(200);
     await harness.page.keyboard.press('Escape');
     await harness.page.waitForFunction(() => !window.inlayr.activeOutlineDrawn());
-    await harness.page.locator('#transform h2').scrollIntoViewIfNeeded();
+    await harness.page.locator('#transform > summary').scrollIntoViewIfNeeded();
     await harness.page.screenshot({ path: `${folder}/clear-selection-390x844.png` });
     await harness.page.locator('#reset').scrollIntoViewIfNeeded();
     await harness.page.screenshot({ path: `${folder}/clear-selection-390x844-bottom.png` });

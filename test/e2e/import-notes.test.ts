@@ -1,7 +1,7 @@
 /** Import notes under the SVG row, and the messages that point to them (spec 0039 Part 1). */
 import { mkdir } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { startHarness, type Harness } from './harness';
+import { openSection, startHarness, type Harness } from './harness';
 import { boxStl, mixedSvg, oneGroupSvg, twoGroupsSvg } from './fixtures';
 
 let harness: Harness;
@@ -43,7 +43,10 @@ async function generate() {
   await harness.page.waitForFunction(() => window.inlayr.viewMode() === 'result');
 }
 
-const activate = (index: number) => harness.page.locator('#faces .face').nth(index).locator('.activate').click();
+async function activate(index: number) {
+  await openSection(harness.page, 'facesSection');
+  await harness.page.locator('#faces .face').nth(index).locator('.activate').click();
+}
 
 /** Set to a folder to save the pictures a PR needs. */
 async function shoot(name: string) {
