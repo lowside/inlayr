@@ -1,4 +1,4 @@
-/** How the app words what an SVG import left out, changed or added (spec 0039 Part 1). */
+/** How the app words what an SVG import left out, changed or added (spec 0039). */
 
 import { NoShapesError } from '../core/workspace';
 import type { FaceArtwork } from '../core/workspace';

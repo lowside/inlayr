@@ -21,6 +21,7 @@ import type { StrokeMode } from './svg-artwork.js';
 import type { TextParams } from './text.js';
 
 /**
+ * 14: the current SVG reading skips shapes the file does not show (spec 0039 Part 2).
  * 13: each artwork can pin the SVG reading it was saved with (spec 0039 Part 1).
  * 12: preserve the active depth form and the exact ruler at exclusion.
  * 11: additive exclusion restoration: restoredDepth and restoredForm per group (spec 0042 §3, AC8).
@@ -35,7 +36,7 @@ import type { TextParams } from './text.js';
  * 3: faces carry typed texts and the project embeds loaded fonts.
  * 2: several faces, each with its own artwork. Older versions migrate on open.
  */
-export const PROJECT_VERSION = 13;
+export const PROJECT_VERSION = 14;
 
 export type ClipScope = 'owning-body' | 'whole-source';
 
@@ -407,6 +408,15 @@ function migrateV12(project: Project): Project {
   };
 }
 
+/** Version 13 left the reading out when it was the current one, which was 2. */
+function migrateV13(project: Project): Project {
+  return {
+    ...project,
+    version: 14,
+    faces: project.faces.map((face) => ({ ...face, artworks: face.artworks.map((artwork) => ({ ...artwork, parser: artwork.parser ?? 2 })) })),
+  };
+}
+
 function validateDepthEntry(group: ProjectGroup): void {
   if (group.depthForm !== 'distance' && group.depthForm !== 'printer-layers') delete group.depthForm;
   const height = group.restoredLayerHeight;
@@ -499,7 +509,8 @@ export async function parse(text: string, sourceColor?: string): Promise<ParsedP
   if (stored.version < 10) data = migrateV9(data as ProjectV9, sourceColor);
   if (stored.version < 11) data = migrateV10(data as Project);
   if (stored.version < 12) data = migrateV11(data as Project);
-  const project = stored.version < 13 ? migrateV12(data as Project) : data as Project;
+  if (stored.version < 13) data = migrateV12(data as Project);
+  const project = stored.version < 14 ? migrateV13(data as Project) : data as Project;
   validateSlots(project);
   for (const face of project.faces) {
     for (const group of face.groups) validateDepthEntry(group);
