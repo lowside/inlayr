@@ -380,9 +380,8 @@ it('never shows a zero count when only a short-lived update is left', async () =
   const toggle = page.locator('#statusToggle');
   await fillDepth('-11');
   await page.waitForFunction(() => document.querySelectorAll('.sc-wall').length === 2);
-  await showAll();
   await fillDepth('-1');
   await page.waitForFunction(() => document.querySelectorAll('.sc-wall').length === 0);
   expect(await page.locator('.sc-item').evaluateAll((items) => items.map((item) => item.getAttribute('data-kind')))).toEqual(['transient']);
-  expect(await toggle.innerText()).toBe('Show less');
+  expect(await toggle.isHidden()).toBe(true);
 });

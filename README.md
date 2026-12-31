@@ -51,16 +51,16 @@ Apply SVG artwork onto a flat face of an STL or 3MF model and export separate, c
 - **Export:** one body per visible, non-zero-depth group on every face; objects inside a group union into one body.
 
 **Filaments and export**
-- Artwork fills seed the **print slots** on groups, underprint layers and outlines. Choosing a colour uses the slot that has it, or adds one, and leaves other groups as they are. You can also select a slot directly. **Settings → Filament slots** names and recolours spools across all faces. The source slot controls every source body; the device model colour seeds new or migrated projects only.
+- Artwork fills seed the **print slots** on groups, underprint layers and outlines. Choosing a colour uses the slot that has it, or adds one, and leaves other groups as they are. You can also select a slot directly. **Settings → Filament slots** names and recolours spools across all faces. The source slot controls every source body; the device model colour seeds new or migrated projects only. Removing a slot renumbers the later ones; a slot still named `Filament` plus its own number takes the new number, and any other name stays.
 - The project holds up to 16 slots. At the limit, check the closest-colour assignments. Each used slot exports as one standard material, with a body legend in the file and export status. Review assignments in the slicer: similar colours may map to one filament, and standard 3MF cannot enforce AMS slot numbers.
 - **Generate bodies** clips every visible non-zero-depth group at its depth across every face, then switches the viewport to the generated bodies.
 - **Inspect the result** — the canvas button switches between **Edit placement** and **View result** without losing Export. Editing artwork or switching faces makes the result stale. Generate again to export.
-- **Canvas feedback** — choose **Show all** and scroll for more notices. **Go to group** opens the affected depth editor. **Latest export** keeps body names, filament colours, pocket splits and overlap warnings until another export or job change.
+- **Canvas feedback** — choose **Show all** and scroll for more notices; progress, success and **Latest export** always show below them. **Go to group** opens the affected depth editor. **Latest export** keeps body names, filament colours, pocket splits and overlap warnings until another export or job change.
 - Press and hold overlapping artwork to choose a group. A hint appears on the first such press each session; Escape dismisses it.
 - **Pocketed export** (default): each source body is a separate 3MF object, with its inward inserts cut out. Generate names artwork trimmed to its body; export reports any body split by a cut. **Raw export** keeps the original model in one untouched object for slicers that use negative parts.
 - One body per group; named `Face label: group` and unique. 3MF download named after the open project or model.
 - Bodies are listed in drawing order: where two overlap, slicers print the later one, so the shape drawn on top shows.
-- If artwork bodies overlap, export names a pair without blocking the download. Check the shared area in your slicer. Contact alone is not overlap.
+- If artwork bodies overlap, Generate and export name each overlapping pair and which one prints on top (five pairs at most, then a count), without blocking either. Check the shared areas in your slicer. Contact alone is not overlap.
 
 **Keyboard shortcuts**
 | Key | Action |

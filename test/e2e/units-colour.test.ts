@@ -9,12 +9,12 @@ let harness: Harness;
 beforeEach(async () => { harness = await startHarness(); }, 180_000);
 afterEach(async () => { await harness?.close(); }, 60_000);
 
-async function setup(): Promise<void> {
+async function setup(svg = oneGroupSvg): Promise<void> {
   await harness.upload('#model', 'box.stl', boxStl());
   await harness.page.waitForFunction(() => document.getElementById('statusItems')?.innerText?.includes('Click a flat face'));
   await harness.page.mouse.click(900, 450);
   await harness.page.waitForFunction(() => document.getElementById('statusItems')?.innerText?.includes('Added Face 1'));
-  await harness.upload('#svg', 'one.svg', oneGroupSvg);
+  await harness.upload('#svg', 'art.svg', svg);
   await harness.page.waitForFunction(() => document.getElementById('statusItems')?.innerText?.includes('onto Face 1'));
 }
 
@@ -138,6 +138,55 @@ describe('device units and model colour', () => {
     await page.click('#undo');
     expect(await page.inputValue('#sourceSlot')).toBe('3');
     expect(await page.inputValue('.layerSlot')).toBe('5');
+    expect(harness.failures).toEqual([]);
+  }, 240_000);
+});
+
+describe('renaming a filament slot', () => {
+  const rows = () => harness.page.locator('.slotRow');
+  const slotNames = () => harness.page.locator('.slotName').evaluateAll((items) => items.map((el) => (el as HTMLInputElement).value));
+  const focused = () => harness.page.evaluate(() => {
+    const el = document.activeElement!;
+    return `${el.closest<HTMLElement>('.slotRow')?.dataset.slot ?? el.tagName}:${el.className}`;
+  });
+
+  it('keeps focus on the slot after a rename, by Enter or by Tab', async () => {
+    const { page } = harness;
+    await setup(twoGroupsSvg);
+    await page.click('#settingsSection summary');
+    const name = rows().nth(1).locator('.slotName');
+    await name.fill('Ocean');
+    await name.press('Enter');
+    expect(await focused()).toBe('2:slotName');
+    await name.fill('Sea');
+    await name.press('Tab');
+    expect(await focused()).toBe('2:slotDelete');
+    await name.fill('Lake');
+    await name.press('Shift+Tab');
+    expect(await focused()).toBe('2:slotColor');
+    expect(await slotNames()).toEqual(['Filament 1', 'Lake', 'Filament 3']);
+    // An emptied name goes back to the default, and Undo reaches the row that kept focus.
+    await name.fill('');
+    await name.press('Enter');
+    expect(await name.inputValue()).toBe('Filament 2');
+    await page.click('#undo');
+    expect(await name.inputValue()).toBe('Lake');
+  }, 240_000);
+
+  it('keeps a slot typed as another slot\'s default name when its group changes colour (issue 114)', async () => {
+    const { page } = harness;
+    await setup(twoGroupsSvg);
+    await page.click('#settingsSection summary');
+    await rows().nth(1).locator('.slotName').fill('Filament 3');
+    await rows().nth(1).locator('.slotName').press('Enter');
+    await page.locator('#groups fieldset.group .fold').first().click();
+    await page.locator('.color').first().fill('#abcdef');
+    expect(await page.locator('.slotColor').evaluateAll((items) => items.map((el) => (el as HTMLInputElement).value).slice(1)))
+      .toEqual(['#ff0000', '#00ff00', '#abcdef']);
+    expect(await slotNames()).toEqual(['Filament 1', 'Filament 3', 'Filament 3', 'Filament 4']);
+    // Removing a slot renumbers the default names after it, not the typed one.
+    await rows().nth(2).locator('.slotDelete').click();
+    expect(await slotNames()).toEqual(['Filament 1', 'Filament 3', 'Filament 3']);
     expect(harness.failures).toEqual([]);
   }, 240_000);
 });

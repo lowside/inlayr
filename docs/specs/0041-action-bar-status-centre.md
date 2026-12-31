@@ -87,10 +87,10 @@ the canvas**, inside `#view`, not inside the sidebar or action bar.
 | **Transient success / neutral info** | Generate result, loaded face/artwork, depth edit, draft/exact preview, ordinary cancellation | One at a time; replaced by the next transient message or auto-dismissed after 6 s; pause timeout while hovered/focused | Polite status; preview suffix remains only on preview messages (C3) |
 | **Dismissible error** | Exact actionable `statusError` text from model/SVG/font/project/generate/export failures | Stays until dismissed, successful retry of the same operation, or job change; failure never becomes success tone (B3) | `role="alert"` once on arrival, named ✕, retry text preserved verbatim |
 | **Persistent stale** | The notice in Part A | Survives edits and failed Generate; clears only on success or job change | Polite once on transition, not on each edit |
-| **Live risk** | Wall-depth, non-watertight, trimmed-to-body, overlap/export-split notices and slot-count/legend information with current actionable text | Recomputed from current state after every relevant edit/generate/export; each key updates or resolves independently | Persistent list; severity/order never inferred from colour alone |
+| **Live risk** | Wall-depth, artwork overlap at Generate (spec 0002 AC7; listed after wall-depth and never folded), non-watertight, trimmed-to-body, overlap/export-split notices and slot-count/legend information with current actionable text | Recomputed from current state after every relevant edit/generate/export; each key updates or resolves independently | Persistent list; severity/order never inferred from colour alone |
 
 **Risk is not cleared wholesale on artwork change.** Wall risks are recomputed against current
-geometry and face scope. Generate-derived non-watertight/trimmed results are labelled
+geometry and face scope. Generate-derived overlap/non-watertight/trimmed results are labelled
 **“Previous generate: …”** once stale and are replaced on success; an export overlap, pocket
 split and filament-slot legend remains available in a **Latest export** disclosure **inside the
 status centre** until the next export or job change. The legend keeps body names, slot
@@ -99,20 +99,25 @@ names/colours and any near-colour warning; the app does not promise slicer auto-
 
 ### Concurrent presentation and overflow
 
-Progress replaces transient success. The centre is **one scroll container**, capped as in C:
+Progress replaces transient success. The centre is a **risk list**, a scroll container capped as in
+C, and below it the **results**: Latest export, progress and transient success. Results are never
+folded, counted or hidden behind the toggle, and they add their height to the list's cap instead of
+taking from it, so a success is visible without a click whatever risks are showing.
 
 1. **Live risks have visual priority**, with wall-depth risks first within the risk list. The
-   subdued stale notice follows the risks and remains in the same scrollable feedback list; it is
+   subdued stale notice follows the risks and remains in the same scrollable list; it is
    reachable but never placed above or over an actionable wall card. Each wall-depth risk includes
    **Go to group**: close More, reveal the sidebar if collapsed, scroll the affected group's card,
    and focus that group's actual editable depth input in view without changing depth, visibility,
    inclusion or scope selection.
-2. A **summary toggle** appears whenever any item is hidden or the list is expanded. Its text
-   counts every persistent notice by class, accurately — e.g. **“4 notices: 1 error · 1 stale ·
+2. A **summary toggle** appears whenever any item in the list is hidden or the list is expanded. Its
+   text counts every notice in the list by class, accurately — e.g. **“4 notices: 1 error · 1 stale ·
    2 risks · 1 hidden — Show all”**. A single risk is counted as one risk.
-3. Below it, errors then **risks (wall-depth first)** then Latest export then transient success,
-   in severity order.
+3. Below it, errors then **risks (wall-depth first)**, in severity order, then the results.
    Collapsed shows the **two** highest-severity non-stale items; expanded shows **all** of them.
+   An artwork overlap warning holds one of the two places, so only the highest other item shows
+   beside it. When the list is too crowded for any item and collapses to its button, the button
+   reads "Check overlap".
    Items that exceed the cap remain reachable by scrolling the container, with stale after them.
 
 The toggle is a `<button aria-expanded aria-controls>`; click, tap, Enter or Space toggles it and
