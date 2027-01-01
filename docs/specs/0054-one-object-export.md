@@ -182,9 +182,9 @@ read them through one test helper; the app's reader stays as it is, because save
 - **Making the untouched file slice on the command line.** Few makers need it, and the CI gate wraps its own
   copy.
 - **Private names or filament numbers.** Ruled out by the charter and ADR-0018.
-- **Filament numbers in OrcaSlicer by a standard route.** With standard colour groups instead of our base
-  materials, OrcaSlicer's command line gave today's separate objects filaments 1 to 4. It did not work with one object. It
-  deserves its own issue.
+- **Filament numbers in OrcaSlicer by a standard route.** Standard colour groups give separate objects their
+  filaments there, and exports now carry them: [#158](https://github.com/lowside/inlayr/issues/158), spec
+  [0009](0009-material-mapping.md). It did not work with one object.
 - **Moving bodies onto the bed or the plate centre.** It would change the positions the maker entered.
 - **PrusaSlicer's window.** Untested, and not part of the hand check.
 
