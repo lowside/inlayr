@@ -512,19 +512,72 @@ describe('multi-face authoring', () => {
     expect((await faces()).map((face) => face.groups)).toEqual([['red', 'green'], ['wolf']]);
   }, 240_000);
 
-  it('undoing a clicked face also undoes the camera move to it (#125)', async () => {
+  /** Where the model sits on screen and which way the camera looks at it, once a moved camera has been drawn. */
+  const view = () => harness.page.evaluate(async () => {
+    for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame);
+    const { x, y, width, height } = window.inlayr.modelScreenBox()!;
+    const { direction, up } = window.inlayr.cameraState();
+    return { box: [x, y, width, height].map(Math.round), look: [...direction, ...up].map((value) => Math.round(value * 100) + 0) };
+  });
+  async function clickModel(label: string) {
+    const { box: [x, y, width, height] } = await view();
+    await harness.page.mouse.click(x + width / 2, y + height / 2);
+    await waitStatus(`Added ${label}`);
+  }
+  async function deleteActiveFace(label: string) {
+    await openSection(harness.page, 'facesSection');
+    await harness.page.locator('#faces .face.active .delete').click();
+    await waitStatus(`Deleted ${label}`);
+  }
+
+  it('undo and redo of adding a clicked face put the view back (#125, #170)', async () => {
     const { page } = harness;
+    await page.setViewportSize({ width: 1280, height: 720 });
     await loadModel();
-    const view = () => page.evaluate(() => {
-      const { x, y, width, height } = window.inlayr.modelScreenBox()!;
-      return [x, y, width, height].map(Math.round);
-    });
     const before = await view();
-    await page.mouse.click(before[0] + before[2] / 2, before[1] + before[3] / 2);
-    await waitStatus('Added Face 1');
+    await clickModel('Face 1');
     await expect.poll(view).not.toEqual(before);
+    const added = await view();
     await page.click('#undo');
     await expect.poll(view).toEqual(before);
+    await page.click('#redo');
+    expect(await faces()).toHaveLength(1);
+    await expect.poll(view).toEqual(added);
+    await page.click('#undo');
+    await expect.poll(view).toEqual(before);
+  });
+
+  it('undo and redo of removing a clicked face keep the view (#170)', async () => {
+    const { page } = harness;
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await loadModel();
+    await clickModel('Face 1');
+    const before = await view();
+    await deleteActiveFace('Face 1');
+    expect(await faces()).toHaveLength(0);
+    await page.click('#undo');
+    expect(await faces()).toHaveLength(1);
+    await expect.poll(view).toEqual(before);
+    await page.click('#redo');
+    expect(await faces()).toHaveLength(0);
+    expect(await view()).toEqual(before);
+  });
+
+  it('undo and redo of removing one of two faces follow the view each step left (#170)', async () => {
+    const { page } = harness;
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await loadModel();
+    await clickModel('Face 1');
+    await page.evaluate(() => window.inlayr.setView('bottom'));
+    await clickModel('Face 2');
+    const before = await view();
+    await deleteActiveFace('Face 2');
+    await expect.poll(view).not.toEqual(before);
+    const removed = await view();
+    await page.click('#undo');
+    await expect.poll(view).toEqual(before);
+    await page.click('#redo');
+    await expect.poll(view).toEqual(removed);
   });
 
   it('undoes and redoes a placement change, and restores the preview inputs', async () => {
