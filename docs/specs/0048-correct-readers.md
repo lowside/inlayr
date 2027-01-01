@@ -1,7 +1,8 @@
 # 0048 — Read files correctly, and say what changed
 
-**Status:** models implemented (`src/core/model-file.ts`: AC1–AC5, AC10–AC12, AC14, AC15 and AC17
-for models). The SVG reading (AC6–AC9, AC13) is not built; issue 132, which it waited for, is built (spec 0050). ·
+**Status:** implemented. Models: `src/core/model-file.ts` (AC1–AC5, AC10–AC12, AC14, AC15 and AC17–AC20). SVG:
+`src/core/svg-corrections.ts` and `old-drawings.ts` (AC6–AC9, and AC12–AC15 for drawings). Only the three upgrade (AC16)
+is open. ·
 **Extends:** [0003](0003-project-file.md), [0017](0017-3mf-model-import.md),
 [0039](0039-svg-diagnostics.md) · **Touches:** [0040](0040-local-recovery.md),
 [0041](0041-action-bar-status-centre.md) · **Decision:** [ADR-0043](../decisions.md), which supersedes ADR-0041
@@ -73,6 +74,9 @@ A box that is inside out **without** a mirror gives the same empty inlay, also w
 `translate (…)` with a space, some spacing in polygon points, `currentColor`, styles set on `<a>`,
 `<switch>` or `<symbol>`, a `<style>` placed after the shapes it styles, and rectangles with a negative
 size. A polygon can go from nothing to a triangle, which moves every later shape number.
+
+inlayr itself gets one more wrong: a path that crosses itself, such as a one-path star, is filled even-odd
+whatever the file says, so its middle is lost ([issue 137](https://github.com/lowside/inlayr/issues/137)).
 
 ## Approaches compared
 
@@ -154,6 +158,13 @@ there is no file to find and no second copy. Placement, size, colours and depth 
 name, and 132's message says what did not. Groups named after a single shape, such as "polygon 1", are
 matched by their element in the SVG instead, because a corrected shape can shift those names. It corrects
 every face that uses the drawing, in one undo step.
+
+- **A shape the old reading missed** joins the group that holds the other shapes of its SVG group, when they
+  are all in one. Otherwise it gets a group of its own with default settings. A deleted shape stays deleted.
+- **Colours you chose stay.** A group that still has the colour the old reading gave it takes the corrected
+  one, without its filament slot. If it was named after that colour, its name follows.
+- **Swapping** the drawing for another file (spec 0050) reads the new file correctly, so its notice goes for
+  that face and there is nothing left to correct.
 
 **Faces that no longer match.** This needs a text STL that lost corners, so either a file with several
 bodies or a project that never gave a result. It should be very rare. The face is left out, not moved to
@@ -244,6 +255,7 @@ the source diff, and what inlayr does about it:
 | Stroke outlines: dots, inner joins, vertex order | Not used. inlayr builds strokes itself since reading 2. Reading 1 needs the 0.187 order. |
 | Gradients: offsets, radial shape, texture | Not used. inlayr does not import gradients. |
 | Lookup tables changed from objects to maps | No effect on what is imported |
+| *Not a change in 0.188:* an outline that crosses itself or another part of the same path | **Corrected.** It is filled by the file's `fill-rule`: nonzero unless the file says `evenodd`, as in a browser. |
 
 `currentColor` is resolved in `ImportNotes.visit`, which already follows `<use>` in the loader's order
 and already applies class, id and inline rules. So it needs no second copy of the style rules. If no
@@ -353,7 +365,7 @@ fixture. The fixtures are:
   shape.
 - **AC7** — A generated set from a fixed seed, at least 500 files mixing these constructs with `<use>`, is
   compared with Chromium, where a match is at most 60 of 10,000 pixels different. No file that reading 3
-  gets right is wrong in reading 4. Any other mismatch is a listed non-goal.
+  gets right is wrong in reading 4. The set leaves out the non-goals below, so every file in it matches.
 - **AC8** — A file with a corrected shape beside a hidden shape, an unused `<symbol>` and a zero-size
   circle imports only the visible shapes, with a note only for the circle.
 - **AC9** — Every fixture in `test/import-fixtures.ts`, the bundled logo, and one real file each exported
@@ -415,15 +427,16 @@ fixture. The fixtures are:
 |---|---|---|
 | 1 | Recorded fixtures. `parser` always written. The two SVG constants. Format stays at 14 and nothing reads differently. | AC9 for readings 1 to 3 |
 | 2 | Models: one reading, version 15, the comparison, the notices, two switches. ADR-0043 supersedes ADR-0041. | AC1–AC5, AC10–AC12, AC14, AC15 for models, AC17–AC20 |
-| 3 | SVG reading 4, its notice and Correct drawing, its switch. After issue 132. | AC6–AC9, AC12–AC15 for SVGs |
+| 3 | SVG reading 4 with issue 137, its notice and Correct drawing, its switch. After issue 132. | AC6–AC9, AC12–AC15 for SVGs |
 | 4 | The three upgrade. Only when the 3D view needs it. | AC16 |
 
 Version 15 starts in PR 2, because that is where its meaning starts: a build that wrote 15 but still
 misread models would hide the notice for good.
 
-1 to 3 go to `staging` in **one batch**, so makers get one format change. If issue 132 is late, 1 and 2
-can go first. PR 3 then moves the version to 16, so that a build in between says "saved by a newer
-version" and does not offer a draft it cannot open.
+1 to 3 go to `staging` in **one batch**, so makers get one format change. PR 3 does not change the format:
+reading 4 is only a new value of `parser`. Version 16 was already taken by the face picker (0004). A build
+from `next` in between, which knows reading 3 only, refuses a file with reading 4 as "saved by a newer
+inlayr".
 
 ADR-0043 says that the saved-project half of the owner's decision in ADR-0041 is reversed. The batch
 summary names it. The PRs also update 0017 (AC8, AC10, the non-goal and "misreads negative exponents"),
@@ -433,9 +446,10 @@ The batch closes the roadmap's "Known limit — text STL numbers".
 ## Test mapping
 
 AC1 to AC3: `test/stl-misread.test.ts` and its e2e file. AC4 and AC5: `test/geometry.test.ts`, where
-"keeps a mirrored build item as it loaded before, inside out" becomes the test of AC4. AC6 to AC9:
-`test/svg-groups.test.ts` and `test/e2e/import-notes.test.ts`; AC7 and the `<style>` rows need the
-browser. AC10, AC11, AC14 and AC15: `test/project.test.ts` and `test/recovery.test.ts`. AC12, AC13 and
+"keeps a mirrored build item as it loaded before, inside out" becomes the test of AC4. AC6, AC8 and AC9:
+`test/svg-as-drawn.test.ts`. AC6 and AC7 beside Chromium: `test/e2e/svg-as-drawn.test.ts`. AC13, and AC14 and
+AC15 for drawings: `test/correct-drawing.test.ts`; AC12 and AC13 in the app: `test/e2e/svg-as-drawn.test.ts`.
+AC10, AC11, AC14 and AC15: `test/project.test.ts` and `test/recovery.test.ts`. AC12 and
 AC17: `test/e2e/persistence.test.ts`, `status.test.ts` and `recovery.test.ts`. AC18 and AC19:
 `test/saved-models.test.ts` and `test/e2e/stl-misread.test.ts`. AC20: `test/odd-stl.test.ts` and
 `test/e2e/stl-misread.test.ts`.
@@ -454,11 +468,12 @@ AC17: `test/e2e/persistence.test.ts`, `status.test.ts` and `recovery.test.ts`. A
 
 - Applying part roles in plain 3MF files, and repairing bodies that are inside out without a mirror.
 - Guessing damaged numbers in a text STL.
-- SVG that neither loader reads: `viewBox` on `<symbol>`, CSS `transform`, compound CSS selectors,
-  `rgb(255 0 0)`, `rx` in CSS, percentages, filters, dash patterns, and choosing one language in
+- SVG that neither loader reads: `viewBox` on `<symbol>`, CSS `transform`, CSS selectors other than one class
+  or id, `rgb(255 0 0)`, `rx` in CSS, percentages, filters, dash patterns, and choosing one language in
   `<switch>`.
-- An outline that crosses itself, such as a five-point star. A browser fills the middle; inlayr leaves it
-  empty and shows no note ([issue 137](https://github.com/lowside/inlayr/issues/137)).
+- A link directly inside a link or a `<switch>`. Chromium draws less of it than the file holds; inlayr
+  imports all of it.
+- A line under a transform that skews it or scales it unevenly. Its width stays even along the line.
 - A stroke on a filled shape. inlayr leaves the stroke out, with a `stroke-dropped` note.
 - Naming shapes by their place in the document.
 

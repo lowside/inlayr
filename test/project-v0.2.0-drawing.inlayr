@@ -1,0 +1,171 @@
+{
+  "version": 13,
+  "model": {
+    "name": "box.stl",
+    "data": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAAAAAAAAAAAAAAAAAAAAACgQQAAIEEAAEDAAABwQgAAIEIAAEDAAABwQgAAIEEAAEDAAAAAAAAAAAAAAAAAAAAAAKBBAAAgQQAAQMAAAKBBAAAgQgAAQMAAAHBCAAAgQgAAQMAAAAAAAAAAAAAAAAAAAAAAoEEAACBBAADgQAAAcEIAACBBAADgQAAAcEIAACBCAADgQAAAAAAAAAAAAAAAAAAAAACgQQAAIEEAAOBAAABwQgAAIEIAAOBAAACgQQAAIEIAAOBAAAAAAAAAAAAAAAAAAAAAAKBBAAAgQQAAQMAAAHBCAAAgQQAAQMAAAHBCAAAgQQAA4EAAAAAAAAAAAAAAAAAAAAAAoEEAACBBAABAwAAAcEIAACBBAADgQAAAoEEAACBBAADgQAAAAAAAAAAAAAAAAAAAAABwQgAAIEEAAEDAAABwQgAAIEIAAEDAAABwQgAAIEIAAOBAAAAAAAAAAAAAAAAAAAAAAHBCAAAgQQAAQMAAAHBCAAAgQgAA4EAAAHBCAAAgQQAA4EAAAAAAAAAAAAAAAAAAAAAAcEIAACBCAABAwAAAoEEAACBCAABAwAAAoEEAACBCAADgQAAAAAAAAAAAAAAAAAAAAABwQgAAIEIAAEDAAACgQQAAIEIAAOBAAABwQgAAIEIAAOBAAAAAAAAAAAAAAAAAAAAAAKBBAAAgQgAAQMAAAKBBAAAgQQAAQMAAAKBBAAAgQQAA4EAAAAAAAAAAAAAAAAAAAAAAoEEAACBCAABAwAAAoEEAACBBAADgQAAAoEEAACBCAADgQAAA",
+    "sha256": "b97d86ce4dacb3adceb86164ecda1d47f8a5df234e635e03e8874c6418c11fc2"
+  },
+  "faces": [
+    {
+      "id": "face-1",
+      "label": "Top",
+      "triangle": 2,
+      "scope": "owning-body",
+      "artworks": [
+        {
+          "name": "logo.svg",
+          "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 60 40\">\n  <g id=\"Badge\"><rect id=\"badge\" x=\"2\" y=\"2\" width=\"40\" height=\"10\" rx=\"20\" fill=\"#cc0000\"/></g>\n  <g id=\"Marks\">\n    <polygon points=\"2 ,20 12 ,20 7 ,30\" fill=\"#0000cc\"/>\n    <polygon points=\"20,20 30,20 25,30\" fill=\"#0000cc\"/>\n    <circle id=\"dot\" cx=\"45\" cy=\"25\" r=\"4\" fill=\"#0000cc\"/>\n  </g>\n</svg>\n",
+          "strokeMode": "fill"
+        }
+      ],
+      "shared": {
+        "x": 0,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 0.382979,
+        "scaleY": 0.382979
+      },
+      "groups": [
+        {
+          "id": "group-1",
+          "name": "Badge",
+          "color": "#cc0000",
+          "depth": -0.5,
+          "direction": "inward",
+          "visible": true,
+          "fillRule": "evenodd",
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "objectIndexes": [
+            0
+          ],
+          "clearance": 0,
+          "underprint": [],
+          "outline": null,
+          "slot": 2
+        },
+        {
+          "id": "group-2",
+          "name": "Marks",
+          "color": "#00aa00",
+          "depth": -1.2,
+          "direction": "inward",
+          "visible": true,
+          "fillRule": "evenodd",
+          "placement": {
+            "x": 1,
+            "y": -2,
+            "rotation": 15,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "objectIndexes": [
+            1,
+            2
+          ],
+          "clearance": 0,
+          "underprint": [],
+          "outline": null,
+          "slot": 3
+        }
+      ],
+      "texts": []
+    },
+    {
+      "id": "face-2",
+      "label": "Left",
+      "triangle": 10,
+      "scope": "owning-body",
+      "artworks": [
+        {
+          "name": "logo.svg",
+          "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 60 40\">\n  <g id=\"Badge\"><rect id=\"badge\" x=\"2\" y=\"2\" width=\"40\" height=\"10\" rx=\"20\" fill=\"#cc0000\"/></g>\n  <g id=\"Marks\">\n    <polygon points=\"2 ,20 12 ,20 7 ,30\" fill=\"#0000cc\"/>\n    <polygon points=\"20,20 30,20 25,30\" fill=\"#0000cc\"/>\n    <circle id=\"dot\" cx=\"45\" cy=\"25\" r=\"4\" fill=\"#0000cc\"/>\n  </g>\n</svg>\n",
+          "strokeMode": "fill"
+        }
+      ],
+      "shared": {
+        "x": 0,
+        "y": 0,
+        "rotation": 90,
+        "scaleX": 0.287234,
+        "scaleY": 0.287234
+      },
+      "groups": [
+        {
+          "id": "group-3",
+          "name": "Badge",
+          "color": "#cc0000",
+          "depth": -0.5,
+          "direction": "inward",
+          "visible": true,
+          "fillRule": "evenodd",
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "objectIndexes": [
+            0
+          ],
+          "clearance": 0,
+          "underprint": [],
+          "outline": null,
+          "slot": 2
+        },
+        {
+          "id": "group-4",
+          "name": "Marks",
+          "color": "#0000cc",
+          "depth": -0.5,
+          "direction": "inward",
+          "visible": true,
+          "fillRule": "evenodd",
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "objectIndexes": [
+            1,
+            2
+          ],
+          "clearance": 0,
+          "underprint": [],
+          "outline": null,
+          "slot": 4
+        }
+      ],
+      "texts": []
+    }
+  ],
+  "activeFaceId": "face-2",
+  "fonts": [],
+  "slots": [
+    {
+      "color": "#aab5c4",
+      "name": "Filament 1"
+    },
+    {
+      "color": "#cc0000",
+      "name": "Filament 2"
+    },
+    {
+      "color": "#00aa00",
+      "name": "Filament 3"
+    },
+    {
+      "color": "#0000cc",
+      "name": "Filament 4"
+    }
+  ],
+  "sourceSlot": 1
+}

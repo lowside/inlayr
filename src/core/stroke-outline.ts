@@ -184,7 +184,7 @@ export function strokeRegions(points: Point[], { width, join, cap, miterLimit }:
 }
 
 /** Whether any two edges meet, other than neighbours at the corner they share. */
-function touches(rings: Point[][]): boolean {
+export function touches(rings: Point[][]): boolean {
   const edges = rings.flatMap((ring) => ring.map((a, i) => {
     const b = ring[(i + 1) % ring.length];
     return { ring, i, a, b, min: Math.min(a.x, b.x), max: Math.max(a.x, b.x), low: Math.min(a.y, b.y), high: Math.max(a.y, b.y) };

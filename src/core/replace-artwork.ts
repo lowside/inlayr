@@ -10,7 +10,7 @@ import {
 } from './groups.js';
 import type { FilamentSlot, Group, Placement } from './groups.js';
 import { paintColor } from './filaments.js';
-import { ARTWORK_PARSER } from './svg-artwork.js';
+import { newReading } from './svg-artwork.js';
 import type { Artwork, ParseOptions, ParsedArtwork } from './svg-artwork.js';
 import { readDrawing, restateForFirst, withoutObjects } from './workspace.js';
 import type { FaceArtwork, FaceWork, ReadDrawing } from './workspace.js';
@@ -40,10 +40,41 @@ export interface Replacement {
 /** Millimetres a point may sit outside the face and still count as on it. */
 const EDGE = 0.01;
 
+type ReplaceOptions = ParseOptions & { slots: readonly FilamentSlot[] };
+
+/** One corrected drawing and the face it is on. */
+export interface Correction { face: FaceWork; report: Replacement }
+
 export function replaceArtwork(
-  face: FaceWork, index: number, text: string, name: string, options: ParseOptions & { slots: readonly FilamentSlot[] },
+  face: FaceWork, index: number, text: string, name: string, options: ReplaceOptions,
 ): Replacement {
+  return swap(face, index, { text, name }, options);
+}
+
+/**
+ * Swaps a drawing on an older reading for itself, read as new files are (spec 0048), on
+ * every face that holds it. Nothing changes when one of them fails.
+ */
+export function correctDrawing(
+  faces: FaceWork[], { name, text }: Pick<FaceArtwork, 'name' | 'text'>, options: ReplaceOptions,
+): Correction[] {
+  const done: { face: FaceWork; corrected: FaceWork; report: Replacement }[] = [];
+  for (const face of faces) {
+    for (const [index, entry] of face.artworks.entries()) {
+      if (entry.name !== name || entry.text !== text || entry.parser >= newReading()) continue;
+      const earlier = done.at(-1);
+      const corrected = earlier?.face === face ? earlier.corrected : { ...face, groups: face.groups.map((group) => ({ ...group })) };
+      done.push({ face, corrected, report: swap(corrected, index, null, options) });
+    }
+  }
+  for (const { face, corrected } of done) Object.assign(face, corrected);
+  return done.map(({ face, report }) => ({ face, report }));
+}
+
+/** `file` is null to read the drawing's own text again. */
+function swap(face: FaceWork, index: number, file: { text: string; name: string } | null, options: ReplaceOptions): Replacement {
   const old = face.artworks[index];
+  const { text, name } = file ?? old;
   const start = face.artworks.slice(0, index).reduce((sum, a) => sum + a.objectCount, 0);
   const end = start + old.objectCount;
   // Both reads happen before the face changes, so a file that cannot be read changes nothing.
@@ -57,7 +88,7 @@ export function replaceArtwork(
   const reference = oldGroups[0]?.placement ?? { ...defaultPlacement(), ...old.ownScale };
   const measured = own.length ? own : [{ ...createGroup('', [...oldSet], ''), placement: reference }];
 
-  const match = matchGroups(oldGroups, oldSet, next);
+  const match = file ? matchGroups(oldGroups, oldSet, next) : matchShapes(oldGroups, oldSet, next, options.slots);
   const shared = face.shared;
 
   // Lining up: the placement under which every unchanged shape lands where it was.
@@ -73,11 +104,9 @@ export function replaceArtwork(
     return relativePlacement({ x, y, rotation: at.rotation, scaleX: at.scaleX / kx, scaleY: at.scaleY / ky }, shared);
   };
   // Each new group takes its match's settings, or the drawing's first placement.
-  const groups = match.groups.map(([group, kept]): Group => kept
-    ? { ...kept, objects: group.objects, placement: lineUp(kept.placement) }
-    : Object.assign(group, { placement: lineUp(reference) }));
+  const groups = match.groups.map(([group, kept]) => Object.assign(group, { placement: lineUp(kept?.placement ?? reference) }));
 
-  let rule: ReplaceRule = from.key !== null && from.key === to.key ? 'lined-up' : 'page-differs';
+  let rule: ReplaceRule = !file || (from.key !== null && from.key === to.key) ? 'lined-up' : 'page-differs';
   if (rule === 'lined-up' && pastEdge(groups, shared, face.contours) && !pastEdge(measured, shared, face.contours)) rule = 'past-edge';
   const turn = effectivePlacement(reference, shared);
   const was = box(measured, shared, turn.rotation);
@@ -88,7 +117,7 @@ export function replaceArtwork(
   const now = box(groups, shared, turn.rotation);
 
   const entry: FaceArtwork = {
-    name, text, strokeMode: old.strokeMode, parser: ARTWORK_PARSER, objectCount: next.parsed.objects.length,
+    name, text, strokeMode: old.strokeMode, parser: newReading(), objectCount: next.parsed.objects.length,
     strokeObjects: next.parsed.strokeObjects, notes: next.parsed.notes, affected: next.parsed.affected,
     ownScale: rule === 'lined-up'
       ? { ...old.ownScale, scaleX: old.ownScale.scaleX / kx, scaleY: old.ownScale.scaleY / ky }
@@ -106,7 +135,7 @@ export function replaceArtwork(
   face.groups = inDrawingOrder(retained, objects);
   const present = new Set(face.groups.map((group) => group.id));
   const selected = face.selectedGroupIds.filter((id) => present.has(id));
-  face.selectedGroupIds = selected.length || !face.selectedGroupIds.length ? selected : [groups[0].id];
+  face.selectedGroupIds = selected.length || !face.selectedGroupIds.length ? selected : groups.slice(0, 1).map((group) => group.id);
   face.objects = objects;
   face.artworks = face.artworks.map((artwork, i) => (i === index ? entry : artwork));
   restateForFirst(face);
@@ -122,7 +151,7 @@ export function replaceArtwork(
     byHand: match.byHand,
     recoloured: match.groups.some(([group, kept]) => {
       if (!kept) return false;
-      const had = new Set([paintColor(options.slots, kept), ...kept.objects.map((object) => object.color)]);
+      const had = new Set([paintColor(options.slots, group), ...kept.objects.map((object) => object.color)]);
       return group.objects.some((object) => !had.has(object.color));
     }),
     separateLost: (match.byHand || rule !== 'lined-up') && own.some((group) => !samePlacement(group.placement, own[0].placement)),
@@ -130,16 +159,20 @@ export function replaceArtwork(
   };
 }
 
+/** A new group with the settings of the old one it came from, if it came from one. */
+interface Match { byHand: boolean; groups: [Group, Group | undefined][] }
+
+/** A group still named after its colour is matched by the file's colour, not a repaint. */
+function identity(group: Group): string {
+  return group.name === colorName(group.color) ? colorName(dominantColor(group.objects)) : group.name;
+}
+
 /**
- * Pairs the new drawing's groups with the old ones by name. The old groups say
- * how they were made: by the file's own groups or By fill colour, each old
- * group holding one of them. Anything else was merged or split by hand.
+ * How a drawing's groups were made: by the file's own groups or By fill colour, each
+ * old group holding one of them. Anything else was merged or split by hand.
  */
-function matchGroups(oldGroups: Group[], drawing: Set<Artwork>, next: ReadDrawing) {
+function madeBy(oldGroups: Group[], drawing: Set<Artwork>): 'file' | 'colour' | 'hand' {
   const alone = oldGroups.every((group) => group.objects.every((object) => drawing.has(object)));
-  // A group still named after its colour is matched by the file's colour, not a repaint.
-  const identity = (group: Group): string =>
-    group.name === colorName(group.color) ? colorName(dominantColor(group.objects)) : group.name;
   /** Old groups whose name the partition would give them, or -1 when they are not that partition. */
   const score = (key: (object: Artwork) => string | null, label: (object: Artwork) => string): number => {
     const seen = new Set<string | null>();
@@ -154,10 +187,16 @@ function matchGroups(oldGroups: Group[], drawing: Set<Artwork>, next: ReadDrawin
   };
   const byFile = score((object) => object.group, (object) => object.group ?? 'Ungrouped');
   const byColour = score((object) => object.color, (object) => colorName(object.color));
-  const colour = byColour > 0 && byColour > byFile;
-  const byHand = !colour && byFile < 0;
+  if (byColour > 0 && byColour > byFile) return 'colour';
+  return byFile < 0 ? 'hand' : 'file';
+}
+
+/** Pairs the new drawing's groups with the old ones by name. */
+function matchGroups(oldGroups: Group[], drawing: Set<Artwork>, next: ReadDrawing): Match {
+  const made = madeBy(oldGroups, drawing);
+  const byHand = made === 'hand';
   let groups = next.groups;
-  if (colour) {
+  if (made === 'colour') {
     const hidden = next.groups.filter((group) => !group.visible).flatMap((group) => group.objects);
     groups = inDrawingOrder(groupsByColor(next.parsed.objects, hidden), next.parsed.objects);
   }
@@ -166,9 +205,69 @@ function matchGroups(oldGroups: Group[], drawing: Set<Artwork>, next: ReadDrawin
     byHand,
     groups: groups.map((group): [Group, Group | undefined] => {
       const found = waiting.findIndex((candidate) => identity(candidate) === group.name);
-      return [group, found < 0 ? undefined : waiting.splice(found, 1)[0]];
+      if (found < 0) return [group, undefined];
+      const [kept] = waiting.splice(found, 1);
+      return [{ ...kept, objects: group.objects }, kept];
     }),
   };
+}
+
+/**
+ * Keeps every shape of the same file in the group that holds it, whatever that group is
+ * now called. A shape whose group was deleted stays out of every group.
+ */
+function matchShapes(oldGroups: Group[], drawing: Set<Artwork>, next: ReadDrawing, slots: readonly FilamentSlot[]): Match {
+  const holders = new Map<number, Group>();
+  for (const group of oldGroups) for (const object of group.objects) if (drawing.has(object)) holders.set(object.shape!, group);
+  const known = new Set([...drawing].map((object) => object.shape!));
+  const split = oldGroups.length > 0 && oldGroups.every((group) => group.objects.length === 1 && group.name === group.objects[0].name);
+  const colour = madeBy(oldGroups, drawing) === 'colour';
+  const kin = (object: Artwork) => (colour ? object.color : object.group);
+
+  const members = new Map<Group, Artwork[]>();
+  const added = new Map<string, Group>();
+  for (const object of next.parsed.objects) {
+    let holder = holders.get(object.shape!);
+    if (!holder) {
+      if (known.has(object.shape!)) continue;
+      // Missing until now: it goes with the shapes it belongs to where one group holds them all.
+      const relatives = split ? [] : next.parsed.objects.filter((other) => known.has(other.shape!) && kin(other) === kin(object));
+      const homes = new Set(relatives.map((other) => holders.get(other.shape!)));
+      if (homes.size === 1) [holder] = homes;
+      if (!holder) {
+        const name = split || relatives.length ? object.name : colour ? colorName(object.color) : object.group ?? 'Ungrouped';
+        const group = added.get(name);
+        if (group) group.objects.push(object);
+        else {
+          const { visible } = next.groups.find(({ objects }) => objects.includes(object))!;
+          added.set(name, Object.assign(createGroup(name, [object], object.color), { visible }));
+        }
+        continue;
+      }
+    }
+    const list = members.get(holder);
+    if (list) list.push(object); else members.set(holder, [object]);
+  }
+
+  const groups = [...members].map(([kept, objects]): [Group, Group] => {
+    const own = kept.objects.filter((object) => drawing.has(object));
+    const group = { ...kept, objects };
+    // The rest of a group shared with other artwork stays as it is, so this part needs its own.
+    if (own.length < kept.objects.length) {
+      group.id = createGroup('', [], '').id;
+      group.underprint = kept.underprint.map((layer) => ({ ...layer }));
+      group.outline = kept.outline && { ...kept.outline };
+    }
+    // A group still in the colour its shapes were misread in gets the right one.
+    const was = dominantColor(own), now = dominantColor(objects);
+    if (was !== now && paintColor(slots, kept) === was) {
+      group.color = now;
+      group.slot = undefined;
+      if (kept.name === colorName(was)) group.name = colorName(now);
+    }
+    return [group, kept];
+  });
+  return { byHand: false, groups: [...groups, ...[...added.values()].map((group): [Group, undefined] => [group, undefined])] };
 }
 
 /** What a set of groups shows: its exporting groups, or all of them when none export. */

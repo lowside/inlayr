@@ -22,6 +22,7 @@ import {
 } from '../src/core/workspace';
 import type { Workspace } from '../src/core/workspace';
 import type { Artwork } from '../src/core/svg-artwork';
+import { ARTWORK_PARSER } from '../src/core/svg-artwork';
 
 const wasm = await createManifold();
 wasm.setup();
@@ -477,7 +478,7 @@ describe('each SVG keeps its own scale (0034)', () => {
 
     // Loaded again, only what the file shows is measured and fitted.
     addArtwork(restored, backed, 'b.svg', 'fill', options);
-    expect(restored.artworks[2]).toMatchObject({ objectCount: 1, parser: 3 });
+    expect(restored.artworks[2]).toMatchObject({ objectCount: 1, parser: ARTWORK_PARSER });
     expect(widths(restored).at(-1)).toBeCloseTo(fitted, 3);
   });
 

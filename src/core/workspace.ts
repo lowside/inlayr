@@ -24,7 +24,7 @@ import { markMakerSlots, paintColor, printSlot } from './filaments.js';
 import type { MeshData } from './mesh.js';
 import type { ClipScope, Project } from './project.js';
 import type { ImportNote } from './import-notes.js';
-import { ARTWORK_PARSER, parseArtwork } from './svg-artwork.js';
+import { newReading, parseArtwork } from './svg-artwork.js';
 import type { Artwork, ParseOptions, ParsedArtwork, StrokeMode } from './svg-artwork.js';
 import { renderText, TEXT_COLOR, textName } from './text.js';
 import type { TextFont, TextParams } from './text.js';
@@ -197,7 +197,7 @@ export function importArtwork(face: FaceWork, text: string, name: string, stroke
   const { notes, affected, strokeObjects } = parsed;
   const scale = fitScale(fittedRef, faceExtent(face.contours));
   const entry: FaceArtwork = {
-    name, text, strokeMode, objectCount: parsed.objects.length, strokeObjects, parser: options.parser ?? ARTWORK_PARSER,
+    name, text, strokeMode, objectCount: parsed.objects.length, strokeObjects, parser: options.parser ?? newReading(),
     notes, affected, ownScale: { scaleX: 1, scaleY: 1 },
   };
   const objects = [...face.objects.slice(0, start), ...parsed.objects, ...face.objects.slice(end)];
