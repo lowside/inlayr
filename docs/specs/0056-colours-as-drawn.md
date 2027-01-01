@@ -156,10 +156,10 @@ group gives the colour by area.
 
   | Photo, traced with cut-out colours | Shapes | Points, older reading | Points, reading 4 | Older reading | Reading 4 |
   |---|---|---|---|---|---|
-  | Zebra, 512 px, 4 colours | 248 | 199,234 | 51,071 | 1.9 | 0.6 |
-  | Dog, 700 × 577, 8 colours | 1,476 | 812,416 | 137,034 | 8.5 | 1.8 |
-  | Forest, up to 1000 px, 4 colours | 1,599 | 1,003,870 | 144,848 | 10.9 | 1.9 |
-  | Forest, up to 2000 px, 4 colours | 5,453 | 3,675,338 | 450,298 | 79.5 | 12.9 |
+  | Zebra, 512 px, 4 colours | 248 | 199,234 | 50,984 | 1.9 | 0.6 |
+  | Dog, 700 × 577, 8 colours | 1,476 | 812,416 | 136,471 | 8.5 | 1.9 |
+  | Forest, up to 1000 px, 4 colours | 1,599 | 1,003,870 | 144,000 | 10.9 | 2.0 |
+  | Forest, up to 2000 px, 4 colours | 5,453 | 3,675,338 | 445,619 | 79.5 | 12.9 |
 - How many groups drawings need, and what the grouping alone takes. Timed with 24 pieces per curve:
 
   | Drawing | Shapes | One per colour | Needed to print as drawn | Result | Time without the limit | Time with it |
@@ -211,7 +211,7 @@ unchanged.
 - **AC15** — A newly loaded curve stays within 1/50,000 of the drawing's longer side with fewer points, and shapes that
   share an edge get the same points on it. A saved project keeps its points, and gets no notice for having more of them.
 - **AC16** — A group is shaded flat only when every shape in it was read with reading 4, in the preview and in the
-  generated bodies. A drawing from a saved project on an older reading is shaded as before until it is replaced, and
+  generated bodies. A drawing from a saved project on an older reading is shaded as before until it is replaced or corrected, and
   again after undo.
 
 AC15 is in `test/svg-groups.test.ts` and `test/correct-drawing.test.ts`, and AC16 in `test/workspace.test.ts` and `test/e2e/preview-order.test.ts`. AC1 to AC4, AC6, AC7, AC9, AC12 and AC13 are in `test/fill-groups.test.ts`, AC8, AC9 and AC12 to AC14 for a replaced drawing in
