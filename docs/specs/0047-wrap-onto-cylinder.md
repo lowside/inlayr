@@ -196,6 +196,9 @@ reaches the axis, and a cut that removes the whole part.
 - [x] On a drilled cup, artwork over the strip between the hole and the rim is warned about
       before Generate, and the warning goes when it is moved onto clean wall. Artwork on
       clean wall gives none (`test/e2e/round-wall.test.ts`).
+- [x] While a large wall is measured after a click, the status says so with **Cancel**.
+      The message goes when the wall is found and when it is cancelled, and another click
+      measures again (`test/e2e/round-wall.test.ts`).
 - [x] Opening a project can be cancelled while its wall is measured, and the switch
       shows its message before it holds the page (`test/e2e/round-wall.test.ts`).
 - [x] The switch, a drag, undo, export, reopening and the keyboard list work in the

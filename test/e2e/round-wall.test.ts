@@ -18,7 +18,11 @@ const bounds = () => harness.page.evaluate(() => window.inlayr.previewBounds());
 
 async function stl(build: (m: ManifoldToplevel) => Manifold): Promise<Uint8Array> {
   const m = await createManifold(); m.setup();
-  const { vertProperties: p, triVerts: t, numProp } = build(m).getMesh();
+  const { vertProperties, triVerts, numProp } = build(m).getMesh();
+  return stlBytes(vertProperties, triVerts, numProp);
+}
+
+function stlBytes(p: ArrayLike<number>, t: Uint32Array, numProp = 3): Uint8Array {
   const view = new DataView(new ArrayBuffer(84 + t.length / 3 * 50));
   view.setUint32(80, t.length / 3, true);
   t.forEach((vertex, i) => [0, 1, 2].forEach((k) => view.setFloat32(84 + Math.floor(i / 3) * 50 + 12 + i % 3 * 12 + k * 4, p[vertex * numProp + k], true)));
@@ -36,6 +40,23 @@ const tubeStl = () => stl((m) => m.Manifold.cylinder(40, 20, 20, 24).subtract(m.
 const drilledCupStl = () => stl((m) => m.Manifold.cylinder(60, 20, 20, 48)
   .subtract(m.Manifold.cylinder(60, 17, 17, 48).translate([0, 0, 3]))
   .subtract(m.Manifold.cylinder(40, 4, 4, 48).rotate([90, 0, 37]).translate([0, 0, 15])));
+
+/** A bar 40 mm in radius and 100 mm high, whose round wall is 100,000 triangles. One of its 100 facets faces the front. */
+function largeBarStl(): Uint8Array {
+  const facets = 100, rows = 500, points: number[] = [], triangles: number[] = [];
+  for (let row = 0; row <= rows; row++) for (let i = 0; i < facets; i++) {
+    const a = 2 * Math.PI * (i + 0.5) / facets;
+    points.push(40 * Math.cos(a), 40 * Math.sin(a), row * 100 / rows);
+  }
+  for (let row = 0; row < rows; row++) for (let i = 0; i < facets; i++) {
+    const a = row * facets + i, b = row * facets + (i + 1) % facets;
+    triangles.push(a, b, b + facets, a, b + facets, a + facets);
+  }
+  const bottom = points.length / 3, top = rows * facets;
+  points.push(0, 0, 0, 0, 0, 100);
+  for (let i = 0; i < facets; i++) triangles.push(bottom, (i + 1) % facets, i, bottom + 1, top + i, top + (i + 1) % facets);
+  return stlBytes(points, Uint32Array.from(triangles));
+}
 
 /** Puts a 27 mm plate called Logo on the front of the drilled cup, over the middle of its height, following the wall. */
 async function plateOnDrilledCup(x: number, y: number): Promise<void> {
@@ -57,15 +78,23 @@ async function plateOnDrilledCup(x: number, y: number): Promise<void> {
   await waitStatus('following the surface');
 }
 
-/** Loads the tube and clicks the facet that faces the front. */
-async function clickWall(): Promise<void> {
+async function clickMiddle(): Promise<void> {
+  const box = await harness.page.evaluate(() => window.inlayr.modelScreenBox()!);
+  await harness.page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+}
+
+/** Loads a model and clicks the facet that faces the front. */
+async function clickFront(name: string, bytes: Uint8Array): Promise<void> {
   const { page } = harness;
-  await harness.upload('#model', 'tube.stl', await tubeStl());
+  await harness.upload('#model', name, bytes);
   await waitStatus('Click a flat face');
   await page.evaluate(() => window.inlayr.setView('front'));
   await page.waitForTimeout(500);
-  const box = await page.evaluate(() => window.inlayr.modelScreenBox()!);
-  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await clickMiddle();
+}
+
+async function clickWall(): Promise<void> {
+  await clickFront('tube.stl', await tubeStl());
   await waitStatus('on a round wall, 125 × 40 mm');
 }
 
@@ -250,6 +279,40 @@ describe('following a round wall (spec 0047)', () => {
     expect(first!.text).toContain('Taking the artwork around the wall…');
     expect(first!.thick).toBeCloseTo(flat, 5);
     expect(await page.locator('.sc-progress').count()).toBe(0);
+    expect(harness.failures).toEqual([]);
+  }, 120_000);
+
+  // Both hold the worker back, so that the message does not depend on how fast the computer is.
+  it('says that it is measuring a large wall, until the wall is found', async () => {
+    const { page } = harness;
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => { release = resolve; });
+    await page.route('**/wall-worker*', async (route) => { await held; await route.continue(); });
+    await clickFront('bar.stl', largeBarStl());
+    const measuring = page.locator('.sc-progress').filter({ hasText: 'Measuring the wall...' });
+    await measuring.getByRole('button', { name: 'Cancel' }).waitFor();
+    release();
+    await waitStatus('on a round wall, 251 × 100 mm');
+    await measuring.waitFor({ state: 'detached' });
+    await addArtwork();
+    expect(await follow().isVisible()).toBe(true);
+    expect(harness.failures).toEqual([]);
+  }, 120_000);
+
+  it('can stop measuring a large wall, and measures it on another click', async () => {
+    const { page } = harness;
+    await page.route('**/wall-worker*', () => {});
+    await clickFront('bar.stl', largeBarStl());
+    const measuring = page.locator('.sc-progress').filter({ hasText: 'Measuring the wall...' });
+    await measuring.getByRole('button', { name: 'Cancel' }).click();
+    await waitStatus('Stopped measuring. Artwork on Face 1 goes straight in.');
+    await measuring.waitFor({ state: 'detached' });
+    await page.unroute('**/wall-worker*');
+    await clickMiddle();
+    await waitStatus('on a round wall, 251 × 100 mm');
+    await measuring.waitFor({ state: 'detached' });
+    await addArtwork();
+    expect(await follow().isVisible()).toBe(true);
     expect(harness.failures).toEqual([]);
   }, 120_000);
 
