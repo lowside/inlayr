@@ -216,13 +216,13 @@ describe('the outline block', () => {
       await page.setViewportSize({ width, height: 667 });
       await page.locator('.sc-transient').waitFor({ state: 'detached' });
       await expect.poll(async () => (await shown()).includes('none'), { message: '667 high' }).toBe(false);
-      // The wall warnings waited behind the button, so Show all goes to the newer of them (#169).
+      // Notices waited behind the button, so Show all goes to the newest: the last trim report (#169).
       await toggle.click();
       await expect.poll(() => page.evaluate(() => {
         const list = document.getElementById('statusList')!.getBoundingClientRect();
         const button = document.getElementById('statusToggle')!.getBoundingClientRect();
-        const { top, height } = [...document.querySelectorAll('.sc-wall')].at(-1)!.getBoundingClientRect();
-        return height > 0 && top >= button.bottom - 1 && top < list.bottom;
+        const { top, bottom, height } = [...document.querySelectorAll('#statusRisks [data-kind="other"]')].at(-1)!.getBoundingClientRect();
+        return height > 0 && top >= button.bottom - 1 && bottom <= list.bottom + 1;
       }), { message: 'opened at the newest hidden notice' }).toBe(true);
       for (const [i, selector] of ['.sc-overlap', '.sc-outline'].entries()) {
         await page.locator(selector).evaluate((item) => item.scrollIntoView({ block: 'end' }));
