@@ -12,7 +12,7 @@ import { parse3mf, write3mf } from '../../src/core/threemf';
 import { strFromU8, unzipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { openSection, startHarness, type Harness } from './harness';
-import { boxStl, hollowBoxStl, oneGroupSvg, twoGroupsSvg } from './fixtures';
+import { boxStl, hollowBoxStl, oneGroupSvg, splitTopStl, twoGroupsSvg } from './fixtures';
 
 let harness: Harness;
 beforeEach(async () => { harness = await startHarness(); }, 180_000);
@@ -34,6 +34,22 @@ async function loadModel(): Promise<void> {
 }
 
 describe('multi-face authoring', () => {
+  it('adds one whole face wherever a flat face split by thin triangles is clicked (spec 0004 AC7)', async () => {
+    const { page } = harness;
+    await harness.upload('#model', 'split.stl', splitTopStl());
+    await waitStatus('Click a flat face');
+    await page.evaluate(() => window.inlayr.setView('top'));
+    await page.waitForTimeout(500);
+    const model = await page.evaluate(() => window.inlayr.modelScreenBox()!);
+    const at = (y: number) => [model.x + model.width / 2, model.y + model.height * y] as const;
+    await page.mouse.click(...at(0.75));
+    await waitStatus('Added Face 1');
+    expect((await faces()).map((face) => face.triangles)).toEqual([6]);
+    await page.mouse.click(...at(0.25));
+    await page.waitForTimeout(300);
+    expect(await faces()).toHaveLength(1);
+  });
+
   it('scopes preview and pocketed export to the picked body, invalidates on toggle and preserves raw export', async () => {
     const { page } = harness;
     const pair = write3mf([0, 30].map((x) => ({

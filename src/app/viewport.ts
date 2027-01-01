@@ -17,10 +17,10 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import type { FaceSelection } from '../core/faces.js';
+import { flatFace } from '../core/flat-faces.js';
 import type { Group, Placement } from '../core/groups.js';
 import { effectivePlacement, placeContour } from '../core/groups.js';
 import type { MeshData } from '../core/mesh.js';
-import { PlanarRegions } from './planar-regions.js';
 import { ViewCube, type CubeArrow, type CubeDirection, type CubeHit } from './view-cube.js';
 import type { Obstacle } from './status-centre';
 import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
@@ -404,13 +404,14 @@ export class Viewport {
   private readonly cube = new ViewCube();
 
   private model: THREE.Mesh | null = null;
-  private regions: PlanarRegions | null = null;
+  /** The mesh `model` draws. */
+  private source: MeshData | null = null;
   private face: FaceSelection | null = null;
   private faceTriangles = new Set<number>();
   private highlight: THREE.Mesh | null = null;
   /** The planar face under the pointer that a click would add or activate. */
   private readonly hoverFace: THREE.Mesh;
-  private hoverRegion: number[] | null = null;
+  private hoverRegion: readonly number[] | null = null;
   private readonly previewGroup = new THREE.Group();
   private readonly gizmo = new THREE.Group();
   private readonly shapeMeshes = new Map<string, { mesh: THREE.Mesh; materials: THREE.MeshStandardMaterial[]; owner: string }>();
@@ -792,6 +793,7 @@ export class Viewport {
 
   /** Loads a new model, replacing any previous one, and frames the camera. */
   setModel(mesh: MeshData): void {
+    this.source = mesh;
     if (this.model) {
       this.scene.remove(this.model);
       this.model.geometry.dispose();
@@ -799,7 +801,6 @@ export class Viewport {
     }
     this.model = new THREE.Mesh(geometryOf(mesh), new THREE.MeshStandardMaterial({ color: getPreferences().sourceColor || SURFACE, side: THREE.DoubleSide }));
     this.scene.add(this.model);
-    this.regions = new PlanarRegions(mesh);
     this.setHoverRegion(null);
     this.hoverGroups = null;
     this.hoverOutlineId = null;
@@ -1930,7 +1931,7 @@ export class Viewport {
     if (this.cube.setHover(cubeHit)) this.dirty = true;
     let cursor = '';
     let handle: string | null = null;
-    let region: number[] | null = null;
+    let region: readonly number[] | null = null;
     if (cubeHit) {
       cursor = cubeHit.kind === 'ring' ? 'grab' : 'pointer';
     } else if (at && this.model) {
@@ -1947,7 +1948,7 @@ export class Viewport {
         const hit = this.raycaster.intersectObject(this.model, false)[0];
         // The active face is already highlighted; a click there adds nothing.
         if (hit?.faceIndex != null && !this.faceTriangles.has(hit.faceIndex)) {
-          region = this.regions?.region(hit.faceIndex) ?? null;
+          region = this.source && flatFace(this.source, hit.faceIndex);
           if (region) cursor = 'pointer';
         }
       }
@@ -1972,7 +1973,7 @@ export class Viewport {
   }
 
   /** Shows the hover highlight over one planar region of the model, or hides it. */
-  private setHoverRegion(region: number[] | null): void {
+  private setHoverRegion(region: readonly number[] | null): void {
     if (region === this.hoverRegion) return;
     this.hoverRegion = region;
     this.hoverFace.visible = region !== null && this.model !== null;

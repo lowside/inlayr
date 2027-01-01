@@ -83,6 +83,8 @@ export interface FaceWork {
   label: string;
   scope: ClipScope;
   triangles: number[];
+  /** `FACE_PICKER` its triangles were found with. */
+  picker: number;
   frame: Frame;
   contours: Vec2[][];
   objects: Artwork[];
@@ -118,13 +120,13 @@ export function createFace(selection: FaceSelection, label: string, savedId?: st
   nextFace = Math.max(nextFace, number + 1);
   return {
     id: `face-${number}`, label, scope: 'owning-body',
-    triangles: selection.triangles, frame: selection.frame, contours: selection.contours,
+    triangles: selection.triangles, picker: selection.picker, frame: selection.frame, contours: selection.contours,
     objects: [], groups: [], shared: defaultPlacement(),
     artworks: [], texts: [], selectedGroupIds: [],
   };
 }
 
-/** The first triangle is the pick, not a representative chosen from the flood fill. */
+/** A face connects over shared edges, so its first triangle is on the body that was clicked. */
 export function faceTarget(source: MeshData, face: FaceWork): { mesh: MeshData; contours: Vec2[][]; body?: number } {
   if (face.scope === 'whole-source') return { mesh: source, contours: face.contours };
   const { byTriangle, meshes } = sourceBodies(source);
@@ -691,7 +693,7 @@ export function snapshot(workspace: Workspace): Workspace {
 export function restoreWorkspace(project: Project, mesh: MeshData, options: RestoreOptions = {}): Workspace {
   const ids = new Map<string, string>();
   const faces = project.faces.map((saved) => {
-    const face = createFace(selectFace(mesh, saved.triangle), saved.label, saved.id);
+    const face = createFace(selectFace(mesh, saved.triangle, saved.picker), saved.label, saved.id);
     face.scope = saved.scope;
     ids.set(saved.id, face.id);
     for (const artwork of saved.artworks) addArtwork(face, artwork.text, artwork.name, artwork.strokeMode, { ...options, parser: artwork.parser });

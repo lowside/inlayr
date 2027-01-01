@@ -538,7 +538,7 @@ describe('AC16 — cluster disagreement', () => {
 describe('AC1 — the 3MF is byte-identical with no outline', () => {
   /** One face holding the given groups, as generate sees it. */
   const faceWith = (groups: Group[]): FaceWork => ({
-    id: 'face-1', label: 'Face 1', scope: 'whole-source', triangles: [], frame, contours: face, objects: [], groups,
+    id: 'face-1', label: 'Face 1', scope: 'whole-source', triangles: [], picker: 2, frame, contours: face, objects: [], groups,
     shared: defaultPlacement(), artworks: [], texts: [],
   } as unknown as FaceWork);
 

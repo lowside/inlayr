@@ -378,7 +378,7 @@ fixture. The fixtures are:
   with the same name are kept. With the drawing split into one group per shape, each shape keeps its own
   settings and the new polygon gets defaults. The notice goes. Undo restores drawing and notice. Changing
   stroke mode and copying to another face keep the old reading.
-- **AC14** — A migrated project saves as version 15 with every `parser` written, and saving it again after
+- **AC14** — A migrated project saves in the current version with every `parser` written, and saving it again after
   reopening is byte-identical. Drafts behave like files. A missing `parser` in a version 15 file, or one
   above the newest known, is refused and the job is unchanged.
 - **AC17** — A version 15 project, and a restored draft, whose model has a damaged number or an inside-out

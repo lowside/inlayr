@@ -41,6 +41,29 @@ interface FaceWork {          // design sketch, 2026-12-12
 - **AC4** — Selecting a third face does not disturb the first two.
 - **AC5** — A project file round-trips every face and the active face.
 - **AC6** — Deleting a face removes its bodies and pockets from export.
+- **AC7** — Clicking or hovering anywhere on one flat face gives the same triangles and the same
+  frame, including on a triangle too thin to have a reliable direction.
+- **AC8** — A bevel, slope or fold next to the face is not joined to it.
+- **AC9** — A face saved before project version 16 reopens with the triangles it was saved with.
+
+## What one flat face is
+
+`src/core/flat-faces.ts`, shared by clicks and hover. A face grows from its largest, thickest triangle over
+shared edges. A triangle joins when its corners are within 1e-5 of the model's largest coordinate from the
+plane (1 µm on a 100 mm part) and either:
+
+- it faces the same way within 0.08°, or
+- it is so thin that rounding explains its direction: its corners need to move no more than two steps of the
+  file's coordinates to lie flat. The step is that of float32, or of the last decimal when every coordinate in
+  the file has three decimals, four decimals or six digits.
+
+A triangle without area joins its neighbours but is not selected. Surfaces that are not quite flat have no single
+answer: where two faces grown on a very gentle curve overlap, a click gives the first.
+
+Before version 16 a face grew from the clicked triangle and used its direction. A sliver's direction is mostly
+rounding, so clicking one selected a patch, and a row of slivers split a flat face into halves (issue 150).
+Faces saved that way keep that rule (`picker: 1`, spec [0003](0003-project-file.md)). To get the whole
+face, delete the face and click it again.
 
 ## Migration
 

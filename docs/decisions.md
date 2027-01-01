@@ -864,3 +864,13 @@ reviews each found one that had stopped a project from opening.
 
 *Cost of reversing:* a corrected version 15 file has no record of the old reading,
 so going back would need one for every file and a new format version.
+
+## ADR-0044 — A saved face keeps the rule it was picked with · accepted (spec 0004)
+
+Clicking a flat face selects all of it, wherever the click lands. Faces saved before project version 16 were
+grown from the clicked triangle and keep that rule, even when it stops at a patch of the face.
+
+*Reason:* a project stores one triangle per face, not the area. Finding an old face again with the new rule
+could move its zero point and enlarge the area its artwork is clipped to, on a print the maker has checked.
+
+*Cost of reversing:* moving old faces to the whole face would need a notice on open, because the artwork can move.

@@ -139,11 +139,11 @@ send no pointer events after the model is loaded, except in AC9.
 | 10 | With VoiceOver, each arrow press reads the entry and its position; a selected inner floor of a cup shows, and can be told from the face in front of it | by hand, in PR 2 |
 
 The 1 s in AC8 is not yet measured in a browser. Sorting by area and growing every region, the main
-cost, took 232 ms in Node for 101,000 triangles and 1.5 s for 500,000, with today's `PlanarRegions`.
+cost, took 232 ms in Node for 101,000 triangles and 1.5 s for 500,000, with the `PlanarRegions` of that time.
 
 ## Build steps
 
-1. **The list.** `src/app/face-candidates.ts`, a pure function over `PlanarRegions` returning each
+1. **The list.** `src/app/face-candidates.ts`, a pure function over `flatFace` (`src/core/flat-faces.ts`) returning each
    entry's triangle, region, side, number, size, centre and tilt, plus the total. AC2 and AC8's list.
 2. **The control.** The button, list and hint in `src/app/template.ts` and `main.ts`; in
    `viewport.ts`, the two-strength tint and saving and restoring the camera; Help and README. The
