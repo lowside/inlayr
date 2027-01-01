@@ -6,6 +6,7 @@
 
 import {
   artworkBounds, colorName, contoursBounds, createGroup, defaultPlacement, dominantColor, effectivePlacement, exportsGroup,
+  faceExtent, fitScale,
   fitScaleInBox, groupsByColor, inDrawingOrder, insideEvenOdd, placeContour, relativePlacement,
 } from './groups.js';
 import type { FilamentSlot, Group, Placement } from './groups.js';
@@ -167,6 +168,7 @@ function swap(
   const entry: FaceArtwork = {
     name, text, strokeMode: old.strokeMode, parser: newReading(), objectCount: next.parsed.objects.length,
     strokeObjects: next.parsed.strokeObjects, notes: next.parsed.notes, affected: next.parsed.affected,
+    fit: fitScale(next.shown, faceExtent(face.contours)),
     ownScale: rule === 'lined-up'
       ? { ...old.ownScale, scaleX: old.ownScale.scaleX / kx, scaleY: old.ownScale.scaleY / ky }
       // Reset placement comes back to the size the drawing was just given.

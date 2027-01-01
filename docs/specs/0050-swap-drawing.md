@@ -70,8 +70,8 @@ colour** may still split the new drawing.
 
 On a group, **Reset placement** returns it to the size the swap gave the
 drawing, also after save and reopen. On **All groups** it means what it does for
-any drawing: the shared placement is cleared, at 1 mm per unit of the first
-drawing.
+any drawing ([0034](0034-multi-svg-workflow.md#size-of-each-svg)): the new file
+goes back to the size **Add SVG** would give it, not the size the swap gave it.
 
 ## Known limits
 

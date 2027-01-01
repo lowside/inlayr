@@ -97,8 +97,13 @@ drawing units never carry over from one file to another.
   Resizing or fitting **All groups** and switching the stroke mode leave it as is.
 - **Reset placement** on a group returns it to the shared position and rotation
   at its artwork's own scale, so it never resizes or mirrors an untouched group. A
-  group without one own scale (artwork of different sizes) keeps its scale. On
-  **All groups** it clears the shared placement; the groups' own scales stay.
+  group without one own scale (artwork of different sizes) keeps its scale.
+- **Reset placement** on **All groups** centres the shared placement, unturned and
+  unmirrored, and returns every SVG to the size **Add SVG** gives it on this face
+  and typed text to the size it was typed. It undoes All groups and single-group
+  resizes alike, and gives the same result after a reopen. Groups keep their own
+  positions and angles. A group merged from drawings of different added sizes keeps
+  the size it has.
 - An object whose group was deleted comes back at its own scale with **By fill
   colour** or **One per object**; typed text comes back at the size it was typed.
 - **Paste layout** never applies one SVG's scale to another: see
