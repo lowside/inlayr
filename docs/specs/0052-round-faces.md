@@ -1,6 +1,9 @@
 # 0052 — Put artwork on a round wall
 
-**Status:** proposed, revised after the panel's first round. Nothing here is built. ·
+**Status:** proposed, not built as written. [0047](0047-wrap-onto-cylinder.md) describes what the app does:
+the click still adds the flat strip, a **Follow the surface** switch takes artwork around the wall, and the
+project stores the clicked triangle instead of the area (ADR-0046). Tinting the whole wall, dragging along
+it, handles on it and "the later drawing wins" are still only proposed. ·
 **Extends:** [0003](0003-project-file.md) ·
 **Changes:** [0047](0047-wrap-onto-cylinder.md) (which artwork keeps shared material) ·
 **Would replace:** spec 0046 on [PR 87](https://github.com/lowside/inlayr/pull/87), which is not merged ·

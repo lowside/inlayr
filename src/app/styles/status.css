@@ -25,7 +25,7 @@
 .sc-transient,.sc-progress{color:#9fe3b0;border-left-color:#3f6b52}
 .sc-stale{color:#c5cfdd;border-left-color:#728098}
 .sc-error{color:#ff9a8a;border-left-color:#a04a3a;background:rgba(36,27,27,.9)}
-.sc-model,.sc-drawing,.sc-wall,.sc-floor,.sc-other,.sc-slots{color:#ffd479;border-left-color:#a07820}
+.sc-model,.sc-drawing,.sc-wall,.sc-floor,.sc-taper,.sc-shallow,.sc-other,.sc-slots{color:#ffd479;border-left-color:#a07820}
 .sc-report{color:#e9eef6;border-left-color:#4f86c6}
 /* Its button sits beside the text, so a long report cannot push it off a phone's screen. */
 .sc-item.sc-report:not([hidden]){flex-direction:row}

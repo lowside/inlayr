@@ -5,10 +5,10 @@ declare const __BUILD_DATE__: string;
 
 import { checkFeatures, readBrowserEnv } from './feature-detect';
 import { parseStl } from '../core/stl';
-import { openProject, readNewModel } from '../core/model-file';
+import { openProject, readNewModel, settleWraps } from '../core/model-file';
 import type { ModelNotice } from '../core/model-file';
 import { selectFace } from '../core/faces';
-import { edgeCounts, groupRisk, kernelModuleReady, kernelReady, manifoldKernel, outlineClusters, outlineErases, planOutlines, previewArtwork, solidFromMesh, wallFootprint } from '../core/geometry';
+import { depthRisk, edgeCounts, groupRisk, kernelModuleReady, kernelReady, manifoldKernel, outlineClusters, outlineErases, planOutlines, previewArtwork, solidFromMesh, wallFootprint } from '../core/geometry';
 import type { Artwork, StrokeMode } from '../core/svg-artwork';
 import { parse as parseProject, serialize as serializeProject } from '../core/project';
 import type { ModelReading } from '../core/project';
@@ -19,7 +19,7 @@ import type { Band, ExportGroup, Group, Outline, OutlineEdges, Placement } from 
 import {
   bandShapeId, bandsOf, contoursBounds, createGroup, defaultOutline, defaultPlacement, deleteGroup, effectivePlacement,
   toLayerUnits, directionOf, exportsGroup, fitScaleInBox, flattenGroups, groupsAt, groupsByColor, hasOutline, inDrawingOrder, localBounds,
-  mergeGroups, placeContour, placedBounds, relativePlacement, stackDepth,
+  mergeGroups, placeContour, placedBounds, relativePlacement, stackDepth, wraps,
 } from '../core/groups';
 import { splitCovered } from '../core/fill-groups';
 import type { Unsplit } from '../core/fill-groups';
@@ -35,15 +35,20 @@ import type { CopiedLayout, FaceArtwork, FaceWork, Generated, Workspace } from '
 import { misreadDrawings } from '../core/old-drawings';
 import { correctDrawing, replaceArtwork } from '../core/replace-artwork';
 import type { Corrected, Replacement } from '../core/replace-artwork';
-import { sourceBodies } from '../core/mesh';
+import { sourceBodies, triangleNormal } from '../core/mesh';
+import { knownWall, onWall } from '../core/round-wall';
+import type { MeasuredWall } from '../core/round-wall';
+import { wrapRisk } from '../core/wall-risk';
+import { wrapPreview } from '../core/cylinder-wrap';
+import { findWall, findWalls, stopFinding } from './wall-finder';
 import { assignSlots, MAX_SLOTS, paintColor, sourcePalette, printSlot } from '../core/filaments';
 import type { MeshData } from '../core/mesh';
 import type { Manifold as Solid, Vec2 } from 'manifold-3d';
 import * as THREE from 'three';
 import { Viewport } from './viewport';
-import { faceNames, listFaces, PER_SIDE } from './face-candidates';
+import { faceNames, listFaces, PER_SIDE, sizeText, wallName } from './face-candidates';
 import type { ListedFace } from './face-candidates';
-import { depthStatus, floorHint, focusGroupDepth, nameGroup, renderGroupRows, transformSummary, wallWarning } from './group-rows';
+import { depthStatus, floorHint, focusGroupDepth, nameGroup, renderGroupRows, shallowHint, taperHint, transformSummary, wallWarning } from './group-rows';
 import type { GroupRowContext } from './group-rows';
 import { renderSlotEditor, wireSlotEditor } from './slot-editor';
 import type { SlotEditorContext } from './slot-editor';
@@ -435,7 +440,7 @@ function enterResultView(): void {
     color: body.color,
     flatShading: sharp.has(inserts[index].art.group),
     mesh: body.mesh,
-    outside: { vertProperties: new Float32Array(0), triVerts: new Uint32Array(0) },
+    outside: NO_MESH,
   }));
   viewport.setPreview(shapes, null);
   viewport.setHighlightVisible(false);
@@ -457,13 +462,14 @@ function exitResultView(): void {
 
 /**
  * Groups whose inward depth reaches the material behind the face, or leaves
- * less of it than the maker's minimum (spec 0037 Part A).
+ * less of it than the maker's minimum (spec 0037 Part A), and what a round wall
+ * does to a group that follows it (spec 0047).
  *
  * The part is ruined if a pocket punches through, and the export only reports a
  * piece count afterwards; say it before you print.
  */
-function wallWarnings(): Map<string, WallNotice> {
-  const warnings = new Map<string, WallNotice>();
+function wallWarnings(): WallNotice[] {
+  const warnings: WallNotice[] = [];
   if (!source) return warnings;
   const { minFloor } = getPreferences();
   for (const face of state.faces) {
@@ -474,11 +480,15 @@ function wallWarnings(): Map<string, WallNotice> {
       if (!placed) continue;
       // The total, not the insert's depth: a stack spends the depth budget too.
       const total = stackDepth(group);
-      const risk = groupRisk(target.mesh, face.frame, wallFootprint(placed), total, placed.direction, minFloor);
-      if (!risk) continue;
-      warnings.set(group.id, risk.floor === undefined
-        ? { kind: 'wall', text: wallWarning(face.label, group, total, risk.wall) }
-        : { kind: 'floor', text: floorHint(face.label, group, risk.floor) });
+      const wall = wraps(group) && knownWall(source, face.wall.triangle);
+      const bent = wall && wrapRisk(manifoldKernel(), target.mesh, wall, onWall(placed, face.frame, wall.wall));
+      const risk = bent ? depthRisk(bent.material, total, minFloor)
+        : groupRisk(target.mesh, face.frame, wallFootprint(placed), total, placed.direction, minFloor);
+      if (risk) warnings.push(risk.floor === undefined
+        ? { group: group.id, kind: 'wall', text: wallWarning(face.label, group, total, risk.wall) }
+        : { group: group.id, kind: 'floor', text: floorHint(face.label, group, risk.floor) });
+      if (wall && wall.stopsShort) warnings.push({ group: group.id, kind: 'taper', text: taperHint(face.label, group) });
+      if (bent && bent.shallower) warnings.push({ group: group.id, kind: 'shallow', text: shallowHint(face.label, group, total, bent.shallower) });
     }
   }
   return warnings;
@@ -498,6 +508,8 @@ function syncHistoryButtons(): void {
 let pending = false;
 /** A frame that must subtract the model; drag frames only clip to the face. */
 let wantExact = true;
+/** True while artwork that follows a round wall is drawn straight because it is being moved. */
+let bendLater = false;
 /**
  * Placement each preview mesh was built with, so a pure movement drag can
  * rigidly move the cached geometry instead of re-running the clipper.
@@ -683,6 +695,7 @@ let exportMode: 'pocketed' | 'raw' = 'pocketed';
 function queuePreview({ exact = true }: { exact?: boolean } = {}): void {
   if (!current() || !source) return;
   wantExact ||= exact;
+  bendLater = !exact && current()!.groups.some(wraps);
   syncHoverGroups();
   if (pending) return;
   pending = true;
@@ -692,9 +705,10 @@ function queuePreview({ exact = true }: { exact?: boolean } = {}): void {
     const runExact = wantExact;
     wantExact = false;
     // Draft mode never clips: one cached extrusion moved by a matrix per frame.
+    // At rest, artwork that follows a round wall is drawn bent instead.
     if (draft) {
-      if (draftPreview()) return;
-      renderPreview(false);
+      if (!(runExact && activeWall() && current()!.groups.some(wraps)) && draftPreview()) return;
+      renderPreview(runExact);
       return;
     }
     if (!runExact) {
@@ -1051,7 +1065,7 @@ const viewport = new Viewport(get('view'), {
     if (!placement) return;
     // A wheel gesture is many events; it becomes one undo step once it pauses.
     clearTimeout(wheelSeal);
-    wheelSeal = setTimeout(seal, 400);
+    wheelSeal = setTimeout(() => { seal(); bendArtwork(); }, 400);
     const several = severalSelected();
     if (several) changeSeveral('wheel', { resize: limitResize(several, factor) });
     else {
@@ -1068,6 +1082,12 @@ const viewport = new Viewport(get('view'), {
 // A press always starts a new edit: a drag too short to count as one still must
 // not merge into the next.
 get('view').addEventListener('pointerdown', seal);
+
+/** Takes artwork around its wall again, also after a drag too short or too circular to count as one. */
+function bendArtwork(): void {
+  if (bendLater) queuePreview();
+}
+get('view').addEventListener('pointerup', bendArtwork);
 
 /**
  * Extrusions cached for draft mode, keyed by band id (a group's insert or one of
@@ -1090,9 +1110,17 @@ const shapeKey = (art: ExportGroup): string =>
 const bandKey = (group: Group, band: Band): string =>
   `${band.length}:${group.clearance}:${band.offset}:${directionOf(group.depth)}:${state.slots[(band.layer ? group.underprint[band.layer - 1] : group).slot! - 1].color}`;
 
+const NO_MESH: MeshData = { vertProperties: new Float32Array(0), triVerts: new Uint32Array(0) };
+
 /** How many preview rebuilds have run. Hover and selection must not move it. */
 let previewBuilds = 0;
 
+/**
+ * `exact` marks a frame at rest. Only then does artwork that follows a round wall
+ * show bent; while it is dragged it is the straight extrusion, which moves rigidly.
+ * A bent shape does not, so it stays out of both caches and the next drag starts
+ * with a rebuild.
+ */
 function renderPreview(exact: boolean): void {
   const face = current();
   if (!face || !source) return;
@@ -1114,7 +1142,22 @@ function renderPreview(exact: boolean): void {
   draftShape.clear();
   const target = faceTarget(source, face);
   const sharp = new Set(sharpGroups(face));
+  const wall = exact ? activeWall() : null;
+  const bent = wall ? planned.filter((art) => wraps(art.group)) : [];
+  const onIt = new Map<string, MeshData | null>();
+  if (wall && bent.length) {
+    try {
+      wrapPreview(manifoldKernel(), wall.wall, bent.map((art) => onWall(art, face.frame, wall.wall)))
+        .forEach((mesh, i) => onIt.set(bent[i].id, mesh));
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : String(err));
+      for (const art of bent) onIt.set(art.id, null);
+    }
+  }
   const shapes = planned.map((art) => {
+    const mesh = onIt.get(art.id);
+    if (mesh === null) return null;
+    if (mesh) return { id: art.id, owner: art.group.id, color: state.slots[printSlot(art) - 1].color, flatShading: sharp.has(art.group), mesh, outside: NO_MESH };
     try {
       const shape = previewArtwork(manifoldKernel(), sourceSolid!, face.frame, target.contours, art, {
         exact, draft, owningBody: target.body !== undefined,
@@ -1134,7 +1177,7 @@ function renderPreview(exact: boolean): void {
   else sc.clearError('preview');
   viewport.setPreview(shapes, activeGroup()?.id ?? null);
   previewPlacement.clear();
-  for (const art of flat) previewPlacement.set(art.id, effectivePlacement(art.group.placement, face.shared));
+  for (const art of flat) if (!onIt.has(art.id)) previewPlacement.set(art.id, effectivePlacement(art.group.placement, face.shared));
   viewport.setHighlightVisible(!shapes.length);
   viewport.setHandles(handlesFor(activeGroup()));
   syncHoverGroups();
@@ -1193,8 +1236,92 @@ function depthScopeText(groups: Group[], result = false): string {
     + (breakdown ? ` · ${breakdown}` : '') + (skipped.length ? `. Skipped: ${skipped.join(', ')}` : '');
 }
 
+/* ---------- following a round wall (spec 0047) ---------- */
+
+/** The round wall the active face is on; null on a flat face, and until it is measured. */
+function activeWall(): MeasuredWall | null {
+  const face = current();
+  return face && source ? knownWall(source, face.wall.triangle) ?? null : null;
+}
+
+/** Said when a face is added, and again once its wall turns out to be round. */
+function faceAdded(face: FaceWork): string {
+  const wall = activeWall();
+  return wall
+    ? `Added ${face.label} on a round wall, ${sizeText(wall, getPreferences().units)}. Add artwork, then turn on Follow the surface.`
+    : `Added ${face.label} (${bodyLabel(face)}). Load an SVG or type text for it.`;
+}
+
+let measurement = 0;
+/** Measures the wall of the active face, unless that was done before. Flat faces are measured too: that is how they are told apart. */
+async function measureActiveWall(): Promise<void> {
+  const serial = ++measurement;
+  sc.setMeasuring(null);
+  const face = current(), mesh = source;
+  if (!face || !mesh) { stopFinding(); return; }
+  if (knownWall(mesh, face.wall.triangle) !== undefined) return;
+  const timer = setTimeout(() => {
+    if (serial !== measurement) return;
+    sc.setMeasuring('Measuring the wall...', () => {
+      stopFinding();
+      status(`Stopped measuring. Artwork on ${face.label} goes straight in. Click the face again to measure its wall.`);
+    });
+  }, 300);
+  try {
+    if (!await findWall(mesh, face.wall.triangle) || serial !== measurement || !activeWall()) return;
+    syncWrap();
+    refreshWallWarnings();
+    if (face.groups.some(wraps)) queuePreview();
+    if (viewsAroundAdd.has(face.id) && !face.groups.length) success('face', faceAdded(face));
+  } catch (err) {
+    if (serial === measurement) statusError('wall', `Could not measure the wall of ${face.label}: ${err instanceof Error ? err.message : String(err)}`);
+  } finally {
+    clearTimeout(timer);
+    if (serial === measurement) sc.setMeasuring(null);
+  }
+}
+
+/**
+ * Measures the walls that wrapped artwork needs, so the steps after this do not
+ * freeze the page. One that could not be measured here they measure themselves.
+ */
+async function measureWraps(mesh: MeshData, faces: FaceWork[]): Promise<void> {
+  for (const face of faces) if (face.groups.some(wraps)) await findWall(mesh, face.wall.triangle).catch(() => false);
+}
+
+/** The groups the switch acts on: raised artwork has no wall to go into. */
+function wrappable(): Group[] {
+  const group = activeGroup();
+  const scope = groupScope === 'all' ? current()?.groups ?? [] : severalSelected() ?? (group ? [group] : []);
+  return scope.filter(({ depth }) => directionOf(depth) === 'inward');
+}
+
+function syncWrap(): void {
+  const wall = activeWall(), input = get<HTMLInputElement>('wrap');
+  get('wrapRow').hidden = !wall;
+  if (!wall) return;
+  const groups = wrappable(), on = groups.filter((group) => group.wrap).length;
+  input.disabled = !groups.length;
+  input.checked = on > 0 && on === groups.length;
+  input.indeterminate = on > 0 && on < groups.length;
+  const effect = groups.length ? ' On takes the artwork around the wall, and Fit to face uses the whole wall. Off cuts it straight in.'
+    : activeGroup() || groupScope === 'all' && current()!.groups.length ? ' Raised artwork stays straight.' : '';
+  get('wrapHint').textContent = `Round wall, ${sizeText(wall, getPreferences().units)}.${effect}`;
+}
+
+get<HTMLInputElement>('wrap').onchange = () => {
+  const on = get<HTMLInputElement>('wrap').checked, groups = wrappable();
+  checkpoint();
+  for (const group of groups) group.wrap = on;
+  syncWrap();
+  queuePreview();
+  const names = groups.length === 1 ? groups[0].name : `${groups.length} groups`;
+  status(`${names}: ${on ? 'following the surface' : 'cut straight in'}. Generate bodies to export.`);
+};
+
 /** Shows what Placement edits. `typing` is a field whose half-typed text must stay. */
 function syncTransformInputs(typing?: string): void {
+  syncWrap();
   const label = get('transformFor');
   const face = current();
   const noSelection = face !== null && face.groups.length > 0 && face.selectedGroupIds.length === 0;
@@ -1436,8 +1563,14 @@ sizeControl = createPlacementSizeControl(readSizeState, {
     const group = activeGroup();
     if (!face || (groupScope === 'group' && !group)) return;
     const faceContours = contoursBounds(face.contours);
-    const fb = { width: faceContours.max[0] - faceContours.min[0], height: faceContours.max[1] - faceContours.min[1] };
+    let fb = { width: faceContours.max[0] - faceContours.min[0], height: faceContours.max[1] - faceContours.min[1] };
     const several = severalSelected();
+    const wall = activeWall();
+    if (wall && (groupScope === 'all' ? face.groups.filter(exportsGroup) : several ?? [group!]).every(wraps)) {
+      // The face is one facet of the wall, and its X can run along the wall instead of around it.
+      const upright = Math.abs(face.frame.v[0] * wall.wall.up[0] + face.frame.v[1] * wall.wall.up[1] + face.frame.v[2] * wall.wall.up[2]) > 0.7;
+      fb = upright ? { width: wall.width, height: wall.height } : { width: wall.height, height: wall.width };
+    }
     if (several) {
       const box = severalBox();
       if (!box) return;
@@ -1828,6 +1961,7 @@ function activateFace(id: string): void {
     // Picking the face you are already editing is a no-op, but silence reads as
     // a broken click; say where you already are.
     const face = current();
+    void measureActiveWall();
     if (face) status(`${face.label} is already active (${bodyLabel(face)}): ${face.groups.length ? `${face.groups.length} groups from ${face.artworks.map((a) => a.name).join(', ') || 'artwork'}` : 'load artwork for it'}.`);
     return;
   }
@@ -1880,6 +2014,7 @@ function showActiveFace({ frame = true }: { frame?: boolean } = {}): void {
   renderFaces();
   renderGroups();
   queuePreview();
+  void measureActiveWall();
 }
 
 /* ---------- groups UI ---------- */
@@ -2159,7 +2294,11 @@ function pickFace(triangle: number, claimed: boolean): boolean {
   if (existing) {
     // Clicking the already-active face outside artwork clears the group selection;
     // activateFace shows a "already active" status which is noise here.
-    if (existing.id === state.activeFaceId) { if (!claimed) clearSelection(); return true; }
+    if (existing.id === state.activeFaceId) {
+      if (!claimed) clearSelection();
+      void measureActiveWall();
+      return true;
+    }
     activateFace(existing.id);
     return true;
   }
@@ -2167,11 +2306,11 @@ function pickFace(triangle: number, claimed: boolean): boolean {
     const selection = selectFace(source, triangle);
     checkpoint();
     const before = viewport.viewPose();
-    const face = addFace(state, selection);
+    const face = addFace(state, selection, triangle);
     showActiveFace();
     viewsAroundAdd.set(face.id, { before, after: viewport.viewPose() });
 
-    success('face', `Added ${face.label} (${bodyLabel(face)}). Load an SVG or type text for it.`);
+    success('face', faceAdded(face));
     return true;
   } catch (err) {
     statusError('face', String(err));
@@ -2181,16 +2320,42 @@ function pickFace(triangle: number, claimed: boolean): boolean {
 
 /* ---------- choosing a face from a list (spec 0055) ---------- */
 
-/** The open list, and the view to go back to on cancelling; null while closed. */
-let faceList: { faces: ListedFace[]; pose: ViewPose } | null = null;
+/**
+ * The open list, and the view to go back to on cancelling; null while closed.
+ * Round walls follow the flat faces, in the order they are found (spec 0047).
+ */
+let faceList: { faces: ListedFace[]; walls: { triangle: number; wall: MeasuredWall }[]; pose: ViewPose } | null = null;
 const faceSelect = get<HTMLSelectElement>('faceSelect');
 
 /** Turns the view to the selected entry and tints it. */
 function showListedFace(): void {
-  const face = faceList?.faces[faceSelect.selectedIndex];
-  if (!face) return;
-  viewport.setView(face.normal);
-  viewport.setListedFace(face.region);
+  if (!faceList || !source) return;
+  const { faces, walls } = faceList, face = faces[faceSelect.selectedIndex];
+  const round = walls[faceSelect.selectedIndex - faces.length];
+  if (face) {
+    viewport.setView(face.normal);
+    viewport.setListedFace(face.region);
+  } else if (round) {
+    viewport.setView(triangleNormal(source.vertProperties, source.triVerts, round.triangle));
+    viewport.setListedFace(Array.from(round.wall.triangles));
+  }
+}
+
+/** Adds the round walls of the listed faces to the open list as they are found. */
+async function listWalls(mesh: MeshData, faces: readonly ListedFace[]): Promise<void> {
+  const note = get('faceListWalls'), list = faceList;
+  const { byTriangle, meshes } = sourceBodies(mesh);
+  note.textContent = 'Looking for round walls…';
+  const walls = list!.walls;
+  const search = findWalls(mesh, faces.map((face) => face.triangle), (triangle, wall) => {
+    if (faceList !== list) return;
+    walls.push({ triangle, wall });
+    const added = state.faces.find((face) => wall.triangles.includes(face.wall.triangle));
+    faceSelect.add(new Option(wallName(walls.length, wall, meshes.length > 1 ? byTriangle[triangle] + 1 : null, getPreferences().units, added?.label)));
+  });
+  const found = (): string => walls.length ? `${walls.length} round wall${walls.length === 1 ? '' : 's'}, at the end of the list.` : 'No round walls found.';
+  const outcome = await search.then((finished) => finished ? found() : null, () => 'Could not look for round walls.');
+  if (faceList === list && outcome) note.textContent = outcome;
 }
 
 function openFaceList(): void {
@@ -2204,10 +2369,11 @@ function openFaceList(): void {
   const count = get('faceListCount');
   count.hidden = faces.length === total;
   count.textContent = `Showing ${faces.length.toLocaleString('en-GB')} of ${total.toLocaleString('en-GB')} faces: the ${PER_SIDE} largest on each side.`;
-  faceList = { faces, pose: faceList?.pose ?? viewport.viewPose() };
+  faceList = { faces, walls: [], pose: faceList?.pose ?? viewport.viewPose() };
   get('faceList').hidden = false;
   faceSelect.focus();
   showListedFace();
+  void listWalls(source, faces);
 }
 
 /** `restore` puts the view back where it was when the list opened. */
@@ -2219,16 +2385,23 @@ function closeFaceList({ restore = true }: { restore?: boolean } = {}): void {
   if (get('faceList').contains(document.activeElement)) get('chooseFace').focus({ preventScroll: true });
   get('faceList').hidden = true;
   viewport.setListedFace(null);
-  if (restore) viewport.setViewPose(pose);
+  if (!restore) return;
+  viewport.setViewPose(pose);
+  stopFinding();
+  // Opening the list stopped this.
+  void measureActiveWall();
 }
 
 /** Adds the selected face, or activates it when it is already added. */
 function useListedFace(): void {
-  const face = faceList?.faces[faceSelect.selectedIndex];
+  if (!faceList) return;
+  const round = faceList.walls[faceSelect.selectedIndex - faceList.faces.length];
+  const face = faceList.faces[faceSelect.selectedIndex] ?? round;
   if (!face) return;
+  stopFinding();
   // From the view before the list, so Undo goes back there.
-  viewport.setViewPose(faceList!.pose);
-  const added = faceAt(state, face.triangle);
+  viewport.setViewPose(faceList.pose);
+  const added = faceAt(state, face.triangle) ?? (round && state.faces.find((entry) => round.wall.triangles.includes(entry.wall.triangle)));
   // Never `pickFace` for an added face: on the active one it clears the group selection.
   if (added) {
     closeFaceList({ restore: false });
@@ -3371,6 +3544,10 @@ get('generate').onclick = async () => {
     await kernelReady;
     await nextPaint();
     if (job !== source) return;
+    await measureWraps(source, state.faces);
+    if (job !== source) return;
+    // Measuring those walls stops a search for the active face's.
+    void measureActiveWall();
     const produced = await generateBodies(source, state.faces, state.slots);
     if (job !== source) return;
     // An edit, a project open or a model load during the await makes this result
@@ -3380,6 +3557,7 @@ get('generate').onclick = async () => {
     if (produced.excluded.length) notes.push(`Left out: ${produced.excluded.map((entry) => `${entry.name} (${entry.group.visible ? 'excluded' : 'hidden'})`).join(', ')}.`);
     if (produced.missing.length) notes.push(`Not on the face, so left out: ${produced.missing.join(', ')}.`);
     if (produced.trimmed.length) notes.push(`Partly outside the owning body, so trimmed: ${produced.trimmed.join(', ')}.`);
+    if (produced.straightened.length) notes.push(`No longer recognised as a round wall, so cut straight in: ${produced.straightened.join(', ')}.`);
     if (state.slots.length === MAX_SLOTS) notes.push('Slot limit reached. Check the nearest-colour assignments.');
     const note = notes.length ? ` ${notes.join(' ')}` : '';
     // Outline bands that could not be built are reported, never silently dropped:
@@ -3429,7 +3607,7 @@ async function warnOfOverlap(produced: Generated): Promise<void> {
   await nextPaint();
   if (!wanted()) return;
   const warning = await overlapWarning(produced.bodies, wanted);
-  if (wanted()) sc.setOverlap(warning);
+  if (wanted()) sc.setOverlap([...produced.overlaps, warning].filter(Boolean).join(' '));
 }
 
 get('viewResult').onclick = () => {
@@ -3517,7 +3695,10 @@ async function prepareProject(
   await kernelReady;
   const projectFonts = new Map(parsed.fonts.map((entry) => [entry.id, loadFont(entry.bytes, entry.id, true)]));
   // Rebuild every face before touching app state, so a bad file changes nothing.
-  const { mesh, leftOut, workspace, notices, corrected, reading } = openProject(parsed, { fonts: (id) => textPanel.fonts.get(id) ?? projectFonts.get(id) });
+  const opened = openProject(parsed, { fonts: (id) => textPanel.fonts.get(id) ?? projectFonts.get(id) });
+  const { mesh, leftOut, workspace, notices, corrected, reading } = opened;
+  await measureWraps(mesh, workspace.faces);
+  settleWraps(opened);
   const { name } = parsed.project.model;
   // Restore resolves the references, but malformed values can still fail
   // while formatting a card. Reject those before disposing the old job.

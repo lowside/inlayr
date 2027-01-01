@@ -12,16 +12,20 @@
  * Pure: no DOM, no filesystem. The app supplies the bytes to embed.
  */
 
+import { WALL_PICKER } from './cylinder-pick.js';
 import { FACE_PICKER } from './faces.js';
 import { directionOf } from './groups.js';
 import { assignSlots, sourcePalette, validateSlots, visitPaints } from './filaments.js';
 import type { FilamentSlot, Group, Outline, OutlineEdges, Placement, UnderLayer } from './groups.js';
 import type { DepthForm } from './depth-form.js';
+import type { WallPick } from './round-wall.js';
 import { ARTWORK_PARSER } from './svg-artwork.js';
 import type { StrokeMode } from './svg-artwork.js';
 import type { TextParams } from './text.js';
 
 /**
+ * 17: each face keeps the triangle its round wall is found from, and each group
+ *     whether it follows that wall (spec 0047).
  * 16: each face names the rule its triangles are found with (spec 0004).
  * 15: STL and 3MF models read correctly, and every artwork records its SVG reading (spec 0048).
  * 14: the current SVG reading skips shapes the file does not show (spec 0039 Part 2).
@@ -39,7 +43,7 @@ import type { TextParams } from './text.js';
  * 3: faces carry typed texts and the project embeds loaded fonts.
  * 2: several faces, each with its own artwork. Older versions migrate on open.
  */
-export const PROJECT_VERSION = 16;
+export const PROJECT_VERSION = 17;
 
 export type ClipScope = 'owning-body' | 'whole-source';
 
@@ -111,6 +115,8 @@ export interface ProjectGroup {
    * cluster itself is never stored: it is derived from the sections on every generate.
    */
   outline?: Outline | null;
+  /** Follow the surface of a round wall (v17, spec 0047). The wall itself is found again on open. */
+  wrap: boolean;
   /** Absent until default assignment during serialization or v9 migration. */
   slot?: number;
   /**
@@ -134,6 +140,8 @@ export interface ProjectFace {
   triangle: number;
   /** `FACE_PICKER` its triangles are found with (v16). Always written, so its meaning cannot shift. */
   picker: number;
+  /** The triangle the face was picked by, and the `WALL_PICKER` that finds its round wall (v17). */
+  wall: WallPick;
   scope: ClipScope;
   /**
    * Ordered artwork list (v9+). Objects concatenate in artwork order, then text
@@ -163,6 +171,7 @@ export interface SerializeFace {
   label: string;
   triangles: number[];
   picker: number;
+  wall: WallPick;
   scope: ClipScope;
   /** Ordered artwork entries; each carries its SVG text and stroke mode. */
   artworks: ProjectArtworkEntry[];
@@ -208,6 +217,7 @@ export async function serialize(input: SerializeInput): Promise<string> {
       label: face.label,
       triangle: face.triangles[0],
       picker: face.picker,
+      wall: { triangle: face.wall.triangle, picker: face.wall.picker },
       scope: face.scope,
       artworks: face.artworks.map(({ name, text, strokeMode, parser }) => ({ name, text, strokeMode, parser })),
       shared: roundPlacement({ ...face.shared, x: face.shared.x - face.balance[0], y: face.shared.y - face.balance[1] }),
@@ -229,6 +239,7 @@ export async function serialize(input: SerializeInput): Promise<string> {
         clearance: round(group.clearance),
         underprint: (group.underprint ?? []).map(roundLayer),
         outline: writeOutline(group.outline),
+        wrap: group.wrap,
         slot: group.slot,
         restoredDepth: group.restoredDepth,
         restoredForm: group.restoredForm,
@@ -261,7 +272,10 @@ export interface ParsedProject {
   fonts: { id: string; name: string; bytes: Uint8Array }[];
 }
 
-type FaceV15 = Omit<ProjectFace, 'picker'>;
+type GroupV16 = Omit<ProjectGroup, 'wrap'>;
+type FaceV16 = Omit<ProjectFace, 'wall' | 'groups'> & { groups: GroupV16[] };
+type ProjectV16 = Omit<Project, 'faces'> & { faces: FaceV16[] };
+type FaceV15 = Omit<FaceV16, 'picker'>;
 type ProjectV15 = Omit<Project, 'faces'> & { faces: FaceV15[] };
 /** Until version 15 an artwork could leave its reading out. */
 type FaceV14 = Omit<FaceV15, 'artworks'> & { artworks: (Omit<ProjectArtworkEntry, 'parser'> & { parser?: number })[] };
@@ -277,7 +291,7 @@ interface ProjectV1 {
   artwork: ProjectArtwork;
   strokeMode: StrokeMode;
   shared: Placement;
-  groups: ProjectGroup[];
+  groups: GroupV16[];
   /** Triangle index of the selected face, or null when none was selected. */
   face: number | null;
 }
@@ -447,8 +461,19 @@ function migrateV14(project: ProjectV14): ProjectV15 {
 }
 
 /** Until version 16 a face grew from the clicked triangle; its artwork was placed on that area. */
-function migrateV15(project: ProjectV15): Project {
+function migrateV15(project: ProjectV15): ProjectV16 {
   return { ...project, version: 16, faces: project.faces.map((face) => ({ ...face, picker: 1 })) };
+}
+
+/** Until version 17 all artwork was cut straight in, and it still is. */
+function migrateV16(project: ProjectV16): Project {
+  return {
+    ...project,
+    version: 17,
+    faces: project.faces.map((face) => ({
+      ...face, wall: { triangle: face.triangle, picker: 1 }, groups: face.groups.map((group) => ({ ...group, wrap: false })),
+    })),
+  };
 }
 
 function validateDepthEntry(group: ProjectGroup): void {
@@ -484,7 +509,7 @@ interface PlacementV5 extends Omit<Placement, 'scaleX' | 'scaleY'> {
 }
 
 /** Old layout: a group placement carrying the single `scale`. */
-interface ProjectGroupV5 extends Omit<ProjectGroup, 'placement'> {
+interface ProjectGroupV5 extends Omit<GroupV16, 'placement'> {
   placement: PlacementV5;
 }
 
@@ -546,7 +571,8 @@ export async function parse(text: string, sourceColor?: string): Promise<ParsedP
   if (stored.version < 13) data = migrateV12(data as ProjectV14);
   if (stored.version < 14) data = migrateV13(data as ProjectV14);
   if (stored.version < 15) data = migrateV14(data as ProjectV14);
-  const project = stored.version < 16 ? migrateV15(data as ProjectV15) : data as Project;
+  if (stored.version < 16) data = migrateV15(data as ProjectV15);
+  const project = stored.version < 17 ? migrateV16(data as ProjectV16) : data as Project;
   validateSlots(project);
   if (project.model.reading !== undefined && project.model.reading !== 'v0.2.0') {
     throw new Error(`Project was saved by a newer inlayr (its model uses reading ${project.model.reading})`);
@@ -557,6 +583,10 @@ export async function parse(text: string, sourceColor?: string): Promise<ParsedP
       throw new Error(`${face.label}: invalid clipping scope`);
     }
     if (!Number.isInteger(face.picker) || face.picker < 1 || face.picker > FACE_PICKER) throw new Error(`${face.label}: unknown face selection rule`);
+    if (!Number.isInteger(face.wall?.triangle) || !Number.isInteger(face.wall.picker) || face.wall.picker < 1 || face.wall.picker > WALL_PICKER) {
+      throw new Error(`${face.label}: unknown round wall rule`);
+    }
+    for (const group of face.groups) if (typeof group.wrap !== 'boolean') throw new Error(`${face.label}: ${group.name} does not say whether it follows the surface`);
     for (const { name, parser } of face.artworks) {
       if (!Number.isInteger(parser) || parser < 1) throw new Error(`${face.label}: ${name} has an unknown SVG reading`);
       if (parser > ARTWORK_PARSER) throw new Error(`Project was saved by a newer inlayr (${face.label}: ${name} uses SVG reading ${parser})`);

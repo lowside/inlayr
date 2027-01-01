@@ -45,9 +45,9 @@ Rules the app claims to follow. A violation is a finding; preference is not.
 
 Deliberate behaviour. Out of scope for a play review.
 
-- Curved faces are not offered in the app yet: a click on a curved wall adds one flat
-  strip. They are a goal (`docs/charter.md`), and artwork on round walls is proposed in
-  spec 0052. Cylinder wrapping exists but is not reachable (spec 0047).
+- A click on a curved wall adds one flat strip. On the outside of a round wall, Placement then
+  offers **Follow the surface**, which starts off (ADR-0046, spec 0047). Other curves offer
+  nothing and give no message. The handles and the tint stay on the strip.
 - No mesh editing; groups are SVG-level only.
 - No hosted/multi-user service.
 - An older project that opens differently or not at all is not by itself a finding:

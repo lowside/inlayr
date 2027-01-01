@@ -113,7 +113,11 @@ describe('a project saved before the zero moved (spec 0053 AC3, AC4)', () => {
 
   it('saves the same numbers again', async () => {
     const again = await serialize({ ...reopen(), model: { name: project.model.name, bytes: modelBytes } });
-    expect(JSON.parse(again).faces).toEqual(JSON.parse(saved).faces);
+    // Version 17 adds which wall a face is on and whether a group follows it (spec 0047).
+    type Saved = { triangle: number; groups: object[] }[];
+    expect(JSON.parse(again).faces).toEqual((JSON.parse(saved).faces as Saved).map((face) => ({
+      ...face, wall: { triangle: face.triangle, picker: 1 }, groups: face.groups.map((group) => ({ ...group, wrap: false })),
+    })));
   });
 });
 

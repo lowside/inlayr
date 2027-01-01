@@ -2,15 +2,21 @@ import type { ModelNotice } from '../core/model-file';
 
 /** Canvas feedback: an item's lifetime is independent of whether it fits in the list. */
 /** `report` is an outcome too long to time out: it stays until dismissed or superseded. */
-type Kind = 'error' | 'model' | 'drawing' | 'wall' | 'overlap' | 'outline' | 'floor' | 'other' | 'slots' | 'export' | 'report' | 'progress' | 'transient' | 'stale';
-const priority: Kind[] = ['error', 'model', 'drawing', 'wall', 'overlap', 'outline', 'floor', 'other', 'slots', 'export', 'report', 'progress', 'transient', 'stale'];
+type Kind = 'error' | 'model' | 'drawing' | 'overlap' | 'outline' | DepthRisk | 'other' | 'slots' | 'export' | 'report' | 'progress' | 'transient' | 'stale';
+const priority: Kind[] = ['error', 'model', 'drawing', 'wall', 'overlap', 'outline', 'floor', 'taper', 'shallow', 'other', 'slots', 'export', 'report', 'progress', 'transient', 'stale'];
 /** Notices that are never folded away, and that the collapsed button names. */
 const pinned: readonly Kind[] = ['model', 'drawing', 'overlap', 'outline'];
 const isPinned = (kind: Kind) => pinned.includes(kind);
 /** Pinned notices that come from Generate, so an edit makes them old. Those about a file do not. */
 const fromGenerate = (kind: Kind) => kind === 'overlap' || kind === 'outline';
-/** A live per-group depth risk: a cut-through (spec 0016) or a thin floor (spec 0037). */
-export interface WallNotice { kind: 'wall' | 'floor'; text: string }
+/**
+ * Live per-group risks: a cut-through (spec 0016), a thin floor (spec 0037), and on a
+ * round wall one that may end early or a pocket that comes out shallow (spec 0047).
+ */
+const depthRisks = ['wall', 'floor', 'taper', 'shallow'] as const;
+type DepthRisk = typeof depthRisks[number];
+/** A group has one notice of a kind at most. */
+export interface WallNotice { group: string; kind: DepthRisk; text: string }
 /** Success, progress, a standing report and the latest export. Never folded: they sit outside the risk list. */
 const outcomes: ReadonlySet<Kind> = new Set(['export', 'report', 'progress', 'transient']);
 const staleText = 'Artwork changed since the last generate — regenerate to export.';
@@ -241,7 +247,7 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     let errors = 0, atRisk = 0;
     for (const { kind } of notices.values()) {
       if (kind === 'error') errors++;
-      if (kind === 'wall' || isPinned(kind) || kind === 'floor' || kind === 'other' || kind === 'slots') atRisk++;
+      if (isPinned(kind) || kind === 'other' || kind === 'slots' || depthRisks.some((risk) => risk === kind)) atRisk++;
     }
     if (errors) parts.push(`${errors} error${errors === 1 ? '' : 's'}`);
     if (notices.has('stale')) parts.push('1 stale');
@@ -501,20 +507,27 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
       put('overlap', 'overlap', text);
       render();
     },
-    setWalls(warnings: Map<string, WallNotice>) {
+    setWalls(warnings: readonly WallNotice[]) {
       let changed = false;
-      for (const [key, notice] of notices) {
-        if (notice.kind !== 'wall' && notice.kind !== 'floor') continue;
-        // A group that changes kind gets a new element, so it sorts by its new rank.
-        if (warnings.get(key.slice(notice.kind.length + 1))?.kind !== notice.kind) changed = remove(key);
+      // A group that changes kind gets a new element, so it sorts by its new rank.
+      const keyOf = ({ kind, group }: WallNotice) => `${kind}:${group}`;
+      const wanted = new Set(warnings.map(keyOf));
+      for (const [key, { kind }] of notices) {
+        if (depthRisks.some((risk) => risk === kind) && !wanted.has(key)) changed = remove(key);
       }
-      for (const [id, { kind, text }] of warnings) {
-        const key = `${kind}:${id}`;
-        if (notices.get(key)?.text === text) continue;
-        put(key, kind, text, () => goToGroup(id));
+      for (const warning of warnings) {
+        const key = keyOf(warning);
+        if (notices.get(key)?.text === warning.text) continue;
+        put(key, warning.kind, warning.text, () => goToGroup(warning.group));
         changed = true;
       }
       if (changed) render();
+    },
+    /** The wall being measured, with a way to stop (spec 0047); null once it is not. */
+    setMeasuring(text: string | null, cancel?: () => void) {
+      if (text !== null) put('measuring', 'progress', text, cancel, 'Cancel');
+      else if (!remove('measuring')) return;
+      render();
     },
     /** What to check about the model (spec 0048). They stay until `clearAll` ends the job. */
     setModelNotices(found: readonly ModelNotice[], goToFace: (face: NonNullable<ModelNotice['face']>) => void) {

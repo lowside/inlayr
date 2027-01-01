@@ -120,6 +120,11 @@ export interface Group {
    * band: geometry is then byte-identical to a build with no outline at all.
    */
   outline: Outline | null;
+  /**
+   * Follow the surface (spec 0047): on a face that is part of a round wall, inward
+   * artwork goes around the wall instead of straight in. Off means the straight cut.
+   */
+  wrap: boolean;
   /** Assigned when attached to a project's one-based filament table. */
   slot?: number;
   /**
@@ -167,7 +172,7 @@ export function createGroup(name: string, objects: Artwork[], color: string, sav
   return {
     id: `group-${number}`, name, color, objects, depth: -0.5, direction: 'inward',
     visible: true, fillRule: 'evenodd', placement: defaultPlacement(), clearance: 0, underprint: [],
-    outline: null,
+    outline: null, wrap: false,
   };
 }
 
@@ -458,6 +463,11 @@ export function mergeGroups(groups: Group[], selected: string[], name: string): 
 
 export function deleteGroup(groups: Group[], id: string): Group[] {
   return groups.filter((group) => group.id !== id);
+}
+
+/** True when a group is asked to follow a round wall; raised artwork cannot. */
+export function wraps(group: Group): boolean {
+  return group.wrap && directionOf(group.depth) === 'inward';
 }
 
 /** True when a group contributes a body: visible and a depth that is not zero. */

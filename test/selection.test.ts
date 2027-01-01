@@ -182,13 +182,12 @@ describe.each(layouts)('a selection on a face layout: $name', (layout) => {
     const text = await serialize({
       model: { name: 'box.stl', bytes: new Uint8Array([1]) }, activeFaceId: 'face-1',
       faces: [{
-        id: 'face-1', label: 'Face 1', triangles: [0, 1], picker: 2, scope: 'owning-body',
+        id: 'face-1', label: 'Face 1', triangles: [0, 1], picker: 2, wall: { triangle: 0, picker: 1 }, scope: 'owning-body',
         artworks: [{ name: 'a.svg', text: '<svg/>', strokeMode: 'fill', parser: 3 }],
         shared, balance: [0, 0], groups, objects, texts: [],
       }],
     } as Parameters<typeof serialize>[0]);
     expect(JSON.parse(text).version).toBe(PROJECT_VERSION);
-    expect(PROJECT_VERSION).toBe(16);
     const face = (await parse(text)).project.faces[0];
     const reopened = groups.map((group, i) => ({ ...group, placement: face.groups[i].placement }));
     expectPoints(pointsOf(reopened, face.shared), pointsOf(groups, shared), 3);

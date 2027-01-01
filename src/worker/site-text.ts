@@ -29,6 +29,7 @@ const QUICK_START = [
 ];
 const CONCEPTS = [
   '**Faces** — a flat region of your model that you click to add. Each face holds its own artwork, groups, and placement.',
+  '**Follow the surface** — shown when you click the outside of a round wall, such as the side of a mug. On takes inward artwork around the wall at an even depth; off cuts it straight in. It is off to start with.',
   '**Clip to owning body** — new faces clip artwork and cut pockets only on the connected body you clicked. Uncheck this on a face to let inward artwork span bodies. Older projects open with it off. Touching STL parts can weld into one body. Pocketed 3MF files list each source body separately; raw export keeps one untouched source.',
   '**Artwork** — add SVGs one at a time on one face, or select several to assign to different faces. Use Layout actions to copy the artwork list to another face as-is, mirrored left to right or top to bottom.',
   '**Colour groups** — regions from your SVG grouped by <g> elements (or by fill colour). Each group exports as one body with one colour.',

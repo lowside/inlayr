@@ -27,12 +27,20 @@ const objects = [art('a'), art('b'), art('c')];
 const model = { name: 'scales.stl', bytes: new Uint8Array([1, 2, 3, 4, 5]) };
 
 const face = (groups: Group[], over: Partial<SerializeFace> = {}): SerializeFace => ({
-  id: 'face-7', label: 'Left', scope: 'owning-body', triangles: [42, 43], picker: 2,
+  id: 'face-7', label: 'Left', scope: 'owning-body', triangles: [42, 43], picker: 2, wall: { triangle: 42, picker: 1 },
   artworks: [{ name: 'ruby.svg', text: '<svg/>', strokeMode: 'fill', parser: 3 }],
   shared: placement({ scaleX: 1.2, scaleY: 1.2 }), balance: [0, 0], objects, groups, texts: [], ...over,
 });
 
 const input = (groups: Group[]) => ({ model, faces: [face(groups)], activeFaceId: 'face-7' });
+
+/** What version 17 adds to an older file: the wall goes by the saved triangle, and nothing follows it (spec 0047). */
+function addWalls(file: { faces: { triangle: number; wall?: object; groups: { wrap?: boolean }[] }[] }): void {
+  for (const entry of file.faces) {
+    entry.wall = { triangle: entry.triangle, picker: 1 };
+    for (const group of entry.groups) group.wrap = false;
+  }
+}
 
 async function sha256(bytes: Uint8Array): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', bytes as unknown as ArrayBuffer);
@@ -185,7 +193,7 @@ describe('project files', () => {
     const stored = { id: 'group-3', name: 'Skin', color: '#feb994', depth: 0.5, direction: 'inward', visible: true, fillRule: 'evenodd', placement: { x: 2, y: 0, rotation: 0, scale: 1 }, objectIndexes: [0, 1], clearance: 0 };
     // Version 7 fills `underprint` and `outline`: a pre-0025 file opens with no
     // layers and no outline.
-    const group = { ...stored, depth: -0.5, placement: { x: 2, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, underprint: [], outline: null, slot: 2 };
+    const group = { ...stored, depth: -0.5, placement: { x: 2, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, underprint: [], outline: null, wrap: false, slot: 2 };
     const v1 = {
       version: 1,
       model: { name: model.name, data: btoa(String.fromCharCode(...model.bytes)), sha256: await sha256(model.bytes) },
@@ -199,7 +207,7 @@ describe('project files', () => {
     expect(project.version).toBe(PROJECT_VERSION);
     expect(project.faces).toHaveLength(1);
     expect(project.faces[0]).toEqual({
-      id: 'face-1', label: 'Face 1', scope: 'whole-source', triangle: 42, picker: 1,
+      id: 'face-1', label: 'Face 1', scope: 'whole-source', triangle: 42, picker: 1, wall: { triangle: 42, picker: 1 },
       artworks: [{ name: 'ruby.svg', text: '<svg/>', strokeMode: 'stroke', parser: 1 }],
       shared: placement({ scaleX: 0.4, scaleY: 0.4 }), groups: [group], texts: [],
     });
@@ -449,6 +457,7 @@ describe('the SVG reading a project was saved with (spec 0039 AC14, AC15, B2, B4
     before.version = PROJECT_VERSION;
     before.faces[0].picker = 1;
     before.faces[0].artworks[0].parser = 1;
+    addWalls(before);
     expect(file).toEqual(before);
     const again = await open(saved);
     expect(members(again)).toEqual(members(opened));
@@ -468,6 +477,7 @@ describe('the SVG reading a project was saved with (spec 0039 AC14, AC15, B2, B4
     pinned.version = PROJECT_VERSION;
     pinned.faces[0].picker = 1;
     pinned.faces[0].artworks[0].parser = 1;
+    addWalls(pinned);
     expect(JSON.parse(saved)).toEqual(pinned);
     const again = await open(saved);
     expect(rings(again)).toBe(rings(opened));
@@ -507,6 +517,7 @@ describe('the SVG reading a project was saved with (spec 0039 AC14, AC15, B2, B4
     file.version = PROJECT_VERSION;
     file.faces[0].picker = 1;
     file.faces[0].artworks[0].parser = 2;
+    addWalls(file);
     expect(JSON.parse(saved)).toEqual(file);
     const again = await open(saved);
     expect(members(again)).toEqual(members(opened));

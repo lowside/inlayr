@@ -3,6 +3,7 @@ import type { CylinderWall, FoldLine } from './cylinder-wall';
 import { SNAP, shareEdges } from './drawing-cells';
 import { depthMagnitude, edgeCounts, sectionWithClearance, toMesh } from './geometry';
 import type { Artwork, ClippedBand, PocketResult, Vec3 } from './geometry';
+import type { MeshData } from './mesh';
 
 /** How far a cutting tool starts above the wall, on top of the wall's own tolerance. */
 const OVERSHOOT = 0.05;
@@ -64,47 +65,67 @@ export function wrapInlay(m: ManifoldToplevel, solid: Solid, wall: CylinderWall,
   const owned: { delete(): void }[] = [];
   const own: Own = (value) => { owned.push(value); return value; };
   try {
-    const support = own(own(m.CrossSection.nonZero(wall.region)).offset(EDGE_MARGIN, 'Miter'));
-    const layers = artworks.map((art, index): Layer => {
-      if (art.direction !== 'inward') throw new Error(`${art.name}: only inlaid artwork can wrap onto a cylinder`);
-      const top = art.offset ?? 0, floor = top + depthMagnitude(art);
-      if (floor >= wall.apothem) throw new Error(`${art.name}: ${floor} mm is too deep for this cylinder`);
-      const drawn = own(sectionWithClearance(m, art));
-      if (drawn.isEmpty()) return { art, index, top, floor, section: drawn, trimmed: false };
-      const box = drawn.bounds();
-      if (box.max[0] - box.min[0] > wall.period + ON_LINE) throw new Error(`${art.name} is wider than one full turn`);
-      const turns = shifts(box, support.bounds(), wall.period).map((x) => own(support.translate([x, 0])));
-      const section = own(drawn.intersect(own(m.CrossSection.union(turns))));
-      return { art, index, top, floor, section, trimmed: drawn.area() - section.area() > AREA_TOLERANCE };
-    // From the skin down; layers that start level keep the caller's order.
-    }).filter(({ section }) => !section.isEmpty()).sort((a, b) => a.top - b.top);
-
+    const { layers, tools, all, notes } = toolsFor(m, own, wall, artworks);
     const inserts: (ClippedBand | null)[] = artworks.map(() => null);
-    let body = solid, notes: string[] = [];
-    if (layers.length) {
-      const bend = bendMap(wall, Math.max(...layers.map(({ floor }) => floor)), OVERSHOOT + wall.tolerance);
-      const seam = foldX(bend, foldBefore(bend, Math.min(...layers.map(({ section }) => section.bounds().min[0]))));
-      const cells = cellsOf(layers.map(({ section }) => oneTurn(m, own, section, seam, wall.period)), own);
-      const floors = layers.map(({ floor }) => floor).sort((a, b) => a - b).filter((f, i, all) => i === 0 || f - all[i - 1] > ON_LINE);
-      const claimed = claim(layers, cells, floors);
-      notes = claimed.notes;
-      const tools = bentTools(m, bend, cells, claimed.owners, floors, layers.length, seam);
-      for (const tool of tools) if (tool) own(tool);
-      layers.forEach(({ art, index, trimmed }, i) => {
-        const tool = tools[i];
-        if (!tool) return;
-        const insert = own(solid.intersect(tool));
-        if (!insert.isEmpty()) inserts[index] = { mesh: closedMesh(insert, art.name), trimmed };
-      });
-      const all = tools[layers.length];
-      if (all) body = own(solid.subtract(all));
-    }
+    layers.forEach(({ art, index, trimmed }, i) => {
+      const tool = tools[i];
+      if (!tool) return;
+      const insert = own(solid.intersect(tool));
+      if (!insert.isEmpty()) inserts[index] = { mesh: closedMesh(insert, art.name), trimmed };
+    });
+    const body = all ? own(solid.subtract(all)) : solid;
     if (body.isEmpty()) throw new Error('Pocket cut removed the whole part; reduce insert depth');
     const parts = body.decompose().map(own);
     return { inserts, body: { mesh: closedMesh(body, 'Pocketed part'), pieces: parts.length }, notes };
   } finally {
     for (const value of owned) value.delete();
   }
+}
+
+/**
+ * The bent shape of each artwork, for the preview: the tool `wrapInlay` cuts
+ * with, before it meets the part. Null where artwork misses the wall. It reaches
+ * slightly above the skin, so it shows through it.
+ */
+export function wrapPreview(m: ManifoldToplevel, wall: CylinderWall, artworks: Artwork[]): (MeshData | null)[] {
+  const owned: { delete(): void }[] = [];
+  const own: Own = (value) => { owned.push(value); return value; };
+  try {
+    const shapes: (MeshData | null)[] = artworks.map(() => null);
+    const { layers, tools } = toolsFor(m, own, wall, artworks);
+    layers.forEach(({ index }, i) => { const tool = tools[i]; if (tool) shapes[index] = toMesh(tool.getMesh()); });
+    return shapes;
+  } finally {
+    for (const value of owned) value.delete();
+  }
+}
+
+/** One tool per layer on the wall, and `all` of them as one. */
+function toolsFor(m: ManifoldToplevel, own: Own, wall: CylinderWall, artworks: Artwork[]): { layers: Layer[]; tools: (Solid | null)[]; all: Solid | null; notes: string[] } {
+  const support = own(own(m.CrossSection.nonZero(wall.region)).offset(EDGE_MARGIN, 'Miter'));
+  const layers = artworks.map((art, index): Layer => {
+    if (art.direction !== 'inward') throw new Error(`${art.name}: only inlaid artwork can wrap onto a cylinder`);
+    const top = art.offset ?? 0, floor = top + depthMagnitude(art);
+    if (floor >= wall.apothem) throw new Error(`${art.name}: ${floor} mm is too deep for this cylinder`);
+    const drawn = own(sectionWithClearance(m, art));
+    if (drawn.isEmpty()) return { art, index, top, floor, section: drawn, trimmed: false };
+    const box = drawn.bounds();
+    if (box.max[0] - box.min[0] > wall.period + ON_LINE) throw new Error(`${art.name} is wider than one full turn`);
+    const turns = shifts(box, support.bounds(), wall.period).map((x) => own(support.translate([x, 0])));
+    const section = own(drawn.intersect(own(m.CrossSection.union(turns))));
+    return { art, index, top, floor, section, trimmed: drawn.area() - section.area() > AREA_TOLERANCE };
+  // From the skin down; layers that start level keep the caller's order.
+  }).filter(({ section }) => !section.isEmpty()).sort((a, b) => a.top - b.top);
+  if (!layers.length) return { layers, tools: [], all: null, notes: [] };
+
+  const bend = bendMap(wall, Math.max(...layers.map(({ floor }) => floor)), OVERSHOOT + wall.tolerance);
+  const seam = foldX(bend, foldBefore(bend, Math.min(...layers.map(({ section }) => section.bounds().min[0]))));
+  const cells = cellsOf(layers.map(({ section }) => oneTurn(m, own, section, seam, wall.period)), own);
+  const floors = layers.map(({ floor }) => floor).sort((a, b) => a - b).filter((f, i, all) => i === 0 || f - all[i - 1] > ON_LINE);
+  const { owners, notes } = claim(layers, cells, floors);
+  const tools = bentTools(m, bend, cells, owners, floors, layers.length, seam);
+  for (const tool of tools) if (tool) own(tool);
+  return { layers, tools, all: tools[layers.length], notes };
 }
 
 function closedMesh(solid: Solid, name: string) {
@@ -114,7 +135,7 @@ function closedMesh(solid: Solid, name: string) {
 }
 
 /** Whole turns, in millimetres, that bring `b` into X range of `a`. */
-function shifts(a: Rect, b: Rect, period: number): number[] {
+export function shifts(a: Rect, b: Rect, period: number): number[] {
   const first = Math.ceil((a.min[0] - b.max[0]) / period), last = Math.floor((a.max[0] - b.min[0]) / period);
   return Array.from({ length: Math.max(0, last - first + 1) }, (_, k) => (first + k) * period);
 }

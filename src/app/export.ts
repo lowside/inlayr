@@ -86,7 +86,9 @@ export async function output(
       summary: `the model${pockets ? ', with no pockets cut,' : ''} plus ${artwork}.`,
     };
   }
-  const pocketed = await cutPockets(source, inward);
+  // Wrapped pockets are cut already, with their inserts. Cutting one again from its
+  // insert would leave a film of skin over the artwork.
+  const pocketed = await cutPockets(source, inward.filter((entry) => !entry.wrapped), result.wrapped);
   const sources = pocketed.map(({ mesh }, index) => ({
     name: pocketed.length === 1 ? MODEL_BODY : `${MODEL_BODY} ${index + 1}`, ...sourceMaterial, mesh,
   }));

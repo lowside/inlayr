@@ -1,9 +1,10 @@
 # 0047 — Wrap artwork onto a cylinder
 
-**Status:** geometry implemented; not yet reachable from the app ·
-**Uses:** spec [0002](0002-pocket-export.md) (clearance, closed-mesh check) ·
-**Decision:** [ADR-0042](../decisions.md)
-**Parked:** the owner parked curved faces on 2027-01-01; PRs 156 and 166 are left unmerged.
+**Status:** implemented: a clicked round wall offers **Follow the surface** ·
+**Uses:** spec [0002](0002-pocket-export.md) (clearance, closed-mesh check),
+[0003](0003-project-file.md) (version 17), [0055](0055-keyboard-face-choice.md) (the Faces list) ·
+**Decisions:** [ADR-0042 and ADR-0046](../decisions.md) ·
+**Differs from:** the proposal in [0052](0052-round-faces.md), which is not built
 
 ## Problem
 
@@ -11,12 +12,62 @@ Artwork can only be placed on a flat face. Pushing a flat inlay into a round
 wall gives a pocket that is deep in the middle and shallow at the sides, and
 artwork that is squeezed towards the edges.
 
+## In the app
+
+A click adds the same flat face as before, whatever it lands on. The wall under
+the click is then measured in the background. What comes next depends on the answer:
+
+| The click is on | Result |
+|---|---|
+| A flat face, or a curve that is not a round wall | Nothing more. There is no message: not being round is not a failure. |
+| The outside of a round wall | The status says "Added Face 1 on a round wall, 125 × 40 mm. Add artwork, then turn on Follow the surface." and Placement shows the switch |
+
+- **Follow the surface** acts on all groups, or on the selected ones, like the
+  rest of Placement. Off cuts the artwork straight in, exactly as before. On takes
+  the same artwork around the wall, in the preview and in the 3MF. Raised
+  artwork stays straight and the switch is disabled for it.
+- **It starts off,** for new artwork too. Measuring can end after the artwork has
+  been loaded, so a switch that turned itself on would change what is on screen at
+  a moment that depends on the computer. New groups made by regrouping, and
+  layouts that are pasted, start off as well.
+- **Preview.** While artwork is dragged, turned or resized it is drawn straight.
+  Letting go draws it around the wall.
+- **Fit to face** uses the whole wall when every group it fits follows it.
+- **Measuring** runs in a worker, once per wall, and the answer is kept while the
+  model is loaded. After 300 ms the status says "Measuring the wall..." with
+  **Cancel**. Artwork then stays straight, and another click on the face measures
+  again. On a very large model the message can show for a flat face too.
+- **Keyboard.** The Faces list adds "Round wall 1 · 125 × 40 mm" after the flat
+  faces (spec 0055).
+- **Generate and export.** All wrapped artwork on a face is cut in one call.
+  Straight artwork on the same body is then cut from the body that call returns.
+- **Saving.** The project stores the clicked triangle, the number of the rule that
+  finds walls, and the switch on each group, not the shape of the wall. Opening
+  measures it again. If it is no longer found, the artwork is kept and cut
+  straight, and a notice says so: "Face 1 is no longer recognised as a round wall,
+  so Ring and Dot are cut straight in. Check placement and depth before you export."
+
+Warnings, before the cut. None of them blocks it.
+
+| When | Text |
+|---|---|
+| A pocket is deeper than the part, measured at a right angle to the wall | "Face 1: Logo cuts through the part: 3.5 mm deep, 3.0 mm of material at its thinnest." (spec 0016's) |
+| A pocket comes out more than 0.05 mm shallower than set | "Face 1: Logo comes out up to 0.17 mm shallower than its 1.0 mm in places. Depth is measured from the fitted circle, and the facets of this wall do not line up with its axis." |
+| The surface runs on past the wall without an edge, as on a slight cone | "Face 1: Logo is on a wall that is not evenly round, so the wall may end partway across the part. Generate bodies and check that the artwork is not cut short." |
+
 ## What it does
 
-Given a part, a fitted cylinder and one triangle on its wall, inward artwork is
+Given a part, a round wall on it and one triangle of that wall, inward artwork is
 bent round the wall and cut into it. The result is one insert per artwork and
 the part with their pockets. Flat faces do not use any of this code.
 
+- **Finding the wall.** `pickWall` answers round, flat or refused for a triangle.
+  A round answer holds the cylinder and the triangles on it, and only those
+  triangles are laid out and cut.
+- **Which facets belong.** A facet of that list must have each corner within its
+  own chord error, r(1 − cos(θ/2)) for a facet of angle θ, plus 0.02 mm of the
+  circle (r/10,000 where that is more). The margin covers the 0.01 mm that picking
+  lets a corner be off, and as much again for the fit.
 - **Placement.** X runs round the part and Y along its axis, both in
   millimetres. X = 0 is the middle of the picked facet, Y = 0 the middle of the
   wall's length. Seen from outside, artwork reads left to right and its top
@@ -47,7 +98,8 @@ reaches the axis, and a cut that removes the whole part.
 
 ## How it stays exact
 
-`src/core/cylinder-wall.ts` finds the wall and the lines where the drawing folds.
+`src/core/cylinder-pick.ts` finds the wall.
+`src/core/cylinder-wall.ts` lays it out, with the lines where the drawing folds.
 `src/core/drawing-cells.ts` makes neighbouring outlines share their points.
 `src/core/cylinder-wrap.ts` bends the artwork and cuts the part.
 
@@ -63,7 +115,7 @@ reaches the axis, and a cut that removes the whole part.
   colours that share a slanted edge therefore share the same surface.
 - All artwork on a wall must go in one call, because the pieces depend on the
   deepest artwork.
-- Tools start above the skin and are finished before any of them cuts the part.
+- Tools start above the highest corner of the wall and are finished before any of them cuts the part.
   Each insert is the part inside its tool, and the pocketed part is what lies
   outside all of them, so the insert's skin is the part's own. Cutting one
   artwork after another would run a base layer's sides along a pocket that is
@@ -74,8 +126,18 @@ reaches the axis, and a cut that removes the whole part.
 ## Limits
 
 - Cylinders only: no cones, bores or raised artwork, and no projection.
-- `trimmed` describes the outline only. A pocket deeper than a thin wall is not
-  reported.
+- A cone of less than about 1 degree still reads as a round wall, which covers
+  only part of it. The warning above is what says so.
+- Each click on a new facet of a wall adds its own face, as before. Two faces on
+  one wall are cut one after the other. Where their wrapped artwork overlaps, the
+  face higher in the list keeps the material and the other loses it, with no note
+  unless nothing is left.
+- The tint and the handles stay on the clicked facet. Artwork dragged past the
+  side of the part keeps moving in the plane of that facet.
+- `trimmed` describes the outline only.
+- A wall of 1.2 million triangles takes about 5 to 8 s to measure in the
+  worker. Generate then holds the page for 3 to 6 s, against 1 to 2 s for a
+  straight cut.
 - Side walls bow by at most 0.005 mm between skin and floor.
 - Faces keep all their triangles, so files are larger than the shape needs: about
   6,000 triangles for a 12 mm disc on a cylinder of 10 mm radius.
@@ -94,4 +156,14 @@ reaches the axis, and a cut that removes the whole part.
 - [x] Artwork across the back of the part and a full band work.
 - [x] Tilted parts, uneven facets, spiral facets with a hole, a flange and a
       slot-shaped part work.
-- [x] Flat artwork is unchanged.
+- [x] Flat artwork is unchanged, and projects saved by earlier versions export the
+      same bytes as before (`test/round-wall.test.ts`).
+- [x] A click on a round wall offers the switch; a flat face, the inside of a tube
+      and a refused pick offer nothing and report no error.
+- [x] Wrapped and straight artwork of one face are cut into one closed body.
+- [x] The preview at rest is the body that is exported.
+- [x] A saved job reopens with the same wall and switch, and exports the same bytes.
+      A wall that is no longer found opens cut straight, with its artwork and a notice.
+- [x] The three warnings name the face and the group.
+- [x] The switch, a drag, undo, export, reopening and the keyboard list work in the
+      browser (`test/e2e/round-wall.test.ts`).
