@@ -72,6 +72,8 @@ export interface ParsedArtwork {
   notes: ImportNote[];
   /** Distinct elements that have a note. */
   affected: number;
+  /** The file has shapes and every one is hidden. */
+  allHidden: boolean;
   /** Paths drawn only with a stroke, whose mode the UI can switch. */
   strokeObjects: number;
   /** Groups whose artwork lies wholly outside the viewport: invisible when rendered. */
@@ -421,6 +423,7 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
     groups: groups.filter((g) => g.elements.length > 0),
     notes: notes.list(),
     affected: notes.affected,
+    allHidden: notes.allHidden,
     strokeObjects,
     offCanvasGroups,
     viewport: viewportBox,

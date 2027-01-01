@@ -7,11 +7,11 @@ let harness: Harness;
 beforeEach(async () => { harness = await startHarness(); }, 180_000);
 afterEach(async () => { await harness?.close(); }, 60_000);
 
-async function setUp(svg = twoGroupsSvg) {
+async function setUp(svg = twoGroupsSvg, [x, y] = [900, 450]) {
   const { page } = harness;
   await harness.upload('#model', 'box.stl', boxStl());
   await page.locator('.sc-transient').filter({ hasText: 'Click a flat face' }).waitFor();
-  await page.mouse.click(900, 450);
+  await page.mouse.click(x, y);
   await page.locator('.sc-transient').filter({ hasText: 'Added Face 1' }).waitFor();
   expect(await harness.text('#textLoaded')).toBe('onto Face 1');
   await harness.upload('#svg', 'blocks.svg', svg);
@@ -209,21 +209,25 @@ it('preserves concurrent notices, keyboard focus and hit targets across size and
   await fillDepth('-11');
   await harness.upload('#svg', 'broken.svg', 'not SVG');
   await page.locator('.sc-error').waitFor();
-  expect(await toggle.innerText()).toContain('4 notices: 1 error · 1 stale · 2 risks · 1 hidden — Show all');
+  // The long error leaves no whole line for a wall, so both fold rather than cut. A wide font
+  // leaves none for the stale notice either, and then it is counted too.
+  const staleBelow = await page.locator('.sc-stale').evaluate((stale) =>
+    stale.getBoundingClientRect().top >= document.getElementById('statusList')!.getBoundingClientRect().bottom);
+  expect(await toggle.innerText()).toContain(`4 notices: 1 error · 1 stale · 2 risks · ${staleBelow ? 3 : 2} hidden — Show all`);
   const visible = page.locator('.sc-item:visible');
   const kinds = () => visible.evaluateAll(nodes => nodes.map(el => el.getAttribute('data-kind')));
-  expect(await kinds()).toEqual(['error', 'wall', 'stale']);
+  expect(await kinds()).toEqual(['error', 'stale']);
   const error = await page.locator('.sc-error').elementHandle();
   const initial = await visible.allInnerTexts();
   for (const key of ['Enter', 'Space']) {
     await toggle.press(key);
     expect(await kinds()).toEqual(['error', 'wall', 'wall', 'stale']);
-    expect(await visible.allInnerTexts()).toEqual([initial[0], initial[1], expect.stringContaining('green'), initial[2]]);
+    expect(await visible.allInnerTexts()).toEqual([initial[0], expect.stringContaining('red'), expect.stringContaining('green'), initial[1]]);
     expect(await page.evaluate(el => el!.isConnected, error)).toBe(true);
     expect(await page.isVisible('#statusToggle:focus')).toBe(true);
     await page.keyboard.press('Escape');
     expect(await page.isVisible('#statusToggle:focus')).toBe(true);
-    expect(await kinds()).toEqual(['error', 'wall', 'stale']);
+    expect(await kinds()).toEqual(['error', 'stale']);
   }
   await toggle.click();
   for (const [width, height] of [[600, 844], [601, 844], [768, 844], [640, 240], [390, 844], [599, 844], [1280, 720]]) {
@@ -266,6 +270,65 @@ it('preserves concurrent notices, keyboard focus and hit targets across size and
   await page.keyboard.press('Escape');
   expect(await toggle.getAttribute('aria-expanded')).toBe('false');
 });
+
+describe('short screens', () => {
+  /** Visible notices that the list's lower edge cuts through. */
+  const cut = () => harness.page.evaluate(() => {
+    const bottom = document.getElementById('statusList')!.getBoundingClientRect().bottom;
+    return [...document.querySelectorAll('.sc-item')].map(el => el.getBoundingClientRect())
+      .filter(box => box.height > 0 && box.top < bottom - 1 && box.bottom > bottom + 1).length;
+  });
+
+  it('folds a further warning rather than cutting the stale notice in half at 1280×720 (#125)', async () => {
+    const { page } = harness;
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await setUp(twoGroupsSvg, [820, 360]);
+    await fillDepth('-11');
+    await generate();
+    await page.keyboard.press('ArrowRight');
+    await page.locator('.sc-stale').waitFor();
+    await settle();
+    expect(await page.locator('.sc-item:visible').evaluateAll(items => items.map(el => el.getAttribute('data-kind'))))
+      .toEqual(['wall', 'stale']);
+    expect(await cut()).toBe(0);
+  });
+
+  it('keeps the logo, the model and Merge in view on a 390×844 phone (#123)', async () => {
+    const { page } = harness;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await page.locator('#viewport-notice').waitFor();
+    const box = (selector: string) => page.locator(selector).first().boundingBox().then(rect => rect!);
+    const banner = await box('#viewport-notice');
+    expect((await box('.app-logo')).y).toBeGreaterThanOrEqual(banner.y + banner.height);
+
+    await harness.upload('#model', 'box.stl', boxStl());
+    await page.locator('.sc-transient').filter({ hasText: 'Click a flat face' }).waitFor();
+    await page.mouse.click(190, 660);
+    await page.locator('.sc-transient').filter({ hasText: 'Added Face 1' }).waitFor();
+    const colours = ['#ff0000', '#00ff00', '#0000ff', '#ffff00', '#ff00ff'];
+    await harness.upload('#svg', 'five.svg', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 10">${
+      colours.map((fill, i) => `<g id="g${i}"><rect x="${i * 10}" width="8" height="8" fill="${fill}"/></g>`).join('')}</svg>`);
+    await page.locator('.sc-transient').filter({ hasText: 'onto Face 1' }).waitFor();
+    await fillDepth('-11');
+    await generate();
+
+    // Five walls would stack over the model; they wait behind the one button.
+    await expect.poll(() => page.locator('#statusToggle').innerText()).toMatch(/^\d+ notices — Show all$/);
+    expect(await page.locator('#statusRisks .sc-item:visible').count()).toBe(0);
+    const view = await box('#view');
+    expect((await box('#statusCentre')).y).toBeGreaterThan(view.y + view.height * .7);
+
+    await showAll();
+    await page.getByRole('button', { name: 'Open filament slots' }).click();
+    await page.locator('.slotMergeBtn').first().click();
+    await page.selectOption('.slotMerge select', '3');
+    const submit = await box('.slotMerge button[type=submit]');
+    const sidebar = await box('#sidebarContent');
+    expect(submit.y + submit.height).toBeLessThanOrEqual(sidebar.y + sidebar.height + 1);
+  });
+});
+
 describe('live wall risks', () => {
   it('tracks a single panel target across scope, additive artwork, depth and undo', async () => {
     const { page } = harness;

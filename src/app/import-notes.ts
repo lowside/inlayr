@@ -97,7 +97,8 @@ export function importError(name: string, error: unknown, refusal = 'was not add
     const steps = error.notes.filter(({ code }) => code === 'text' || code === 'image' || code === 'stroke-lost');
     reason = `it has no shapes to inlay. ${steps.length
       ? steps.map(({ code }) => NOTE_TEXT[code]).join(' ')
-      : 'Draw a filled or outlined shape, then export it again.'}`;
+      : error.allHidden ? 'Its layers or shapes are all hidden. Show them, then export it again.'
+        : 'Draw a filled or outlined shape, then export it again.'}`;
   } else if (error instanceof SvgLayoutError) {
     reason = error.advice;
   }

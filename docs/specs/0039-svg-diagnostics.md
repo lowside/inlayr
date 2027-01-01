@@ -295,7 +295,8 @@ version 13 omitted the number when it was current, and "current" now means 3.
 - **B4** — A hidden group that was visible when saved at `parser: 2` keeps its bodies and its
   visibility flag on reopen, and gains none.
 - **B5** — A file with only hidden content fails with the "no shapes to inlay" error, not an empty
-  import, and the file is named.
+  import, and the file is named. The reason says so: "Its layers or shapes are all hidden. Show
+  them, then export it again."
 
 Part 1's AC4 and AC5 were written for reading 2. The same file now reads "1 part differs from your
 file" and "2 shapes in 1 group", because the background is neither imported nor reported.

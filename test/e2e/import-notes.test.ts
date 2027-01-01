@@ -262,7 +262,7 @@ describe('import notes', () => {
     await pick(['guides.svg', svg(`${style}<rect id="guide" class="brand off" width="40" height="40"/>`)]);
     const error = harness.page.locator('.sc-error .sc-text');
     await error.waitFor();
-    expect(await error.innerText()).toBe('guides.svg was not added: it has no shapes to inlay. Draw a filled or outlined shape, then export it again.');
+    expect(await error.innerText()).toBe('guides.svg was not added: it has no shapes to inlay. Its layers or shapes are all hidden. Show them, then export it again.');
     expect(await harness.page.locator('#artworkList .artwork-entry').count()).toBe(1);
   });
 });

@@ -73,7 +73,7 @@ export interface FaceArtwork {
 
 /** An SVG that parsed but has nothing to inlay; its notes say why. */
 export class NoShapesError extends Error {
-  constructor(readonly notes: ImportNote[]) { super('SVG contains no supported shapes'); }
+  constructor(readonly notes: ImportNote[], readonly allHidden: boolean) { super('SVG contains no supported shapes'); }
 }
 
 export interface FaceWork {
@@ -250,7 +250,7 @@ export interface ReadDrawing {
 /** An SVG read the way a face holds it: grouped, then centred on what it shows. */
 export function readDrawing(text: string, strokeMode: StrokeMode, options: ParseOptions = {}): ReadDrawing {
   const parsed = parseArtwork(text, { ...options, strokeMode });
-  if (!parsed.objects.length) throw new NoShapesError(parsed.notes);
+  if (!parsed.objects.length) throw new NoShapesError(parsed.notes, parsed.allHidden);
   // Group first: that aligns layers parked outside the artboard, so centring
   // measures the artwork that actually composes the image.
   const groups = groupsFromSvg(parsed.objects, parsed.groups.map((g) => g.name), parsed.offCanvasGroups, parsed.viewport);

@@ -512,6 +512,21 @@ describe('multi-face authoring', () => {
     expect((await faces()).map((face) => face.groups)).toEqual([['red', 'green'], ['wolf']]);
   }, 240_000);
 
+  it('undoing a clicked face also undoes the camera move to it (#125)', async () => {
+    const { page } = harness;
+    await loadModel();
+    const view = () => page.evaluate(() => {
+      const { x, y, width, height } = window.inlayr.modelScreenBox()!;
+      return [x, y, width, height].map(Math.round);
+    });
+    const before = await view();
+    await page.mouse.click(before[0] + before[2] / 2, before[1] + before[3] / 2);
+    await waitStatus('Added Face 1');
+    await expect.poll(view).not.toEqual(before);
+    await page.click('#undo');
+    await expect.poll(view).toEqual(before);
+  });
+
   it('undoes and redoes a placement change, and restores the preview inputs', async () => {
     await loadModel();
     await harness.page.mouse.click(900, 450);

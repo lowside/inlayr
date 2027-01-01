@@ -82,12 +82,12 @@ const change = (name: string, selector: string, value: string) => harness.page.e
   input.dispatchEvent(new Event('change', { bubbles: true }));
 }, [name, selector, value] as [string, string, string]);
 
-async function setUp(): Promise<void> {
+async function setUp(svg = abuttingSvg): Promise<void> {
   await harness.upload('#model', 'box.stl', boxStl());
   await waitStatus(/Click a flat face to add it/);
   await harness.page.mouse.click(900, 450);
   await waitStatus(/Added Face 1/);
-  await harness.upload('#svg', 'shapes.svg', abuttingSvg);
+  await harness.upload('#svg', 'shapes.svg', svg);
   await waitStatus(/onto Face 1/);
   await harness.page.waitForFunction(() => window.inlayr.handles() !== null, undefined, { timeout: 60_000 });
 }
@@ -138,16 +138,42 @@ describe('the outline block', () => {
     expect((await outlineOf('mark')).cluster).toBe('');
   }, 240_000);
 
+  it('shows the missing outline and the overlap warning whole at 1280×720 (#151)', async () => {
+    await harness.page.setViewportSize({ width: 1280, height: 720 });
+    await setUp(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-15 -15 30 30">
+      <g id="left"><rect x="-8" y="-4" width="10" height="8" fill="#ff0000"/></g>
+      <g id="right"><rect x="-2" y="-2" width="10" height="8" fill="#00ff00"/></g>
+    </svg>`);
+    await click('left', '.outlineOn');
+    await generate();
+    await harness.page.locator('.sc-overlap').waitFor();
+    const whole = () => harness.page.evaluate(() => {
+      const list = document.getElementById('statusList')!.getBoundingClientRect();
+      return ['.sc-overlap', '.sc-outline'].map((selector) => {
+        const box = document.querySelector(selector)!.getBoundingClientRect();
+        return box.height > 0 && box.top >= list.top - 1 && box.bottom <= list.bottom + 1;
+      });
+    });
+    await expect.poll(whole).toEqual([true, true]);
+  }, 240_000);
+
   it('refuses a cluster whose groups disagree, then builds the band once they match', async () => {
     await setUp();
     await click('left', '.outlineOn');
     const refused = await generate();
     expect(refused).toMatch(/left has a 0\.4 mm outline but right has none/);
+    // Its own notice, whole: the two-line success used to cut the reason off.
+    const reason = harness.page.locator('.sc-outline .sc-text');
+    expect(await reason.innerText()).toMatch(/^Outline: .*both are one shape, so the outlines must match\.$/);
+    expect(await reason.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+    expect(await harness.text('.sc-transient')).not.toContain('Outline');
     expect(await exportNames()).toEqual(['Model', 'Face 1: left', 'Face 1: right', 'Face 1: mark']);
 
     await click('right', '.outlineOn');
+    expect(await reason.innerText()).toMatch(/^Previous generate: Outline: /);
     const built = await generate();
     expect(built).not.toMatch(/has none/);
+    expect(await reason.count()).toBe(0);
     // The shared band follows the first group of its shape, whatever slot it prints on.
     expect(built).toMatch(/Generated 4 bod/);
     expect(await exportNames()).toEqual(['Model', 'Face 1: left', 'Face 1: left outline', 'Face 1: right', 'Face 1: mark']);
