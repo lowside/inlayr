@@ -123,10 +123,21 @@ function length(valueMm: number, units: UnitSystem): string {
   return String(value).replace('-', '−');
 }
 
+/** The size of a face or a round wall, as its name gives it. */
+export const sizeText = ({ width, height }: { width: number; height: number }, units: UnitSystem): string =>
+  `${length(width, units)} × ${length(height, units)} ${unitSuffix(units)}`;
+
+/** The list's name for a round wall, in the form of the flat ones (spec 0047). */
+export function wallName(number: number, wall: { width: number; height: number }, body: number | null, units: UnitSystem, addedAs: string | undefined): string {
+  const parts = [`Round wall ${number}`, sizeText(wall, units)];
+  if (body !== null) parts.push(`Body ${body}`);
+  if (addedAs !== undefined) parts.push(`added as ${addedAs}`);
+  return parts.join(' · ');
+}
+
 /** The names of the listed faces; `addedAs` gives the label of the face already holding a triangle. */
 export function faceNames(faces: readonly ListedFace[], units: UnitSystem, addedAs: (triangle: number) => string | undefined): string[] {
-  const unit = unitSuffix(units);
-  const sizes = faces.map((face) => `${length(face.width, units)} × ${length(face.height, units)} ${unit}`);
+  const sizes = faces.map((face) => sizeText(face, units));
   const alike = new Map<string, number>();
   const key = (i: number) => `${faces[i].side} ${sizes[i]}`;
   faces.forEach((_, i) => alike.set(key(i), (alike.get(key(i)) ?? 0) + 1));
@@ -138,7 +149,7 @@ export function faceNames(faces: readonly ListedFace[], units: UnitSystem, added
     if (added !== undefined) parts.push(`added as ${added}`);
     if (alike.get(key(i))! > 1) {
       const [x, y, z] = face.centre.map((value) => length(value, units));
-      parts.push(`centre X ${x}, Y ${y}, Z ${z} ${unit}`);
+      parts.push(`centre X ${x}, Y ${y}, Z ${z} ${unitSuffix(units)}`);
     }
     return parts.join(' · ');
   });

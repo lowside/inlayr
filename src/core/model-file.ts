@@ -6,10 +6,12 @@
  */
 
 import { manifoldKernel, solidFromMesh } from './geometry.js';
+import { wraps } from './groups.js';
 import { bounds, hasInsideOutBody, triangleNormal } from './mesh.js';
 import type { MeshData } from './mesh.js';
 import { newFiles } from './new-files.js';
 import type { ModelReading, ParsedProject, Project, ProjectFace } from './project.js';
+import { measureWall } from './round-wall.js';
 import { parseStl, readSavedStl, readStlAsV020 } from './stl.js';
 import type { SavedStl } from './stl.js';
 import { textName } from './text.js';
@@ -64,6 +66,23 @@ export function readNewModel(name: string, buffer: ArrayBuffer): NewModel {
 /** `Top`, `Top and Left`, `Top, Left and Side`. */
 function listed(names: string[]): string {
   return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`;
+}
+
+/**
+ * Sends artwork whose face is no longer on a round wall back to the straight cut,
+ * and says so. Everything else about it stays. Measure a large model's walls
+ * before this, because it needs them.
+ */
+export function settleWraps({ workspace, mesh, notices }: OpenedProject): void {
+  for (const face of workspace.faces) {
+    const asked = face.groups.filter(wraps);
+    if (!asked.length || measureWall(mesh, face.wall.triangle)) continue;
+    for (const group of asked) group.wrap = false;
+    notices.push({
+      text: `${face.label} is no longer recognised as a round wall, so ${listed(asked.map((group) => group.name))} ${asked.length > 1 ? 'are' : 'is'} cut straight in. Check placement and depth before you export.`,
+      face: { id: face.id, label: face.label },
+    });
+  }
 }
 
 const sizeText = (size: readonly number[]): string => `${size.map((value) => Number(value.toFixed(3))).join(' × ')} mm`;

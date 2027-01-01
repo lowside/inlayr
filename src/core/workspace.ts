@@ -9,14 +9,16 @@
  * functions directly, and export walks every face.
  */
 
+import { WALL_PICKER } from './cylinder-pick.js';
+import { wrapInlay } from './cylinder-wrap.js';
 import { selectFace } from './faces.js';
 import type { FaceSelection } from './faces.js';
 import { clipBand, kernelReady, manifoldKernel, planOutlines, runsOffFace, solidFromMesh } from './geometry.js';
-import type { Frame } from './geometry.js';
+import type { ClippedBand, Frame, PocketResult } from './geometry.js';
 import {
   artworkBounds, createGroup, defaultPlacement, directionOf, effectivePlacement, excludedObjects, exportsGroup, faceExtent, fitScale,
   flattenGroups, centerArtwork, copyFaceLayout, groupsFromSvg, inDrawingOrder, mirrorPlacement, pasteFaceLayout, placeContour,
-  placementUnderMirror, regroupKeepingScale, relativePlacement, scaleKey, toLayerUnits,
+  placementUnderMirror, regroupKeepingScale, relativePlacement, scaleKey, toLayerUnits, wraps,
 } from './groups.js';
 import type { ExportGroup, FaceLayout, FilamentSlot, Group, Placement, Scale } from './groups.js';
 import { sourceBodies } from './mesh.js';
@@ -24,8 +26,12 @@ import { markMakerSlots, paintColor, printSlot } from './filaments.js';
 import type { MeshData } from './mesh.js';
 import type { ClipScope, Project } from './project.js';
 import type { ImportNote } from './import-notes.js';
+import type { CylinderWall } from './cylinder-wall.js';
+import { knownWall, measureWall, onWall, shareWalls } from './round-wall.js';
+import type { WallPick } from './round-wall.js';
 import { newReading, parseArtwork } from './svg-artwork.js';
 import type { Artwork, ParseOptions, ParsedArtwork, StrokeMode } from './svg-artwork.js';
+import { runsOffWall } from './wall-risk.js';
 import { renderText, TEXT_COLOR, textName } from './text.js';
 import type { TextFont, TextParams } from './text.js';
 import type { ExportBody } from './threemf.js';
@@ -85,6 +91,8 @@ export interface FaceWork {
   triangles: number[];
   /** `FACE_PICKER` its triangles were found with. */
   picker: number;
+  /** What a wrapped group's round wall is found from. Replaced, never mutated. */
+  wall: WallPick;
   frame: Frame;
   contours: Vec2[][];
   /** Where a project file measures positions from, in this frame; see `FaceSelection`. */
@@ -123,7 +131,7 @@ export function createFace(selection: FaceSelection, label: string, savedId?: st
   return {
     id: `face-${number}`, label, scope: 'owning-body',
     triangles: selection.triangles, picker: selection.picker, frame: selection.frame, contours: selection.contours,
-    balance: selection.balance,
+    balance: selection.balance, wall: { triangle: selection.triangles[0], picker: WALL_PICKER },
     objects: [], groups: [], shared: defaultPlacement(),
     artworks: [], texts: [], selectedGroupIds: [],
   };
@@ -166,9 +174,10 @@ export function faceAt(workspace: Workspace, triangle: number): FaceWork | undef
   return workspace.faces.find((face) => face.triangles.includes(triangle));
 }
 
-/** Appends a face for the selection and makes it active. */
-export function addFace(workspace: Workspace, selection: FaceSelection): FaceWork {
+/** Appends a face for the selection and makes it active. `clicked` is the triangle it was picked by. */
+export function addFace(workspace: Workspace, selection: FaceSelection, clicked = selection.triangles[0]): FaceWork {
   const face = createFace(selection, nextLabel(workspace.faces));
+  face.wall = { triangle: clicked, picker: WALL_PICKER };
   workspace.faces.push(face);
   workspace.activeFaceId = face.id;
   return face;
@@ -686,6 +695,8 @@ export function textRunsOffFace(source: MeshData, face: FaceWork, group: Group):
   const placement = effectivePlacement(group.placement, face.shared);
   const regions = group.objects.flatMap((object) => (object.regions ?? [object.contours])
     .map((region) => region.map((contour) => placeContour(contour, placement))));
+  const wall = wraps(group) && knownWall(source, face.wall.triangle);
+  if (wall) return runsOffWall(manifoldKernel(), wall, face.frame, regions);
   return runsOffFace(faceTarget(source, face).contours, regions);
 }
 
@@ -733,6 +744,7 @@ export function restoreWorkspace(project: Project, mesh: MeshData, options: Rest
   const faces = project.faces.map((saved) => {
     const face = createFace(selectFace(mesh, saved.triangle, saved.picker), saved.label, saved.id);
     face.scope = saved.scope;
+    face.wall = { ...saved.wall };
     ids.set(saved.id, face.id);
     for (const artwork of saved.artworks) addArtwork(face, artwork.text, artwork.name, artwork.strokeMode, { ...options, parser: artwork.parser });
     face.shared = { ...saved.shared, x: saved.shared.x + face.balance[0], y: saved.shared.y + face.balance[1] };
@@ -760,6 +772,7 @@ export function restoreWorkspace(project: Project, mesh: MeshData, options: Rest
         // preference, only from the project (spec 0025).
         underprint: (stored.underprint ?? []).map((layer) => ({ ...layer })),
         outline: stored.outline ? { ...stored.outline } : null,
+        wrap: stored.wrap,
         slot: stored.slot,
         restoredDepth: stored.restoredDepth, restoredForm: stored.restoredForm, restoredLayerHeight: stored.restoredLayerHeight,
       };
@@ -812,9 +825,26 @@ export interface Generated {
    * band of every group is here, insert and layers alike: the pocket is the union
    * of every body the group exports, so the base has a cavity to sit in.
    */
-  inserts: { art: ExportGroup; mesh: MeshData; body?: number }[];
+  inserts: { art: ExportGroup; mesh: MeshData; body?: number; wrapped?: true }[];
+  /**
+   * Source bodies with the pockets of wrapped artwork cut, by body. Those pockets
+   * are cut here, together with their inserts, so that the two fit exactly.
+   */
+  wrapped: Map<number, PocketResult>;
+  /**
+   * Wrapped artwork that met other artwork on its wall, by body name: the first lost
+   * the shared material to the second. Their bodies no longer share any, so the
+   * overlap check cannot find them.
+   */
+  overlaps: [string, string][];
+  /** Wrapped artwork that lost everything that way, by body name. */
+  covered: string[];
+  /** Faces with artwork set to follow the surface that is no longer round, so it was cut straight. */
+  straightened: string[];
   /** Bands with surviving geometry but some volume outside their owning body. */
   trimmed: string[];
+  /** The same for bands that follow a round wall and reach past the wall that was found. */
+  offWall: string[];
   /** Bands that produced no geometry on their face, by body name. */
   missing: string[];
   /** Hidden or zero-depth groups, by body name, which export skips. */
@@ -823,41 +853,105 @@ export interface Generated {
   notes: string[];
 }
 
+export interface WrappedFace {
+  face: FaceWork;
+  /** What it exports that follows the surface, in drawing order. */
+  bodies: ExportGroup[];
+}
+
+/** Artwork as it lies on its wall, with the body it stands for. */
+interface PlacedOnWall { face: FaceWork; art: ExportGroup; placed: ExportGroup }
+
+/**
+ * The walls that wrapped artwork goes into, each once however many faces were
+ * picked on it, with all of its artwork in print order. The walls have to be
+ * measured. A cut per face would take the second from a part that the first
+ * already hollowed out, and lose what they share without a word.
+ */
+export function artworkOnWalls(source: MeshData, wrapped: WrappedFace[]): { wall: CylinderWall; artwork: PlacedOnWall[] }[] {
+  return shareWalls(source, [...new Set(wrapped.map(({ face }) => face.wall.triangle))]).map(({ wall, picks }) => ({
+    wall,
+    artwork: wrapped.flatMap(({ face, bodies }) => {
+      const pick = picks.find(({ triangle }) => triangle === face.wall.triangle);
+      return pick ? bodies.map((art) => ({ face, art, placed: onWall(art, face.frame, knownWall(source, pick.triangle)!.wall, pick.at) })) : [];
+    }),
+  }));
+}
+
 /**
  * Clips each face's groups against its chosen source material.
  *
  * A group is one or more bodies (spec 0025): its insert, then one per underprint
  * layer, nearest the face first, each at its own band past the group's depth.
  * The layers join `inserts` so the pocket is cut to the whole stack.
+ *
+ * Groups that follow a round wall come after the straight ones on their face, and
+ * are cut with everything else on that wall.
+ * Measure a large model's walls first (`rememberWall`): it takes seconds here.
  */
 export async function generateBodies(source: MeshData, faces: FaceWork[], slots?: readonly FilamentSlot[]): Promise<Generated> {
   await kernelReady;
   const m = manifoldKernel();
-  const result: Generated = { bodies: [], inserts: [], missing: [], trimmed: [], excluded: [], notes: [] };
+  const result: Generated = { bodies: [], inserts: [], missing: [], trimmed: [], offWall: [], excluded: [], notes: [], wrapped: new Map(), overlaps: [], covered: [], straightened: [] };
   const used = new Set<string>();
-  for (const face of faces) {
+  /** Answers the name the body got, or would have had: nothing left of it puts that on the `lost` list. */
+  const add = (face: FaceWork, art: ExportGroup, clipped: ClippedBand | null, rest: { body?: number; wrapped?: true }, lost = result.missing): string => {
+    const label = bandName(face, art);
+    if (!clipped) { lost.push(label); return label; }
+    const name = unique(label, used);
+    if (clipped.trimmed) (rest.wrapped ? result.offWall : result.trimmed).push(name);
+    const color = slots ? slots[printSlot(art) - 1].color : art.color;
+    result.bodies.push({ name, color, mesh: clipped.mesh });
+    result.inserts.push({ art, mesh: clipped.mesh, ...rest });
+    return name;
+  };
+  const plans = faces.map((face) => {
     for (const entry of excludedObjects(face.groups)) result.excluded.push({ name: bodyName(face, entry.group), ...entry });
     // Clusters and their bands are planned in the face plane, before any clip, so
     // a band and the bodies it wraps share one edge (spec 0026).
-    const { bodies: planned, notes } = planOutlines(flattenGroups(face.groups, face.shared));
+    const asked = face.groups.some((group) => wraps(group) && exportsGroup(group));
+    const round = asked ? measureWall(source, face.wall.triangle) : null;
+    if (asked && !round) result.straightened.push(face.label);
+    const { bodies, notes } = planOutlines(flattenGroups(face.groups, face.shared));
     result.notes.push(...notes.map((note) => `${face.label}: ${note}`));
-    if (!planned.length) continue;
-    const target = faceTarget(source, face);
-    const solid = solidFromMesh(m, target.mesh);
+    const bent = round ? bodies.filter((art) => wraps(art.group)) : [];
+    return { face, bodies: bent, planned: bent.length ? bodies.filter((art) => !wraps(art.group)) : bodies };
+  });
+
+  const wrapped = plans.filter(({ bodies }) => bodies.length);
+  const cuts = new Map<ExportGroup, { clipped: ClippedBand | null; body: number }>();
+  const overlapping: [PlacedOnWall, PlacedOnWall][] = [];
+  const { meshes, byTriangle } = wrapped.length ? sourceBodies(source) : { meshes: [], byTriangle: [] };
+  for (const { wall, artwork } of wrapped.length ? artworkOnWalls(source, wrapped) : []) {
+    const body = byTriangle[artwork[0].face.wall.triangle], before = result.wrapped.get(body);
+    const solid = solidFromMesh(m, meshes[body]), pocketed = before && solidFromMesh(m, before.mesh);
     try {
-      for (const art of planned) {
-        const clipped = clipBand(m, solid, face.frame, target.contours, art, target.body !== undefined);
-        const label = bandName(face, art);
-        if (!clipped) { result.missing.push(label); continue; }
-        const name = unique(label, used);
-        if (clipped.trimmed) result.trimmed.push(name);
-        const color = slots ? slots[printSlot(art) - 1].color : art.color;
-        result.bodies.push({ name, color, mesh: clipped.mesh });
-        result.inserts.push({ art, mesh: clipped.mesh, body: target.body });
-      }
+      const cut = wrapInlay(m, solid, wall, artwork.map(({ placed }) => placed), pocketed);
+      cut.inserts.forEach((clipped, i) => cuts.set(artwork[i].art, { clipped, body }));
+      result.wrapped.set(body, cut.body);
+      overlapping.push(...cut.overlaps.map(([under, over]): [PlacedOnWall, PlacedOnWall] => [artwork[under], artwork[over]]));
     } finally {
       solid.delete();
+      pocketed?.delete();
     }
   }
+
+  const names = new Map<ExportGroup, string>();
+  for (const { face, bodies, planned } of plans) {
+    if (planned.length) {
+      const target = faceTarget(source, face);
+      const solid = solidFromMesh(m, target.mesh);
+      try {
+        for (const art of planned) add(face, art, clipBand(m, solid, face.frame, target.contours, art, target.body !== undefined), { body: target.body });
+      } finally {
+        solid.delete();
+      }
+    }
+    for (const art of bodies) {
+      const { clipped, body } = cuts.get(art)!, covered = overlapping.some(([under]) => under.art === art);
+      names.set(art, add(face, art, clipped, { body, wrapped: true }, covered ? result.covered : result.missing));
+    }
+  }
+  result.overlaps = overlapping.map(([under, over]) => [names.get(under.art)!, names.get(over.art)!]);
   return result;
 }
