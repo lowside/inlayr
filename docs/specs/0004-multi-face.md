@@ -46,7 +46,8 @@ interface FaceWork {          // design sketch, 2026-12-12
 - **AC8** — A bevel, slope or fold next to the face is not joined to it.
 - **AC9** — A face saved before project version 16 reopens with the triangles it was saved with.
 - **AC10** — Undo of adding or removing the active face puts the view back to where it was before that
-  step, and Redo to where the step left it. Undo and redo of any other edit leave the view alone.
+  step, and Redo to where the step left it. Removing the last face does not move the view, so undo and
+  redo of that, as of any other edit, leave the view alone.
 
 ## What one flat face is
 

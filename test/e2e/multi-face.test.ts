@@ -547,7 +547,22 @@ describe('multi-face authoring', () => {
     await expect.poll(view).toEqual(before);
   });
 
-  it('undo and redo of removing a clicked face keep the view (#170)', async () => {
+  /** Drags empty canvas, clear of the model and any artwork; returns the view it leaves. */
+  async function orbit() {
+    const { page } = harness;
+    const from = await view();
+    const rect = await page.evaluate(() => window.inlayr.canvasRect());
+    const start = { x: rect.x + 20, y: rect.y + rect.height - 80 };
+    await page.mouse.move(start.x, start.y);
+    await page.mouse.down();
+    await page.mouse.move(start.x + 80, start.y + 40, { steps: 8 });
+    await page.mouse.up();
+    const to = await view();
+    expect(to.look).not.toEqual(from.look);
+    return to;
+  }
+
+  it('undo of removing the only face leaves the view where it was orbited to (#170)', async () => {
     const { page } = harness;
     await page.setViewportSize({ width: 1280, height: 720 });
     await loadModel();
@@ -555,29 +570,100 @@ describe('multi-face authoring', () => {
     const before = await view();
     await deleteActiveFace('Face 1');
     expect(await faces()).toHaveLength(0);
+    expect(await view()).toEqual(before);
+    const orbited = await orbit();
     await page.click('#undo');
     expect(await faces()).toHaveLength(1);
-    await expect.poll(view).toEqual(before);
-    await page.click('#redo');
-    expect(await faces()).toHaveLength(0);
-    expect(await view()).toEqual(before);
+    expect(await view()).toEqual(orbited);
   });
 
-  it('undo and redo of removing one of two faces follow the view each step left (#170)', async () => {
+  it('redo of removing the only face leaves the view where it was orbited to (#170)', async () => {
+    const { page } = harness;
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await loadModel();
+    await clickModel('Face 1');
+    await deleteActiveFace('Face 1');
+    await page.click('#undo');
+    expect(await faces()).toHaveLength(1);
+    const orbited = await orbit();
+    await page.click('#redo');
+    expect(await faces()).toHaveLength(0);
+    expect(await view()).toEqual(orbited);
+  });
+
+  it('removing the last face forgets the view of an earlier removal of it that was undone (#170)', async () => {
     const { page } = harness;
     await page.setViewportSize({ width: 1280, height: 720 });
     await loadModel();
     await clickModel('Face 1');
     await page.evaluate(() => window.inlayr.setView('bottom'));
     await clickModel('Face 2');
-    const before = await view();
     await deleteActiveFace('Face 2');
-    await expect.poll(view).not.toEqual(before);
-    const removed = await view();
+    await page.click('#undo');
+    await page.locator('#faces .face:not(.active) .delete').click();
+    await waitStatus('Deleted Face 1');
+    await deleteActiveFace('Face 2');
+    expect(await faces()).toHaveLength(0);
+    let orbited = await orbit();
+    await page.click('#undo');
+    expect(await faces()).toHaveLength(1);
+    expect(await view()).toEqual(orbited);
+    orbited = await orbit();
+    await page.click('#redo');
+    expect(await faces()).toHaveLength(0);
+    expect(await view()).toEqual(orbited);
+  });
+
+  it('undo and redo of a placement, depth or colour change leave the view alone (#170)', async () => {
+    const { page } = harness;
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await loadModel();
+    await clickModel('Face 1');
+    await harness.upload('#svg', 'blocks.svg', twoGroupsSvg);
+    await waitStatus('onto Face 1');
+    await waitHandles();
+    await page.locator('#groups fieldset.group .fold').first().click();
+    for (const [selector, value] of [['#x', '3.00'], ['#depth', '-1.00'], ['#groups .color', '#123456']]) {
+      const field = page.locator(selector).first();
+      const original = await field.inputValue();
+      await field.fill(value);
+      await field.blur();
+      const edited = await field.inputValue();
+      expect(edited, selector).not.toBe(original);
+      let orbited = await orbit();
+      await page.click('#undo');
+      expect(await field.inputValue(), selector).toBe(original);
+      expect(await view(), selector).toEqual(orbited);
+      orbited = await orbit();
+      await page.click('#redo');
+      expect(await field.inputValue(), selector).toBe(edited);
+      expect(await view(), selector).toEqual(orbited);
+    }
+  });
+
+  it('undo and redo of removing one of three faces follow the view each step left (#170)', async () => {
+    const { page } = harness;
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await loadModel();
+    await clickModel('Face 1');
+    await page.evaluate(() => window.inlayr.setView('bottom'));
+    await clickModel('Face 2');
+    const bottom = await view();
+    await page.evaluate(() => window.inlayr.setView('front'));
+    await clickModel('Face 3');
+    await openSection(page, 'facesSection');
+    await page.locator('#faces .face .activate').first().click();
+    const before = await orbit();
+    // Face 2 is next in the list, so removing Face 1 frames it.
+    await deleteActiveFace('Face 1');
+    await expect.poll(view).toEqual(bottom);
+    await orbit();
     await page.click('#undo');
     await expect.poll(view).toEqual(before);
+    await orbit();
     await page.click('#redo');
-    await expect.poll(view).toEqual(removed);
+    expect(await faces()).toHaveLength(2);
+    await expect.poll(view).toEqual(bottom);
   });
 
   it('undoes and redoes a placement change, and restores the preview inputs', async () => {

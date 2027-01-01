@@ -1667,7 +1667,9 @@ function renderFaces(): void {
       const before = viewport.viewPose();
       removeFace(state, face.id);
       showActiveFace();
-      viewsAroundRemove.set(face.id, { before, after: viewport.viewPose() });
+      // With no face left to frame, the view stayed put, so this step has none to put back.
+      if (current()) viewsAroundRemove.set(face.id, { before, after: viewport.viewPose() });
+      else viewsAroundRemove.delete(face.id);
 
       status(`Deleted ${face.label}${face.groups.length ? ` and its ${face.groups.length} group${face.groups.length === 1 ? '' : 's'}` : ''}.`);
     };
@@ -1994,7 +1996,8 @@ get<HTMLInputElement>('model').addEventListener('change', (event) => {
 
 /**
  * Where the camera was on each side of adding and of removing a face, by face id,
- * so Undo and Redo put the view back along with the face.
+ * so Undo and Redo put the view back along with the face. Only steps that moved it
+ * are here: removing the last face does not.
  */
 interface ViewStep { before: ViewPose; after: ViewPose }
 const viewsAroundAdd = new Map<string, ViewStep>();
@@ -2854,9 +2857,10 @@ wireFeedbackForm(feedbackDialog, {
 /* ---------- undo / redo ---------- */
 
 /**
- * The view to go back to when a step adds or removes the face being edited; null
- * for every other step, which leaves the view alone. A face that appears on Redo,
- * or goes on Undo, was added by that step; the other two ways round it was removed.
+ * The view to go back to when a step that moved it adds or removes the face being
+ * edited; null for every other step, which leaves the view alone. A face that appears
+ * on Redo, or goes on Undo, was added by that step; the other two ways round it was
+ * removed.
  */
 function viewForStep(from: Workspace, to: Workspace, direction: 'undo' | 'redo'): ViewPose | null {
   const gone = from.faces.find((face) => face.id === from.activeFaceId && !to.faces.some(({ id }) => id === face.id));
