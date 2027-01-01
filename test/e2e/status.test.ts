@@ -209,8 +209,11 @@ it('preserves concurrent notices, keyboard focus and hit targets across size and
   await fillDepth('-11');
   await harness.upload('#svg', 'broken.svg', 'not SVG');
   await page.locator('.sc-error').waitFor();
-  // The long error leaves no whole line for a wall, so both fold rather than cut.
-  expect(await toggle.innerText()).toContain('4 notices: 1 error · 1 stale · 2 risks · 2 hidden — Show all');
+  // The long error leaves no whole line for a wall, so both fold rather than cut. A wide font
+  // leaves none for the stale notice either, and then it is counted too.
+  const staleBelow = await page.locator('.sc-stale').evaluate((stale) =>
+    stale.getBoundingClientRect().top >= document.getElementById('statusList')!.getBoundingClientRect().bottom);
+  expect(await toggle.innerText()).toContain(`4 notices: 1 error · 1 stale · 2 risks · ${staleBelow ? 3 : 2} hidden — Show all`);
   const visible = page.locator('.sc-item:visible');
   const kinds = () => visible.evaluateAll(nodes => nodes.map(el => el.getAttribute('data-kind')));
   expect(await kinds()).toEqual(['error', 'stale']);

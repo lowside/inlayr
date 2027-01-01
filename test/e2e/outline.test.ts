@@ -37,6 +37,12 @@ const abuttingSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-15 -15 30
   <g id="mark"><rect x="8" y="-1" width="4" height="2" fill="#0000ff"/></g>
 </svg>`;
 
+/** Two overlapping groups with names of ordinary length. */
+const logoSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-15 -15 30 30">
+  <g id="Logo background"><rect x="-8" y="-4" width="10" height="8" fill="#ff0000"/></g>
+  <g id="Logo lettering"><rect x="-2" y="-2" width="10" height="8" fill="#00ff00"/></g>
+</svg>`;
+
 /** The visible state of one group's Outline block, read in one round trip. */
 const outlineOf = (name: string) => harness.page.evaluate((group) => {
   const row = [...document.querySelectorAll<HTMLElement>('#groups fieldset')]
@@ -157,17 +163,15 @@ describe('the outline block', () => {
     await expect.poll(whole).toEqual([true, true]);
   }, 240_000);
 
-  for (const width of [390, 599]) {
-    it(`keeps the overlap warning and the outline reason readable on a ${width} px phone with the banner open`, async () => {
+  for (const width of [390, 599]) for (const banner of ['open', 'closed']) {
+    it(`keeps the overlap warning and the outline reason readable on a ${width} px phone with the banner ${banner}`, async () => {
       const { page } = harness;
       await page.setViewportSize({ width, height: 844 });
       await page.reload();
       await page.locator('#viewport-notice').waitFor();
+      if (banner === 'closed') await page.click('#viewport-notice button');
       const view = (await page.locator('#view').boundingBox())!;
-      await setUp(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-15 -15 30 30">
-        <g id="Logo background"><rect x="-8" y="-4" width="10" height="8" fill="#ff0000"/></g>
-        <g id="Logo lettering"><rect x="-2" y="-2" width="10" height="8" fill="#00ff00"/></g>
-      </svg>`, [view.x + view.width / 2, view.y + view.height * .6]);
+      await setUp(logoSvg, [view.x + view.width / 2, view.y + view.height * .6]);
       await click('Logo background', '.outlineOn');
 
       /** How much of each text is on screen: all of it, its first line at least, or none. */
@@ -212,12 +216,46 @@ describe('the outline block', () => {
       await page.setViewportSize({ width, height: 667 });
       await page.locator('.sc-transient').waitFor({ state: 'detached' });
       await expect.poll(async () => (await shown()).includes('none'), { message: '667 high' }).toBe(false);
+      // With the banner closed the overlap warning may still be whole; the list opens at the first that is not.
+      const cut = Math.max(0, (await shown()).indexOf('first line'));
       await toggle.click();
-      await expect.poll(async () => (await shown())[0], { message: 'opened' }).toBe('all');
-      await page.locator('.sc-outline').scrollIntoViewIfNeeded();
-      expect((await shown())[1]).toBe('all');
+      await expect.poll(async () => (await shown())[cut], { message: 'opened' }).toBe('all');
+      for (const [i, selector] of ['.sc-overlap', '.sc-outline'].entries()) {
+        await page.locator(selector).evaluate((item) => item.scrollIntoView({ block: 'end' }));
+        expect((await shown())[i], selector).toBe('all');
+      }
     }, 240_000);
   }
+
+  it('counts the stale notice that an edit leaves below the list', async () => {
+    const { page } = harness;
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await setUp(logoSvg);
+    await click('Logo background', '.outlineOn');
+    await generate();
+    await page.locator('.sc-overlap').waitFor();
+    await editNumber(page.locator('#x'), '1');
+    await page.locator('.sc-stale').waitFor({ state: 'attached' });
+    const toggle = page.locator('#statusToggle');
+    await expect.poll(() => toggle.innerText()).toBe('3 notices: 1 stale · 2 risks · 1 hidden — Show all');
+
+    for (const [width, height] of [[1440, 900], [1280, 900], [1280, 720], [1024, 768], [600, 844], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      // Every notice out of view is counted, or named where it is one of the two.
+      await expect.poll(() => page.evaluate(() => {
+        const bottom = document.getElementById('statusList')!.getBoundingClientRect().bottom;
+        const out = [...document.querySelectorAll<HTMLElement>('#statusRisks .sc-item')]
+          .filter((item) => item.offsetParent === null || item.getBoundingClientRect().top >= bottom);
+        const label = document.getElementById('statusToggle')!;
+        if (!out.length || label.offsetParent === null) return false;
+        return out.every((item) => item.dataset.kind === 'stale') ? label.innerText.includes(` ${out.length} hidden — Show all`) : label.innerText.startsWith('Check ');
+      }), { message: `${width}×${height}` }).toBe(true);
+    }
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await toggle.click();
+    await page.locator('.sc-stale').evaluate((item) => item.scrollIntoView({ block: 'end' }));
+    expect(await toggle.innerText()).toMatch(/— Show less$/);
+  }, 240_000);
 
   it('refuses a cluster whose groups disagree, then builds the band once they match', async () => {
     await setUp();

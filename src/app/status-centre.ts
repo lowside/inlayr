@@ -275,7 +275,8 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     }
     fitted = clearHeight();
     wanted = Math.min(limit, list.scrollHeight);
-    if (!expanded && warned()) fitWarnings(Math.min(limit, fitted));
+    const space = Math.min(limit, fitted);
+    if (!expanded && warned()) fitWarnings(space);
     /**
      * The overlap warning and the outline reason keep their words on screen. What else is left
      * gives way first: the stale notice, which the action bar repeats, then the model's, which the
@@ -295,7 +296,7 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
       function fold(kind: Kind) {
         if (list.scrollHeight <= space || !shows(kind)) return;
         for (const notice of notices.values()) {
-          if (notice.kind !== kind) continue;
+          if (notice.kind !== kind || notice.element.hidden) continue;
           notice.element.hidden = true;
           hidden++;
         }
@@ -318,12 +319,29 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
         item.style.setProperty('--lines', String(Math.max(1, lines)));
       }
     }
-    listHeight = list.scrollHeight;
-    const shown = [...risks.children].filter(item => !(item as HTMLElement).hidden);
-    // Pinned notices may take the cap higher, and it ends on a whole notice rather than mid-line.
-    const cap = Math.min(limit, Math.max(192, ...ends(shown.filter(item => isPinned((item as HTMLElement).dataset.kind as Kind)))));
-    // An open list scrolls, so there it takes the whole cap.
-    if (listHeight > cap) listHeight = (!expanded && ends(shown).filter(end => end <= cap).at(-1)) || cap;
+    /** Sets the list's height and returns how many shown notices lie wholly below it. */
+    function fit() {
+      const shown = [...risks.children].filter(item => !(item as HTMLElement).hidden);
+      listHeight = list.scrollHeight;
+      // Pinned notices may take the cap higher, and it ends on a whole notice rather than mid-line.
+      const cap = Math.min(limit, Math.max(192, ...ends(shown.filter(item => isPinned((item as HTMLElement).dataset.kind as Kind)))));
+      if (listHeight <= cap) return 0;
+      const all = ends(shown);
+      // An open list scrolls, so there it takes the whole cap.
+      listHeight = (!expanded && all.filter(end => end <= cap).at(-1)) || cap;
+      return all.slice(0, -1).filter(end => end >= listHeight).length;
+    }
+    const below = fit();
+    if (!expanded && below) {
+      // The button may be new here and take a line, so everything is fitted again beside it.
+      hidden += below;
+      summarise();
+      hidden -= below;
+      wanted = Math.max(wanted, Math.min(limit, list.scrollHeight));
+      if (warned()) fitWarnings(space);
+      hidden += fit();
+      summarise();
+    }
     layout();
   }
 
