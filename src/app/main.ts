@@ -733,8 +733,9 @@ function draftPreview(): boolean {
     for (const band of bandsOf(group)) {
       visible++;
       const id = bandShapeId(group.id, band.layer);
-      // Any band whose geometry inputs changed needs a real re-extrusion.
-      if (draftShape.get(id) !== bandKey(group, band)) return false;
+      // Any band whose shapes or geometry inputs changed needs a real re-extrusion.
+      const built = draftShape.get(id);
+      if (built?.objects !== group.objects || built.key !== bandKey(group, band)) return false;
       const base = draftMeshes.get(id);
       if (!base) return false;
       viewport.setPreviewTransform(id, previewMatrix(base, placement));
@@ -1076,14 +1077,16 @@ get('view').addEventListener('pointerdown', seal);
  */
 const draftMeshes = new Map<string, Placement>();
 /**
- * The geometry each cached draft mesh was extruded with: its depth, clearance,
- * offset and direction.
+ * What each cached draft mesh was extruded from: the group's shapes, and its depth,
+ * clearance, offset and direction.
  *
  * A draft mesh is only reusable while those match: the placement matrix can move
- * it, but depth, offset and direction change the geometry, so a stale cache drew an
- * inward group as the outward block it used to be — or a layer where the insert is.
+ * it, but not change its geometry, so a stale cache drew an inward group as the
+ * outward block it used to be, or left out a shape moved into the group. A group
+ * keeps its id through a move or a text edit, so the shapes are compared by list:
+ * `objects` is replaced, never changed in place.
  */
-const draftShape = new Map<string, string>();
+const draftShape = new Map<string, { objects: Artwork[]; key: string }>();
 const shapeKey = (art: ExportGroup): string =>
   `${art.depth}:${art.clearance}:${art.offset}:${art.direction}:${state.slots[printSlot(art) - 1].color}`;
 /** The same key from a group's own band, so a draft frame needs no flattening pass. */
@@ -1122,7 +1125,7 @@ function renderPreview(exact: boolean): void {
       if (!shape) return null;
       if (draft) {
         draftMeshes.set(art.id, effectivePlacement(art.group.placement, face.shared));
-        draftShape.set(art.id, shapeKey(art));
+        draftShape.set(art.id, { objects: art.group.objects, key: shapeKey(art) });
       }
       return { id: art.id, owner: art.group.id, color: state.slots[printSlot(art) - 1].color, flatShading: sharp.has(art.group), mesh: shape.mesh, outside: shape.outside };
     } catch (err) {
@@ -2949,8 +2952,6 @@ const textPanel = wireTextPanel(get<HTMLDetailsElement>('textSection'), {
   },
   runsOffFace: (face, group) => textRunsOffFace(source!, face, group),
   refresh: () => {
-    // A saved edit keeps its group id, so a cached draft mesh would still draw the old letters.
-    draftMeshes.clear(); draftShape.clear();
     syncTransformInputs();
     renderFaces();
     renderGroups();
