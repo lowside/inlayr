@@ -23,6 +23,20 @@ export interface WallNotice { group: string; kind: DepthRisk; text: string }
 /** Success, progress, a standing report and the latest export. Never folded: they sit outside the risk list. */
 const outcomes: ReadonlySet<Kind> = new Set(['export', 'report', 'progress', 'transient']);
 const staleText = 'Artwork changed since the last generate — regenerate to export.';
+/**
+ * Of the notices that were out of view, oldest first, the one Show all goes to: the newest.
+ * The stale one only when it is alone, since the action bar repeats it.
+ */
+export function revealTarget<T extends { kind: Kind }>(unseen: readonly T[]): T | undefined {
+  return unseen.filter(({ kind }) => kind !== 'stale').at(-1) ?? unseen.at(-1);
+}
+/**
+ * Where to scroll so that `top`–`bottom` is in a view `room` high: as little past `from`
+ * as shows all of it, or its start where it is taller than the view.
+ */
+export function revealScroll(from: number, top: number, bottom: number, room: number) {
+  return Math.min(top, Math.max(from, bottom - room));
+}
 const lifetime = 6000;
 
 interface Notice {
@@ -363,13 +377,25 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
   }
 
   function expand(next: boolean) {
-    // Show all answers what was cut short, so it opens there. From the button alone it opens at the top.
+    // Show all brings the newest notice that was out of view into it, which only the closed list can tell.
+    // It starts from what was cut short, if anything was, so that stays in view where both fit.
+    const edge = list.getBoundingClientRect().bottom;
+    const unseen = next ? [...notices.values()].filter(({ element }) => element.parentElement === risks
+      && (risks.hidden || element.hidden || element.getBoundingClientRect().top >= edge)) : [];
     const cut = next && !risks.hidden && [...risks.children].find(item => (item as HTMLElement).style.getPropertyValue('--lines'));
     expanded = next;
     render();
     if (toggle.hidden) list.focus();
     else toggle.focus();
-    list.scrollTop = cut ? cut.getBoundingClientRect().top - risks.getBoundingClientRect().top : 0;
+    const start = risks.getBoundingClientRect().top;
+    let scroll = cut ? cut.getBoundingClientRect().top - start : 0;
+    const target = revealTarget(unseen)?.element.getBoundingClientRect();
+    if (target) {
+      // The button stays over the top of the list, and the results sit below it, outside.
+      const button = start - list.getBoundingClientRect().top + list.scrollTop;
+      scroll = revealScroll(scroll, target.top - start, target.bottom - start, list.clientHeight - button);
+    }
+    list.scrollTop = scroll;
   }
   toggle.onclick = () => expand(!expanded);
   centre.addEventListener('keydown', event => {

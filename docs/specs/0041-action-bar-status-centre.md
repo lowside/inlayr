@@ -133,13 +133,17 @@ taking from it, so a success is visible without a click whatever risks are showi
    5. the outline reason folds and the button names it, so the overlap warning gets its line;
    6. the overlap warning folds as well, which only an error on a short screen brings about.
 
-   **Show all** opens the list at the first shortened notice. Where not even this fits beside the
+   **Show all** brings the newest notice that was out of view (folded, behind the button or below
+   the list's edge) into view under the button, scrolling the list and never the page. "Newest" is
+   the one added last; the stale notice is passed over while another was out of view, as the action
+   bar repeats it. With nothing out of view it opens at the first shortened notice, and with both it
+   scrolls no further from there than showing the newest needs. Where not even this fits beside the
    handles, or a list without these two is too crowded, the list collapses to its button, which
    names an error and the pinned notices, as in "Check error, overlap and outline". Artwork that
    reaches past its round wall ([0047](0047-wrap-onto-cylinder.md)) folds like other risks, but
    the button names it whenever it is out of view: "Check trimming · 2 notices — Show all". The button
-   always sits above the results and is never covered by them. From there **Show all** opens the
-   list at the top, where an error is.
+   always sits above the results and is never covered by them. From there every risk is out of view,
+   so **Show all** opens at the newest.
 
 The toggle is a `<button aria-expanded aria-controls>`; click, tap, Enter or Space toggles it and
 **focus stays on the toggle**. Escape while expanded collapses and returns focus to the toggle.

@@ -212,14 +212,18 @@ describe('the outline block', () => {
       expect(await page.locator('.sc-wall:visible').count()).toBe(0);
       expect(await toggle.innerText()).toMatch(/ hidden — Show all$/);
 
-      // A shorter phone has no room for both, so each keeps its start and one tap opens them.
+      // A shorter phone has no room for both, so each keeps its start.
       await page.setViewportSize({ width, height: 667 });
       await page.locator('.sc-transient').waitFor({ state: 'detached' });
       await expect.poll(async () => (await shown()).includes('none'), { message: '667 high' }).toBe(false);
-      // With the banner closed the overlap warning may still be whole; the list opens at the first that is not.
-      const cut = Math.max(0, (await shown()).indexOf('first line'));
+      // The wall warnings waited behind the button, so Show all goes to the newer of them (#169).
       await toggle.click();
-      await expect.poll(async () => (await shown())[cut], { message: 'opened' }).toBe('all');
+      await expect.poll(() => page.evaluate(() => {
+        const list = document.getElementById('statusList')!.getBoundingClientRect();
+        const button = document.getElementById('statusToggle')!.getBoundingClientRect();
+        const { top, height } = [...document.querySelectorAll('.sc-wall')].at(-1)!.getBoundingClientRect();
+        return height > 0 && top >= button.bottom - 1 && top < list.bottom;
+      }), { message: 'opened at the newest hidden notice' }).toBe(true);
       for (const [i, selector] of ['.sc-overlap', '.sc-outline'].entries()) {
         await page.locator(selector).evaluate((item) => item.scrollIntoView({ block: 'end' }));
         expect((await shown())[i], selector).toBe('all');
