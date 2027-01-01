@@ -31,7 +31,7 @@ import {
 import type { CopiedLayout, FaceArtwork, FaceWork, Generated, Workspace } from '../core/workspace';
 import { misreadDrawings } from '../core/old-drawings';
 import { correctDrawing, replaceArtwork } from '../core/replace-artwork';
-import type { Correction, Replacement } from '../core/replace-artwork';
+import type { Corrected, Replacement } from '../core/replace-artwork';
 import { sourceBodies } from '../core/mesh';
 import { assignSlots, MAX_SLOTS, paintColor, sourcePalette, printSlot } from '../core/filaments';
 import type { MeshData } from '../core/mesh';
@@ -2481,9 +2481,9 @@ function syncDrawingNotices(): void {
 /** Reads a saved drawing again as new files are read, on every face that holds it (spec 0048). One undo step. */
 function correctMisread({ name, text }: { name: string; text: string }): void {
   const before = snapshot(state);
-  let done: Correction[];
+  let done: Corrected;
   try {
-    done = correctDrawing(state.faces, { name, text }, { slots: state.slots });
+    done = correctDrawing(state, { name, text });
   } catch (err) {
     statusError('svg', importError(name, err, 'was not corrected'));
     return;

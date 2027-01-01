@@ -7,9 +7,10 @@ import { JSDOM } from 'jsdom';
 import { afterEach, describe, expect, it } from 'vitest';
 import { correctedMessage, misreadText } from '../src/app/import-notes';
 import { kernelReady } from '../src/core/geometry';
-import { createGroup, effectivePlacement, groupsByColor, placeContour } from '../src/core/groups';
+import { createGroup, dominantColor, effectivePlacement, groupsByColor, placeContour } from '../src/core/groups';
 import { selectFace } from '../src/core/faces';
-import { assignSlots } from '../src/core/filaments';
+import { assignSlots, paintColor, removeSlot, sourcePalette } from '../src/core/filaments';
+import { applyColor } from '../src/core/group-colors';
 import { signedVolume } from '../src/core/mesh';
 import { openProject } from '../src/core/model-file';
 import { newFiles } from '../src/core/new-files';
@@ -33,7 +34,7 @@ const recorded = async (name: string) => (await open(file(name))).workspace;
 const misread = (workspace: Workspace) => misreadDrawings(workspace.faces, options);
 const correct = (workspace: Workspace) => {
   const [drawing] = misread(workspace);
-  return correctDrawing(workspace.faces, drawing, { ...options, slots: workspace.slots });
+  return correctDrawing(workspace, drawing, options);
 };
 const contents = (face: FaceWork) => face.groups.map((group) => [group.name, group.objects.map((object) => object.name)]);
 const groupNamed = (face: FaceWork, name: string) => face.groups.find((group) => group.name === name)!;
@@ -211,9 +212,9 @@ describe('Correct drawing', () => {
 
     const painted = await drawn(body, 3);
     Object.assign(painted.face.groups[0], { color: '#123456', slot: undefined });
-    const [{ report }] = correct(painted.workspace);
+    const done = correct(painted.workspace);
     expect(painted.face.groups.map((group) => group.color)).toEqual(['#123456']);
-    expect(report.recoloured).toBe(true);
+    expect(done).toMatchObject({ took: [], kept: [{ group: { color: '#123456' } }] });
   });
 
   it('leaves a deleted shape deleted, and other artwork on the face alone', async () => {
@@ -237,5 +238,137 @@ describe('Correct drawing', () => {
     expect(face.artworks.map((artwork) => artwork.parser)).toEqual([4, 3]);
     expect(face.objects[1].contours).not.toEqual(face.objects[0].contours);
     expect(misread(workspace)).toEqual([]);
+  });
+});
+
+describe('the filament slots and the message of Correct drawing', () => {
+  const IS = 'art.svg on Face 1 is now drawn as in the file.';
+  const FULL = 'All 16 print slots are in use, so';
+  const ADVICE = 'Choose a colour a slot already has, or free a slot in Settings and choose Use artwork colour.';
+  /** A group older readings draw white, from `currentColor`, and one they draw black, from a link. */
+  const white = (id: string, color: string, x = 0) => `<g id="${id}" color="${color}"><rect x="${x}" width="9" height="9" fill="currentColor"/></g>`;
+  const black = (id: string, color: string, x = 0) => `<g id="${id}"><a fill="${color}"><rect x="${x}" y="20" width="9" height="9"/></a></g>`;
+
+  /** `body` on reading 3, with other artwork on the face that brings the slots in use to `used`. */
+  async function beside(body: string, used: number, prepare: (face: FaceWork) => void = () => {}) {
+    const { workspace, face } = await drawn(body, 3);
+    Object.assign(workspace, sourcePalette());
+    prepare(face);
+    assignSlots(workspace);
+    const others = Array.from({ length: used - workspace.slots.length }, (_, i) =>
+      `<g id="other${i}"><rect x="${i * 6}" y="60" width="5" height="5" fill="#${(0x204060 + i * 0x0b0703).toString(16)}"/></g>`);
+    addArtwork(face, svg(others.join('')), 'others.svg', 'fill', options);
+    assignSlots(workspace);
+    expect(workspace.slots).toHaveLength(used);
+    const printed = (name: string) => paintColor(workspace.slots, groupNamed(face, name));
+    const rest = () => face.groups.filter((group) => group.name.startsWith('other')).map((group) => printed(group.name));
+    const was = rest();
+    return { workspace, face, printed, expectRestUnchanged: () => expect(rest()).toEqual(was) };
+  }
+  const message = (workspace: Workspace) => correctedMessage('art.svg', correct(workspace));
+
+  it.each([16, 9])('gives a corrected group its own emptied slot, with %i in use', async (used) => {
+    const { workspace, face, printed, expectRestUnchanged } = await beside(white('Leaf', '#00aa00'), used);
+    const { slot } = groupNamed(face, 'Leaf');
+    expect(printed('Leaf')).toBe('#ffffff');
+    expect(message(workspace)).toBe(`${IS} 1 group took the corrected colour: Leaf.`);
+    expect(printed('Leaf')).toBe('#00aa00');
+    expect(groupNamed(face, 'Leaf')).toMatchObject({ slot, color: '#00aa00' });
+    expect(workspace.slots).toHaveLength(used);
+    expectRestUnchanged();
+  });
+
+  it('removes the emptied slot when another has the corrected colour', async () => {
+    const { workspace, printed, expectRestUnchanged } = await beside(white('Leaf', '#204060'), 16);
+    correct(workspace);
+    expect(printed('Leaf')).toBe('#204060');
+    expect(workspace.slots).toHaveLength(15);
+    expectRestUnchanged();
+  });
+
+  it('corrects groups that share their slots when only together they leave room', async () => {
+    const body = black('A', '#ff00aa') + black('B', '#00aa00', 20) + white('C', '#ff00aa') + white('D', '#00aa00', 20);
+    const { workspace, printed, expectRestUnchanged } = await beside(body, 16);
+    expect(correct(workspace)).toMatchObject({ full: [], kept: [] });
+    expect(['A', 'B', 'C', 'D'].map(printed)).toEqual(['#ff00aa', '#00aa00', '#ff00aa', '#00aa00']);
+    expect(workspace.slots).toHaveLength(16);
+    expectRestUnchanged();
+  });
+
+  it('leaves a group as it was and says so when no slot can take its colour, and Use artwork colour works once one can', async () => {
+    const { workspace, face, printed, expectRestUnchanged } = await beside(white('Leaf', '#00aa00') + '<g id="Snow"><rect x="40" width="9" height="9" fill="#ffffff"/></g>', 16);
+    const before = { ...groupNamed(face, 'Leaf') };
+    expect(groupNamed(face, 'Snow').slot).toBe(before.slot);
+    const slots = structuredClone(workspace.slots);
+    expect(message(workspace)).toBe(`${IS} ${FULL} Leaf still has the wrong colour. ${ADVICE}`);
+    expect(groupNamed(face, 'Leaf')).toMatchObject({ slot: before.slot, color: '#ffffff' });
+    expect(workspace.slots).toEqual(slots);
+    expectRestUnchanged();
+
+    removeSlot(workspace, 16);
+    applyColor(workspace, [groupNamed(face, 'Leaf')], 'fill', dominantColor(groupNamed(face, 'Leaf').objects), () => {});
+    expect([printed('Leaf'), printed('Snow')]).toEqual(['#00aa00', '#ffffff']);
+  });
+
+  it('corrects what fits when not everything does', async () => {
+    // Leaf and Rose share one slot; Night's is its own.
+    const { workspace, printed, expectRestUnchanged } = await beside(white('Leaf', '#00aa00') + white('Rose', '#ff00aa', 20) + black('Night', '#0066ff'), 16);
+    expect(message(workspace)).toBe(`${IS} 1 group took the corrected colour: Night. ${FULL} Leaf and Rose still have the wrong colour. ${ADVICE}`);
+    expect(['Leaf', 'Rose', 'Night'].map(printed)).toEqual(['#ffffff', '#ffffff', '#0066ff']);
+    expectRestUnchanged();
+  });
+
+  it('does not recolour a slot the maker named', async () => {
+    const { workspace, face, printed } = await beside(white('Leaf', '#00aa00'), 16);
+    const slot = workspace.slots[groupNamed(face, 'Leaf').slot! - 1];
+    slot.name = 'PLA White';
+    expect(correct(workspace).full.map(({ group }) => group.name)).toEqual(['Leaf']);
+    expect(slot).toMatchObject({ name: 'PLA White', color: '#ffffff' });
+    expect(printed('Leaf')).toBe('#ffffff');
+  });
+
+  // Readings 1 to 3 drop a polygon written this way.
+  const MISSED = '<g id="Kite"><polygon points="2 ,40 12 ,40 7 ,50" fill="#aa5500"/></g><g id="Far"><rect x="40" y="60" width="9" height="9" fill="#123456"/></g>';
+
+  it('gives a new group the slot a corrected one left', async () => {
+    const { workspace, printed, expectRestUnchanged } = await beside(white('Leaf', '#204060') + MISSED, 16);
+    expect(message(workspace)).toBe(`${IS} New groups: Kite. 1 group took the corrected colour: Leaf.`);
+    expect([printed('Leaf'), printed('Kite')]).toEqual(['#204060', '#aa5500']);
+    expectRestUnchanged();
+  });
+
+  it('says when a new group prints in the closest slot colour', async () => {
+    const { workspace, printed } = await beside(white('Leaf', '#00aa00') + MISSED, 16);
+    expect(message(workspace)).toBe(`${IS} New groups: Kite. 1 group took the corrected colour: Leaf. ${FULL} Kite will print in the closest slot colour. ${ADVICE}`);
+    expect(printed('Leaf')).toBe('#00aa00');
+    expect(printed('Kite')).not.toBe('#aa5500');
+  });
+
+  it('says a mixed group nobody coloured took the corrected colour', async () => {
+    const link = (color: string, x: number) => `<a fill="${color}"><rect x="${x}" y="35" width="15" height="15"/></a>`;
+    const { workspace, printed } = await beside(`<g id="Mixed">${link('#0066ff', 4)}${link('#0066ff', 24)}${link('#ff00aa', 44)}</g>`, 9);
+    expect(printed('Mixed')).toBe('#000000');
+    expect(message(workspace)).toBe(`${IS} 1 group took the corrected colour: Mixed.`);
+    expect(printed('Mixed')).toBe('#0066ff');
+  });
+
+  it('counts the groups that took the corrected colour and those that kept theirs, on each face', async () => {
+    const body = white('Leaf', '#00aa00') + white('Rose', '#ff00aa', 20) + '<g id="Plain"><rect x="40" width="9" height="9" fill="#123456"/></g>';
+    const choose = (face: FaceWork) => { groupNamed(face, 'Rose').color = '#ff8800'; groupNamed(face, 'Plain').color = '#ffcc00'; };
+    const { workspace, printed } = await beside(body, 9, choose);
+    expect(message(workspace)).toBe(`${IS} 1 group took the corrected colour: Leaf. 1 group keeps the colour it had, not the corrected one: Rose.`);
+    expect(['Leaf', 'Rose', 'Plain'].map(printed)).toEqual(['#00aa00', '#ff8800', '#ffcc00']);
+
+    const two = await beside(body, 9, choose);
+    const { mesh } = await open(file('43bf9c9'));
+    const side = addFace(two.workspace, selectFace(mesh, 10));
+    addArtwork(side, svg(body), 'art.svg', 'fill', { ...options, parser: 3 });
+    groupNamed(side, 'Rose').color = '#ff8800';
+    assignSlots(two.workspace);
+    expect(message(two.workspace)).toBe('art.svg on Face 1 and Face 2 is now drawn as in the file. '
+      + '2 groups took the corrected colour: Leaf on Face 1 and Leaf on Face 2. '
+      + '2 groups keep the colours they had, not the corrected ones: Rose on Face 1 and Rose on Face 2.');
+    expect(paintColor(two.workspace.slots, groupNamed(side, 'Leaf'))).toBe('#00aa00');
+    expect(groupNamed(side, 'Leaf').slot).toBe(groupNamed(two.face, 'Leaf').slot);
   });
 });

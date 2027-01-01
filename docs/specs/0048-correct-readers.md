@@ -1,8 +1,12 @@
 # 0048 — Read files correctly, and say what changed
 
 **Status:** implemented. Models: `src/core/model-file.ts` (AC1–AC5, AC10–AC12, AC14, AC15 and AC17–AC20). SVG:
-`src/core/svg-corrections.ts` and `old-drawings.ts` (AC6–AC9, and AC12–AC15 for drawings). Only the three upgrade (AC16)
-is open. ·
+`src/core/svg-corrections.ts` and `old-drawings.ts` (AC6–AC8, and AC12–AC15 for drawings). AC9 is **not done**: the
+fixtures and the bundled logo are tested, but no file exported from Inkscape, Illustrator or Figma for it was collected.
+Instead, six public SVGs were downloaded and compared by hand with Chromium, among them the Inkscape and Illustrator
+logos and Tux, with filters, clips and gradients taken out. Readings 3 and 4 differed from Chromium by the same number
+of pixels in each. None came from Figma, and the files are not in the repository. The three upgrade (AC16) is also
+open. ·
 **Extends:** [0003](0003-project-file.md), [0017](0017-3mf-model-import.md),
 [0039](0039-svg-diagnostics.md) · **Touches:** [0040](0040-local-recovery.md),
 [0041](0041-action-bar-status-centre.md) · **Decision:** [ADR-0043](../decisions.md), which supersedes ADR-0041
@@ -162,7 +166,13 @@ every face that uses the drawing, in one undo step.
 - **A shape the old reading missed** joins the group that holds the other shapes of its SVG group, when they
   are all in one. Otherwise it gets a group of its own with default settings. A deleted shape stays deleted.
 - **Colours you chose stay.** A group that still has the colour the old reading gave it takes the corrected
-  one, without its filament slot. If it was named after that colour, its name follows.
+  one. If it was named after that colour, its name follows. Any other colour stays, and the message counts
+  and names the groups that took the corrected colour and those that kept another.
+- **Filament slots follow as one edit** ([0009](0009-material-mapping.md)). A corrected colour uses the slot that
+  has it, else one the correction emptied, else a new one. An emptied slot that gets no colour is removed,
+  and one the maker set up stays as it is. When no slot can take the colour, the group is left as it was,
+  never given the nearest one, and the message names it and says how to free a slot. A new group at the
+  limit prints in the nearest colour, like an import, and the message names it too.
 - **Swapping** the drawing for another file (spec 0050) reads the new file correctly, so its notice goes for
   that face and there is nothing left to correct.
 
@@ -389,7 +399,9 @@ fixture. The fixtures are:
   with **one** set of bodies on each face that uses the drawing. Placement, colour and depth of groups
   with the same name are kept. With the drawing split into one group per shape, each shape keeps its own
   settings and the new polygon gets defaults. The notice goes. Undo restores drawing and notice. Changing
-  stroke mode and copying to another face keep the old reading.
+  stroke mode and copying to another face keep the old reading. With all 16 slots in use, a group alone on
+  its slot prints the corrected colour and the other slots are unchanged; a group that shares its slot with
+  one that stays is left as it was and named. The message agrees with the screen and the exported 3MF.
 - **AC14** — A migrated project saves in the current version with every `parser` written, and saving it again after
   reopening is byte-identical. Drafts behave like files. A missing `parser` in a version 15 file, or one
   above the newest known, is refused and the job is unchanged.
@@ -427,7 +439,7 @@ fixture. The fixtures are:
 |---|---|---|
 | 1 | Recorded fixtures. `parser` always written. The two SVG constants. Format stays at 14 and nothing reads differently. | AC9 for readings 1 to 3 |
 | 2 | Models: one reading, version 15, the comparison, the notices, two switches. ADR-0043 supersedes ADR-0041. | AC1–AC5, AC10–AC12, AC14, AC15 for models, AC17–AC20 |
-| 3 | SVG reading 4 with issue 137, its notice and Correct drawing, its switch. After issue 132. | AC6–AC9, AC12–AC15 for SVGs |
+| 3 | SVG reading 4 with issue 137, its notice and Correct drawing, its switch. After issue 132. | AC6–AC8, AC12–AC15 for SVGs; AC9 but for the three exported files |
 | 4 | The three upgrade. Only when the 3D view needs it. | AC16 |
 
 Version 15 starts in PR 2, because that is where its meaning starts: a build that wrote 15 but still
@@ -446,8 +458,8 @@ The batch closes the roadmap's "Known limit — text STL numbers".
 ## Test mapping
 
 AC1 to AC3: `test/stl-misread.test.ts` and its e2e file. AC4 and AC5: `test/geometry.test.ts`, where
-"keeps a mirrored build item as it loaded before, inside out" becomes the test of AC4. AC6, AC8 and AC9:
-`test/svg-as-drawn.test.ts`. AC6 and AC7 beside Chromium: `test/e2e/svg-as-drawn.test.ts`. AC13, and AC14 and
+"keeps a mirrored build item as it loaded before, inside out" becomes the test of AC4. AC6, AC8 and AC9
+(without the exported files): `test/svg-as-drawn.test.ts`. AC6 and AC7 beside Chromium: `test/e2e/svg-as-drawn.test.ts`. AC13, and AC14 and
 AC15 for drawings: `test/correct-drawing.test.ts`; AC12 and AC13 in the app: `test/e2e/svg-as-drawn.test.ts`.
 AC10, AC11, AC14 and AC15: `test/project.test.ts` and `test/recovery.test.ts`. AC12 and
 AC17: `test/e2e/persistence.test.ts`, `status.test.ts` and `recovery.test.ts`. AC18 and AC19:

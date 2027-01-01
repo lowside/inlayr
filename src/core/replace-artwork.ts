@@ -9,11 +9,11 @@ import {
   fitScaleInBox, groupsByColor, inDrawingOrder, insideEvenOdd, placeContour, relativePlacement,
 } from './groups.js';
 import type { FilamentSlot, Group, Placement } from './groups.js';
-import { paintColor } from './filaments.js';
+import { assignSlots, heldSlots, paintColor, printEach } from './filaments.js';
 import { newReading } from './svg-artwork.js';
 import type { Artwork, ParseOptions, ParsedArtwork } from './svg-artwork.js';
 import { readDrawing, restateForFirst, withoutObjects } from './workspace.js';
-import type { FaceArtwork, FaceWork, ReadDrawing } from './workspace.js';
+import type { FaceArtwork, FaceWork, ReadDrawing, Workspace } from './workspace.js';
 import type { Vec2 } from 'manifold-3d';
 
 /** How the new drawing was placed: lined up page on page, or fitted in the old one's box and why. */
@@ -45,34 +45,76 @@ type ReplaceOptions = ParseOptions & { slots: readonly FilamentSlot[] };
 /** One corrected drawing and the face it is on. */
 export interface Correction { face: FaceWork; report: Replacement }
 
+export interface PlacedGroup { face: FaceWork; group: Group }
+
+/** What Correct drawing did. A group is in at most one of the four lists, and in none when its colour was right. */
+export interface Corrected {
+  drawings: Correction[];
+  /** Groups now in the corrected colour. */
+  took: PlacedGroup[];
+  /** Groups printing in another colour than the misread one, which stays. */
+  kept: PlacedGroup[];
+  /** Groups still in the misread colour, because no filament slot can take the corrected one. */
+  full: PlacedGroup[];
+  /** New groups in the closest slot colour, because no slot can take their own. */
+  closest: PlacedGroup[];
+}
+
+/** A group whose artwork colour the new reading changed from `was` to `now`. */
+interface ColorFix { id: string; was: string; now: string; follows: boolean }
+
 export function replaceArtwork(
   face: FaceWork, index: number, text: string, name: string, options: ReplaceOptions,
 ): Replacement {
-  return swap(face, index, { text, name }, options);
+  return swap(face, index, { text, name }, options).report;
 }
 
 /**
  * Swaps a drawing on an older reading for itself, read as new files are (spec 0048), on
- * every face that holds it. Nothing changes when one of them fails.
+ * every face that holds it, and gives each group its filament slot. Nothing changes when one
+ * of them fails.
  */
 export function correctDrawing(
-  faces: FaceWork[], { name, text }: Pick<FaceArtwork, 'name' | 'text'>, options: ReplaceOptions,
-): Correction[] {
-  const done: { face: FaceWork; corrected: FaceWork; report: Replacement }[] = [];
-  for (const face of faces) {
+  workspace: Workspace, { name, text }: Pick<FaceArtwork, 'name' | 'text'>, options: ParseOptions = {},
+): Corrected {
+  const { slots } = workspace;
+  const done: { face: FaceWork; corrected: FaceWork; report: Replacement; fixes: ColorFix[] }[] = [];
+  for (const face of workspace.faces) {
     for (const [index, entry] of face.artworks.entries()) {
       if (entry.name !== name || entry.text !== text || entry.parser >= newReading()) continue;
       const earlier = done.at(-1);
       const corrected = earlier?.face === face ? earlier.corrected : { ...face, groups: face.groups.map((group) => ({ ...group })) };
-      done.push({ face, corrected, report: swap(corrected, index, null, options) });
+      done.push({ face, corrected, ...swap(corrected, index, null, { ...options, slots }) });
     }
   }
+  const held = heldSlots(workspace);
   for (const { face, corrected } of done) Object.assign(face, corrected);
-  return done.map(({ face, report }) => ({ face, report }));
+
+  const fixed = done.flatMap(({ face, fixes }) => fixes.map((fix) => ({ face, fix, group: face.groups.find(({ id }) => id === fix.id)! })));
+  const edits = new Map<string, Group[]>();
+  for (const { fix, group } of fixed) {
+    if (!fix.follows) continue;
+    const groups = edits.get(fix.now);
+    if (groups) groups.push(group); else edits.set(fix.now, [group]);
+  }
+  const refused = printEach(workspace, edits, held);
+  const result: Corrected = { drawings: done.map(({ face, report }) => ({ face, report })), took: [], kept: [], full: [], closest: [] };
+  for (const { face, fix, group } of fixed) {
+    const took = fix.follows && !refused.has(fix.now);
+    if (took && group.name === colorName(fix.was)) group.name = colorName(fix.now);
+    result[took ? 'took' : fix.follows ? 'full' : 'kept'].push({ face, group });
+  }
+  // Only now, so new groups can use what the corrected ones left.
+  const added = [...new Set(done.map(({ face }) => face))].flatMap((face) => face.groups.filter(({ slot }) => !slot).map((group) => ({ face, group })));
+  assignSlots(workspace);
+  result.closest = added.filter(({ group }) => paintColor(slots, group) !== group.color.toLowerCase());
+  return result;
 }
 
 /** `file` is null to read the drawing's own text again. */
-function swap(face: FaceWork, index: number, file: { text: string; name: string } | null, options: ReplaceOptions): Replacement {
+function swap(
+  face: FaceWork, index: number, file: { text: string; name: string } | null, options: ReplaceOptions,
+): { report: Replacement; fixes: ColorFix[] } {
   const old = face.artworks[index];
   const { text, name } = file ?? old;
   const start = face.artworks.slice(0, index).reduce((sum, a) => sum + a.objectCount, 0);
@@ -141,7 +183,7 @@ function swap(face: FaceWork, index: number, file: { text: string; name: string 
   restateForFirst(face);
 
   const matched = new Set(match.groups.flatMap(([, kept]) => kept ?? []));
-  return {
+  const report: Replacement = {
     rule,
     size: [now.max[0] - now.min[0], now.max[1] - now.min[1]],
     was: [was.max[0] - was.min[0], was.max[1] - was.min[1]],
@@ -157,10 +199,11 @@ function swap(face: FaceWork, index: number, file: { text: string; name: string 
     separateLost: (match.byHand || rule !== 'lined-up') && own.some((group) => !samePlacement(group.placement, own[0].placement)),
     parsed: next.parsed,
   };
+  return { report, fixes: match.fixes ?? [] };
 }
 
 /** A new group with the settings of the old one it came from, if it came from one. */
-interface Match { byHand: boolean; groups: [Group, Group | undefined][] }
+interface Match { byHand: boolean; groups: [Group, Group | undefined][]; fixes?: ColorFix[] }
 
 /** A group still named after its colour is matched by the file's colour, not a repaint. */
 function identity(group: Group): string {
@@ -249,6 +292,7 @@ function matchShapes(oldGroups: Group[], drawing: Set<Artwork>, next: ReadDrawin
     if (list) list.push(object); else members.set(holder, [object]);
   }
 
+  const fixes: ColorFix[] = [];
   const groups = [...members].map(([kept, objects]): [Group, Group] => {
     const own = kept.objects.filter((object) => drawing.has(object));
     const group = { ...kept, objects };
@@ -258,16 +302,12 @@ function matchShapes(oldGroups: Group[], drawing: Set<Artwork>, next: ReadDrawin
       group.underprint = kept.underprint.map((layer) => ({ ...layer }));
       group.outline = kept.outline && { ...kept.outline };
     }
-    // A group still in the colour its shapes were misread in gets the right one.
-    const was = dominantColor(own), now = dominantColor(objects);
-    if (was !== now && paintColor(slots, kept) === was) {
-      group.color = now;
-      group.slot = undefined;
-      if (kept.name === colorName(was)) group.name = colorName(now);
-    }
+    // A group still in the colour its shapes were misread in gets the right one, once its slot is known.
+    const was = dominantColor(own), now = dominantColor(objects), printed = paintColor(slots, kept);
+    if (was !== now && printed !== now) fixes.push({ id: group.id, was, now, follows: printed === was });
     return [group, kept];
   });
-  return { byHand: false, groups: [...groups, ...[...added.values()].map((group): [Group, undefined] => [group, undefined])] };
+  return { byHand: false, groups: [...groups, ...[...added.values()].map((group): [Group, undefined] => [group, undefined])], fixes };
 }
 
 /** What a set of groups shows: its exporting groups, or all of them when none export. */

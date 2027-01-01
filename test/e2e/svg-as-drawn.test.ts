@@ -6,6 +6,7 @@ import { mkdir, readFile } from 'node:fs/promises';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { kernelReady } from '../../src/core/geometry';
 import type { Artwork, parseArtwork } from '../../src/core/svg-artwork';
+import { parse3mf } from '../../src/core/threemf';
 import { openSection, startHarness, type Harness } from './harness';
 import { boxStl, oneGroupSvg } from './fixtures';
 
@@ -277,6 +278,91 @@ describe('a saved drawing an older reading got wrong', () => {
     await openSection(page, 'facesSection');
     await page.locator('#faces .face').nth(0).locator('.delete').click();
     await expect.poll(() => notices().count()).toBe(0);
+  }, 180_000);
+
+  /**
+   * A project with all 16 print slots in use. Reading 3 drew Leaf, Rose and Snow white and Mixed
+   * black; the maker chose orange for Rose. Snow is white in the file too unless `snow` says otherwise.
+   */
+  async function openFull(snow = '#ffffff') {
+    const cell = (i: number, attributes: string) => `<rect x="${i % 5 * 20}" y="${Math.floor(i / 5) * 20}" width="14" height="14" ${attributes}/>`;
+    const others = Array.from({ length: 12 }, (_, i) => `#${(0x204060 + i * 0x0b0703).toString(16)}`);
+    const groups: [name: string, shapes: number, color: string, body: string][] = [
+      ['Leaf', 1, '#ffffff', cell(0, 'color="#00aa00" fill="currentColor"')],
+      ['Rose', 1, '#ff8800', cell(1, 'color="#ff00aa" fill="currentColor"')],
+      ['Snow', 1, '#ffffff', cell(2, `color="${snow}" fill="currentColor"`)],
+      ['Mixed', 3, '#000000', cell(3, 'class="b"') + cell(4, 'class="b"') + cell(5, 'class="r"')],
+      ...others.map((color, i): [string, number, string, string] => [`Other ${i + 1}`, 1, color, cell(i + 6, `fill="${color}"`)]),
+    ];
+    const colors = ['#aab5c4', '#ffffff', '#ff8800', '#000000', ...others];
+    const saved = JSON.parse(await project('43bf9c9'));
+    const [face] = saved.faces, [template] = face.groups;
+    let next = 0;
+    face.artworks = [{ name: 'art.svg', strokeMode: 'fill', parser: 3,
+      text: svg(`${groups.map(([id, , , body]) => `<g id="${id}">${body}</g>`).join('')}<style>.b{fill:#0066ff}.r{fill:#ff00aa}</style>`) }];
+    face.shared = { ...face.shared, scaleX: 0.15, scaleY: 0.15 };
+    face.groups = groups.map(([name, count, color], i) => ({
+      ...template, id: `group-${i + 1}`, name, color, slot: colors.indexOf(color) + 1, objectIndexes: Array.from({ length: count }, () => next++),
+    }));
+    Object.assign(saved, { version: 15, faces: [face], activeFaceId: face.id, slots: colors.map((color, i) => ({ color, name: `Filament ${i + 1}` })) });
+    await harness.upload('#projectFile', 'full.inlayr', JSON.stringify(saved));
+    await notices().waitFor({ timeout: 60_000 });
+    return others;
+  }
+  const swatches = () => harness.page.locator('#groups .color').evaluateAll((inputs) => inputs.map((input) => (input as HTMLInputElement).value));
+  const slotCount = () => harness.page.locator('input.slotColor').count();
+  /** The colours of the exported bodies, without the model's. */
+  async function exported(): Promise<string[]> {
+    const { page } = harness;
+    await generate();
+    const [download] = await Promise.all([page.waitForEvent('download'), page.click('#export3mf')]);
+    const bytes = new Uint8Array(await readFile((await download.path())!));
+    return parse3mf(bytes.buffer).slice(1).map(({ color }) => color).sort();
+  }
+
+  it('AC13: with all 16 slots in use, each group prints its corrected colour and the message names what changed', async () => {
+    const { page } = harness;
+    const others = await openFull('#00aa00');
+    const before = ['#ffffff', '#ff8800', '#ffffff', '#000000', ...others];
+    expect(await swatches()).toEqual(before);
+    await notices().getByRole('button', { name: 'Correct drawing' }).click();
+    await report('is now drawn as in the file.').waitFor();
+    expect(await report('').locator('.sc-text').innerText()).toBe('art.svg on Top is now drawn as in the file. '
+      + '3 groups took the corrected colour: Leaf, Snow and Mixed. 1 group keeps the colour it had, not the corrected one: Rose.');
+    const after = ['#00aa00', '#ff8800', '#00aa00', '#0066ff', ...others];
+    expect(await swatches()).toEqual(after);
+    await expect.poll(() => page.evaluate(() => window.inlayr.previewBounds().map(({ color }) => color).sort())).toEqual([...after].sort());
+    await shoot('colours-message');
+    expect(await exported()).toEqual([...after].sort());
+    expect(await slotCount()).toBe(16);
+    await page.click('#undo');
+    await expect.poll(swatches).toEqual(before);
+    expect(harness.failures).toEqual([]);
+  }, 180_000);
+
+  it('AC13: when no slot can take a corrected colour it says so, and the group gets it once a slot is free', async () => {
+    const { page } = harness;
+    const others = await openFull();
+    await notices().getByRole('button', { name: 'Correct drawing' }).click();
+    await report('All 16 print slots are in use').waitFor();
+    expect(await report('').locator('.sc-text').innerText()).toBe('art.svg on Top is now drawn as in the file. 1 group took the corrected colour: Mixed. '
+      + '1 group keeps the colour it had, not the corrected one: Rose. All 16 print slots are in use, so Leaf still has the wrong colour. '
+      + 'Choose a colour a slot already has, or free a slot in Settings and choose Use artwork colour.');
+    expect(await swatches()).toEqual(['#ffffff', '#ff8800', '#ffffff', '#0066ff', ...others]);
+    await shoot('slots-full');
+
+    await openSection(page, 'settingsSection');
+    await page.getByRole('button', { name: 'Merge… slot 16' }).click();
+    await page.locator('.slotMerge select').selectOption('15');
+    await page.locator('.slotMerge button[type=submit]').click();
+    await expect.poll(slotCount).toBe(15);
+    const leaf = page.locator('#groups .group').first();
+    await leaf.locator('.fold').click();
+    await leaf.locator('.useArtwork').click();
+    const fixed = ['#00aa00', '#ff8800', '#ffffff', '#0066ff', ...others.slice(0, 11), others[10]];
+    await expect.poll(swatches).toEqual(fixed);
+    expect(await exported()).toEqual([...fixed].sort());
+    expect(harness.failures).toEqual([]);
   }, 180_000);
 
   it('a new star keeps its middle and an ordinary SVG shows no notice', async () => {
