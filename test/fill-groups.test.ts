@@ -19,7 +19,7 @@ const rect = (id: string, fill: string, x: number, y: number, width: number, hei
 const RED = '#ff0000', WHITE = '#ffffff', BLUE = '#0000ff';
 
 function faceOf(...files: string[]): FaceWork {
-  const face = createFace({ frame: FRAME, contours: FACE, triangles: [0] }, 'Top');
+  const face = createFace({ frame: FRAME, contours: FACE, triangles: [0], picker: 2, balance: [0, 0] }, 'Top');
   files.forEach((text, i) => (i ? addArtwork : importArtwork)(face, text, `${i}.svg`, 'fill', options));
   return face;
 }

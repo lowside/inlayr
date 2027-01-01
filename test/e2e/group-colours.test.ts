@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
-import { openSection, startHarness, type Harness } from './harness';
+import { groupByFill, openSection, startHarness, type Harness } from './harness';
 import { boxStl, twoGroupsSvg } from './fixtures';
 import { parse3mf } from '../../src/core/threemf';
 
@@ -62,7 +62,7 @@ describe('group colour editing', () => {
     expect(await rows.count()).toBe(1);
     expect(await rows.first().locator('.oneColour').isVisible()).toBe(true);
     expect(await rows.first().locator('.oneColour').innerText()).toContain('Its 6 artwork colours print in one.');
-    await page.click('#byColor');
+    await groupByFill(page);
     expect(await page.locator('.oneColour').count()).toBe(0);
     await expect.poll(preview).toEqual([...six].sort());
     expect(new Set(await values('.slotSelect')).size).toBe(6);

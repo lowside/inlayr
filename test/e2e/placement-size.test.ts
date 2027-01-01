@@ -16,7 +16,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { unzipSync, strFromU8 } from 'fflate';
 import { readFile } from 'node:fs/promises';
-import { startHarness, type Harness } from './harness';
+import { groupByFill, startHarness, type Harness } from './harness';
 import { boxStl, oneGroupSvg, twoGroupsSvg } from './fixtures';
 
 let harness: Harness;
@@ -287,10 +287,10 @@ describe('a second SVG', () => {
     await expect.poll(() => harness.text('#scaleXScope')).toBe('Moved');
     expect(await width()).toBeCloseTo(added, 6);
 
-    for (const regroup of ['#byColor', '#byObject']) {
+    for (const regroup of [() => groupByFill(harness.page), () => harness.page.click('#byObject')]) {
       await unfold();
       await card.locator('.delete').click();
-      await harness.page.click(regroup);
+      await regroup();
       await card.press('Enter');
       expect(await width()).toBeCloseTo(added, 6);
     }

@@ -50,8 +50,16 @@ passed.
 
 **Replacing a drawing** (spec [0050](0050-swap-drawing.md)). A drawing grouped **By fill colour** is grouped the same
 way again. Groups of one colour are matched in order, and if the new file needs more of them, each extra one copies
-the settings of the first. The limit counts the new drawing alone, and the message starts with the sentences about
-hidden shapes.
+the settings of the first. If it needs fewer, the message names the colour and says that the settings of the extra
+groups are gone. The limit counts the new drawing alone, and the message starts with the sentences about
+hidden shapes. While there is more of it to scroll to, its last line
+[glows](../screenshots/0056-more-to-read-phone.png).
+
+**While it works.** Grouping a very detailed drawing can take a few minutes, and the page does not respond until it is
+done. So **By fill colour** and **Replace** first show `Grouping by fill colour… A very detailed drawing can take a few
+minutes.` or `Replacing the drawing… A very detailed one can take a few minutes.`, and start once that is on screen. The
+message goes when the work ends, also when it fails. If **By fill colour** fails, the groups stay as they were and a
+message says so. See it on a [desktop](../screenshots/0056-grouping-progress.png) and a [phone](../screenshots/0056-grouping-progress-phone.png).
 
 **Starting colour.** A group made from the artwork starts in the colour that shows the most area within that
 group: a shape covered by a later one counts only where it shows, and a hole counts as open. Equal areas go to
@@ -81,8 +89,10 @@ group gives the colour by area.
 ## Known limits
 
 - **Past the limit, shapes are still hidden** ([#163](https://github.com/lowside/inlayr/issues/163)). Tracing with
-  cut-out colours avoids it, but every shape of a cut-out photo is compared. That takes 1 to 2 s for the photos below,
-  and took 13 s for a very noisy picture (1,045 shapes, 380,000 points).
+  cut-out colours avoids it, but every shape of a cut-out photo is compared. That takes 1 to 2 s for the photos below.
+  Very noisy pictures take much longer, and there is no upper limit. Two examples, on a busy Apple laptop: 20 s for
+  837 shapes with 1.5 million points, and 2 minutes for 2,580 shapes with 2.2 million points. Drawing the preview then
+  took another 12 s and 32 s. The message under [What changes](#what-changes) is on screen the whole time.
 
   | Drawing | Shapes | One per colour | Needed to print as drawn | Result | Time without the limit | Time with it |
   |---|---|---|---|---|---|---|
@@ -119,10 +129,12 @@ unchanged.
   shape that passes the limit is measured. Replacing a drawing follows the same rule.
 - **AC10** — Past the limit, the message about hidden shapes can be read whole without a click or a scroll, on a
   phone too, and does not time out.
+- **AC11** — **By fill colour** and **Replace** say they are working before the grouping starts, and stop saying it when
+  it ends or fails.
 
 AC1 to AC4, AC6, AC7 and AC9 are in `test/fill-groups.test.ts`, AC8 and AC9 for a replaced drawing in
 `test/replace-artwork.test.ts`, body order in `test/body-order.test.ts`, AC1 and AC5 in the app in
-`test/e2e/export-overlap.test.ts`, and AC10 in `test/e2e/replace-artwork.test.ts`.
+`test/e2e/export-overlap.test.ts`, and AC10 and AC11 in `test/e2e/replace-artwork.test.ts`.
 
 ## Sliced once by hand
 

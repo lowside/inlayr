@@ -8,6 +8,8 @@
 #statusDone .sc-export-details .sc-text{max-height:6.75em}
 /* A report is read once, then dismissed: show all of an ordinary one. */
 #statusDone .sc-report .sc-text{max-height:11em}
+/* A glow under the last line while there is more to scroll to; at the end the text's own background covers it. */
+.sc-report .sc-text{background:linear-gradient(#1e2025,#1e2025) 0 100%/100% 1.35em no-repeat local,linear-gradient(transparent,#4f86c6b3) 0 100%/100% 1.35em no-repeat scroll}
 #statusDone [data-full] .sc-text{max-height:10.8em}
 #statusList:focus-visible,#statusCentre :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #statusToggle,.sc-item{pointer-events:auto}

@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { parse3mf } from '../../src/core/threemf';
 import { boxStl, twoGroupsSvg } from './fixtures';
-import { editNumber, startHarness, type Harness } from './harness';
+import { editNumber, groupByFill, startHarness, type Harness } from './harness';
 
 let harness: Harness;
 beforeEach(async () => { harness = await startHarness(); });
@@ -159,7 +159,7 @@ it('exports in drawing order after a colour split, a merge, a new group and undo
   expect(await order()).toEqual(['Base', 'disc', 'star']);
 
   // One white group would sit under the disc and lose the star (spec 0056).
-  await page.click('#byColor');
+  await groupByFill(page);
   await expect.poll(cards).toEqual(['White', 'Color #111111', 'White']);
   await waitStatus('Grouped 3 objects into 3 groups. White has 2, because other colours are drawn in between.');
   const slots = await page.locator('#groups .slotSelect').evaluateAll((all) => all.map((el) => (el as HTMLSelectElement).value));

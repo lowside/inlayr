@@ -2291,10 +2291,10 @@ async function replaceFromFile(file: File, { face, artwork }: { face: FaceWork; 
   assignmentDialog?.close();
   const serial = editSerial;
   const isCurrent = () => intent === artworkIntent && serial === editSerial && current() === face && face.artworks.includes(artwork);
-  const finish = sc.progress(get('svg'), 'Loading artwork…');
+  const finish = sc.progress(get('svg'), 'Replacing the drawing… A very detailed one can take a few minutes.');
   try {
     const text = await file.text();
-    finish();
+    await nextPaint();
     if (isCurrent()) replaceArtworkOnFace(face, face.artworks.indexOf(artwork), text, file.name);
   } catch {
     if (isCurrent()) statusError('svg', `${file.name} did not replace ${artwork.name}: it could not be opened. Choose the file again.`);
@@ -2942,21 +2942,36 @@ function splitStatus(message: string, stays = false): void {
   const text = nearest.length
     ? `${message} All ${MAX_SLOTS} print slots are in use, so ${nearest.map((group) => group.name).join(', ')} will print in the closest slot colour.`
     : message;
+  sc.clearError('group');
   sc.setReport(stays ? text : null);
   if (!stays) status(text);
 }
 
-get('byColor').onclick = () => {
+get('byColor').onclick = async () => {
+  const button = get('byColor');
   const face = current();
-  if (!face?.objects.length) return;
-  const whole = regroupObjects(face, groupsByColor);
-  const groups = splitCovered(whole, face.objects);
+  if (!face?.objects.length || button.hasAttribute('aria-busy')) return;
+  const finish = sc.progress(button, 'Grouping by fill colour… A very detailed drawing can take a few minutes.');
+  let whole: Group[], groups: Group[] | null;
+  try {
+    await nextPaint();
+    // Undo, another face or another project in that frame: nothing is left to group.
+    if (current() !== face || !face.objects.length) return;
+    whole = regroupObjects(face, groupsByColor);
+    groups = splitCovered(whole, face.objects);
+  } catch (err) {
+    statusError('group', `Not grouped by fill colour, so the groups are as they were. ${err instanceof Error ? err.message : String(err)}`);
+    return;
+  } finally {
+    finish();
+  }
   if (!groups) {
     regroup(whole);
     splitStatus(`Grouped ${face.objects.length} objects on ${face.label} into ${whole.length} fill colours. ${HIDDEN_SHAPES}`, true);
     return;
   }
-  const split = new Set(whole.filter((group) => !groups.includes(group)).map((group) => group.name));
+  const kept = new Set(groups);
+  const split = new Set(whole.filter((group) => !kept.has(group)).map((group) => group.name));
   regroup(groups);
   splitStatus(split.size
     ? `Grouped ${face.objects.length} objects into ${groups.length} groups. ${[...split].map((name) =>

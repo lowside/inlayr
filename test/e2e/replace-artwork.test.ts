@@ -1,7 +1,7 @@
 /** End-to-end: swapping a drawing and keeping its settings (spec 0050). */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { openSection, startHarness, type Harness } from './harness';
+import { groupByFill, openSection, startHarness, type Harness } from './harness';
 import { boxStl } from './fixtures';
 
 let harness: Harness;
@@ -18,6 +18,9 @@ const cupWithHandle = svg(BODY + LID + HANDLE);
 const waitStatus = (text: string) =>
   harness.page.locator('#statusItems').filter({ hasText: text }).waitFor();
 const groups = () => harness.page.evaluate(() => window.inlayr.faces().map((face) => face.groups));
+/** `count` squares inside each other, alternately red and blue: as drawn they need one group each. */
+const nested = (count: number) => svg(Array.from({ length: count }, (_, i) =>
+  `<rect x="${i * 2}" y="${i * 2}" width="${100 - i * 4}" height="${100 - i * 4}" fill="${i % 2 ? '#0000ff' : '#ff0000'}"/>`).join(''));
 /** Unlike harness.upload, keeps the file name the artwork list shows. */
 const addSvg = (name: string, data: string) =>
   harness.page.locator('#svg').setInputFiles({ name, mimeType: 'image/svg+xml', buffer: Buffer.from(data) });
@@ -144,8 +147,6 @@ describe('swapping a drawing', () => {
 
   it('says in full that shapes will be hidden, on a phone too, and keeps saying it', async () => {
     const { page } = harness;
-    const nested = (count: number) => svg(Array.from({ length: count }, (_, i) =>
-      `<rect x="${i * 2}" y="${i * 2}" width="${100 - i * 4}" height="${100 - i * 4}" fill="${i % 2 ? '#0000ff' : '#ff0000'}"/>`).join(''));
     const warning = 'Some shapes will be hidden by others. Showing them all takes more than 8 extra groups, so each colour has one group. ' +
       'If this is a traced picture, trace it again without stacking the colours.';
     /** Whether every word of the warning is on screen, not covered, folded or scrolled away. */
@@ -165,7 +166,7 @@ describe('swapping a drawing', () => {
     await page.setViewportSize({ width: 1280, height: 720 });
     await addFaceWithDrawing();
     await replace('cup.svg', 'eleven.svg', nested(11));
-    await page.click('#byColor');
+    await groupByFill(page);
     await waitStatus('Grouped 11 objects on Face 1 into 2 fill colours.');
     expect(await groups()).toEqual([['Red', 'Blue']]);
     expect(await readable()).toBe(true);
@@ -183,7 +184,7 @@ describe('swapping a drawing', () => {
     // It goes once it is no longer true.
     await page.click('#byObject');
     await expect.poll(() => page.locator('.sc-report').count()).toBe(0);
-    await page.click('#byColor');
+    await groupByFill(page);
     await page.locator('.sc-report').waitFor();
 
     await replace('eleven.svg', `${'a long file name '.repeat(8)}.svg`, nested(12));
@@ -192,6 +193,57 @@ describe('swapping a drawing', () => {
     // The button that dismisses it is on screen too, however long the report.
     await expect.poll(() => page.locator('.sc-report .sc-dismiss').evaluate((button) => button.getBoundingClientRect().bottom <= innerHeight)).toBe(true);
     expect(await groups()).toEqual([['Red', 'Blue']]);
+    expect(harness.failures).toEqual([]);
+  }, 240_000);
+
+  it('says it is grouping before it starts, and stops saying it when that fails', async () => {
+    const { page } = harness;
+    const progress = page.locator('.sc-progress');
+    await addFaceWithDrawing();
+    await replace('cup.svg', 'ten.svg', nested(10));
+    await waitStatus('Replaced cup.svg with ten.svg');
+    const before = await groups();
+    const depth = await page.evaluate(() => window.inlayr.undoDepth());
+    /** Clicks, and reads what is there before the browser can draw: the message, and the groups as they were. */
+    const click = () => page.evaluate(() => {
+      document.querySelector<HTMLButtonElement>('#byColor')!.click();
+      return { message: document.querySelector('.sc-progress')?.textContent, groups: window.inlayr.faces().map((face) => face.groups) };
+    });
+    const grouping = { message: 'Grouping by fill colour… A very detailed drawing can take a few minutes.', groups: before };
+
+    // Stands in for the geometry kernel running out of memory.
+    await page.evaluate(() => {
+      const { findIndex } = Array.prototype;
+      Array.prototype.findIndex = () => { Array.prototype.findIndex = findIndex; throw new Error('out of memory'); };
+    });
+    expect(await click()).toEqual(grouping);
+    await waitStatus('Not grouped by fill colour, so the groups are as they were. out of memory');
+    expect(await progress.count()).toBe(0);
+    expect(await groups()).toEqual(before);
+    expect(await page.evaluate(() => window.inlayr.undoDepth())).toBe(depth);
+
+    expect(await click()).toEqual(grouping);
+    await waitStatus('Grouped 10 objects into 10 groups.');
+    expect(await progress.count()).toBe(0);
+    expect(await page.locator('.sc-error').count()).toBe(0);
+
+    // Replace groups again too. Its message is up when the file is chosen and goes with the result.
+    await page.evaluate(() => {
+      const seen: string[] = [];
+      Object.assign(window, { seen });
+      new MutationObserver(() => {
+        const message = document.querySelector('.sc-progress')?.textContent;
+        if (message) seen.push(`${message} ${window.inlayr.faces()[0].groups.length}`);
+      }).observe(document.querySelector('#statusDone')!, { childList: true, subtree: true });
+    });
+    await replace('ten.svg', 'eleven.svg', nested(11));
+    await waitStatus('Kept settings for Red and Blue. New: none. Gone: none. Red and Blue have fewer groups now');
+    expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen[0]))
+      .toBe('Replacing the drawing… A very detailed one can take a few minutes. 10');
+    expect(await progress.count()).toBe(0);
+    await replace('eleven.svg', 'empty.svg', svg(''));
+    await waitStatus('empty.svg did not replace eleven.svg');
+    expect(await progress.count()).toBe(0);
     expect(harness.failures).toEqual([]);
   }, 240_000);
 

@@ -79,6 +79,10 @@ export function replacedMessage(
 ): string {
   const size = ([width, height]: readonly number[]) =>
     `${formatSummary(width, units)} × ${formatSummary(height, units)} ${unitSuffix(units)}`;
+  // A colour can go from several groups to fewer (spec 0056): it is not gone.
+  const kept = new Set(report.kept);
+  const fewer = [...new Set(report.gone.filter((group) => kept.has(group)))];
+  const gone = report.gone.filter((group) => !kept.has(group));
   const sentences = [
     // First, so that long names cannot push it out of the box.
     ...(report.hidesShapes ? [HIDDEN_SHAPES] : []),
@@ -87,8 +91,9 @@ export function replacedMessage(
     `Size ${size(report.size)} (was ${size(report.was)}).`,
     report.byHand
       ? 'Group settings were not kept: the groups had been merged or split by hand, or with One per object.'
-      : `Kept settings for ${listed(report.kept)}. New: ${listed(report.added)}. Gone: ${listed(report.gone)}.`,
+      : `Kept settings for ${listed(report.kept)}. New: ${listed(report.added)}. Gone: ${listed(gone)}.`,
   ];
+  if (fewer.length) sentences.push(`${listed(fewer)} ${fewer.length === 1 ? 'has' : 'have'} fewer groups now, so the settings of the extra ones are gone.`);
   if (report.recoloured) sentences.push('Matched groups keep their colours, not the new ones in the file.');
   if (report.separateLost) sentences.push('A colour you had moved, turned or sized on its own is back with the rest.');
   if (others.length) sentences.push(`${listed(others)} still ${others.length === 1 ? 'uses' : 'use'} ${from}.`);

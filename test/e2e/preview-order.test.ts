@@ -5,7 +5,7 @@
 
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { boxStl } from './fixtures';
-import { openSection, startHarness, type Harness } from './harness';
+import { groupByFill, openSection, startHarness, type Harness } from './harness';
 
 let harness: Harness;
 beforeEach(async () => { harness = await startHarness(); }, 180_000);
@@ -128,7 +128,7 @@ it('keeps the order after By fill colour, in the draft and the trimmed preview',
   const { page } = harness;
   // "mix" is drawn under "front" and splits into two new groups.
   await load(svg(`<g id="mix">${square(0, '#ff0000')}${square(20, '#00ff00')}</g><g id="front">${square(40, '#0000ff')}</g>`));
-  await page.click('#byColor');
+  await groupByFill(page);
   await expect.poll(async () => (await names()).length).toBe(3);
   await expectSameOnTop('By fill colour');
   await openSection(page, 'settingsSection');
