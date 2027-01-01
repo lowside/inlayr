@@ -1,6 +1,6 @@
 # 0051 — Move and size selected groups together
 
-**Status:** approved by the panel. PR 0, the existing faults, is built. Moving and sizing groups together is not. ·
+**Status:** approved by the panel. PR 0, the existing faults, and PR 1, moving and sizing groups together, are built. PR 2, Select in Files, is not. ·
 **Issue:** [#133](https://github.com/lowside/inlayr/issues/133) ·
 **Needs first:** [#128](https://github.com/lowside/inlayr/issues/128), fixed by PR #134 ·
 **Changes:** [0011](0011-hover-and-selection.md), [0036](0036-physical-placement.md),
@@ -332,8 +332,9 @@ Help and README. PR 2 may follow later; it is not dropped.
 |---|---|
 | AC9, AC10 | `test/e2e/selection.test.ts` |
 | AC20 | `test/copy-paste.test.ts` and `test/workspace.test.ts` |
-| AC2–AC5, AC11, AC16, AC18, AC19 (numbers) | new `test/selection.test.ts`, on the layouts above |
-| AC1, AC6–AC8, AC12–AC17, AC26–AC31, and AC5 typed in the fields | new `test/e2e/selected-groups.test.ts` |
+| AC2–AC5, AC16, AC18, AC19 (numbers) | `test/selection.test.ts`, on the layouts above |
+| AC11 (numbers) | `test/workspace.test.ts` |
+| AC1, AC6–AC8, AC11–AC18, AC26–AC31, and AC5 typed in the fields | `test/e2e/selected-groups.test.ts` |
 | AC21 | the existing e2e files |
 | AC22–AC25 | `test/e2e/selected-groups.test.ts`, at both sizes |
 

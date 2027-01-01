@@ -429,11 +429,31 @@ function readOwnScales(face: FaceWork): void {
  * unknown after a reopen) the group keeps the scale it has.
  */
 export function resetGroupPlacement(face: FaceWork, group: Group): Placement {
-  const members = new Set(group.objects);
-  const own = drawingsOf(face).filter(({ objects }) => objects.some((object) => members.has(object))).map(({ ownScale }) => ownScale);
-  const known = own.length > 0 && own.every((scale) => !scale.guessed && scaleKey(scale) === scaleKey(own[0]));
-  const { scaleX, scaleY } = known ? own[0] : group.placement;
-  return { ...defaultPlacement(), scaleX, scaleY };
+  return resetGroupPlacements(face, [group])[0];
+}
+
+/**
+ * Reset placement for several groups, given in list order (spec 0051). Each gets
+ * what it gets alone, except that the groups of a drawing whose own scale is
+ * unknown all take the scale of the first of them, so the drawing comes back whole.
+ */
+export function resetGroupPlacements(face: FaceWork, groups: Group[]): Placement[] {
+  const drawings = drawingsOf(face);
+  const unknownScales = new Map<Drawing, Scale>();
+  return groups.map((group) => {
+    const members = new Set(group.objects);
+    const own = drawings.filter(({ objects }) => objects.some((object) => members.has(object)));
+    const unknown = own.filter(({ ownScale }) => ownScale.guessed);
+    let scale: Scale = group.placement;
+    if (unknown.length) {
+      const first = unknown.find((drawing) => unknownScales.has(drawing));
+      if (first) scale = unknownScales.get(first)!;
+      for (const drawing of unknown) if (!unknownScales.has(drawing)) unknownScales.set(drawing, scale);
+    } else if (own.length && own.every(({ ownScale }) => scaleKey(ownScale) === scaleKey(own[0].ownScale))) {
+      scale = own[0].ownScale;
+    }
+    return { ...defaultPlacement(), scaleX: scale.scaleX, scaleY: scale.scaleY };
+  });
 }
 
 /**

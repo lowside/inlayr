@@ -374,13 +374,15 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   const clusterTag = shape.length > 1
     ? `<p class="clusterTag">One shape with ${shape.slice(1).map(escapeHtml).join(', ')} — the outline runs around all ${shape.length}.</p>`
     : '';
-  // The active card is the one the handles and the "Active group" scope follow, so
-  // say which groups Placement edits. Without it "All groups" reads as if the
-  // highlight were wrong.
+  // The active card says which groups Placement edits. Without it "All groups"
+  // reads as if the highlight were wrong.
+  const several = face.selectedGroupIds.length;
+  const edited = context.scope === 'all' ? 'all groups' : several > 1 ? `the ${several} selected groups` : 'this group';
+  const lead = context.scope === 'group' ? context.activeGroup() : null;
   const activeTag = active && face.groups.length > 1
-    ? `<p class="activeTag"><span class="rankGlyph" aria-hidden="true"></span>Active group · Placement edits ${context.scope === 'all' ? 'all groups' : 'this group'}</p>`
+    ? `<p class="activeTag"><span class="rankGlyph" aria-hidden="true"></span>Active group · Placement edits ${edited}</p>`
     : selected && face.groups.length > 1
-      ? '<p class="activeTag also"><span class="rankGlyph" aria-hidden="true"></span>Also selected · ⇧/⌘-click to add or remove</p>'
+      ? `<p class="activeTag also"><span class="rankGlyph" aria-hidden="true"></span>Also selected · ${lead ? `moves with ${escapeHtml(lead.name)}` : '⇧/⌘-click to add or remove'}</p>`
       : '';
   const text = textOfGroup(face, group);
   const editText = text === null ? '' : typeof text === 'string'
