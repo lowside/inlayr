@@ -12,7 +12,7 @@ import {
     MAX_UNDERPRINT_LAYERS, createGroup, defaultOutline, defaultUnderLayer, directionOf, effectivePlacement,
     dominantColor, hasOutline, inDrawingOrder, moveObjects, regroupKeepingScale, stackDepth
 } from '../core/groups';
-import { paintColor, slotLabel, useSlot } from '../core/filaments';
+import { assignSlots, dropEmptied, paintColor, slotLabel, useSlot } from '../core/filaments';
 import type { Palette } from '../core/filaments';
 import { applyColor, SLOTS_FULL, slotWarnings } from '../core/group-colors';
 import type { ColorTarget } from '../core/group-colors';
@@ -581,6 +581,8 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   visible.onchange = () => {
     checkpoint();
     group.visible = visible.checked;
+    // What prints changed, so the slot-count warning may have.
+    context.renderSlots();
     syncState();
     context.syncTransformInputs();
     context.refreshWallWarnings();
@@ -591,6 +593,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     if (Math.abs(value) > 100 || value === group.depth) return;
     checkpoint();
     setGroupDepth(group, value, display);
+    context.renderSlots();
     includeEntry.hidden = true;
     syncState();
     entry.sync();
@@ -737,9 +740,12 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     event.stopPropagation();
     if (!underprintPreset.length) return;
     checkpoint();
+    const before = (group.underprint ?? []).map((layer) => layer.slot);
     group.underprint = copyLayers(underprintPreset);
     const applied = `${group.name}: default underprint applied, ${group.underprint.length} layer${group.underprint.length === 1 ? '' : 's'}, total ${mm(stackDepth(group))}.`;
-    // Rendering gives the new layers their slots.
+    // The new layers take their slots before the replaced layers' empty ones go.
+    assignSlots(context.filaments());
+    dropEmptied(context.filaments(), before);
     context.renderGroups();
     status([applied, ...slotWarnings(new Set([group]), [], context.slots())].join(' '));
     queuePreview();
@@ -847,9 +853,14 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
       return;
     }
     checkpoint(`outline:${group.id}`);
+    const before = group.outline?.slot;
     group.outline = next;
-    if (next && !next.slot && context.slots().length) context.renderGroups();
-    else {
+    if (next && !next.slot && context.slots().length) {
+      // Only a preset replaces an outline's colour; the slot it empties goes (spec 0009).
+      assignSlots(context.filaments());
+      dropEmptied(context.filaments(), [before]);
+      context.renderGroups();
+    } else {
       syncOutline();
       // Turning the outline off can leave its slot unused.
       context.renderSlots();

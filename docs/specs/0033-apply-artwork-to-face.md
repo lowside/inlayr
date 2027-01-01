@@ -43,7 +43,8 @@ layout-only clipboard.
   groups. The result is put in drawing order ([0009](0009-material-mapping.md), Body
   order). Unlike clipboard paste, duplicate names do not conflate placements.
 - Keep target colours and slot assignments by exact group name, then use remaining
-  target SVG groups in order. Extra groups use their first SVG object's fill.
+  target SVG groups in order. Extra groups, with no target group left, keep the source group's
+  colour and print slot.
 - Typed text is not copied. Target text retains its face-plane placement,
   including glyphs previously grouped with SVG objects.
 - One undo step per apply; the source face is untouched.
@@ -67,7 +68,7 @@ layout-only clipboard.
 - **AC1** — Applying Face 1's artwork to Face 2 copies every SVG, name and
   stroke mode in order, replaces its non-text groups
   with the source's group set, and copies the layout; Face 2's colours stay its
-  own.
+  own, and groups beyond its count keep Face 1's.
 - **AC2** — Apply + Mirror X leaves `scaleX` negated on `shared`; the export
   volume and hole topology match the unmirrored body for both winding rules.
 - **AC3** — Apply + Mirror Y is reachable by a button and a shortcut.
