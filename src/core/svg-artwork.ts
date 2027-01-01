@@ -19,7 +19,7 @@ import type { ImportNote, PathStyle } from './import-notes.js';
 import { newFiles } from './new-files.js';
 import { strokeRegions, touches } from './stroke-outline.js';
 import type { Point } from './stroke-outline.js';
-import { correctSvg, replacedTag } from './svg-corrections.js';
+import { correctArcs, correctSvg, pixelsPerInch, replacedTag } from './svg-corrections.js';
 import { documentKey, viewBoxTransform } from './svg-viewport.js';
 import type { ViewBoxTransform } from './svg-viewport.js';
 
@@ -28,6 +28,8 @@ import type { ViewBoxTransform } from './svg-viewport.js';
  * index, so a change in which objects an SVG yields needs a new number, and older files
  * keep theirs. So does a change in their outlines, or a saved project would change when opened.
  *
+ * 5: smooth curves after another kind of command, arcs that are mirrored, skewed or
+ *    stretched, and lengths in mm, cm, in, pt and pc come in as drawn too (spec 0048).
  * 4: shapes come in as drawn: 0.187's misreadings are corrected and a path that
  *    crosses itself keeps what its fill rule fills (spec 0048). A curve gets only the
  *    points it needs (`curvePieces`), not always 24 pieces (spec 0056).
@@ -35,7 +37,7 @@ import type { ViewBoxTransform } from './svg-viewport.js';
  * 2: a stroke imports as the area it covers (spec 0039 Part 1).
  * 1: straight and single-elbow strokes were dropped, and most others malformed.
  */
-export const ARTWORK_PARSER = 4;
+export const ARTWORK_PARSER = 5;
 
 /** The reading a drawing gets when it is loaded now. */
 export const newReading = (): number => (newFiles.svgAsDrawn ? ARTWORK_PARSER : 3);
@@ -307,7 +309,7 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
   if (xml.querySelector('parsererror')) throw new Error('Invalid SVG');
   const root = xml.documentElement;
   if (tagOf(root) !== 'svg') throw new Error('Not an SVG document');
-  if (parser >= 4) correctSvg(root);
+  if (parser >= 4) correctSvg(root, parser);
 
   const viewport = viewBoxTransform(
     root.getAttribute('viewBox'),
@@ -372,7 +374,10 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
   const strokeMode = options.strokeMode ?? 'fill';
   let strokeObjects = 0;
 
-  const loaded = new SVGLoader().parse(parser >= 4 ? root.outerHTML : text);
+  const loader = new SVGLoader();
+  loader.defaultDPI = pixelsPerInch(parser);
+  const loaded = loader.parse(parser >= 4 ? root.outerHTML : text);
+  if (parser >= 5) correctArcs(loaded.paths as ShapePath[], root, (plain) => loader.parse(plain.outerHTML).paths as ShapePath[]);
   const notes = new ImportNotes(loaded.xml as unknown as Element, parser);
   // The page limits it, so a stray shape far outside does not make the rest coarse. Zero gives every curve 24 pieces.
   const page = viewBoxRect ? Math.max(viewBoxRect.max[0] - viewBoxRect.min[0], viewBoxRect.max[1] - viewBoxRect.min[1]) : Infinity;

@@ -1,6 +1,6 @@
 /**
  * End-to-end: a new SVG comes in as the browser draws it, and a saved drawing an older
- * reading got wrong stays as saved until Correct drawing (spec 0048, issue 137).
+ * reading got wrong stays as saved until Correct drawing (spec 0048, issues 121 and 137).
  */
 import { mkdir, readFile } from 'node:fs/promises';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -13,8 +13,8 @@ import { boxStl, oneGroupSvg } from './fixtures';
 /** The app's own reader, put on the page to compare it with the browser. */
 interface ReaderWindow { reader: { kernelReady: typeof kernelReady; parseArtwork: typeof parseArtwork } }
 
-const svg = (body: string) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100" width="100" height="100">${body}</svg>`;
+const svg = (body: string, side = 100) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100" width="${side}" height="${side}">${body}</svg>`;
 const STAR = '50,5 76,86 7,36 93,36 24,86';
 const starPath = `M${STAR.replaceAll(' ', 'L')}Z`;
 
@@ -31,22 +31,22 @@ describe('drawn beside the browser', () => {
   }, 180_000);
   afterAll(async () => { await harness?.close(); }, 60_000);
 
-  /** Of 10,000 pixels, how many differ from Chromium's drawing of each file, in readings 3 and 4. */
-  const differing = (files: string[]): Promise<{ three: number; four: number; ink: number }[]> => harness.page.evaluate(async (texts) => {
+  /** How many of `side` × `side` pixels differ by more than `step` of 255 from Chromium's drawing of each file, in readings 3 and 4 and as new files are read. */
+  const differing = (files: string[], side = 100, step = 64): Promise<{ three: number; four: number; now: number; ink: number }[]> => harness.page.evaluate(async ({ texts, side, step }) => {
     const { kernelReady, parseArtwork } = (window as unknown as ReaderWindow).reader;
     await kernelReady;
     const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = 100;
+    canvas.width = canvas.height = side;
     const context = canvas.getContext('2d', { willReadFrequently: true })!;
     const pixels = (draw: () => void) => {
       context.fillStyle = '#ffffff';
-      context.fillRect(0, 0, 100, 100);
+      context.fillRect(0, 0, side, side);
       draw();
-      return context.getImageData(0, 0, 100, 100).data;
+      return context.getImageData(0, 0, side, side).data;
     };
     const different = (a: Uint8ClampedArray, b: Uint8ClampedArray) => {
       let count = 0;
-      for (let i = 0; i < a.length; i += 4) if ([0, 1, 2].some((channel) => Math.abs(a[i + channel] - b[i + channel]) > 64)) count++;
+      for (let i = 0; i < a.length; i += 4) if ([0, 1, 2].some((channel) => Math.abs(a[i + channel] - b[i + channel]) > step)) count++;
       return count;
     };
     const results = [];
@@ -56,10 +56,10 @@ describe('drawn beside the browser', () => {
       await image.decode();
       const browser = pixels(() => context.drawImage(image, 0, 0));
       URL.revokeObjectURL(image.src);
-      const reading = (parser: number) => pixels(() => {
+      const reading = (parser?: number) => pixels(() => {
         let objects: Artwork[] = [];
         // An empty points list stops reading 3.
-        try { ({ objects } = parseArtwork(text, { parser })); } catch (error) { if (parser === 4) throw error; }
+        try { ({ objects } = parseArtwork(text, { parser })); } catch (error) { if (parser !== 3) throw error; }
         for (const { color, contours } of objects) {
           const path = new Path2D();
           for (const ring of contours) {
@@ -70,10 +70,10 @@ describe('drawn beside the browser', () => {
           context.fill(path, 'evenodd');
         }
       });
-      results.push({ three: different(reading(3), browser), four: different(reading(4), browser), ink: different(pixels(() => {}), browser) });
+      results.push({ three: different(reading(3), browser), four: different(reading(4), browser), now: different(reading(), browser), ink: different(pixels(() => {}), browser) });
     }
     return results;
-  }, files);
+  }, { texts: files, side, step });
 
   it('AC6, 137: each corrected construct is drawn as Chromium draws it', async () => {
     const constructs: Record<string, string> = {
@@ -103,17 +103,53 @@ describe('drawn beside the browser', () => {
       'spaces before commas': '<polygon points="10 ,10 90 ,10 50 ,80"/>',
       'no points': '<polygon points=""/><rect width="40" height="40"/>',
     };
-    const results = await differing(Object.values(constructs).map(svg));
-    const wrong = Object.keys(constructs).filter((_, i) => results[i].four > 60 || !results[i].ink);
+    const results = await differing(Object.values(constructs).map((body) => svg(body)));
+    const wrong = Object.keys(constructs).filter((_, i) => results[i].now > 60 || !results[i].ink);
     expect(wrong).toEqual([]);
   }, 120_000);
 
-  it('AC7: no generated file that reading 3 gets right is wrong in reading 4, and none is wrong', async () => {
+  it('AC21, 121: each shape is the size and in the place Chromium draws it, under every transform', async () => {
+    const shapes: Record<string, string> = {
+      'rounded bar, 40 by 10': '<rect width="40" height="10" rx="5"/>',
+      'rounded bar in mm': '<rect width="10mm" height="2.5mm" rx="1.25mm"/>',
+      'corner radius over half the height': '<rect width="40" height="10" rx="20"/>',
+      'rectangle': '<rect width="40" height="20"/>',
+      'ellipse': '<ellipse cx="20" cy="15" rx="18" ry="8"/>',
+      'bar with arcs for ends': '<path d="M5 0H35A5 5 0 0 1 35 10H5A5 5 0 0 1 5 0Z"/>',
+      'bar with arcs for ends, drawn backwards': '<path d="M5 0A5 5 0 0 0 5 10H35A5 5 0 0 0 35 0Z"/>',
+      'large tilted arc': '<path d="M20 20L30 20A10 6 30 1 1 20 10Z"/>',
+      'large tilted arc, drawn backwards': '<path d="M20 20L20 10A10 6 30 1 0 30 20Z"/>',
+      'path that ends in a curve': '<path d="M0 20H30V0C20 -10 10 10 0 20"/>',
+      'path that ends in an arc': '<path d="M35 20L20 0L5 20A15 10 0 0 0 35 20"/>',
+      'path that ends in a smooth curve': '<path d="M0 30V0Q20 0 20 10S30 30 0 30"/>',
+      'S after Z': '<path d="M0 0C10 20 20 20 20 0ZS40 10 30 30L0 30Z"/>',
+      'T after C': '<path d="M0 0C0 10 10 20 20 10T40 30L0 40Z"/>',
+      'S after an arc of no length': '<path d="M0 0C5 20 20 20 20 10A5 5 0 0 1 20 10S40 0 40 30L0 30Z"/>',
+      'copy': '<defs><path id="u" d="M5 0A8 5 20 0 0 5 10H35A8 5 20 0 0 35 0Z" transform="scale(1.1 .9)"/></defs><use href="#u" x="3" y="4"/>',
+    };
+    const transforms = [
+      'translate(30 30)', 'translate(40 30) rotate(30)', 'translate(30,50),rotate(-40)', 'rotate(30 50 50) translate(30 30)',
+      'matrix(1 0 0 1 30 30)', 'matrix(.866 .5 -.5 .866 40 30)', 'matrix(-1 0 0 1 70 30)', 'matrix(1 0 0 -1 30 70)', 'matrix(.6 .8 .8 -.6 20 40)',
+      'translate(20 20) scale(1.4)', 'translate(20 20) scale(1.5 .8)', 'translate(30 30) scale(1.2 .7) rotate(30)',
+      'translate(70 30) scale(-1 1) rotate(20)', 'matrix(1 .3 .4 1 20 20)', 'translate(20 30) skewX(30)',
+    ];
+    const cases = Object.entries(shapes).flatMap(([name, body]) => transforms.map((transform) => ({ name: `${name}, ${transform}`, body: `<g transform="${transform}">${body}</g>` })));
+    // Four pixels to a unit, and half a pixel counts: an eighth of a unit. The 24 pieces a curve gets
+    // at most leave the longest one here 0.05 off, a fifth of a pixel.
+    const results = await differing(cases.map(({ body }) => svg(body, 400)), 400, 128);
+    const wrong = (reading: 'four' | 'now') => cases.flatMap(({ name }, i) => (results[i][reading] > 40 ? [`${name}: ${results[i][reading]}`] : []));
+    expect(wrong('now')).toEqual([]);
+    expect(results.every(({ ink }) => ink > 1000)).toBe(true);
+    // Worth having only while it holds shapes that needed correcting.
+    expect(wrong('four').length).toBeGreaterThan(60);
+  }, 240_000);
+
+  it('AC7: no generated file that reading 3 gets right is wrong now, and none is wrong', async () => {
     const files = generated(600);
-    const results = await differing(files.map(svg));
+    const results = await differing(files.map((body) => svg(body)));
     const report = (test: (result: (typeof results)[number]) => boolean) => files.filter((_, i) => test(results[i])).slice(0, 5);
-    expect(report(({ three, four }) => three <= 60 && four > 60)).toEqual([]);
-    expect(report(({ four }) => four > 60)).toEqual([]);
+    expect(report(({ three, now }) => three <= 60 && now > 60)).toEqual([]);
+    expect(report(({ now }) => now > 60)).toEqual([]);
     // The set is worth having only while it holds files that needed correcting.
     expect(results.filter(({ three }) => three > 60).length).toBeGreaterThan(200);
     expect(results.filter(({ three }) => three <= 60).length).toBeGreaterThan(50);
@@ -175,8 +211,23 @@ describe('a saved drawing an older reading got wrong', () => {
   beforeEach(async () => { harness = await startHarness(); }, 180_000);
   afterEach(async () => { await harness?.close(); }, 60_000);
 
+  it('AC21: a project saved on reading 4 opens unchanged and names the shapes, until the button corrects them', async () => {
+    await open('1bc43b6');
+    const wrong = 'logo.svg on Top is not drawn as in the file: #leaf, #wave and #tab are wrong. It is kept as you saved it.';
+    expect(await notices().locator('.sc-text').innerText()).toBe(wrong);
+    expect(await saved()).toEqual([[4, [1, 4]]]);
+    await shoot('1bc43b6-before');
+    await notices().getByRole('button', { name: 'Correct drawing' }).click();
+    await report('logo.svg on Top is now drawn as in the file.').waitFor();
+    expect(await notices().count()).toBe(0);
+    await shoot('1bc43b6-after');
+    await generate();
+    expect(await saved()).toEqual([[5, [1, 4]]]);
+    expect(harness.failures).toEqual([]);
+  }, 180_000);
+
   const MISREAD = 'logo.svg on Top and Left is not drawn as in the file: #badge and polygon 1 are wrong. It is kept as you saved it.';
-  /** A project as that build wrote it: v0.2.0 on reading 2, 43bf9c9 on reading 3. */
+  /** A project as that build wrote it: v0.2.0 on reading 2, 43bf9c9 on reading 3, 1bc43b6 on reading 4. */
   const project = (name: string) => readFile(new URL(`../project-${name}-drawing.inlayr`, import.meta.url), 'utf8');
   const notices = () => harness.page.locator('.sc-drawing');
   const transient = (text: string) => harness.page.locator('.sc-transient').filter({ hasText: text });
@@ -237,7 +288,7 @@ describe('a saved drawing an older reading got wrong', () => {
     await page.locator('#artworkList .correct-artwork').click();
     await expect.poll(shapes).toBe('4 obj');
     await generate();
-    expect(await saved()).toEqual([[4, [1, 3]], [4, [1, 3]]]);
+    expect(await saved()).toEqual([[5, [1, 3]], [5, [1, 3]]]);
     expect(harness.failures).toEqual([]);
   }, 180_000);
 

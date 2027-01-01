@@ -1,7 +1,7 @@
 # 0048 — Read files correctly, and say what changed
 
 **Status:** implemented. Models: `src/core/model-file.ts` (AC1–AC5, AC10–AC12, AC14, AC15 and AC17–AC20). SVG:
-`src/core/svg-corrections.ts` and `old-drawings.ts` (AC6–AC8, and AC12–AC15 for drawings). AC9 is **not done**: the
+`src/core/svg-corrections.ts` and `old-drawings.ts` (AC6–AC8 and AC21, and AC12–AC15 for drawings). AC9 is **not done**: the
 fixtures and the bundled logo are tested, but no file exported from Inkscape, Illustrator or Figma for it was collected.
 Instead, six public SVGs were downloaded and compared by hand with Chromium, among them the Inkscape and Illustrator
 logos and Tux, with filters, clips and gradients taken out. Readings 3 and 4 differed from Chromium by the same number
@@ -78,6 +78,10 @@ A box that is inside out **without** a mirror gives the same empty inlay, also w
 `translate (…)` with a space, some spacing in polygon points, `currentColor`, styles set on `<a>`,
 `<switch>` or `<symbol>`, a `<style>` placed after the shapes it styles, and rectangles with a negative
 size. A polygon can go from nothing to a triangle, which moves every later shape number.
+
+It also gets four more wrong, which 0.188 does too ([issue 121](https://github.com/lowside/inlayr/issues/121)): smooth
+curves (`S`, `T`) that follow another kind of command, arcs in a path that is mirrored, skewed or stretched, and lengths
+in mm, cm, in, pt and pc, which it takes at 90 pixels to the inch where SVG has 96.
 
 inlayr itself gets one more wrong: a path that crosses itself, such as a one-path star, is filled even-odd
 whatever the file says, so its middle is lost ([issue 137](https://github.com/lowside/inlayr/issues/137)).
@@ -185,7 +189,7 @@ discarded.
 ## Project file, version 15
 
 ```ts
-interface ProjectArtworkEntry { /* … */ parser: number }   // was optional; 4 is new
+interface ProjectArtworkEntry { /* … */ parser: number }   // was optional; 4 and 5 are new
 interface ProjectModel { /* … */ reading?: 'v0.2.0' }      // new; absent in almost every project
 ```
 
@@ -267,6 +271,18 @@ the source diff, and what inlayr does about it:
 | Lookup tables changed from objects to maps | No effect on what is imported |
 | *Not a change in 0.188:* an outline that crosses itself or another part of the same path | **Corrected.** It is filled by the file's `fill-rule`: nonzero unless the file says `evenodd`, as in a browser. |
 
+**SVG, reading 5.** What 0.187 and 0.188 both get wrong, found by comparing 61 shapes under 38 transforms with Chromium:
+
+| Misread | In reading 5 |
+|---|---|
+| `S` after anything but `C` or `S`, and `T` after anything but `Q` or `T`, also after `Z` or an arc of no length. They bend away from the wrong point. | **Corrected.** A line of no length goes before them in the path data. It draws nothing, and the loader then starts from the current point. |
+| Arcs in a path that is mirrored, skewed or stretched, by its own transform or one around it. They bulge the wrong way or tilt wrongly. | **Corrected.** The arc is taken as written, from a second load without transforms, and its points are moved by the transform. Only a drawing with such an arc is loaded twice. |
+| Lengths in mm, cm, in, pt and pc on shapes, lines and `<use>`, 6% too small beside plain numbers | **Corrected** to 96 pixels to the inch, with the loader's own setting |
+
+It has a number of its own because projects can already be saved with reading 4 from a build of `next`. Those keep their
+drawing and get the notice, like any older reading: [before](../screenshots/0048-reading-4-notice-1280x900.png) and
+[after](../screenshots/0048-reading-4-corrected-1280x900.png) Correct drawing.
+
 `currentColor` is resolved in `ImportNotes.visit`, which already follows `<use>` in the loader's order
 and already applies class, id and inline rules. So it needs no second copy of the style rules. If no
 `color` is set it is black, as in a browser. A colour that cannot be read keeps its `paint` note.
@@ -285,12 +301,12 @@ What was tried:
 
 **When an SVG is on an old reading.** inlayr reads it both ways and compares outlines and colours. It
 compares with the reading new files get now, and only when the stored number is lower. Both are read with 24 pieces
-per curve. Reading 4 also puts fewer points on curves ([0056](0056-colours-as-drawn.md)), which is no mistake in the
+per curve. Readings from 4 on also put fewer points on curves ([0056](0056-colours-as-drawn.md)), which is no mistake in the
 saved drawing, so it gives no notice.
 
 ## The SVG loader stays at 0.187
 
-For good, not until the next upgrade. Readings 1 to 3 depend on it, and reading 4 is corrections to it.
+For good, not until the next upgrade. Readings 1 to 3 depend on it, and readings 4 and 5 are corrections to it.
 Later fixes in three are ported by hand, each as a new row and a new reading.
 
 A second loader (0039 option B) has a real advantage: three's own code is the reference, so no row can be
@@ -298,8 +314,9 @@ missing. The list is chosen because there is one loader and one code path, and b
 leaves a file as wrong as today and no worse. Size is not the reason: a second loader is only 9 kB
 compressed.
 
-**The list gives way to a second loader** at the first fix that needs path data rewritten, or a second
-copy of the style rules.
+**The list gives way to a second loader** at the first fix that a newer loader has and that needs the numbers in path
+data read and rewritten, or a second copy of the style rules. Reading 5 is neither: 0.188 has the same three mistakes, so
+a second loader would need the same corrections. The one for `S` and `T` looks only at the command letters.
 
 The lasting cause is that groups name shapes by number. A later format that names them by their place in
 the document would end new readings. That is not part of this work, but it belongs on the roadmap.
@@ -335,9 +352,9 @@ Instead turn off what is wrong, for **new files only**. There are three switches
 |---|---|---|
 | Text STL exponents | Refused again, with today's message | Open and export the same |
 | Mirrored 3MF | Refused, asking to apply the mirror and save again. Not loaded inside out as today. | Open and export the same |
-| SVG reading | Read with reading 3, so also with 24 pieces per curve | Drawings on 4 stay on 4 |
+| SVG reading | Read with reading 3, so also with 24 pieces per curve | Drawings on 4 and 5 stay as they are |
 
-- The code for reading 4 stays in the build, so its drawings still open.
+- The code for readings 4 and 5 stays in the build, so their drawings still open.
 - With the SVG switch off, drawings on reading 3 lose their notice and their button, because there is
   nothing better to offer.
 - If a model reading itself proves wrong, it is fixed forward. The model file is in every project, so
@@ -383,6 +400,12 @@ fixture. The fixtures are:
 - **AC9** — Every fixture in `test/import-fixtures.ts`, the bundled logo, and one real file each exported
   from Inkscape, Illustrator and Figma give the same result in readings 3 and 4 but for the points on
   curves, or the difference is one a browser confirms. Readings 1 to 3 of every 0039 sample, in both stroke modes, equal recorded results.
+
+- **AC21** — New files with a 40 × 10 rounded bar, in plain numbers and in mm, bars with arcs for ends, tilted arcs, paths
+  that end in a curve, and `S` and `T` after other commands are compared with Chromium under 15 transforms: moved, turned,
+  mirrored, stretched and skewed. At most 40 of 160,000 pixels differ by more than half in each. A project recorded on reading 4 from
+  `1bc43b6`, with a mirrored arc, a `T` after a `C` and a rectangle in mm, opens with the same bodies and a notice that
+  names those three. It saves to the same bytes, and Correct drawing leaves its other shapes in place.
 
 **Saved work**
 
@@ -461,7 +484,8 @@ The batch closes the roadmap's "Known limit — text STL numbers".
 
 AC1 to AC3: `test/stl-misread.test.ts` and its e2e file. AC4 and AC5: `test/geometry.test.ts`, where
 "keeps a mirrored build item as it loaded before, inside out" becomes the test of AC4. AC6, AC8 and AC9
-(without the exported files): `test/svg-as-drawn.test.ts`. AC6 and AC7 beside Chromium: `test/e2e/svg-as-drawn.test.ts`. AC13, and AC14 and
+(without the exported files): `test/svg-as-drawn.test.ts`. AC6, AC7 and AC21 beside Chromium: `test/e2e/svg-as-drawn.test.ts`.
+AC21 for the saved project: that file and `test/correct-drawing.test.ts`. AC13, and AC14 and
 AC15 for drawings: `test/correct-drawing.test.ts`; AC12 and AC13 in the app: `test/e2e/svg-as-drawn.test.ts`.
 AC10, AC11, AC14 and AC15: `test/project.test.ts` and `test/recovery.test.ts`. AC12 and
 AC17: `test/e2e/persistence.test.ts`, `status.test.ts` and `recovery.test.ts`. AC18 and AC19:

@@ -48,7 +48,7 @@ passed.
   [phone](../screenshots/0056-hidden-shapes-phone.png).
 - Issue [#163](https://github.com/lowside/inlayr/issues/163) is for a general fix that needs no extra groups.
 
-**Points on curves.** A newly loaded SVG (reading 4) gets only as many points on a curve as it needs, and never more than
+**Points on curves.** A newly loaded SVG (reading 4 or later) gets only as many points on a curve as it needs, and never more than
 before. Until now each curve became 24 pieces, however small, so a photo traced at 1500 × 2000 had 3.7 million points.
 
 - A filled outline stays within 1/50,000 of the drawing's longer side: 0.0005 mm on artwork 27 mm wide and 0.004 mm at
@@ -63,7 +63,7 @@ before. Until now each curve became 24 pieces, however small, so a photo traced 
 - Reading 4 is the one of spec 0048. It had not been released, so this needs no number of its own.
 
 **Flat shading.** A group is shaded flat in the preview and in the generated bodies only when every shape in it was read
-with reading 4. With fewer points, the blended shading used before would show streaks on flat tops. See a close-up of a
+with reading 4 or later. With fewer points, the blended shading used before would show streaks on flat tops. See a close-up of a
 traced dog with the [older reading](../screenshots/0056-flat-shading-before.png) and with
 [reading 4](../screenshots/0056-flat-shading-after.png).
 
@@ -210,7 +210,7 @@ unchanged.
 
 - **AC15** — A newly loaded curve stays within 1/50,000 of the drawing's longer side with fewer points, and shapes that
   share an edge get the same points on it. A saved project keeps its points, and gets no notice for having more of them.
-- **AC16** — A group is shaded flat only when every shape in it was read with reading 4, in the preview and in the
+- **AC16** — A group is shaded flat only when every shape in it was read with reading 4 or later, in the preview and in the
   generated bodies. A drawing from a saved project on an older reading is shaded as before until it is replaced or corrected, and
   again after undo.
 

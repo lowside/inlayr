@@ -1,5 +1,5 @@
 /**
- * SVG reading 4: shapes come in as the file draws them (spec 0048, issue 137).
+ * SVG readings 4 and 5: shapes come in as the file draws them (spec 0048, issues 121 and 137).
  * `test/e2e/svg-as-drawn.test.ts` compares the same constructs with a browser.
  */
 import { readFileSync } from 'node:fs';
@@ -96,9 +96,62 @@ describe('what the loader misreads', () => {
     expect(size(pill)).toEqual([40, 10]);
     expect(area(pill)).toBeCloseTo(Math.PI * 20 * 5, 0);
     const [inches] = read('<rect width="1in" height="1in" ry="0.75in"/>').objects;
-    expect(size(inches)).toEqual([90, 90]);
-    expect(area(inches)).toBeCloseTo(Math.PI * 45 * 45, -2);
+    expect(size(inches)).toEqual([96, 96]);
+    expect(area(inches)).toBeCloseTo(Math.PI * 48 * 48, -2);
     for (const square of ['rx="0" ry="5"', 'rx="-3"', 'rx="2" ry="0"']) expect(read(`<rect width="10" height="10" ${square}/>`).objects.map(area)).toEqual([100]);
+  });
+
+  it('121: a 40 by 10 bar with fully rounded ends is 40 by 10, also moved and turned', () => {
+    const BAR = '<rect width="40" height="10" rx="5"/>';
+    const bar = (transform: string) => read(`<g transform="${transform}">${BAR}</g>`).objects[0];
+    for (const [transform, sides] of [['', [40, 10]], ['translate(30,20)', [40, 10]], ['rotate(90)', [10, 40]], ['matrix(0 1 -1 0 30 20)', [10, 40]]] as const) {
+      expect(size(bar(transform))).toEqual(sides);
+      expect(area(bar(transform))).toBeCloseTo(300 + Math.PI * 25, 0);
+    }
+    expect(bar('translate(30,20)').bounds).toEqual({ min: [30, -30], max: [70, -20] });
+  });
+
+  it('sizes mm, cm, in, pt and pc at 96 pixels to the inch, for shapes, moved copies and lines', () => {
+    const shape = (body: string) => read(body).objects[0];
+    for (const [width, height] of [['40mm', '10mm'], ['4cm', '1cm']]) {
+      expect(size(shape(`<rect width="${width}" height="${height}" rx="20mm"/>`))).toEqual([151.181, 37.795]);
+    }
+    expect(size(shape('<rect width="72pt" height="6pc"/>'))).toEqual([96, 96]);
+    expect(shape('<defs><rect id="r" width="5" height="5"/></defs><use href="#r" x="1in"/>').bounds.min[0]).toBe(96);
+    expect(size(shape('<path d="M0 0H50" stroke="#000" stroke-width="1in"/>'))).toEqual([50, 96]);
+    expect(size(parseArtwork(svg('<rect width="1in" height="1in" rx="1in"/>'), { ...options, parser: 4 }).objects[0])).toEqual([90, 90]);
+  });
+
+  it('starts a smooth curve from the current point after any other kind of command', () => {
+    const ring = (d: string) => read(`<path d="${d}"/>`).objects[0].contours;
+    for (const [smooth, full] of [
+      ['M0 0C0 10 10 20 20 10T40 30L0 40Z', 'M0 0C0 10 10 20 20 10Q20 10 40 30L0 40Z'],
+      ['M0 0Q20 0 20 10S30 40 40 40L0 40Z', 'M0 0Q20 0 20 10C20 10 30 40 40 40L0 40Z'],
+      ['M0 0c10 20 20 20 20 0zs40 10 30 30l-30 0z', 'M0 0c10 20 20 20 20 0zc0 0 40 10 30 30l-30 0z'],
+      // An arc to where the path already is draws nothing, yet it stands between the two curves.
+      ['M0 0C5 20 20 20 20 10A5 5 0 0 1 20 10S40 0 40 30L0 30Z', 'M0 0C5 20 20 20 20 10C20 10 40 0 40 30L0 30Z'],
+      // These do mirror the curve before them.
+      ['M0 0C0 10 10 20 20 10S30 -10 40 10L0 30Z', 'M0 0C0 10 10 20 20 10C30 0 30 -10 40 10L0 30Z'],
+      ['M0 10Q5 0 10 10T20 10T30 10V30H0Z', 'M0 10Q5 0 10 10Q15 20 20 10Q25 0 30 10V30H0Z'],
+    ]) expect(ring(smooth)).toEqual(ring(full));
+  });
+
+  it('keeps an arc as drawn when it is mirrored, skewed or stretched, in a <use> and around it', () => {
+    const LEAF = 'd="M20 20L20 10A10 6 30 1 0 30 20Z"';
+    const points = (body: string) => read(body).objects[0].contours[0];
+    const plain = points(`<path ${LEAF}/>`);
+    const moved = (body: string, place: (x: number, y: number) => number[]) => {
+      const ring = points(body);
+      // Outlines are y-up, and three may walk a mirrored one from another corner.
+      for (const [x, y] of plain) {
+        const [u, v] = place(x, -y);
+        expect(Math.min(...ring.map(([p, q]) => Math.hypot(p - u, -q - v)))).toBeLessThan(1e-9);
+      }
+    };
+    moved(`<path ${LEAF} transform="matrix(-1 0 0 1 70 30)"/>`, (x, y) => [70 - x, y + 30]);
+    moved(`<path ${LEAF} transform="scale(1.5 .8)"/>`, (x, y) => [1.5 * x, 0.8 * y]);
+    moved(`<path ${LEAF} transform="matrix(1 .3 .4 1 0 0)"/>`, (x, y) => [x + 0.4 * y, 0.3 * x + y]);
+    moved(`<defs><g id="u" transform="translate(2 3)"><path ${LEAF}/></g></defs><g transform="scale(-1 2)"><use href="#u" x="5" y="7"/></g>`, (x, y) => [-(x + 7), 2 * (y + 10)]);
   });
 
   it('leaves out a rectangle without a size, naming it', () => {
@@ -153,9 +206,9 @@ describe('what was already right', () => {
     ...Object.entries(strokeFixtures), ['broken strokes', brokenStrokesSvg],
     ...['inlayr-lockup', 'intro'].map((name): [string, string] => [name, readFileSync(`public/examples/${name}.svg`, 'utf8')]),
   ];
-  it.each(files)('AC9: %s is the same in readings 3 and 4', (_, text) => {
+  it.each(files)('AC9: %s is the same in reading 3 and now', (_, text) => {
     for (const strokeMode of ['fill', 'stroke'] as const) {
-      // But for the points on curves, which reading 4 spends only where they are needed (spec 0056).
+      // But for the points on curves, which readings from 4 on spend only where they are needed (spec 0056).
       expect(parseArtwork(text, { ...options, strokeMode, evenCurves: true })).toEqual(parseArtwork(text, { ...options, strokeMode, parser: 3 }));
     }
   });

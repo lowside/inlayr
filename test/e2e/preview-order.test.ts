@@ -244,7 +244,7 @@ it('shades a newly loaded drawing flat in both views, and one from a saved proje
 
   const [saved] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => window.inlayr.save())]);
   const project = JSON.parse(await readFile((await saved.path())!, 'utf8'));
-  expect(project.faces[0].artworks[0].parser).toBe(4);
+  expect(project.faces[0].artworks[0].parser).toBe(5);
   project.faces[0].artworks[0].parser = 3;
   await page.reload();
   await page.waitForSelector('#view canvas');
