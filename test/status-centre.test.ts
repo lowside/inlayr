@@ -1,17 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import { revealScroll, revealTarget } from '../src/app/status-centre';
 
-describe('Show all reaches the newest notice that was out of view (#169)', () => {
-  const kinds = (...list: Parameters<typeof revealTarget>[0][number]['kind'][]) => list.map((kind) => ({ kind }));
+describe('Show all reaches the highest-priority notice that was out of view (#169)', () => {
+  type Kind = Parameters<typeof revealTarget>[0][number]['kind'];
+  const kinds = (...list: Kind[]) => list.map((kind, added) => ({ kind, added }));
 
-  it('takes the last added, whatever its rank', () => {
-    expect(revealTarget(kinds('wall', 'outline', 'trimming'))).toEqual({ kind: 'trimming' });
+  it('takes a wall warning over the trim report made after it', () => {
+    // 'other' is where Generate's trim reports go. Given oldest first, then the other way round.
+    expect(revealTarget(kinds('wall', 'other'))?.kind).toBe('wall');
+    expect(revealTarget(kinds('other', 'wall'))?.kind).toBe('wall');
+  });
+
+  it('follows the priority list from error down to stale', () => {
+    const ranked: Kind[] = ['error', 'model', 'drawing', 'wall', 'overlap', 'outline', 'trimming', 'floor', 'taper', 'shallow', 'other', 'slots', 'stale'];
+    for (let i = 0; i < ranked.length; i++) expect(revealTarget(kinds(...ranked.slice(i).reverse()))?.kind).toBe(ranked[i]);
     expect(revealTarget(kinds())).toBeUndefined();
   });
 
-  it('passes over the stale notice unless it is the only one', () => {
-    expect(revealTarget(kinds('outline', 'stale'))).toEqual({ kind: 'outline' });
-    expect(revealTarget(kinds('stale'))).toEqual({ kind: 'stale' });
+  it('takes the first of two alike', () => {
+    expect(revealTarget(kinds('other', 'wall', 'wall'))).toEqual({ kind: 'wall', added: 1 });
   });
 
   it('scrolls only as far as shows the notice', () => {

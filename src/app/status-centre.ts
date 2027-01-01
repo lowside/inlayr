@@ -23,12 +23,11 @@ export interface WallNotice { group: string; kind: DepthRisk; text: string }
 /** Success, progress, a standing report and the latest export. Never folded: they sit outside the risk list. */
 const outcomes: ReadonlySet<Kind> = new Set(['export', 'report', 'progress', 'transient']);
 const staleText = 'Artwork changed since the last generate — regenerate to export.';
-/**
- * Of the notices that were out of view, oldest first, the one Show all goes to: the newest.
- * The stale one only when it is alone, since the action bar repeats it.
- */
+/** Of the notices that were out of view, the one Show all goes to: the highest in `priority`, the first of equals. */
 export function revealTarget<T extends { kind: Kind }>(unseen: readonly T[]): T | undefined {
-  return unseen.filter(({ kind }) => kind !== 'stale').at(-1) ?? unseen.at(-1);
+  let best: T | undefined;
+  for (const notice of unseen) if (!best || priority.indexOf(notice.kind) < priority.indexOf(best.kind)) best = notice;
+  return best;
 }
 /**
  * Where to scroll so that `top`–`bottom` is in a view `room` high: as little past `from`
@@ -377,7 +376,7 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
   }
 
   function expand(next: boolean) {
-    // Show all brings the newest notice that was out of view into it, which only the closed list can tell.
+    // Show all brings the highest-priority notice that was out of view into it, which only the closed list can tell.
     // It starts from what was cut short, if anything was, so that stays in view where both fit.
     const edge = list.getBoundingClientRect().bottom;
     const unseen = next ? [...notices.values()].filter(({ element }) => element.parentElement === risks

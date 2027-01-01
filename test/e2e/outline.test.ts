@@ -107,6 +107,30 @@ async function generate(): Promise<string> {
   return harness.page.evaluate(() => document.getElementById('statusItems')?.textContent ?? '');
 }
 
+/**
+ * Opens the folded list and checks that it lands on `kind`, the highest-priority notice out of
+ * view, with a trim report out of view below it (#169).
+ */
+async function showAllOnto(kind: string): Promise<void> {
+  const { page } = harness;
+  // In the order the list shows them, which is by priority.
+  const unseen = await page.evaluate(() => {
+    const bottom = document.getElementById('statusList')!.getBoundingClientRect().bottom;
+    return [...document.querySelectorAll<HTMLElement>('#statusRisks .sc-item')]
+      .filter((item) => item.offsetParent === null || item.getBoundingClientRect().top >= bottom)
+      .map((item) => item.dataset.kind);
+  });
+  expect(unseen[0]).toBe(kind);
+  expect(unseen).toContain('other');
+  await page.locator('#statusToggle').click();
+  await expect.poll(() => page.evaluate((first) => {
+    const list = document.getElementById('statusList')!.getBoundingClientRect();
+    const button = document.getElementById('statusToggle')!.getBoundingClientRect();
+    const { top, bottom, height } = document.querySelector(`#statusRisks [data-kind="${first}"]`)!.getBoundingClientRect();
+    return height > 0 && top >= button.bottom - 1 && bottom <= list.bottom + 1;
+  }, kind), { message: `opened on the ${kind} notice` }).toBe(true);
+}
+
 /** Exports the 3MF and returns its body names. */
 async function exportNames(): Promise<string[]> {
   const zip = harness.page.waitForEvent('download');
@@ -216,20 +240,36 @@ describe('the outline block', () => {
       await page.setViewportSize({ width, height: 667 });
       await page.locator('.sc-transient').waitFor({ state: 'detached' });
       await expect.poll(async () => (await shown()).includes('none'), { message: '667 high' }).toBe(false);
-      // Notices waited behind the button, so Show all goes to the newest: the last trim report (#169).
-      await toggle.click();
-      await expect.poll(() => page.evaluate(() => {
-        const list = document.getElementById('statusList')!.getBoundingClientRect();
-        const button = document.getElementById('statusToggle')!.getBoundingClientRect();
-        const { top, bottom, height } = [...document.querySelectorAll('#statusRisks [data-kind="other"]')].at(-1)!.getBoundingClientRect();
-        return height > 0 && top >= button.bottom - 1 && bottom <= list.bottom + 1;
-      }), { message: 'opened at the newest hidden notice' }).toBe(true);
+      await showAllOnto('wall');
       for (const [i, selector] of ['.sc-overlap', '.sc-outline'].entries()) {
         await page.locator(selector).evaluate((item) => item.scrollIntoView({ block: 'end' }));
         expect((await shown())[i], selector).toBe('all');
       }
     }, 240_000);
   }
+
+  it('opens Show all on the wall warning, not the trim report made after it (#169)', async () => {
+    const { page } = harness;
+    await page.setViewportSize({ width: 390, height: 667 });
+    await page.reload();
+    await page.locator('#viewport-notice').waitFor();
+    const view = (await page.locator('#view').boundingBox())!;
+    await setUp(logoSvg, [view.x + view.width / 2, view.y + view.height * .6]);
+    await click('Logo background', '.outlineOn');
+    // Too deep before the first Generate, so the wall warnings are there before any trim report.
+    await editNumber(page.locator('#depth'), '-11');
+    await page.locator('.sc-wall').first().waitFor({ state: 'attached' });
+    const trims = page.locator('#statusRisks [data-kind="other"]');
+    expect(await trims.count()).toBe(0);
+    await generate();
+    await trims.first().waitFor({ state: 'attached' });
+    await page.locator('.sc-overlap').waitFor({ state: 'attached' });
+    // With Latest export along the bottom.
+    await exportNames();
+    await page.locator('.sc-transient').filter({ hasText: 'Exported' }).waitFor();
+    await page.locator('.sc-transient').waitFor({ state: 'detached' });
+    await showAllOnto('wall');
+  }, 240_000);
 
   it('counts the stale notice that an edit leaves below the list', async () => {
     const { page } = harness;
