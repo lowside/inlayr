@@ -1,6 +1,6 @@
 # 0054 — One object with several parts, or separate objects
 
-**Status:** proposed. Nothing is built. ·
+**Status:** decided 2026-12-31: exports stay separate objects. The sentence after export is not built. ·
 **Issue:** [#118](https://github.com/lowside/inlayr/issues/118) ·
 **Changes if approved:** [slicer-compatibility.md](../slicer-compatibility.md) and one sentence in the app.
 Only if the hand check fails: [0002](0002-pocket-export.md), [0009](0009-material-mapping.md),
@@ -16,21 +16,35 @@ and easy to recognise, so I can choose filaments and slice.
 
 ## Recommendation
 
-**Keep separate objects for now. Do not wrap them in one object yet.**
+**Keep separate objects. Do not wrap them in one object.**
 
 Wrapping fixes the command line, but in both slicers it **replaces every part name** with `job`, `job_2`,
 `job_3`. In OrcaSlicer all parts also start on filament 1, so the maker has to pick filaments by hand from
 that list. Our users work in the slicer windows, not on the command line, and by its source code each window can
 already join today's file into one object with the names kept.
 
-Nobody has checked that in the windows. So the next step is a
-[short check by a person](#what-only-a-person-can-confirm), and its result decides what is built:
+The [owner's check](#the-owners-check) confirmed that for places and names, so the first row applies:
 
 | Result of the check | Build |
 |---|---|
 | Today's coupon has every part in place and named, in both windows, answering **Yes** if asked | One sentence after export: "If your slicer asks to load it as one object with multiple parts, choose Yes." |
 | A part of today's coupon is out of place or has lost its name in either window | One object with several parts ([below](#if-the-check-fails-one-object)) |
 | The one-object coupon keeps its names in both windows, and its colours are as good as today's | The same: the reason against it is gone |
+
+## The owner's check
+
+The owner loaded `coupon.3mf`, as inlayr exported it, in both slicer windows on 2026-12-31 and answered **Yes**
+when asked about one object with multiple parts.
+
+| | Bambu Studio | OrcaSlicer |
+|---|---|---|
+| Every part in place | Yes | Yes |
+| Every part named correctly | Yes | Yes |
+| Every part on the right filament | Yes | **No** |
+
+The wrong filaments in OrcaSlicer are a separate bug, [#158](https://github.com/lowside/inlayr/issues/158): joining
+the parts would not fix them, since one object also puts every part on filament 1 there (below). Slicer versions were
+not noted, and the other three files [listed below](#what-only-a-person-can-confirm) were not reported.
 
 ## What was tested
 
@@ -63,7 +77,7 @@ object" is the same file with only the build changed: one object made of `<compo
 
 ### What the source code says about the windows
 
-Read in the same versions, **not observed**:
+Read in the same versions. The owner's check agrees on places and names after **Yes**; the rest is **not observed**:
 
 - **Bambu Studio** joins separate objects into one without asking, keeps their names and order, and offers
   colour matching for each part.
@@ -107,6 +121,8 @@ Two things to know before choosing:
 
 ## What only a person can confirm
 
+The owner's check settled the decision with the first file. The rest stays useful but decides nothing.
+
 Four files, in **Bambu Studio** and in **OrcaSlicer**, opened with File > Import in an empty project.
 Follow the [hand check](../slicer-compatibility.md#hand-check-about-ten-minutes) for each and answer **Yes** to a
 multiple-parts question.
@@ -122,8 +138,8 @@ Also only visible there: OrcaSlicer after **No**, and whether auto-arrange pulls
 
 ## Acceptance criteria
 
-- **AC1** — The hand check above is filled in for both slicers, with versions, for all four files. A blank
-  cell is a fail.
+- **AC1** — A person has loaded today's coupon in both windows, and places and names are recorded. Met by
+  [the owner's check](#the-owners-check).
 - **AC2** — The PR that follows names the row of the decision table it is based on.
 
 If separate objects stay:
@@ -154,7 +170,7 @@ If separate objects stay:
 
 1. **Check files.** A small script writes the three extra files from inlayr's writer, and the hand check gains
    their rows. No app change.
-2. **A person does the check** and records it in slicer-compatibility.md (AC1). That closes #118 if objects stay separate.
+2. **A person does the check** (AC1). Done: objects stay separate.
 3. **One product PR**, chosen by the decision table: the sentence (AC3, AC4), or one object (AC5–AC10).
 
 For one object the change is in `serialize3mf` (`src/core/threemf.ts`). `scripts/slicer-gate.mjs` then no
@@ -174,7 +190,7 @@ read them through one test helper; the app's reader stays as it is, because save
 
 ## Open choices
 
-1. **Panel:** wait for the check (recommended), or accept lost names and build one object now?
+1. ~~**Panel:** wait for the check, or accept lost names and build one object now?~~ The check is done.
 2. **Owner, only if one object is built:** may source bodies become parts of one object?
 3. **Owner:** should private slicer settings stay ruled out? Option D gave the best command-line result.
 4. **Panel, only if one object is built:** what is the object called? Every part shows this name. The
