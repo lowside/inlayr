@@ -81,7 +81,8 @@ group gives the colour by area.
 ## Known limits
 
 - **Past the limit, shapes are still hidden** ([#163](https://github.com/lowside/inlayr/issues/163)). Tracing with
-  cut-out colours avoids it, but a cut-out photo can still take 1 to 2 s to group, because every shape is compared.
+  cut-out colours avoids it, but every shape of a cut-out photo is compared. That takes 1 to 2 s for the photos below,
+  and took 13 s for a very noisy picture (1,045 shapes, 380,000 points).
 
   | Drawing | Shapes | One per colour | Needed to print as drawn | Result | Time without the limit | Time with it |
   |---|---|---|---|---|---|---|
