@@ -315,7 +315,7 @@ file" and "2 shapes in 1 group", because the background is neither imported nor 
 Import notes match three's `SVGLoader` paths by position, and saved projects find group members by
 object number. `SVGLoader` 0.188 reads some files differently, so upgrading three alone changes the
 geometry of saved projects and new imports. Decision: the SVG loader stays on 0.187 for good, and
-[0048](0048-correct-readers.md) corrects what it gets wrong in reading 4. That spec also plans how the rest
+[0048](0048-correct-readers.md) corrects what it gets wrong in readings 4 and 5. That spec also plans how the rest
 of three can move on. Dependabot skips minor updates of `three` and `@types/three` until then.
 
 We parsed 18 small SVGs with both versions, under jsdom, in readings 1, 2 and 3 and with strokes read

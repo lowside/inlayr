@@ -35,7 +35,7 @@ This is a real `serialize()` output, elided only in the two base64 blobs:
       "picker": 2,                    // how its other triangles are found
       "wall": { "triangle": 4025, "picker": 1 },  // the triangle clicked, and how the round wall on it is found
       "scope": "owning-body",         // or "whole-source"
-      "artworks": [{ "name": "ruby.svg", "text": "<svg …>", "strokeMode": "fill", "parser": 4 }],
+      "artworks": [{ "name": "ruby.svg", "text": "<svg …>", "strokeMode": "fill", "parser": 5 }],
       "shared": { "x": 0, "y": 0, "rotation": 0, "scaleX": 1.2, "scaleY": 1.2 },  // x, y from the balance point
       "groups": [
         {
@@ -168,8 +168,10 @@ projects keep their own number, so their outlines do not change. An optional `mo
 corrected, because its text STL only works as v0.2.0 read it. `"v0.2.0"` is its only value, and any other
 is refused as from a newer version.
 
-**Reading 4** ([0048](0048-correct-readers.md)) is the `parser` of new SVGs. It needed no new version, because every
+**Reading 4** ([0048](0048-correct-readers.md)) was the next `parser` of new SVGs. It needed no new version, because every
 entry states its reading. Saved drawings keep 1, 2 or 3 until the maker chooses **Correct drawing** or replaces them.
+**Reading 5** (0048) is the `parser` of new SVGs since. It needs no new version either, and drawings on 4 keep it in the
+same way.
 
 **Version 16** ([0004](0004-multi-face.md)) adds `picker` to every face: the rule that finds the face's
 other triangles from `triangle`. Rule 2 selects the whole flat face. Rule 1 grew the face from the clicked

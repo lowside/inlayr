@@ -1,6 +1,7 @@
 /**
  * Saved drawings an older reading got wrong stay as saved until Correct drawing (spec 0048).
- * The drawing projects were written by the code of v0.2.0 (reading 2) and 43bf9c9 (reading 3).
+ * The drawing projects were written by the code of v0.2.0 (reading 2), 43bf9c9 (reading 3)
+ * and 1bc43b6 (reading 4).
  */
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
@@ -15,7 +16,8 @@ import { signedVolume } from '../src/core/mesh';
 import { openProject } from '../src/core/model-file';
 import { newFiles } from '../src/core/new-files';
 import { misreadDrawings } from '../src/core/old-drawings';
-import { parse, serialize } from '../src/core/project';
+import { ARTWORK_PARSER } from '../src/core/svg-artwork';
+import { parse, PROJECT_VERSION, serialize } from '../src/core/project';
 import { correctDrawing, replaceArtwork } from '../src/core/replace-artwork';
 import {
   addArtwork, addFace, generateBodies, importArtwork, prepareArtworkCopy, regroupObjects, snapshot,
@@ -30,6 +32,13 @@ const RECORDED = ['v0.2.0', '43bf9c9'];
 const file = (name: string) => readFileSync(new URL(`./project-${name}-drawing.inlayr`, import.meta.url), 'utf8');
 const open = async (text: string) => openProject(await parse(text), { DOMParser, fonts: () => undefined });
 const recorded = async (name: string) => (await open(file(name))).workspace;
+/** The project opened, changed if asked, and saved again. */
+async function save(text: string, change?: (workspace: Workspace) => void): Promise<string> {
+  const { project, modelBytes } = await parse(text);
+  const { workspace } = await open(text);
+  change?.(workspace);
+  return serialize({ ...workspace, model: { name: project.model.name, bytes: modelBytes }, fonts: [] });
+}
 
 const misread = (workspace: Workspace) => misreadDrawings(workspace.faces, options);
 const correct = (workspace: Workspace) => {
@@ -98,7 +107,7 @@ describe.each(RECORDED)('the drawing project from %s', (name) => {
     workspace.faces.forEach((face, i) => {
       expect(contents(face)).toEqual([['Badge', ['badge']], ['Marks', ['polygon 1', 'polygon 2', 'dot']]]);
       expect(face.artworks).toHaveLength(1);
-      expect(face.artworks[0]).toMatchObject({ name: 'logo.svg', parser: 4, objectCount: 4, notes: [] });
+      expect(face.artworks[0]).toMatchObject({ name: 'logo.svg', parser: ARTWORK_PARSER, objectCount: 4, notes: [] });
       expect(sizeOf(face, 'badge')).toEqual([40, 10]);
       expect(sizeOf(face, 'polygon 1')).toEqual([10, 10]);
       const { id, color, slot, depth } = before[i].marks;
@@ -146,19 +155,13 @@ describe.each(RECORDED)('the drawing project from %s', (name) => {
     expect(misread({ ...workspace, faces: [top, replacement] })[0].faces).toHaveLength(2);
   });
 
-  it('AC14: saves the old reading, and after correction reading 4, each to the same bytes again', async () => {
-    const save = async (text: string, change?: (workspace: Workspace) => void) => {
-      const { project, modelBytes } = await parse(text);
-      const { workspace } = await open(text);
-      change?.(workspace);
-      return serialize({ ...workspace, model: { name: project.model.name, bytes: modelBytes }, fonts: [] });
-    };
+  it('AC14: saves the old reading, and after correction the new one, each to the same bytes again', async () => {
     const readings = (text: string) => JSON.parse(text).faces.map((face: { artworks: { parser: number }[] }) => face.artworks[0].parser);
     const kept = await save(file(name));
     expect(readings(kept)).toEqual(name === 'v0.2.0' ? [2, 2] : [3, 3]);
     expect(await save(kept)).toBe(kept);
     const corrected = await save(kept, correct);
-    expect(readings(corrected)).toEqual([4, 4]);
+    expect(readings(corrected)).toEqual([ARTWORK_PARSER, ARTWORK_PARSER]);
     expect(JSON.parse(corrected).version).toBe(JSON.parse(kept).version);
     expect(await save(corrected)).toBe(corrected);
     expect(misread((await open(corrected)).workspace)).toEqual([]);
@@ -169,7 +172,7 @@ describe.each(RECORDED)('the drawing project from %s', (name) => {
     const fixed = workspace.faces[0].artworks[0].text.replace('rx="20"', 'rx="5"').replace('2 ,20 12 ,20 7 ,30', '2,20 12,20 7,30');
     for (const face of workspace.faces) {
       replaceArtwork(face, 0, fixed, 'logo-fixed.svg', { ...options, slots: workspace.slots });
-      expect(face.artworks[0]).toMatchObject({ name: 'logo-fixed.svg', parser: 4 });
+      expect(face.artworks[0]).toMatchObject({ name: 'logo-fixed.svg', parser: ARTWORK_PARSER });
       expect(sizeOf(face, 'badge')).toEqual([40, 10]);
     }
     expect(misread(workspace)).toEqual([]);
@@ -184,6 +187,70 @@ describe.each(RECORDED)('the drawing project from %s', (name) => {
     newFiles.svgAsDrawn = false;
     expect(await volumes()).toEqual(on);
     expect(misread(await recorded(name))).toEqual([]);
+  });
+});
+
+describe('the drawing project from 1bc43b6, on reading 4', () => {
+  it('AC21: opens with the artwork it was saved with and names what would come in differently', async () => {
+    const { mesh, workspace } = await open(file('1bc43b6'));
+    const [face] = workspace.faces;
+    expect(face.artworks[0].parser).toBe(4);
+    expect(['leaf', 'wave', 'tab'].map((name) => sizeOf(face, name))).toEqual([[36.038, 26.441], [40, 30], [35.433, 10]]);
+    // The volumes that build made from it.
+    const { bodies } = await generateBodies(mesh, workspace.faces);
+    expect(bodies.map((body) => [body.name, signedVolume(body.mesh)])).toEqual([
+      ['Top: Badge', expect.closeTo(5.587357, 5)], ['Top: Marks', expect.closeTo(31.940284, 5)],
+    ]);
+    // The rounded bar and the circle were right.
+    expect(misread(workspace).map(misreadText)).toEqual([
+      'logo.svg on Top is not drawn as in the file: #leaf, #wave and #tab are wrong. It is kept as you saved it.',
+    ]);
+  });
+
+  it('AC21: Correct drawing leaves the right shapes where they are', async () => {
+    const workspace = await recorded('1bc43b6');
+    const [face] = workspace.faces;
+    const before = { badge: standing(face, 'badge'), dot: standing(face, 'dot') };
+    correct(workspace);
+    expect(face.artworks[0].parser).toBe(ARTWORK_PARSER);
+    expectSamePlace(standing(face, 'badge'), before.badge);
+    expectSamePlace(standing(face, 'dot'), before.dot);
+    expect(sizeOf(face, 'tab')).toEqual([37.795, 10]);
+    expect(sizeOf(face, 'leaf')).not.toEqual([36.038, 26.441]);
+    expect(misread(workspace)).toEqual([]);
+  });
+});
+
+describe('a project saved before the current version', () => {
+  /** The project from 43bf9c9 as version 15 wrote it, which was the first to record each reading. */
+  function version15(): string {
+    const project = JSON.parse(file('43bf9c9'));
+    project.version = 15;
+    for (const face of project.faces) for (const artwork of face.artworks) artwork.parser = 3;
+    return JSON.stringify(project, null, 2);
+  }
+
+  it.each([
+    [15, version15(), 'logo.svg on Top and Left is not drawn as in the file: #badge and polygon 1 are wrong. It is kept as you saved it.'],
+    [16, file('1bc43b6'), 'logo.svg on Top is not drawn as in the file: #leaf, #wave and #tab are wrong. It is kept as you saved it.'],
+  ])('AC14, AC21: version %i keeps its drawing and its notice when saved and opened again', async (version, text, notice) => {
+    // All the first save may change: the version, and what versions 16 and 17 added, at what it was until then.
+    const expected = JSON.parse(text);
+    expect(expected.version).toBe(version);
+    expected.version = PROJECT_VERSION;
+    for (const face of expected.faces) {
+      face.picker ??= 1;
+      face.wall = { triangle: face.triangle, picker: 1 };
+      for (const group of face.groups) group.wrap = false;
+    }
+    const saved = await save(text);
+    expect(JSON.parse(saved)).toEqual(expected);
+    expect(await save(saved)).toBe(saved);
+
+    const before = (await open(text)).workspace, after = (await open(saved)).workspace;
+    const artwork = ({ faces }: Workspace) => faces.map((face) => face.groups.map((group) => [group.name, group.objects.map(({ name, contours }) => [name, contours])]));
+    expect(artwork(after)).toEqual(artwork(before));
+    for (const workspace of [before, after]) expect(misread(workspace).map(misreadText)).toEqual([notice]);
   });
 });
 
@@ -240,12 +307,12 @@ describe('Correct drawing', () => {
     expect(face.objects.map((object) => object.name)).toEqual(['star', 'rect 1', 'other']);
   });
 
-  it('with the switch off, reads new files as before and leaves drawings on reading 4 there', async () => {
+  it('with the switch off, reads new files as before and leaves drawings on the new reading there', async () => {
     const { workspace, face } = await drawn(STAR);
-    expect(face.artworks[0].parser).toBe(4);
+    expect(face.artworks[0].parser).toBe(ARTWORK_PARSER);
     newFiles.svgAsDrawn = false;
     addArtwork(face, svg(STAR), 'later.svg', 'fill', options);
-    expect(face.artworks.map((artwork) => artwork.parser)).toEqual([4, 3]);
+    expect(face.artworks.map((artwork) => artwork.parser)).toEqual([ARTWORK_PARSER, 3]);
     expect(face.objects[1].contours).not.toEqual(face.objects[0].contours);
     expect(misread(workspace)).toEqual([]);
   });
