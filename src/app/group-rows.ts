@@ -195,6 +195,22 @@ export function floorHint(faceLabel: string, group: Group, left: number): string
   return `${faceLabel}: ${group.name} leaves ${amount} ${unitSuffix(units)} of material under it.`;
 }
 
+/** Said when a round wall's facets run inside the cylinder fitted to it (spec 0047). */
+export function shallowHint(faceLabel: string, group: Group, total: number, shallower: number): string {
+  const { units } = getPreferences(), unit = unitSuffix(units);
+  return `${faceLabel}: ${group.name} comes out up to ${formatField(shallower, units)} ${unit} shallower than its ${formatSummary(total, units)} ${unit} in places. Depth is measured from the fitted circle, and the facets of this wall do not line up with its axis.`;
+}
+
+/** Said when artwork reaches past the round wall that was found, which can be less than the part has (spec 0047). */
+export function trimmingHint(faceLabel: string, group: Group): string {
+  return `${faceLabel}: ${group.name} reaches past the wall that was found, or into a hole, so that part will not be cut. Check the preview, then move or shrink it.`;
+}
+
+/** Said when the surface of a round wall carries on past it, as on a slight cone (spec 0047). */
+export function taperHint(faceLabel: string, group: Group): string {
+  return `${faceLabel}: ${group.name} is on a wall that is not evenly round, so the wall may end partway across the part. Generate bodies and check that the artwork is not cut short.`;
+}
+
 /** One-line transform readout, so a row can be understood without opening it. */
 export function transformSummary(group: Group, shared: Placement): string {
   const { x, y, rotation, scaleX, scaleY } = effectivePlacement(group.placement, shared);

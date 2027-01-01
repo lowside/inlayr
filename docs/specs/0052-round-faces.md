@@ -1,6 +1,9 @@
 # 0052 — Put artwork on a round wall
 
-**Status:** proposed, revised after the panel's first round. Nothing here is built. ·
+**Status:** proposed, not built as written. [0047](0047-wrap-onto-cylinder.md) describes what the app does:
+the click still adds the flat strip, a **Follow the surface** switch takes artwork around the wall, and the
+project stores the clicked triangle instead of the area (ADR-0046). Tinting the whole wall, dragging along
+it, handles on it and "the later drawing wins" are still only proposed. ·
 **Extends:** [0003](0003-project-file.md) ·
 **Changes:** [0047](0047-wrap-onto-cylinder.md) (which artwork keeps shared material) ·
 **Would replace:** spec 0046 on [PR 87](https://github.com/lowside/inlayr/pull/87), which is not merged ·
@@ -235,8 +238,9 @@ keeps the feature off until PR 5.
 - **AC9 — Speed.** On a generated wall of 100,000 triangles, the first click finds the wall in under 1 s and
   later ones in under 0.3 s. Laying it out, drawing the preview and reopening the project each take under 1 s,
   which is a target and not yet measured. On the 449 downloads, no first search takes over 1.5 s and no later
-  one over 0.3 s. *Check:* `pick` and `round-face` for the generated wall; the downloads by a script, with its
-  result in PR 2.
+  one over 0.3 s. *Check:* the generated wall by hand; the downloads by a script, with its result in
+  PR 2. No automated test holds a time limit, because it would measure the computer. `pick` checks that the
+  whole generated wall is found.
 - **AC10 — Saved work.** A project with a round and a flat face reopens with the same area and placement,
   exports the same bodies, and saves again byte for byte. So does a draft. With the search replaced by one
   that answers differently, the saved area does not change. Projects from every older version give the same

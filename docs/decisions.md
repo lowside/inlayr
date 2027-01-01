@@ -844,8 +844,9 @@ flat floor.
 the sides, so wide artwork would need a deep cut to keep any colour at its edges.
 Following the wall gives every part of the artwork the same thickness of colour.
 
-*Cost of reversing:* a flat floor would need a separate cutting path. Nothing is
-stored in the project file yet, so no migration is involved.
+*Cost of reversing:* a flat floor would need a separate cutting path. Projects
+store only that artwork follows its wall (ADR-0046), so saved work would be cut
+differently and would need a notice.
 
 ## ADR-0043 — Models have one reading, and a saved project that was misread opens corrected · accepted (spec 0048)
 
@@ -894,3 +895,16 @@ Storing the new numbers would need a new version and a one-time conversion of ev
 of the same version would read them in the wrong place.
 
 *Cost of reversing:* none for files. The X and Y numbers people see would change again on lopsided faces.
+
+## ADR-0046 — Following a round wall is a switch that starts off, and files keep the click · accepted (spec 0047)
+
+Artwork on a round wall is cut straight in until the maker turns on **Follow the surface**. The project stores
+the clicked triangle, the number of the rule that finds the wall, and the switch. It does not store the wall:
+opening a project measures it again, and falls back to the straight cut with a notice when it is not found.
+
+*Reason:* the straight cut is what existing projects were checked with. Measuring ends at a different moment on
+each computer, so a switch that turned itself on would change artwork already on screen. One triangle per face
+is how flat faces are saved too (ADR-0044).
+
+*Cost of reversing:* turning it on for new artwork changes no file. Storing the area instead, as spec 0052
+proposed, needs a new version. A better search needs a new rule number, with the old rule kept for saved work.

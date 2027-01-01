@@ -14,7 +14,7 @@ fieldset.group.expanded .fold::before,fieldset.group:not(.folded) .fold::before{
 .transform .scopeTag{font-size:.7rem;color:#8fa0b6;font-weight:400}
 .transform .scope{display:flex;gap:14px;align-items:center}
 .transform label.toggle.draft{color:#ffd479}
-.transform label.toggle.draft input{width:auto}
+.transform label.toggle input{width:auto}
 
 .transform .scope label{flex-direction:row;align-items:center;gap:5px}
 .transform .scope input{width:auto}

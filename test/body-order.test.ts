@@ -99,7 +99,7 @@ describe('body order in the exported file', () => {
   it('warns that the body later in the file prints over the earlier one, whatever their slots', async () => {
     const workspace = job(['Top', layered]);
     const { bodies } = await generateBodies(box, workspace.faces, workspace.slots);
-    expect(await overlapWarning(bodies)).toBe('Top: disc prints over Top: plate; Top: star prints over Top: plate; ' +
+    expect(await overlapWarning({ bodies, overlaps: [] })).toBe('Top: disc prints over Top: plate; Top: star prints over Top: plate; ' +
       'Top: star prints over Top: disc. Check the shared areas in your slicer.');
   });
 

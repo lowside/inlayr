@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { faceNames, listFaces } from '../src/app/face-candidates';
+import { faceNames, listFaces, wallName } from '../src/app/face-candidates';
 import { selectFace } from '../src/core/faces';
 import type { MeshData } from '../src/core/mesh';
 import { parseStl } from '../src/core/stl';
@@ -54,6 +54,12 @@ describe('the keyboard face list (spec 0055)', () => {
       'Top 2 · 10 × 10 mm · Body 1 · centre X −20, Y −25, Z 3 mm',
       'Top 3 · 10 × 10 mm · Body 2 · centre X 20, Y −25, Z 3 mm',
     ]);
+  });
+
+  it('names a round wall the same way (spec 0047)', () => {
+    expect(wallName(1, { width: 125.6, height: 40 }, null, 'metric', undefined)).toBe('Round wall 1 · 126 × 40 mm');
+    expect(wallName(2, { width: 125.6, height: 40 }, 3, 'metric', 'Face 2')).toBe('Round wall 2 · 126 × 40 mm · Body 3 · added as Face 2');
+    expect(wallName(1, { width: 25.4, height: 12.7 }, null, 'imperial', undefined)).toBe('Round wall 1 · 1 × 0.5 in');
   });
 
   it('rounds each side to whole millimetres', () => {
