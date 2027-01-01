@@ -201,10 +201,11 @@ describe('a project whose model was read wrongly before', () => {
     await page.setViewportSize({ width: 1280, height: 1000 });
     await put('#projectFile', 'keycap.inlayr', await project('v0.1.3-plate'));
     await waitStatus('Opened keycap.inlayr: 2 faces, 2 groups');
-    await put('#svg', 'two.svg', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 10">
+    await put('#svg', 'three.svg', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 10">
       <g id="low"><rect width="10" height="8" fill="#ff0000"/></g>
-      <g id="high"><rect x="6" y="2" width="10" height="8" fill="#00ff00"/></g></svg>`);
-    await waitStatus('two.svg');
+      <g id="high"><rect x="6" y="2" width="10" height="8" fill="#00ff00"/></g>
+      <g id="dot"><rect x="14" width="2" height="1" fill="#0000ff"/></g></svg>`);
+    await waitStatus('three.svg');
     await page.locator('#groups .outlineOn').first().evaluate((input: HTMLInputElement) => input.click());
     await generate();
     await page.locator('.sc-overlap').filter({ hasText: 'high prints over Left: low' }).waitFor();
