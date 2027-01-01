@@ -874,3 +874,15 @@ grown from the clicked triangle and keep that rule, even when it stops at a patc
 could move its zero point and enlarge the area its artwork is clipped to, on a print the maker has checked.
 
 *Cost of reversing:* moving old faces to the whole face would need a notice on open, because the artwork can move.
+
+## ADR-0045 — X and Y are measured from the middle of the face, and files keep the balance point · accepted (spec 0053)
+
+The zero of a face is the middle of its width and height. It was the balance point of the face's area. Fit,
+Centre and new artwork use the same middle. Project files go on storing positions from the balance point, and
+the app converts them when a project opens and when it saves, so the project version does not change.
+
+*Reason:* nobody can find a balance point by eye, and centring on it made Fit hang over the edge of an L shape.
+Storing the new numbers would need a new version and a one-time conversion of every old file, and earlier builds
+of the same version would read them in the wrong place.
+
+*Cost of reversing:* none for files. The X and Y numbers people see would change again on lopsided faces.

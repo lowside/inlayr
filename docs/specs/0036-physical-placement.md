@@ -16,8 +16,8 @@ can position artwork without converting percentages.
 The importer uses `fitScale(objects, faceExtent)`:
 
 - `faceExtent` is the face's largest coordinate — for a 60 × 25 mm slab, this is
-  **30 mm** (the half-width, since contours are centred at the origin after
-  `selectFace`).
+  **30 mm** (the half-width, since `selectFace` puts the origin at the middle of
+  the face's width and height; spec [0053](0053-measure-from.md)).
 - `fitScale` fits the artwork's widest dimension (`max(svgWidth, svgHeight)`) to
   `faceExtent × 0.9`.
 - For the logo lockup (aspect ≈ 2.9 : 1), `svgWidth > svgHeight`, so
@@ -85,7 +85,8 @@ Follows the existing scope radio (All groups / Active group):
   `widthToScale`/`heightToScale`.
 
 The **X** and **Y** fields beside these read and take face millimetres from the
-face centre in both scopes, the same numbers the group card shows. For **Active
+middle of the face's width and height in both scopes, the same numbers the group
+card shows (spec [0053](0053-measure-from.md)). For **Active
 group** they are the effective position; a typed value is converted back with
 `relativePlacement`, since the stored group offset is scaled, turned and
 mirrored by the shared placement. Rotation and Scale % stay the group's own.
@@ -111,7 +112,8 @@ with:
 - `scaleX = scaleY = signX × scale` and `signY × scale` respectively, where
   `scale = fitScaleInBox(objects, faceBox, margin)` and `signX`, `signY` preserve
   the mirrors of the input placement.
-- `x = 0`, `y = 0` (centred on the face plane origin).
+- `x = 0`, `y = 0` (centred on the middle of the face, so unturned artwork stays
+  inside the face's box).
 - `rotation` unchanged.
 
 An empty or fully degenerate object list returns the placement unchanged.

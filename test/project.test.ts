@@ -29,7 +29,7 @@ const model = { name: 'scales.stl', bytes: new Uint8Array([1, 2, 3, 4, 5]) };
 const face = (groups: Group[], over: Partial<SerializeFace> = {}): SerializeFace => ({
   id: 'face-7', label: 'Left', scope: 'owning-body', triangles: [42, 43], picker: 2,
   artworks: [{ name: 'ruby.svg', text: '<svg/>', strokeMode: 'fill', parser: 3 }],
-  shared: placement({ scaleX: 1.2, scaleY: 1.2 }), objects, groups, texts: [], ...over,
+  shared: placement({ scaleX: 1.2, scaleY: 1.2 }), balance: [0, 0], objects, groups, texts: [], ...over,
 });
 
 const input = (groups: Group[]) => ({ model, faces: [face(groups)], activeFaceId: 'face-7' });
