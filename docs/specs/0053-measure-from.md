@@ -243,7 +243,7 @@ of a setting the user may not see. Bring it back if people mark the same hole on
 
 ## 7. Round walls
 
-Spec [0052](0052-round-faces.md) lets artwork wrap round a cup. There X runs round the surface and Y along it;
+Spec [0047](0047-wrap-onto-cylinder.md) lets artwork wrap round a cup. There X runs round the surface and Y along it;
 the zero is the middle of the clicked facet, halfway up the wall. That stays.
 
 - The marker shows there too, with X along the surface.

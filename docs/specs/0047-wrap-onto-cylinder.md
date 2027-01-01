@@ -146,6 +146,7 @@ reaches the axis, and a cut that removes the whole part.
 - Cylinders only: no cones, bores or raised artwork, and no projection.
 - A cone of less than about 1 degree still reads as a round wall, which covers
   only part of it. The "not evenly round" warning above is what says so.
+- An ellipse close to a circle can be read as round.
 - The wall that is found can leave out a strip where the surface is whole, mostly on
   parts that were cut after they were meshed, such as a cup with a drilled hole. The size in
   the message can still be the full one, and artwork over the strip is not cut. The

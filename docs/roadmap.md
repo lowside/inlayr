@@ -176,7 +176,7 @@ The owner also approved the two layout designs on 2026-12-25:
 | 12 | **Hover preview / selection highlight** for a group under the pointer · **done**, including the click-and-hold picker for overlapping groups, and the three-rank visual language below (AC11–AC14) | [0011](specs/0011-hover-and-selection.md) | With several groups overlapping, a drag currently grabs *the active group*, whichever that is. Hover feedback would make the target unambiguous |
 | 8 | **Print-ready material mapping** — project slots, preview, standard 3MF materials and legend implemented (version 10); **OrcaSlicer filament mapping done** and checked by the owner in both windows (2027-01-01); the AC10 record is partial and AC11 unverified | [0009](specs/0009-material-mapping.md) | Bambu Studio takes filaments and colours; OrcaSlicer takes filament numbers and shows its own palette (accepted, [#158](https://github.com/lowside/inlayr/issues/158)). A chosen colour, and each colour split **By fill colour**, prints in its own slot. Private extruders remain probe-only |
 | 9 | **V-bit / chamfer profile** for engraved lettering · **deferred, out of scope** (owner, 2026-12-12) | [0010](specs/0010-vbit-profile.md) (deferred) | Engraving is a secondary job and wants a V floor, not a flat one |
-| 0047 | **Curved faces** — flat faces come first; round walls next, then more complex curvature. Cylinder wrapping: geometry implemented, not yet reachable from the app | [0047](specs/0047-wrap-onto-cylinder.md) | A flat inlay pushed into a round wall is deep in the middle and shallow at the sides |
+| 0047 | **Curved faces** — flat faces come first; round walls next, then more complex curvature. Round walls: **Follow the surface** takes inward artwork around them · **done in `next`** (2027-01-01, [PR 179](https://github.com/lowside/inlayr/pull/179)); more complex curvature remains. [Known limits](#known-limits--round-walls-0047) | [0047](specs/0047-wrap-onto-cylinder.md) | A flat inlay pushed into a round wall is deep in the middle and shallow at the sides |
 | — | **Preserve first-class imported body identities** — explore retaining source body identities separately from derived mesh components, after initial object-scoped inlay | — | Derived components cannot distinguish STL bodies fused by position welding, and import currently drops 3MF body identity |
 
 ### Known limit — text STL numbers
@@ -186,40 +186,55 @@ exponents are read as written, and a saved project that an earlier version read
 wrongly opens corrected with a notice ([0048](specs/0048-correct-readers.md),
 ADR-0043) · **done in `next`**.
 
+### Known limits — round walls (0047)
+
+- A part cut after it was meshed, such as a cup with a drilled hole, can give a partial wall: a strip where the
+  surface is whole is left out. inlayr now warns when artwork reaches past the wall that was found.
+- Where the facets do not line up with the wall's axis, a pocket can come out up to 0.17 mm shallower than set
+  (named in a warning above 0.05 mm).
+- A wall of 1.2 million triangles takes seconds: measuring runs for about 5–8 s with a message and **Cancel**;
+  the switch and Generate then hold the page for seconds, with a message that cannot be cancelled.
+- An ellipse close to a circle can be read as round.
+
 ### Since 0.2.0
 
 **Released in 0.2.1** (done): the fixes for preview order, outline conflicts,
 clicks that moved artwork, shift-click on the model, mirrored paste, X and Y in
 face millimetres, overlap warnings and slot names.
 
-**In `next`, not yet released** (all done):
+**In `next`, not yet released** (the project format there is version 17):
 
-| Item | Spec |
-|---|---|
-| Text STLs and mirrored 3MFs read as written (project version 15); the SVG half is open | [0048](specs/0048-correct-readers.md) |
-| Edit text after placing it | [0049](specs/0049-edit-text.md) |
-| Swap a drawing and keep its settings | [0050](specs/0050-swap-drawing.md) |
-| Whole flat face selected wherever it is clicked (project version 16) | ADR-0044 |
-| Cheaper overlap check on detailed artwork | — |
-| Slot tidy: a colour change drops the slots it empties, and apply keeps chosen colours | [0009](specs/0009-material-mapping.md) |
-| Each part on its own filament in OrcaSlicer | [0009](specs/0009-material-mapping.md), [0054](specs/0054-one-object-export.md) |
-| Zero step 1: X and Y measured from the middle of the face | [0053](specs/0053-measure-from.md) |
-| Keyboard face picking (VoiceOver not run) | [0055](specs/0055-keyboard-face-choice.md) |
-| Outline reasons, the model and controls stay in view | — |
-| Overlap warning and outline reason readable on a phone | [0041](specs/0041-action-bar-status-centre.md) |
-| SVG shapes the file hides or never paints are left out on import (project version 14) | [0039](specs/0039-svg-diagnostics.md) Part 2 |
-| Thin-floor hint under an inlay | [0037](specs/0037-printability-hints.md) Part A |
-| Merge one filament slot into another | [0038](specs/0038-colour-consolidation.md) |
+| Item | Spec | Status |
+|---|---|---|
+| Files read correctly: text STLs and mirrored 3MFs as written ([PR 144](https://github.com/lowside/inlayr/pull/144), project version 15); SVGs as drawn, with an offer to correct saved ones ([PR 178](https://github.com/lowside/inlayr/pull/178)); curves, arcs and millimetre lengths ([PR 187](https://github.com/lowside/inlayr/pull/187)) | [0048](specs/0048-correct-readers.md) | done 2027-01-01 |
+| Follow a round wall with inlaid artwork (project version 17, [PR 179](https://github.com/lowside/inlayr/pull/179)) | [0047](specs/0047-wrap-onto-cylinder.md) | done 2027-01-01 |
+| Selected groups move, turn and resize together ([PR 177](https://github.com/lowside/inlayr/pull/177)) | [0051](specs/0051-selected-groups.md) PR 1 | done 2027-01-01 |
+| **By fill colour** prints as drawn: at most 8 extra groups, at most 5 million points compared, a progress message, and curves flattened to the drawing's size ([PR 155](https://github.com/lowside/inlayr/pull/155)) | [0056](specs/0056-colours-as-drawn.md) | done 2027-01-01 |
+| Edit text after placing it | [0049](specs/0049-edit-text.md) | done |
+| Swap a drawing and keep its settings | [0050](specs/0050-swap-drawing.md) | done |
+| Whole flat face selected wherever it is clicked (project version 16, [PR 159](https://github.com/lowside/inlayr/pull/159)) | ADR-0044 | done 2027-01-01 |
+| Cheaper overlap check on detailed artwork ([PR 161](https://github.com/lowside/inlayr/pull/161)) | — | done 2027-01-01 |
+| Slot tidy: a colour change drops the slots it empties, and apply keeps chosen colours ([PR 162](https://github.com/lowside/inlayr/pull/162)) | [0009](specs/0009-material-mapping.md) | done 2027-01-01 |
+| Each part on its own filament in OrcaSlicer | [0009](specs/0009-material-mapping.md), [0054](specs/0054-one-object-export.md) | done |
+| Zero step 1: X and Y measured from the middle of the face ([PR 171](https://github.com/lowside/inlayr/pull/171)) | [0053](specs/0053-measure-from.md) | done 2027-01-01 |
+| Keyboard face picking ([PR 172](https://github.com/lowside/inlayr/pull/172); VoiceOver not run) | [0055](specs/0055-keyboard-face-choice.md) | done 2027-01-01 |
+| Outline reasons, the model and controls stay in view ([PR 160](https://github.com/lowside/inlayr/pull/160)) | — | done 2027-01-01 |
+| Overlap warning and outline reason readable on a phone ([PR 174](https://github.com/lowside/inlayr/pull/174)) | [0041](specs/0041-action-bar-status-centre.md) | done 2027-01-01 |
+| SVG shapes the file hides or never paints are left out on import (project version 14) | [0039](specs/0039-svg-diagnostics.md) Part 2 | done |
+| Thin-floor hint under an inlay | [0037](specs/0037-printability-hints.md) Part A | done |
+| Merge one filament slot into another | [0038](specs/0038-colour-consolidation.md) | done |
+| No permanent test covers wrapped artwork together with the draft preview (PR 179 review) | [0047](specs/0047-wrap-onto-cylinder.md) | open |
+| The Chromium outline comparison can miss a dropped curve point ([#188](https://github.com/lowside/inlayr/issues/188)) | [0048](specs/0048-correct-readers.md) | open |
 
 **Still open:**
 
 | Item | Spec |
 |---|---|
 | Zero steps 2 and 3: show the zero while in use, then measure from a hole | [0053](specs/0053-measure-from.md) |
-| Reading files correctly: the SVG half | [0048](specs/0048-correct-readers.md) |
-| Move and size selected groups together (only the existing faults are fixed) | [0051](specs/0051-selected-groups.md) |
-| Curved faces: **parked** | [0047](specs/0047-wrap-onto-cylinder.md), [0052](specs/0052-round-faces.md) |
-| Point cap on colour ordering ([PR 155](https://github.com/lowside/inlayr/pull/155), not merged) | — |
+| Reading files correctly: files exported from Inkscape, Illustrator and Figma (AC9) and the three upgrade (AC16) | [0048](specs/0048-correct-readers.md) |
+| Select in Files for selected groups (PR 2, AC22 to AC25) | [0051](specs/0051-selected-groups.md) |
+| Curved faces beyond straight round walls: cones, domes, insides of holes, raised artwork | [0047](specs/0047-wrap-onto-cylinder.md) |
+| Whole-wall tint, dragging and handles along the wall (proposed, not built) | [0052](specs/0052-round-faces.md) |
 | The "choose Yes" sentence after export | [0054](specs/0054-one-object-export.md) |
 
 ### Won't do (deliberately)
@@ -259,7 +274,7 @@ Left deliberately, with reasons:
 
 - **The export path** (`output()`, `download()` and the two export handlers) moved
   to `src/app/export.ts` when export naming (R16) changed it.
-- **Project files have a version hop per shipped field change** (v1 through v16
+- **Project files have a version hop per shipped field change** (v1 through v17
   today). That is correct, not debt: each hop has a test and none was renumbered.
 
 Line counts and test counts are deliberately not recorded here: they rot within a
@@ -276,7 +291,7 @@ two-face box (separate SVGs per face, face-prefixed 3MF body names, project
 round-trip, undo of drags, field edits, group and face deletes).
 
 Clearance (0005) is done — project files gained `clearance` at version 4, and the
-current writer emits **version 16** (whole flat face at 16; corrected model reading at 15; shapes the file does not show left out at 14; pinned SVG reading at 13; depth form and exact restoration ruler at 12; restoration fields at 11; material mapping at 10; signed depth at 5; per-axis scale at 6);
+current writer emits **version 17** (round wall and **Follow the surface** at 17; whole flat face at 16; corrected model reading at 15; shapes the file does not show left out at 14; pinned SVG reading at 13; depth form and exact restoration ruler at 12; restoration fields at 11; material mapping at 10; signed depth at 5; per-axis scale at 6);
 per-group clearance survives save/open. The P1.5 UI work (0007, 0008) and the
 P1.5b fixes from the play review (R13-R16) have since shipped.
 

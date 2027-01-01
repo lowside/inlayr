@@ -28,10 +28,10 @@ Undo removes it. First version: the outside of straight round walls, inlaid artw
 Four things are fixed: a flat face stays as easy as today, what is tinted is what is cut, a refusal never
 reports success, and older projects open unchanged.
 
-## What happens today
+## What happened when this was proposed
 
 A click on a curved wall adds one flat strip, 2 or 3 mm wide, and reports success. Artwork on it is cut off at
-the strip's edges. Cutting round a wall already works (spec 0047), but nothing in the app calls it.
+the strip's edges. Cutting round a wall already worked (spec 0047), but nothing in the app called it.
 
 ## Evidence
 
@@ -42,7 +42,7 @@ and nobody has used this on a real part.**
 |---|---|
 | Does one click find the wall? | 68 downloaded round walls, 800 clicks. The search answered 763 and missed 2 walls. PR 87 answered 577 and missed 19. |
 | Is the area right? | 690 of the 763 exactly. The rest are under [Known faults](#known-faults). |
-| Does a flat face stay flat? | Of 4,488 clicks over 449 downloads, none read a flat face as a round wall. Of 1,694 clicks on larger flats, the 3 mm rule [below](#the-click) refused 20. |
+| Does a flat face stay flat? | Not always. This table first said that none of 4,488 clicks over 449 downloads read a flat face as round, which was wrong: flats cut in two by a slot or a thin strip did, on these downloads and on new ones ([PR 166](https://github.com/lowside/inlayr/pull/166)). Its search, which [0047](0047-wrap-onto-cylinder.md) now uses, counts the pieces of one flat together and read no flat 5 mm or wider as round on three sets of 449, 450 and 450 downloads. On the last set it still missed two limits: 89.6% of wall clicks answered (limit 90%) and one wide flat refused. Of 1,694 clicks on larger flats, the prototype's 3 mm rule [below](#the-click) refused 20. |
 | Do strips cut properly as part of the wall? | Yes, where the artwork folds along the model's own facets. Elsewhere it is thinner by up to the depth of the strip: at most 0.17 mm on 73 downloaded walls, and over 0.1 mm on 1 of them. |
 | Can the cut-off part be known before Generate? | It agreed with the generated bodies at all 49 positions tried on 7 parts, with volume within 1.7%, in 6 ms or less. |
 | Do round and flat pockets fit on one body? | Yes, in 9 cases on 3 cylinders. |
@@ -153,8 +153,8 @@ interface ProjectFace {
 
 - `wall` is absent on a flat face. `area` is the triangle list as pairs: first triangle, then how many follow
   in a row. Wall numbers are stored in full, because rounding them to six decimals changed the inlay slightly.
-- **The version goes up by one, to the next free number when this is built.** `next` is at 14, and
-  [0048](0048-correct-readers.md) is taking the next one, perhaps two.
+- **The version goes up by one, to the next free number when this is built.** `next` is at 17
+  ([0047](0047-wrap-onto-cylinder.md)).
 - **The migration changes nothing but the number.** Older projects hold only flat faces, and open and export
   the same. A face that was one strip of a curved wall stays that strip.
 - **The area is stored, not searched for again,** so a better search later cannot move artwork in saved work.
