@@ -56,7 +56,8 @@ from the browser.
   Right, Back, Left, Bottom. These are the view cube's names. Typing "fr" jumps to Front.
 - Within a side the largest area comes first, numbered from 1.
 - An entry reads "side number · width × height", in the chosen units, measured along the face's own
-  X and Y. It adds "tilted" when the face is more than 1° off that side, "Body 2" when the model has
+  X and Y. In millimetres every length in a name is rounded to a whole number, with no decimals;
+  inches keep 3 decimals, less trailing zeros. It adds "tilted" when the face is more than 1° off that side, "Body 2" when the model has
   more than one body, and "added as Face 1" when it is already added.
 - **Look-alikes.** Faces on one side whose sizes read the same also show where the middle of each is,
   from the middle of the model: "· centre X −30, Y 12, Z 5 mm". Order alone does not tell them apart.

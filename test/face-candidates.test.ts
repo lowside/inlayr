@@ -51,9 +51,13 @@ describe('the keyboard face list (spec 0055)', () => {
     const top = names(pads, 'metric', { [listFaces(pads).faces[0]!.triangle]: 'Face 1' }).filter((name) => name.startsWith('Top'));
     expect(top).toEqual([
       'Top 1 · 30 × 30 mm · Body 3 · added as Face 1',
-      'Top 2 · 10 × 10 mm · Body 1 · centre X −20, Y −25, Z 2.5 mm',
-      'Top 3 · 10 × 10 mm · Body 2 · centre X 20, Y −25, Z 2.5 mm',
+      'Top 2 · 10 × 10 mm · Body 1 · centre X −20, Y −25, Z 3 mm',
+      'Top 3 · 10 × 10 mm · Body 2 · centre X 20, Y −25, Z 3 mm',
     ]);
+  });
+
+  it('rounds each side to whole millimetres', () => {
+    expect(names(mesh(boxStl(60.4, 44.6, 10)))[0]).toBe('Top 1 · 60 × 45 mm');
   });
 
   it('marks a face more than a degree off its side as tilted', () => {

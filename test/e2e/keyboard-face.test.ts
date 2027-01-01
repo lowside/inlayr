@@ -132,6 +132,36 @@ describe('choosing a face with the keyboard (spec 0055)', () => {
     expect(harness.failures).toEqual([]);
   });
 
+  it.each([[1280, 720], [390, 844]])('adds no page scrollbar or height at %i×%i', async (width, height) => {
+    const { page } = harness;
+    await page.setViewportSize({ width, height });
+    await load();
+    await opener().focus();
+    await press('Enter', 'Enter');
+    await waitStatus('Added Face 1');
+    // Enough artwork to push the Faces section below the fold of the scrolling sidebar.
+    for (let i = 1; i <= 16; i++) {
+      await harness.upload('#svg', `mark-${i}.svg`, oneGroupSvg);
+      await page.getByText(`mark-${i}.svg`).first().waitFor({ state: 'attached' });
+    }
+    await openSection(page, 'filesSection');
+    await openSection(page, 'facesSection');
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement).blur();
+      // Scrolled to the top, so the link's place in the sidebar is far below the window.
+      document.getElementById('sidebarContent')!.scrollTop = 0;
+    });
+    const overflow = () => page.evaluate(() => {
+      const root = document.documentElement;
+      return { x: root.scrollWidth - root.clientWidth, y: root.scrollHeight - root.clientHeight };
+    });
+    expect(await overflow()).toEqual({ x: 0, y: 0 });
+    await opener().focus();
+    expect(await overflow()).toEqual({ x: 0, y: 0 });
+    await opener().blur();
+    expect(await overflow()).toEqual({ x: 0, y: 0 });
+  });
+
   it('keeps the group selection when Escape or the active face is chosen', async () => {
     const { page } = harness;
     await load();

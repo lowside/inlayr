@@ -117,9 +117,10 @@ export function listFaces(mesh: MeshData): FaceList {
   return list;
 }
 
-/** A length as a name reads it: no trailing zeros, and a real minus sign. */
+/** A length as a name reads it: whole millimetres, no trailing zeros in inches, and a real minus sign. */
 function length(valueMm: number, units: UnitSystem): string {
-  return String(Number(formatSummary(valueMm, units))).replace('-', '−');
+  const value = units === 'metric' ? Math.round(valueMm) : Number(formatSummary(valueMm, units));
+  return String(value).replace('-', '−');
 }
 
 /** The names of the listed faces; `addedAs` gives the label of the face already holding a triangle. */
