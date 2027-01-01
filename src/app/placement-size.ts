@@ -37,6 +37,8 @@ export interface PlacementSizeState {
   dimensions: ArtworkDimensions;
   /** Whether the aspect-lock checkbox is on. */
   locked: boolean;
+  /** Why the lock cannot be changed now; absent when it can. */
+  lockReason?: string;
 }
 
 export interface PlacementSizeControl {
@@ -81,6 +83,7 @@ export function createPlacementSizeControl(
 
   const widthInput = element.querySelector<HTMLInputElement>('.widthInput')!;
   const heightInput = element.querySelector<HTMLInputElement>('.heightInput')!;
+  const lockLabel = element.querySelector<HTMLLabelElement>('.lockLabel')!;
   const lockInput = element.querySelector<HTMLInputElement>('.lockInput')!;
   const fitBtn = element.querySelector<HTMLButtonElement>('.fitBtn')!;
   const centreBtn = element.querySelector<HTMLButtonElement>('.centreBtn')!;
@@ -144,6 +147,9 @@ export function createPlacementSizeControl(
     const units = getPreferences().units;
     updateUnits();
     lockInput.checked = state.locked;
+    lockInput.disabled = state.lockReason !== undefined;
+    // On the label for the pointer, on the box as its description for a screen reader.
+    lockLabel.title = lockInput.title = state.lockReason ?? '';
 
     // Never overwrite a field the user is currently typing into; it would fight
     // their keystrokes (same rule as depth-entry.ts and applyTransformInputs).

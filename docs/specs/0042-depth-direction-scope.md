@@ -15,7 +15,8 @@ entry; and the same accessible naming dialog on both group-creation paths.
 
 ## 1. Scope and card folds: preserve user state
 
-The **All groups / Active group** radio pair precedes all Placement fields. Every field
+The **All groups / Selected groups** radio pair (named "Active group" before spec
+[0051](0051-selected-groups.md)) precedes all Placement fields. Every field
 continues to show its scope tag. All-scope editing is intentional bulk editing, not an
 error; Undo remains recovery.
 

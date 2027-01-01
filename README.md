@@ -45,7 +45,8 @@ Where the project is going: [product charter](docs/charter.md) and [roadmap](doc
 - SVG groups come from `<g>` elements (nested included); leftover shapes go in "Ungrouped".
 - **Depth** accepts a signed distance or a signed whole number of printer layers: negative carves a pocket, positive stands proud. Groups default to −0.5 mm. Enter or Tab commits; Escape cancels. Underprint counts are positive only.
 - **Include in export** off or zero distance excludes a group. Include restores its saved depth, form and layer height; if none was saved, enter a nonzero value. **Visible** is independent. All groups depth edits skip hidden and excluded groups.
-- Corner/edge squares scale, the centre dot moves, the rotation ring rotates. Scope: **All groups** (default) or **Active group**.
+- Corner/edge squares scale, the centre dot moves, the rotation ring rotates. Scope: **All groups** (default) or **Selected groups**.
+- Select several groups with ⇧-click to move, turn and resize them as one piece. Their spacing and proportions stay. X, Y and Rotation are those of the active group.
 - X/Y/Rotation/Scale/Depth fields update live during a drag.
 - X and Y are measured from the middle of the face's width and height. **Fit to face** and **Centre** use the same point.
 - Type the width or height before rotation and clipping, in millimetres or inches. Unlock the aspect ratio to stretch one axis, or fit and centre the artwork on demand.
