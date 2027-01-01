@@ -204,14 +204,14 @@ describe('swapping a drawing', () => {
     const warning = 'The artwork is too detailed to split where colours overlap, so each colour has one group. ' +
       'Some shapes may print under others. Check the preview before you print.';
     const report = page.locator('.sc-report');
-    // About 6.4 million points to compare, to print one red square on the blue one.
-    const detailed = detailedSvg(40, 2000);
+    // About 6 million points to compare, to print one red square on the blue one.
+    const detailed = detailedSvg(100, 300);
     await page.setViewportSize({ width: 1280, height: 720 });
     await addFaceWithDrawing();
     await replace('cup.svg', 'detailed.svg', detailed);
     await waitStatus('Replaced cup.svg with detailed.svg');
     await groupByFill(page);
-    await waitStatus('Grouped 83 objects on Face 1 into 2 fill colours.');
+    await waitStatus('Grouped 203 objects on Face 1 into 2 fill colours.');
     expect(await groups()).toEqual([['Red', 'Blue']]);
     expect(await reads(warning)).toBe(true);
     expect(await report.innerText()).not.toContain('extra groups');
@@ -236,13 +236,13 @@ describe('swapping a drawing', () => {
     const { page } = harness;
     const warning = 'Check the preview before you print. By fill colour may still split it, as it compares the new drawing alone.';
     // About 3 million points each: one is split, the old and the new one together are not.
-    const detailed = detailedSvg(40, 940);
+    const detailed = detailedSvg(100, 150);
     await page.setViewportSize({ width: 1280, height: 720 });
     await addFaceWithDrawing();
     await replace('cup.svg', 'detailed.svg', detailed);
     await waitStatus('Replaced cup.svg with detailed.svg');
     await groupByFill(page);
-    await waitStatus('Grouped 83 objects into 3 groups.');
+    await waitStatus('Grouped 203 objects into 3 groups.');
     await replace('detailed.svg', 'detailed-v2.svg', detailed);
     await waitStatus('Replaced detailed.svg with detailed-v2.svg');
     expect(await groups()).toEqual([['Red', 'Blue']]);
@@ -250,7 +250,7 @@ describe('swapping a drawing', () => {
     await page.setViewportSize({ width: 390, height: 844 });
     await expect.poll(() => reads(warning)).toBe(true);
     await groupByFill(page);
-    await waitStatus('Grouped 83 objects into 3 groups.');
+    await waitStatus('Grouped 203 objects into 3 groups.');
     expect(await groups()).toEqual([['Red', 'Blue', 'Red']]);
     expect(await page.locator('.sc-report').count()).toBe(0);
     expect(harness.failures).toEqual([]);
@@ -260,13 +260,13 @@ describe('swapping a drawing', () => {
     const { page } = harness;
     await page.setViewportSize({ width: 1280, height: 720 });
     await addFaceWithDrawing();
-    await replace('cup.svg', 'cut-out.svg', detailedSvg(80, 500, false));
+    await replace('cup.svg', 'cut-out.svg', detailedSvg(100, 300, false));
     await waitStatus('Replaced cup.svg with cut-out.svg');
     await groupByFill(page);
-    await waitStatus('Grouped 161 objects into 2 fill colours.');
+    await waitStatus('Grouped 201 objects into 2 fill colours.');
     expect(await groups()).toEqual([['Red', 'Blue']]);
     expect(await page.locator('.sc-report').count()).toBe(0);
-    await replace('cut-out.svg', 'cut-out-v2.svg', detailedSvg(80, 500, false));
+    await replace('cut-out.svg', 'cut-out-v2.svg', detailedSvg(100, 300, false));
     await waitStatus('Kept settings for Red and Blue.');
     expect(await page.locator('.sc-report').innerText()).not.toContain('too detailed');
     expect(harness.failures).toEqual([]);
