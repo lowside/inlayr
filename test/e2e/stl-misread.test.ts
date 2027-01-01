@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { readFile, mkdir } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { bounds, signedVolume } from '../../src/core/mesh';
+import { PROJECT_VERSION } from '../../src/core/project';
 import { parse3mf } from '../../src/core/threemf';
 import { startHarness, type Harness } from './harness';
 import { boxStl, oneGroupSvg } from './fixtures';
@@ -225,7 +226,7 @@ describe('a project whose model was read wrongly before', () => {
     await waitStatus(before);
 
     await page.keyboard.press('ArrowRight');
-    await expect.poll(async () => (await drafts()).map(({ version }) => version), { timeout: 30_000 }).toEqual([15]);
+    await expect.poll(async () => (await drafts()).map(({ version }) => version), { timeout: 30_000 }).toEqual([PROJECT_VERSION]);
     // Going back to what was restored is a change too: the store holds the edit.
     const edited = (await drafts())[0].bytes;
     await page.click('#undo');
@@ -281,7 +282,7 @@ describe('a project whose model was read wrongly before', () => {
     await put('#projectFile', 'keycap.inlayr', await project('v0.1.3-unit'));
     await waitStatus(damaged);
     const saved = await save();
-    expect(JSON.parse(saved).version).toBe(15);
+    expect(JSON.parse(saved).version).toBe(PROJECT_VERSION);
     await put('#projectFile', 'keycap.inlayr', saved);
     await waitStatus('Opened keycap.inlayr');
     expect(await modelNotices().count()).toBe(1);
@@ -314,7 +315,7 @@ describe('a project whose model was read wrongly before', () => {
     expect(harness.failures).toEqual([]);
   }, 180_000);
 
-  it('AC14: refuses a version 15 file without a known SVG reading, and keeps the job', async () => {
+  it('AC14: refuses a file in the current version without a known SVG reading, and keeps the job', async () => {
     await job();
     const saved = await save();
     for (const [parser, message] of [[undefined, 'wolf.svg has an unknown SVG reading'], [99, 'saved by a newer inlayr']] as const) {

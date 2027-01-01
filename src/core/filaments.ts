@@ -82,8 +82,16 @@ export function slotBodies(faces: NamedFace[], slot: number): string[] {
  * Returns the number `to` has afterwards.
  */
 export function mergeSlot(palette: Palette, from: number, to: number): number {
+  const moved: Paint[] = [];
+  visitPaints(palette.faces, (paint) => { if (paint.slot === from) moved.push(paint); });
+  useSlot(palette, moved, to);
+  dropSlot(palette, from);
+  return to > from ? to - 1 : to;
+}
+
+/** Takes slot `from`, which no body is on, out of the table; later ones move up. */
+function dropSlot(palette: Palette, from: number): void {
   const renumber = (slot: number) => slot > from ? slot - 1 : slot;
-  const target = renumber(to);
   palette.slots.splice(from - 1, 1);
   // A name that is the default for the old number follows the new one. Any other was typed.
   for (let i = from - 1; i < palette.slots.length; i++) {
@@ -91,28 +99,40 @@ export function mergeSlot(palette: Palette, from: number, to: number): number {
     if (slot.name === defaultName(i + 2)) slot.name = defaultName(i + 1);
   }
   palette.sourceSlot = renumber(palette.sourceSlot);
-  const moved: Paint[] = [];
-  visitPaints(palette.faces, (paint) => {
-    if (paint.slot === from) moved.push(paint);
-    else paint.slot = renumber(paint.slot!);
+  visitPaints(palette.faces, (paint) => { paint.slot = renumber(paint.slot!); });
+}
+
+/**
+ * Removes the slots in `left` that a colour change emptied (spec 0009). A slot the maker
+ * named, added or coloured stays.
+ */
+export function dropEmptied(palette: Palette, left: Iterable<number | undefined>): void {
+  const used = new Set([palette.sourceSlot]);
+  visitPaints(palette.faces, (paint) => { used.add(paint.slot!); });
+  // Highest first, so the numbers still to go do not move.
+  for (const slot of [...new Set(left)].sort((a, b) => b! - a!)) {
+    if (slot && !used.has(slot) && unnamed(palette.slots, slot) && !palette.slots[slot - 1].byMaker) dropSlot(palette, slot);
+  }
+}
+
+/**
+ * A project file does not record which slots the maker set up. A slot looks automatic only if
+ * it holds bodies and all of them store its colour; mark the rest as the maker's on open
+ * (spec 0009).
+ */
+export function markMakerSlots({ slots, faces }: Palette): void {
+  const held = new Set<number>(), other = new Set<number>();
+  visitPaints(faces, (paint) => {
+    held.add(paint.slot!);
+    if (normalizeColor(paint.color) !== slots[paint.slot! - 1].color.toLowerCase()) other.add(paint.slot!);
   });
-  useSlot(palette, moved, target);
-  return target;
+  slots.forEach((slot, i) => { if (!held.has(i + 1) || other.has(i + 1)) slot.byMaker = true; });
 }
 
 /** Removes slot `n`, never the source: its bodies move to the source slot and later slots renumber. */
 export function removeSlot(palette: Palette, n: number): void {
-  const { slots, faces } = palette;
-  slots.splice(n - 1, 1);
-  // A name that is the default for the old number follows the new one. Any other was typed.
-  for (let i = n - 1; i < slots.length; i++) {
-    if (slots[i].name === defaultName(i + 2)) slots[i].name = defaultName(i + 1);
-  }
-  if (palette.sourceSlot > n) palette.sourceSlot--;
-  visitPaints(faces, (paint) => {
-    if (paint.slot === n) paint.slot = palette.sourceSlot;
-    else if (paint.slot! > n) paint.slot = paint.slot! - 1;
-  });
+  visitPaints(palette.faces, (paint) => { if (paint.slot === n) paint.slot = palette.sourceSlot; });
+  dropSlot(palette, n);
 }
 
 /** The colour a paint prints in and the app shows. Its own colour only seeds the slot. */
@@ -155,9 +175,7 @@ export function printIn(palette: Palette, paints: ReadonlySet<Paint>, color: str
   if (slot > slots.length) slots.push({ color, name: defaultName(slot) });
   slots[slot - 1].color = color;
   useSlot(palette, paints, slot);
-  // A drag that lands on another slot's colour would strand the slot it had just added.
-  kept.add(slot);
-  for (let last = slots.length; left.has(last) && !kept.has(last) && unnamed(slots, last); last--) slots.pop();
+  dropEmptied(palette, left);
   return true;
 }
 

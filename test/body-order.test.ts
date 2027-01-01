@@ -46,7 +46,7 @@ const squares = (...shapes: [string, string?][]) => svg(shapes.map(([id, fill = 
 function job(...faces: [label: string, text: string][]): Workspace {
   const workspace: Workspace = { faces: [], activeFaceId: null, ...sourcePalette() };
   for (const [label, text] of faces) {
-    const face = createFace({ frame: FRAME, contours: FACE, triangles: [workspace.faces.length] }, label);
+    const face = createFace({ frame: FRAME, contours: FACE, triangles: [workspace.faces.length], picker: 2 }, label);
     importArtwork(face, text, `${label}.svg`, 'fill', options);
     workspace.faces.push(face);
   }

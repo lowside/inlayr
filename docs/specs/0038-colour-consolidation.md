@@ -46,7 +46,8 @@ One operation, `mergeSlot(from, to)`, replaces the ✕ behaviour in the slot tab
 - Merging moves every fill, base layer and outline on that slot, on every face, including hidden
   and excluded groups. It then removes the slot and renumbers later ones, as ✕ does today.
 - An unused slot keeps ✕, which removes it at once. A slot becomes unused the moment its last body
-  leaves it, including by turning an outline off.
+  leaves it, including by turning an outline off. A colour change removes the slot it empties
+  instead, unless it is the maker's (0009).
 - A slot is renumbered only if, when its number changes, its name is the default for the old number
   (`Filament 3` on slot 3 becomes `Filament 2`). Anything else was typed and never changes, such as
   `Filament 3` on slot 2. Opening a project changes no name.
@@ -79,11 +80,11 @@ bodies prints.
 **The slot-count notice must be live.** The play review asks for a lasting amber notice instead of a
 line in the green Generate message (finding 11). If it is stored as a Generate result, a merge makes
 it stale, and it would read "Previous generate: 7 slots exceed…" with four slots left. It needs its
-own key, recomputed when the slot table changes. It appears once a job has more than four slots, so
+own key, recomputed when the slot table changes. It appears once more than four slots print (0009), so
 the Logo inlay shows it on loading. The Simple intro does not.
 
-**Replace everywhere** looks like a way to use fewer spools, and it is not: it moves bodies to the
-slot with the new colour, or to a new one, and does not renumber the table (0009). Its form says: "To
+**Replace everywhere** is not a merge: it moves bodies to the slot with the new colour, or to a new
+one, and removes a slot only if that empties it and it is not the maker's (0009). Its form says: "To
 use fewer filaments, merge slots in Settings."
 
 ## Acceptance criteria
@@ -106,7 +107,7 @@ use fewer filaments, merge slots in Settings."
   Merge… or ✕. Merging a slot below the source slot leaves the source on the same filament.
 - **AC7** — Two touching outlined groups whose outlines share slot 4 still export one band after 4
   is merged into 2, with no outline refusal.
-- **AC8** — The slot-count notice appears with five slots, before any Generate. Merging to four
+- **AC8** — The slot-count notice appears with five slots that print (0009), before any Generate. Merging to four
   removes it without another Generate. At no point does a notice contain "Previous generate" and
   "slots exceed".
 - **AC9** — With the sidebar hidden and another face active, **Open filament slots** shows the

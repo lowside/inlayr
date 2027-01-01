@@ -10,8 +10,8 @@ import {
 } from '../src/core/groups';
 import { artworkDimensions, centerGroups, fitGroups, groupsBox, sizeGroups, widthToScale } from '../src/core/dimensions';
 import { applyColor, paletteOf, replaceColor } from '../src/core/group-colors';
-import { assignSlots, mergeSlot, removeSlot, slotBodies, sourcePalette, useSlot } from '../src/core/filaments';
-import { write3mf } from '../src/core/threemf';
+import { assignSlots, mergeSlot, printSlot, removeSlot, slotBodies, sourcePalette, useSlot } from '../src/core/filaments';
+import { parse3mf, write3mf, writeFilament3mf } from '../src/core/threemf';
 import { History } from '../src/core/history';
 import { signedVolume } from '../src/core/mesh';
 import type { MeshData } from '../src/core/mesh';
@@ -184,8 +184,56 @@ describe('0009 — a chosen colour is what prints', () => {
   it('uses the slot that already has the colour, on any face', () => {
     const { workspace, red, save } = slotted();
     applyColor(workspace, [red], 'fill', '#808080', save);
-    expect(red.slot).toBe(4);
-    expect(workspace.slots).toHaveLength(4);
+    // Red's own slot emptied and went, so grey moved up to 3.
+    expect(red.slot).toBe(3);
+    expect(workspace.slots.map((slot) => slot.color)).toEqual(['#aab5c4', '#00ff00', '#808080']);
+  });
+
+  it('takes away the slots changes empty, renumbers the rest and exports only what is left', async () => {
+    const { workspace, red, green, wolf, history, save } = slotted();
+    const before = snapshot(workspace);
+    replaceColor(workspace, '#ff0000', '#00ff00', save);
+    applyColor(workspace, [wolf], 'fill', '#00ff00', save);
+    expect(workspace.slots).toEqual([before.slots[0], { color: '#00ff00', name: 'Filament 2' }]);
+    expect([red.slot, green.slot, wolf.slot]).toEqual([2, 2, 2]);
+    const { bodies, inserts } = await generateBodies(box, workspace.faces, workspace.slots);
+    const assigned = bodies.map((body, i) => ({ ...body, slot: printSlot(inserts[i].art) }));
+    const { bytes, legend } = writeFilament3mf(assigned, workspace.slots);
+    // Two filaments: the model's and the one every body now shares.
+    expect(legend).toContain('Filament 2: Face 1: red');
+    expect(legend).not.toContain('Filament 3');
+    expect([...new Set(parse3mf(bytes.buffer as ArrayBuffer).map((body) => body.color))]).toEqual(['#00ff00']);
+    expect(history.undo(history.undo(workspace)!)).toEqual(before);
+  });
+
+  it('leaves no slot behind when a drag passes over other slots\u2019 colours', () => {
+    const { workspace, red, green, wolf, save } = slotted();
+    for (const step of ['#111111', '#00ff00', '#222222', '#808080', '#333333']) applyColor(workspace, [red], 'fill', step, save);
+    expect(workspace.slots.slice(1)).toEqual([
+      { color: '#00ff00', name: 'Filament 2' }, { color: '#808080', name: 'Filament 3' },
+      { color: '#333333', name: 'Filament 4' },
+    ]);
+    expect([green.slot, wolf.slot, red.slot]).toEqual([2, 3, 4]);
+  });
+
+  it('keeps the maker\u2019s slots when emptied, before and after reopening', async () => {
+    const { workspace, red, green, save } = slotted();
+    // An added slot with red on it, and a spool colour given to green's slot.
+    workspace.slots.push({ color: '#888888', name: 'Filament 5', byMaker: true });
+    useSlot(workspace, [red], 5);
+    workspace.slots[2] = { color: '#228822', name: 'Filament 3', byMaker: true };
+    // Picking that colour puts a body storing it beside one that does not.
+    green.underprint = [{ ...defaultUnderLayer(), color: '#228822', slot: 3 }];
+    const model = { name: 'box.stl', bytes: new Uint8Array([1]) };
+    const { project } = await parse(await serialize({ model, ...workspace }));
+    const reopened = restoreWorkspace(project, box, options);
+    for (const job of [workspace, reopened]) {
+      const groups = job.faces.flatMap((face) => face.groups);
+      applyColor(job, groups, 'fill', '#aab5c4', save);
+      applyColor(job, groups, 'base1', '#aab5c4', save);
+      // Red's first slot was already empty, so no change emptied it; grey's was automatic.
+      expect(job.slots.map((slot) => slot.color)).toEqual(['#aab5c4', '#ff0000', '#228822', '#888888']);
+    }
   });
 
   it('adds no slot per step of a drag, and drops the one a drag leaves behind', () => {
@@ -229,7 +277,8 @@ describe('0009 — a chosen colour is what prints', () => {
     workspace.slots[3].name = 'Filament 3';
     const model = { name: 'box.stl', bytes: new Uint8Array([1]) };
     const restored = restoreWorkspace((await parse(await serialize({ model, ...workspace }))).project, box, options);
-    expect(restored.slots).toEqual(workspace.slots);
+    // Opening also marks slots as the maker's, which the file does not hold.
+    expect(restored.slots).toMatchObject(workspace.slots);
   });
 
   it('removes a slot: its bodies go to the source, default names follow their numbers and typed ones stay', () => {
@@ -779,7 +828,8 @@ describe('apply artwork to another face (0033)', () => {
     source.groups[1].color = '#0000ff';
     const spare = target.groups[0].color;
     const { replacement, recoloured } = prepareArtworkCopy(workspace, target.id, undefined, options);
-    expect(replacement.groups.map((group) => group.color)).toEqual([spare, source.groups[1].objects[0].color]);
+    // The extra group has no target colour to take, so it keeps the one chosen on the source.
+    expect(replacement.groups.map((group) => group.color)).toEqual([spare, '#0000ff']);
     expect(recoloured).toEqual(['Badge']);
 
     source.groups[0].color = spare;

@@ -111,11 +111,25 @@ interface Group {
 
   Bodies that share the old slot keep it and their colour. A swatch drag therefore
   adds one slot at most, and none if it ends on a colour a slot already has.
+- **A colour change leaves no unused slot behind.** A slot the change empties is removed, and later
+  ones renumber as for **Merge…** ([0038](0038-colour-consolidation.md)), in the same undo step.
+  **Use default** on an outline or a base stack does the same. A slot the maker named, added with
+  **Add slot** or gave a colour in Settings stays. Other edits that empty a slot (choosing another
+  Print slot, turning an outline off, removing a layer or a group, replacing a drawing) leave it,
+  with ✕ to remove it.
+- **The file does not record who set a slot up** (no format change). On open, an unnamed slot counts
+  as automatic only if it holds bodies and every one stores the slot's colour; any other slot is kept
+  as the maker's. Two gaps follow. An added or Settings-coloured slot, still unnamed, whose bodies
+  all store its colour (grey artwork on a new grey slot) can be removed by a later colour change;
+  Undo brings it back. An automatic slot that is already unused, or holds a body moved there by hand
+  from another colour, is kept after reopening.
 - **Default assignment** (import, and migrating older projects): the source gets
   slot 1, seeded from the device's model colour (default `#aab5c4`, spec 0028).
   Each new colour in face/group order, then base layers and outlines, gets the
-  next slot. Existing matches reuse a slot. More than four slots raises an AMS
-  notice. At the 16-slot limit new colours use the nearest RGB match with a
+  next slot. Existing matches reuse a slot. More than four **printing** slots (those of a
+  visible group with depth that is included in export: fill, base layers and outline, plus the
+  source) raises an AMS notice; unused slots are not counted.
+  At the 16-slot limit new colours use the nearest RGB match with a
   reminder to check assignments; the artwork colour is never discarded.
 - Version 10 stores `slots`, `sourceSlot` and one-based `slot` on groups, base
   layers and outlines. A shared outline requires matching assignments. Imported

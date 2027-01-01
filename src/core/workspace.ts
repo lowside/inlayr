@@ -20,7 +20,7 @@ import {
 } from './groups.js';
 import type { ExportGroup, FaceLayout, FilamentSlot, Group, Placement, Scale } from './groups.js';
 import { sourceBodies } from './mesh.js';
-import { paintColor, printSlot } from './filaments.js';
+import { markMakerSlots, paintColor, printSlot } from './filaments.js';
 import type { MeshData } from './mesh.js';
 import type { ClipScope, Project } from './project.js';
 import type { ImportNote } from './import-notes.js';
@@ -83,6 +83,8 @@ export interface FaceWork {
   label: string;
   scope: ClipScope;
   triangles: number[];
+  /** `FACE_PICKER` its triangles were found with. */
+  picker: number;
   frame: Frame;
   contours: Vec2[][];
   objects: Artwork[];
@@ -118,13 +120,13 @@ export function createFace(selection: FaceSelection, label: string, savedId?: st
   nextFace = Math.max(nextFace, number + 1);
   return {
     id: `face-${number}`, label, scope: 'owning-body',
-    triangles: selection.triangles, frame: selection.frame, contours: selection.contours,
+    triangles: selection.triangles, picker: selection.picker, frame: selection.frame, contours: selection.contours,
     objects: [], groups: [], shared: defaultPlacement(),
     artworks: [], texts: [], selectedGroupIds: [],
   };
 }
 
-/** The first triangle is the pick, not a representative chosen from the flood fill. */
+/** A face connects over shared edges, so its first triangle is on the body that was clicked. */
 export function faceTarget(source: MeshData, face: FaceWork): { mesh: MeshData; contours: Vec2[][]; body?: number } {
   if (face.scope === 'whole-source') return { mesh: source, contours: face.contours };
   const { byTriangle, meshes } = sourceBodies(source);
@@ -300,8 +302,8 @@ export function prepareArtworkCopy(
   const layout = copyFaceLayout(source);
   replacement.shared = mirror ? mirrorPlacement(layout.shared, mirror) : layout.shared;
   const groups: Group[] = [];
-  /** Source colour of each group that takes the target's colour instead. */
-  const inherited = new Map<Group, string>();
+  /** The source group each copy was made from. */
+  const origins = new Map<Group, Group>();
   for (const [i, group] of source.groups.entries()) {
     const members = group.objects.flatMap((object) => copies.get(object) ?? []);
     if (!members.length) continue;
@@ -310,19 +312,19 @@ export function prepareArtworkCopy(
     if (match) palette.delete(match);
     const placement = mirror ? placementUnderMirror(entry.placement) : entry.placement;
     groups.push({ ...createGroup(entry.name, members, match?.color ?? ''), ...entry, placement, slot: match?.slot, direction: directionOf(entry.depth) });
-    inherited.set(groups.at(-1)!, paintColor(workspace.slots, group));
+    origins.set(groups.at(-1)!, group);
   }
   if (!groups.length) throw new Error('The active face has no SVG groups to apply.');
   const remaining = palette.values();
   for (const group of groups) {
     if (group.color) continue;
-    const spare = remaining.next().value;
-    group.color = spare?.color ?? group.objects[0].color;
-    group.slot = spare?.slot;
-    if (!spare) inherited.delete(group);
+    // With no target group left to take a colour from, the copy keeps the source's.
+    const from = remaining.next().value ?? origins.get(group)!;
+    group.color = from.color;
+    group.slot = from.slot;
   }
   const count = groups.length;
-  const recoloured = groups.filter((group) => inherited.has(group) && inherited.get(group) !== paintColor(workspace.slots, group)).map((group) => group.name);
+  const recoloured = groups.filter((group) => paintColor(workspace.slots, origins.get(group)!) !== paintColor(workspace.slots, group)).map((group) => group.name);
   replacement.selectedGroupIds = [groups[0].id];
   // A mixed target group keeps its glyphs but not the SVG objects being replaced.
   for (const group of target.groups) {
@@ -691,7 +693,7 @@ export function snapshot(workspace: Workspace): Workspace {
 export function restoreWorkspace(project: Project, mesh: MeshData, options: RestoreOptions = {}): Workspace {
   const ids = new Map<string, string>();
   const faces = project.faces.map((saved) => {
-    const face = createFace(selectFace(mesh, saved.triangle), saved.label, saved.id);
+    const face = createFace(selectFace(mesh, saved.triangle, saved.picker), saved.label, saved.id);
     face.scope = saved.scope;
     ids.set(saved.id, face.id);
     for (const artwork of saved.artworks) addArtwork(face, artwork.text, artwork.name, artwork.strokeMode, { ...options, parser: artwork.parser });
@@ -730,7 +732,9 @@ export function restoreWorkspace(project: Project, mesh: MeshData, options: Rest
   });
   const active = project.activeFaceId === null ? undefined : ids.get(project.activeFaceId);
   const slots = project.slots.map((slot) => ({ ...slot }));
-  return { faces, activeFaceId: active ?? faces[0]?.id ?? null, slots, sourceSlot: project.sourceSlot };
+  const workspace = { faces, activeFaceId: active ?? faces[0]?.id ?? null, slots, sourceSlot: project.sourceSlot };
+  markMakerSlots(workspace);
+  return workspace;
 }
 
 export interface RestoreOptions extends ParseOptions {
