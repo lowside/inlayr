@@ -86,7 +86,9 @@ npm run test:e2e      # Playwright suites (install once: npx playwright install 
 
 Locally, run only the e2e files your change affects:
 `npm run test:e2e -- test/e2e/<name>.test.ts`. CI runs the full suite in four
-parallel `e2e-shard` jobs; the `e2e` job passes only if all four succeed.
+parallel `e2e-shard` jobs; the `e2e` job passes only if all four succeed. A PR
+that changes only `*.md` files and images under `docs/` skips the browser suite;
+the jobs still run and report success, and `test` runs as usual.
 
 `main` requires `test`, `e2e` and `release-order` to pass, on an up-to-date branch.
 

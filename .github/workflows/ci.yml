@@ -34,22 +34,42 @@ jobs:
 
   e2e-shard:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
     steps:
+      # A documentation-only PR still reports the required `e2e` check but runs no
+      # browser. A push, any other file, or an empty or failed listing runs it.
+      - id: docs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -n "$PR" ] &&
+             files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, .previous_filename // empty') &&
+             [ -n "$files" ] &&
+             ! grep -qvE '\.md$|^docs/.*\.(png|jpe?g|gif|webp|svg)$' <<<"$files"
+          then echo only=true >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v4
+        if: steps.docs.outputs.only != 'true'
         with:
           persist-credentials: false
       - uses: actions/setup-node@v4
+        if: steps.docs.outputs.only != 'true'
         with:
           node-version: 24
           cache: npm
       - run: npm ci
+        if: steps.docs.outputs.only != 'true'
       # The browser is the only thing the suite needs beyond npm ci.
       - run: npx playwright install --with-deps chromium
+        if: steps.docs.outputs.only != 'true'
       - run: npm run test:e2e -- --shard=${{ matrix.shard }}/4
+        if: steps.docs.outputs.only != 'true'
 
   # Rulesets and `order` require the check named `e2e`. It always reports: a
   # skipped required check would count as passing.
