@@ -485,10 +485,11 @@ export function resetGroupPlacements(face: FaceWork, groups: Group[]): Placement
 }
 
 /**
- * Reset placement for All groups (spec 0034): the shared placement goes back to the
- * centre, unturned and unmirrored, and every drawing to the size it is added at,
- * whatever resized it since. Groups keep their own positions and angles. One merged
- * from drawings added at different sizes has no such size and keeps the one it has.
+ * Reset placement for All groups (spec 0034): the shared placement and every group go
+ * back to the centre, unturned and unmirrored, each drawing at the size it is added
+ * at, whatever moved or resized it since. Nothing is fitted to the face or to the
+ * groups' box. A group merged from drawings added at different sizes has no such size
+ * and keeps the one it has.
  */
 export function resetAllPlacement(face: FaceWork): void {
   const drawings = drawingsOf(face);
@@ -497,12 +498,11 @@ export function resetAllPlacement(face: FaceWork): void {
   const sizes = new Map(drawings.flatMap(({ objects, fit }) => objects.map((object) => [object, { scaleX: fit / base, scaleY: fit / base }])));
   for (const group of face.groups) {
     const own = sizes.get(group.objects[0])!;
-    if (group.objects.every((object) => scaleKey(sizes.get(object)!) === scaleKey(own))) {
-      Object.assign(group.placement, own);
-    } else {
-      group.placement.scaleX = Math.abs(group.placement.scaleX * face.shared.scaleX) / base;
-      group.placement.scaleY = Math.abs(group.placement.scaleY * face.shared.scaleY) / base;
-    }
+    const size = group.objects.every((object) => scaleKey(sizes.get(object)!) === scaleKey(own)) ? own : {
+      scaleX: Math.abs(group.placement.scaleX * face.shared.scaleX) / base,
+      scaleY: Math.abs(group.placement.scaleY * face.shared.scaleY) / base,
+    };
+    Object.assign(group.placement, defaultPlacement(), size);
   }
   setOwnScales(face, drawings.map(({ fit }) => ({ scaleX: fit / base, scaleY: fit / base })));
   face.shared = { ...defaultPlacement(), scaleX: base, scaleY: base };
