@@ -83,9 +83,10 @@ first even when a thin-floor hint appeared earlier.
 **Artwork overlap** ([0002](0002-pocket-export.md) AC7) is its own warning, raised by Generate. The
 check never delays Generate: it starts once Generate shows as done, runs in slices, and an edit drops
 its result. It matters more than a thin floor, so it ranks below cut-through and above thin floor,
-reads "Previous generate:" once stale, and is replaced by the next Generate. It is never folded: it
+reads "Previous generate:" once stale, and is replaced by the next Generate. It folds last: it
 holds one of the folded list's two places, so only the highest other notice shows beside it and a
-second cut-through waits behind **Show all**. When the list is too crowded for any notice and
+second cut-through waits behind **Show all**. On a small screen the other notices give way to it, and
+it shortens to the lines that fit ([0041](0041-action-bar-status-centre.md)). When the list
 collapses to its button, the button reads "Check overlap". Latest export keeps its own overlap
 sentence.
 

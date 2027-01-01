@@ -135,8 +135,8 @@ function getById(id: string): HTMLElement {
   });
   bar.append(text, dismiss);
   // Insert AFTER the skip link (first child of #app) so skipToActions stays
-  // the first Tab stop. The notice is position:fixed so its DOM position
-  // doesn't affect visual layout.
+  // the first Tab stop. Wider than a phone the notice is position:fixed; on a
+  // phone it takes its own row above the app (mobile.css).
   const appRoot = document.querySelector<HTMLDivElement>('#app');
   if (appRoot && appRoot.children.length > 1) {
     appRoot.insertBefore(bar, appRoot.children[1]);
