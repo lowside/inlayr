@@ -44,7 +44,9 @@ function placement(width: number, height: number, w: number, h: number, obstacle
   // A collapsed sidebar leaves its actions on the canvas. Stack above them
   // when the full list won't fit beside them, keeping the drawer lane clear.
   if (bar && best.width < w) consider(right, bar.top - 8);
-  const collision = best.height < h;
+  /** What the preferred corner holds, before the fallbacks below are tried. */
+  const room = best.height;
+  const collision = room < h;
   if (collision) {
     consider(8 + w, bottom);
     for (const box of obstacles) {
@@ -57,7 +59,7 @@ function placement(width: number, height: number, w: number, h: number, obstacle
       }
     }
   }
-  return { ...best, collision };
+  return { ...best, collision, room };
 }
 
 export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more: HTMLElement, goToGroup: (id: string) => void) {
@@ -156,28 +158,38 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
   // Measure the normal stack only when its contents change. Camera-only updates reuse it.
   let listHeight = 0, doneHeight = 0, toggleHeight = 0;
   let summary = '';
+  /** The button text `toggleHeight` was measured for. */
+  let measured = '';
+  /** The list height the Generate warnings ask for, and the room they were last fitted to. */
+  let wanted = 0, fitted = Infinity;
+  const warned = () => shows('overlap') || shows('outline');
+  /** Room for the list above the results, clear of the view cube and the artwork's handles. */
+  function clearHeight() {
+    const width = view.clientWidth, height = view.clientHeight;
+    return placement(width, height, Math.min(320, width - 16), height, obstacles, bar, drawer).room - doneHeight;
+  }
   function layout() {
     if (centre.hidden) return;
     const width = view.clientWidth, height = view.clientHeight;
     const w = Math.min(320, width - 16);
     const h = listHeight + doneHeight;
     let area = placement(width, height, w, h, obstacles, bar, drawer);
-    // On a phone the model comes first: a tall stack waits behind its button. An error does not.
-    const crowded = phone.matches && listHeight > height * 0.25 && !shows('error');
+    // On a phone the model comes first: a tall stack waits behind its button. An error does not,
+    // nor do the Generate warnings, which `render` has already cut to what fits.
+    const crowded = phone.matches && listHeight > height * 0.25 && !shows('error') && !warned();
     // Only the risk list collapses; a success stays in view.
     const compact = !expanded && (area.collision || crowded) && risks.childElementCount > 0;
-    // The collapsed button hides every risk, so it names the pinned ones itself.
-    const check = new Intl.ListFormat('en-GB').format(pinned.filter(shows));
-    const label = compact ? `${check && `Check ${check} · `}${toggleLabel('Show all')}` : summary;
-    const renamed = toggle.textContent !== label;
-    if (renamed) toggle.textContent = label;
+    // The collapsed button hides every risk, so it names an error and the pinned ones itself.
+    const label = compact ? checkLabel((['error', ...pinned] as const).filter(shows)) : summary;
+    if (toggle.textContent !== label) toggle.textContent = label;
     toggle.hidden = !compact && !summary;
     risks.hidden = compact;
     if (compact) {
       // Three names wrap on a phone, so the button needs its real height, not one line's.
-      if (renamed) {
+      if (measured !== label) {
         centre.style.width = `${w}px`;
         toggleHeight = toggle.offsetHeight;
+        measured = label;
       }
       area = placement(width, height, w, toggleHeight + doneHeight, obstacles, bar, drawer);
     }
@@ -193,6 +205,12 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     return persistentCount ? `${persistentCount} notice${persistentCount === 1 ? '' : 's'}${detail} — ${action}` : action;
   }
 
+  /** The button's text when it stands for these notices: it names them. */
+  function checkLabel(kinds: readonly Kind[]) {
+    const check = new Intl.ListFormat('en-GB').format(kinds);
+    return `${check && `Check ${check} · `}${toggleLabel('Show all')}`;
+  }
+
   /** How far down the list each shown notice ends. */
   function ends(items: readonly Element[]) {
     const top = list.getBoundingClientRect().top - list.scrollTop;
@@ -205,11 +223,14 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     // The folded list shows two notices. Pinned ones are never folded away, so they hold places;
     // an error or the next risk still gets one.
     const room = pinned.some(shows) ? 1 : 2;
-    let count = 0, hidden = 0;
+    let count = 0, hidden = 0, shortened = false;
+    /** Pinned notices that found no room: the button names them. */
+    const unseen: Kind[] = [];
     const foldable: HTMLElement[] = [];
     for (const child of risks.children) {
       const item = child as HTMLElement;
       const kind = item.dataset.kind as Kind;
+      item.style.removeProperty('--lines');
       const folds = kind !== 'stale' && !isPinned(kind);
       item.hidden = !expanded && folds && ++count > room;
       if (item.hidden) hidden++;
@@ -227,55 +248,120 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     if (atRisk) parts.push(`${atRisk} risk${atRisk === 1 ? '' : 's'}`);
     function summarise() {
       const all = hidden ? [...parts, `${hidden} hidden`] : parts;
-      summary = expanded || hidden ? toggleLabel(expanded ? 'Show less' : 'Show all', `: ${all.join(' · ')}`) : '';
+      if (unseen.length) summary = checkLabel(pinned.filter(kind => unseen.includes(kind)));
+      else summary = expanded || hidden || shortened ? toggleLabel(expanded ? 'Show less' : 'Show all', `: ${all.join(' · ')}`) : '';
       toggle.hidden = !summary;
       toggle.textContent = summary;
     }
     summarise();
     toggle.setAttribute('aria-expanded', String(expanded));
     risks.hidden = false;
+    measured = '';
     centre.style.width = centre.style.maxHeight = list.style.maxHeight = '';
-    const limit = view.clientHeight * 0.4;
+    // Includes the 4 px between the two.
+    // Rounded up: a fraction short here would be shaved off the last risk notice.
+    doneHeight = done.childElementCount ? Math.ceil(done.getBoundingClientRect().height) + 4 : 0;
+    // An error on a phone may not push the Generate warnings out, so they get some more height.
+    const limit = view.clientHeight * (phone.matches && warned() && shows('error') ? 0.5 : 0.4);
     // The cap is the risk list's own: a success adds to it rather than squeezing a risk out.
-    // A list over it folds one more notice before it scrolls, down to the first. Where the pinned
-    // ones fill the space, that folds too rather than sit below the edge uncounted; an error never does.
+    // A list over it folds one more notice before it scrolls, down to the first. Beside pinned
+    // ones that folds too; an error never does. A phone shows other risks only where they leave
+    // three quarters of the canvas clear.
     const kept = pinned.some(shows) && !shows('error') ? 0 : 1;
-    while (!expanded && foldable.length > kept && list.scrollHeight > (foldable.length > 1 ? Math.min(192, limit) : limit)) {
-      foldable.pop()!.hidden = true;
-      hidden++;
-      summarise();
+    const small = phone.matches && warned();
+    const roomy = small ? view.clientHeight * 0.25 : Math.min(192, limit);
+    /** Folds the last of the other notices until the list is no taller than `most`, given how many are left. */
+    function foldOthers(most: (left: number) => number) {
+      while (foldable.length > kept && list.scrollHeight > most(foldable.length)) {
+        foldable.pop()!.hidden = true;
+        hidden++;
+        summarise();
+      }
     }
-    const shown = [...risks.children].filter(item => !(item as HTMLElement).hidden);
+    if (!expanded) foldOthers(left => small || left > 1 ? roomy : limit);
+    fitted = clearHeight();
+    wanted = Math.min(limit, list.scrollHeight);
+    const space = Math.min(limit, fitted);
+    if (!expanded && warned()) {
+      foldOthers(() => space);
+      fitWarnings(space);
+    }
+    /**
+     * The overlap warning and the outline reason keep their words on screen. What else is left
+     * gives way first: the stale notice, which the action bar repeats, then the model's, which the
+     * sidebar repeats. Then the outline reason is shortened, then the overlap warning. Only where
+     * one line of each is too much does the outline reason leave the overlap warning the space,
+     * and only an error leaves neither any.
+     */
+    function fitWarnings(space: number) {
+      fold('stale');
+      fold('model');
+      shorten('outline');
+      shorten('overlap');
+      if (shows('overlap')) fold('outline');
+      shorten('overlap');
+      fold('overlap');
+
+      function fold(kind: Kind) {
+        if (list.scrollHeight <= space || !shows(kind)) return;
+        for (const notice of notices.values()) {
+          if (notice.kind !== kind || notice.element.hidden) continue;
+          notice.element.hidden = true;
+          hidden++;
+        }
+        if (isPinned(kind)) unseen.push(kind);
+        summarise();
+      }
+      function shorten(kind: Kind) {
+        const item = notices.get(kind)?.element;
+        if (!item || item.hidden) return;
+        item.style.removeProperty('--lines');
+        if (list.scrollHeight <= space) return;
+        const text = item.querySelector('.sc-text')!;
+        const line = parseFloat(getComputedStyle(text).lineHeight);
+        const height = text.getBoundingClientRect().height;
+        if (height < line * 1.5) return;
+        shortened = true;
+        summarise();
+        // One pixel spare, because the list's own height is rounded.
+        const lines = Math.floor((height - (list.scrollHeight - space) - 1) / line);
+        item.style.setProperty('--lines', String(Math.max(1, lines)));
+      }
+    }
     /** Sets the list's height and returns how many shown notices lie wholly below it. */
     function fit() {
+      const shown = [...risks.children].filter(item => !(item as HTMLElement).hidden);
       listHeight = list.scrollHeight;
       // Pinned notices may take the cap higher, and it ends on a whole notice rather than mid-line.
       const cap = Math.min(limit, Math.max(192, ...ends(shown.filter(item => isPinned((item as HTMLElement).dataset.kind as Kind)))));
       if (listHeight <= cap) return 0;
       const all = ends(shown);
-      listHeight = all.filter(end => end <= cap).at(-1) ?? cap;
+      // An open list scrolls, so there it takes the whole cap.
+      listHeight = (!expanded && all.filter(end => end <= cap).at(-1)) || cap;
       return all.slice(0, -1).filter(end => end >= listHeight).length;
     }
-    const folded = hidden;
-    hidden += fit();
-    if (!expanded && hidden > folded) {
-      // The button may be new here and push one more below.
+    const below = fit();
+    if (!expanded && below) {
+      // The button may be new here and take a line, so everything is fitted again beside it.
+      hidden += below;
       summarise();
-      hidden = folded + fit();
+      hidden -= below;
+      wanted = Math.max(wanted, Math.min(limit, list.scrollHeight));
+      if (warned()) fitWarnings(space);
+      hidden += fit();
       summarise();
     }
-    // Includes the 4 px between the two.
-    // Rounded up: a fraction short here would be shaved off the last risk notice.
-    doneHeight = done.childElementCount ? Math.ceil(done.getBoundingClientRect().height) + 4 : 0;
     layout();
   }
 
   function expand(next: boolean) {
+    // Show all answers what was cut short, so it opens there. From the button alone it opens at the top.
+    const cut = next && !risks.hidden && [...risks.children].find(item => (item as HTMLElement).style.getPropertyValue('--lines'));
     expanded = next;
     render();
-    list.scrollTop = 0;
     if (toggle.hidden) list.focus();
     else toggle.focus();
+    list.scrollTop = cut ? cut.getBoundingClientRect().top - risks.getBoundingClientRect().top : 0;
   }
   toggle.onclick = () => expand(!expanded);
   centre.addEventListener('keydown', event => {
@@ -446,7 +532,10 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     },
     setObstacles(next: readonly Obstacle[]) {
       obstacles = next;
-      layout();
+      // The warnings are cut to the room there is, so they are measured again when it changes.
+      const space = !centre.hidden && !expanded && warned() ? clearHeight() : fitted;
+      if (space !== fitted && Math.min(space, fitted) < wanted) render();
+      else layout();
     },
     clearAll() {
       stopTimer();
