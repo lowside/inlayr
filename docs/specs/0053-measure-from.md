@@ -8,7 +8,7 @@
 [0023](0023-unit-preference.md) (the label while dragging),
 [0003](0003-project-file.md) (what the stored positions mean, and `zero`), and a new ADR
 
-**Charter:** sensitive. It changes numbers people already see, and PR 2 adds a value to the project file.
+**Charter:** sensitive. It changes numbers people already see, and PR 3 adds a value to the project file.
 
 ## Story
 
@@ -56,7 +56,7 @@ letters, is always there, and disappears under the artwork when it is needed.
 |---|---|---|
 | **A. Middle by default, marker while in use, optional zero (recommended)** | Default screen loses something and gains nothing; answers the pivot job | X and Y numbers change once on lopsided faces |
 | **B. Only show the marker** (the simplest option) | No number changes | The marker would point at a spot that looks arbitrary, and Fit still hangs over the edge |
-| C. Marker and middle, no choosing (this is PR 1) | Small; useful alone | "20 mm from the pivot" still needs a guess and a subtraction |
+| C. Marker and middle, no choosing (this is PR 1 and PR 2) | Small; useful alone | "20 mm from the pivot" still needs a guess and a subtraction |
 | D. Type the zero as two numbers | Exact | Needs the answer first: where the hole is |
 | E. Click any spot as zero | Simple to build | A hand-placed zero is never exact, so the numbers mean nothing |
 
@@ -159,7 +159,7 @@ To put the artwork **on** the hole, type 0 and 0. To put it 20 mm to the right, 
 | Regular six-sided hole | **Yes** | A coarse mesh draws a round hole the same way, so the two cannot be told apart |
 | Slot, oval, square or any other hole | No | Not checked well enough on real parts. Bring them back if people ask |
 | Round boss, or the round outer edge of a face | No | Not a hole. A boss is told apart by its wall, which rises from the face |
-| Corner of the face or of a square hole | No | Nobody has asked. It puts many dots on busy faces. Bring it back if people ask for distances from an edge |
+| Corner of the face or of a square hole | No | Dots on a busy face are noise, and hole centres are what measuring from a pivot needs. Bring it back if people ask for distances from an edge |
 | Middle of an edge, any spot, typed numbers | No | See options D and E |
 
 ### What can be found on real parts
@@ -233,8 +233,9 @@ Copy, mirror and **Apply artwork to face** line up on the middles of the two fac
 | Same outline, one with an extra cut-out | 0.43 mm off at the pivot | lines up |
 | One scale longer than the other by *d* | off | off by *d* / 2 |
 
-A chosen zero does not change where a copy lands, and copying never creates or changes a zero. For scales
-that differ, choose the zero on each face and type the same X and Y, with the sign flipped in the mirrored
+A chosen zero does not change where a copy lands, and copying never creates or changes a zero. A copy does
+not jump to a chosen hole: mirror-image scales already line up on the middles. For scales that differ,
+choose the hole on each part and type the same X and Y numbers, with the sign flipped in the mirrored
 direction. Lining copies up on the zeros was considered and declined: copies would land differently because
 of a setting the user may not see. Bring it back if people mark the same hole on two parts and ask.
 
@@ -252,15 +253,15 @@ the zero is the middle of the clicked facet, halfway up the wall. That stays.
 ## 8. Undo, saving, replacing the model
 
 - **Undo:** choosing a zero, or going back to the middle, is one step. Artwork does not move in either.
-- **PR 1 does not change the project file.** The file goes on storing positions from the balance point.
+- **PR 1 and PR 2 do not change the project file.** The file goes on storing positions from the balance point.
   They are converted when a project is opened and when it is saved. Older projects open unchanged, and an
   older copy of inlayr can still read the new files. *Rejected:* store the new numbers. That needs a new
   version, a one-time conversion of every old file, and a harder way back.
-- **PR 2 adds one optional value per face**, `zero`, two numbers in millimetres, stored from the balance
+- **PR 3 adds one optional value per face**, `zero`, two numbers in millimetres, stored from the balance
   point like every other position. The point itself is stored, not "the third hole", so a later change to how
   holes are found cannot move it. No value means the middle. A damaged `zero` is refused, like other damaged
   values.
-- **Project version:** PR 2 takes the next free number at the time it is built.
+- **Project version:** PR 3 takes the next free number at the time it is built.
 - **Replacing the model** starts fresh, as today: faces, artwork placement and any chosen zero are gone.
 - **Swapping the drawing** (spec 0050, draft) leaves the zero alone. It belongs to the face.
 
@@ -281,13 +282,13 @@ the zero is the middle of the clicked facet, halfway up the wall. That stays.
 | X and Y for a screen reader | Measured from the middle of the face / Measured from the zero you chose |
 | Label while dragging | X 20.0 mm · Y 0.0 mm |
 | Help, PR 1 | X and Y give the position of the middle of your drawing, measured from the middle of the face. Before version N they were measured from the balance point of the face, so older notes can differ on lopsided faces. |
-| Help, added by PR 2 | To measure from a round hole, click in X or Y and press Measure from…. Your artwork stays where it is. Each face has its own zero. Centre still means the middle of the face, so X and Y may then not read 0. |
+| Help, added by PR 3 | To measure from a round hole, click in X or Y and press Measure from…. Your artwork stays where it is. Each face has its own zero. Centre still means the middle of the face, so X and Y may then not read 0. |
 
 ## Acceptance criteria
 
 "The faces" means the L shape, the tapered plate, the plate with a window, the knife scale and a rectangle.
 
-PR 1, the middle and the marker:
+PR 1, the middle:
 
 - **AC1** — On the faces, new artwork, Centre and Fit put the centre of a whole drawing within 0.001 mm of the
   middle of the face's box, and X and Y read 0. Pressing Centre again adds no undo step.
@@ -298,17 +299,23 @@ PR 1, the middle and the marker:
   generates the same bodies by name and count, each box within 0.001 mm and each volume within 0.01 %.
 - **AC4** — Saving that project again without changes writes the same numbers. The project version is the
   same as before.
+
+PR 2, the marker and the drag label:
+
 - **AC5** — With artwork on the face and nothing in use, no marker and no arrows are drawn. It shows during a
   drag and while X or Y has the focus, and goes when the drag or the focus ends. It is drawn over the
   artwork, and not in the result view.
 - **AC6** — During a drag the label equals the X and Y fields, in mm and in inches; when one group or selected
   groups are edited, also the active group's card. At 390 px the whole label is inside the view.
 - **AC7** — Clicking in X and then on any other field moves no control on the page.
+
+PR 1, copies:
+
 - **AC8** — Copy, Mirror X, Mirror Y and Apply artwork to face, plain and mirrored, line up on the holes
   within 0.01 mm between two mirror-image scales, and between two scales with the same outline, one with an
   extra cut-out.
 
-PR 2, choosing:
+PR 3, choosing:
 
 - **AC9** — On generated parts at four mesh qualities, every round hole gives its centre within
   0.05 mm: plain, tilted, countersunk, counterbored, chamfered, rounded over, 0.5 mm wide, and open to an
@@ -341,13 +348,16 @@ PR 2, choosing:
 
 ## PRs
 
-- **PR 1 — the middle and the marker.** Useful alone: Fit stays on the face, Centre looks centred, and people
-  see what X and Y mean. No change to the project file. AC1 to AC8, specs 0003, 0023 and 0036, the ADR, Help,
-  release note.
-- **PR 2 — measure from a hole.** AC9 to AC20, the new project version with its migration and round-trip test,
-  spec 0003, Help, README.
+Three build steps, one PR each, in this order:
 
-Both after spec 0051's PR 1, because they touch the same panel and the same messages.
+- **PR 1 — move the zero to the middle of the face.** Useful alone: Fit stays on the face and Centre looks
+  centred. No change to the project file. AC1 to AC4 and AC8, specs 0003 and 0036, the ADR, Help, release note.
+- **PR 2 — show the zero and the axes while in use.** Useful alone: people see what X and Y mean, the
+  permanent arrows go, and the drag label matches the fields. AC5 to AC7, spec 0023.
+- **PR 3 — measure from a hole.** Useful alone: "20 mm from the pivot" needs no guessing. AC9 to AC20, the new
+  project version with its migration and round-trip test, spec 0003, Help, README.
+
+All three after spec 0051's PR 1, because they touch the same panel and the same messages.
 
 ## Test mapping
 
@@ -369,8 +379,8 @@ hand in Safari.
   balance point, for the file. The distance between the two is rounded to six decimals, so a centred drawing
   opens at exactly 0. Fit, Centre, Reset, mirror, copy, `prepareArtworkCopy` and `faceExtent` all use 0, 0,
   so they need no change of their own.
-- `src/core/project.ts`, `restoreWorkspace`: convert `shared` on opening and saving (PR 1); `zero` (PR 2).
-- `src/core/face-points.ts` (new, PR 2): hole centres from a face's outline. No DOM. It runs when
+- `src/core/project.ts`, `restoreWorkspace`: convert `shared` on opening and saving (PR 1); `zero` (PR 3).
+- `src/core/face-points.ts` (new, PR 3): hole centres from a face's outline. No DOM. It runs when
   **Measure from…** is pressed, not before.
 - `src/app/viewport.ts`: `buildGizmo` becomes the marker; the drag label; the dots.
 - `src/app/main.ts`, `src/app/group-rows.ts`: subtract the zero where X and Y are shown, and add it where they
@@ -400,5 +410,6 @@ covers more than 200° is round; it is a hole if the wall next to it goes down f
 
 - **The user:** Undo, or **Change zero** and **Use middle of face**.
 - **PR 1:** revert it. Files were never changed, so all projects open correctly with the old numbers.
-- **PR 2:** hide the button and ignore `zero`. X and Y read from the middle again, and no artwork moves.
+- **PR 2:** revert it. The middle stays, and today's arrows come back.
+- **PR 3:** hide the button and ignore `zero`. X and Y read from the middle again, and no artwork moves.
   The project version stays, as versions never go back.
