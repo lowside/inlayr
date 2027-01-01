@@ -161,7 +161,8 @@ omitted it. Those projects keep the objects, groups and visibility they were sav
 was saved. An older project whose text STL or mirrored 3MF was misread opens corrected, with a notice
 (ADR-0043). `artworks[].parser` is now always written: migration writes `parser: 3` where version 14
 omitted it, and a version 15 file without it is refused. A `parser` above the newest one the app knows
-is refused as a project from a newer version. An optional `model.reading` says that the model was *not*
+is refused as a project from a newer version. Reading 4 ([0056](0056-colours-as-drawn.md)) needs no new version: older
+projects keep their own number, so their outlines do not change. An optional `model.reading` says that the model was *not*
 corrected, because its text STL only works as v0.2.0 read it. `"v0.2.0"` is its only value, and any other
 is refused as from a newer version.
 

@@ -18,7 +18,7 @@ import type { TextFont } from '../core/text';
 import type { Band, ExportGroup, Group, Outline, OutlineEdges, Placement } from '../core/groups';
 import {
   bandShapeId, bandsOf, contoursBounds, createGroup, defaultOutline, defaultPlacement, deleteGroup, effectivePlacement,
-  toLayerUnits, directionOf, exportsGroup, fitScaleInBox, flattenGroups, groupsAt, groupsByColor, hasOutline, inDrawingOrder, localBounds,
+  toLayerUnits, directionOf, exportsGroup, fitScaleInBox, flatShaded, flattenGroups, groupsAt, groupsByColor, hasOutline, inDrawingOrder, localBounds,
   mergeGroups, placeContour, placedBounds, relativePlacement, stackDepth,
 } from '../core/groups';
 import { splitCovered } from '../core/fill-groups';
@@ -421,9 +421,11 @@ function enterResultView(): void {
   syncViewModeButton();
   viewport.setFace(null);
   viewport.setHandles(null);
-  const shapes = result.bodies.map((body, index) => ({
+  const { bodies, inserts } = result;
+  const shapes = bodies.map((body, index) => ({
     id: `result-${index}`,
     color: body.color,
+    flat: flatShaded(inserts[index].art.group),
     mesh: body.mesh,
     outside: { vertProperties: new Float32Array(0), triVerts: new Uint32Array(0) },
   }));
@@ -1045,7 +1047,7 @@ function renderPreview(exact: boolean): void {
         draftMeshes.set(art.id, effectivePlacement(art.group.placement, face.shared));
         draftShape.set(art.id, shapeKey(art));
       }
-      return { id: art.id, owner: art.group.id, color: state.slots[printSlot(art) - 1].color, mesh: shape.mesh, outside: shape.outside };
+      return { id: art.id, owner: art.group.id, color: state.slots[printSlot(art) - 1].color, flat: flatShaded(art.group), mesh: shape.mesh, outside: shape.outside };
     } catch (err) {
       errors.push(`${art.name}: ${String(err)}`);
       return null;

@@ -1,16 +1,18 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import createManifold from 'manifold-3d';
 import { JSDOM } from 'jsdom';
 import { parseArtwork } from '../src/core/svg-artwork';
-import type { ParsedArtwork } from '../src/core/svg-artwork';
+import type { Artwork, ParsedArtwork } from '../src/core/svg-artwork';
 import {
-  centerArtwork, colorName, defaultPlacement, deleteGroup, effectivePlacement, excludedObjects,
-  exportsGroup, faceExtent, fitScale, flattenGroups, groupsByColor, groupsFromSvg, mergeGroups, moveObjects,
+  centerArtwork, colorName, createGroup, defaultPlacement, deleteGroup, effectivePlacement, excludedObjects,
+  exportsGroup, faceExtent, fitScale, flatShaded, flattenGroups, groupsByColor, groupsFromSvg, mergeGroups, moveObjects,
   dominantColor, nearestColorName, placeContour, placedBounds,
 } from '../src/core/groups';
 import type { Group } from '../src/core/groups';
 import { applyColor } from '../src/core/group-colors';
 import { colorsNear } from '../src/core/color';
+import { BUNDLED_FONT_ID, loadFont, renderText } from '../src/core/text';
 import baseline from './import-baseline.json';
 import { mixedSvg, oneGroupSvg, twoGroupsSvg } from './e2e/fixtures';
 import { noteFixtures, strokeFixtures, svg } from './import-fixtures';
@@ -26,6 +28,56 @@ const layered = svg(`
   </g>
   <g id="layer2"><circle id="b" cx="60" cy="60" r="10" fill="#00ff00"/></g>
   <rect id="loose" x="80" y="10" width="5" height="5" fill="#0000ff"/>`);
+
+describe('points on curves (spec 0056 AC15)', () => {
+  // A large and a small shape share one curved edge, and each draws it its own way round.
+  const shared = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000">
+    <path fill="#ff0000" d="M0 0H1000V1000H500C500 999 501 998.5 502 998L0 1000Z"/>
+    <path fill="#00ff00" d="M502 998C501 998.5 500 999 500 1000L503 1000Z"/></svg>`;
+  const rings = (text: string, parser?: number) => parseArtwork(text, { ...options, parser }).objects.map(({ contours }) => contours[0]);
+
+  it('leaves the points of older readings alone', () => {
+    for (const parser of [1, 2, 3]) expect(rings(shared, parser)[1]).toHaveLength(26);
+  });
+
+  it('keeps an edge two shapes share the same, with fewer points', () => {
+    const [large, small] = rings(shared).map((ring) => ring.map(([x, y]) => `${x.toFixed(6)},${y.toFixed(6)}`));
+    const edge = small.slice(1, -2);
+    expect(edge.length).toBeGreaterThan(3);
+    expect(edge.length).toBeLessThan(15);
+    for (const point of edge) expect(large).toContain(point);
+  });
+
+  it.each([
+    ['cubic', 'M0 500C0 100 1000 900 1000 500L1000 1000L0 1000Z'],
+    ['small cubic', 'M0 0H1000V1000H0ZM100 100C100 110 120 90 120 100L120 120L100 120Z'],
+    ['quadratic', 'M0 0H1000V1000H0ZM100 100Q120 60 140 100L140 120L100 120Z'],
+  ])('stays close to a %s curve', (_, d) => {
+    const text = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000"><path fill-rule="evenodd" d="${d}"/></svg>`;
+    const all = (parser?: number) => parseArtwork(text, { ...options, parser }).objects[0].contours;
+    const now = all();
+    const away = ([px, py]: readonly number[]) => Math.min(...now.flatMap((ring) => ring.map(([x, y], i) => {
+      const [u, v] = ring[(i + 1) % ring.length];
+      const [dx, dy] = [u - x, v - y];
+      const t = Math.max(0, Math.min(1, ((px - x) * dx + (py - y) * dy) / (dx * dx + dy * dy || 1)));
+      return Math.hypot(px - x - t * dx, py - y - t * dy);
+    })));
+    for (const point of all(3).flat()) expect(away(point)).toBeLessThanOrEqual(0.02 + 1e-9);
+    expect(now.flat().length).toBeLessThanOrEqual(all(3).flat().length);
+  });
+});
+
+it('shades a group flat only when a new reading made every shape in it (spec 0056 AC16)', () => {
+  const read = (parser?: number) => parseArtwork(svg('<rect width="5" height="5"/>'), { ...options, parser }).objects;
+  const typed = renderText(loadFont(new Uint8Array(readFileSync('src/assets/fonts/AtkinsonHyperlegible-Bold.ttf')), BUNDLED_FONT_ID, false),
+    { text: 'a', fontId: BUNDLED_FONT_ID, size: 5, spacing: 0, align: 'left' }).objects;
+  const flat = (...objects: Artwork[]) => flatShaded(createGroup('g', objects));
+  expect(flat(...read(), ...read())).toBe(true);
+  for (const parser of [1, 2, 3]) expect(flat(...read(parser))).toBe(false);
+  expect(flat(...read(), ...read(3))).toBe(false);
+  expect(flat(...typed)).toBe(false);
+  expect(flat(...read(), ...typed)).toBe(false);
+});
 
 describe('SVG group import', () => {
   it('lists every <g>, naming unnamed groups and assigning each object its innermost group', () => {

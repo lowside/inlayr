@@ -460,6 +460,14 @@ export function deleteGroup(groups: Group[], id: string): Group[] {
   return groups.filter((group) => group.id !== id);
 }
 
+/**
+ * True when the 3D view shades a group flat. Smooth shading blends each top into its walls,
+ * which fewer points on a curve make show. One older shape keeps the whole group as it was.
+ */
+export function flatShaded(group: Group): boolean {
+  return group.objects.every((object) => object.flatShaded);
+}
+
 /** True when a group contributes a body: visible and a depth that is not zero. */
 export function exportsGroup(group: Group): boolean {
   return group.visible && Number.isFinite(group.depth) && group.depth !== 0;

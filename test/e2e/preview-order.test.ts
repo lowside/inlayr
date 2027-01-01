@@ -1,8 +1,10 @@
 /**
  * Where artwork overlaps, the placement view must show the same shape on top as the generated
  * result, whatever rebuilt the preview. Both views are read back from the canvas.
+ * So is the shading of newly loaded and older drawings (spec 0056).
  */
 
+import { readFile } from 'node:fs/promises';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { boxStl } from './fixtures';
 import { groupByFill, openSection, startHarness, type Harness } from './harness';
@@ -187,4 +189,72 @@ it('keeps the order with two SVGs, typed text and a copied face', async () => {
   }
   await expectSameOnTop('copied face', 'bottom');
   expect(harness.failures).toEqual([]);
+}, 240_000);
+
+/** Largest difference in one colour channel between points on top of the square `load` puts at the face's centre. */
+async function shadingSpread(): Promise<number> {
+  const { page } = harness;
+  await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); window.inlayr.setView('top'); });
+  await page.keyboard.press('Escape');
+  await expect.poll(() => page.evaluate(() => window.inlayr.selectionIds())).toEqual([]);
+  await page.mouse.move(400, 880);
+  await page.waitForFunction(() => !window.inlayr.cameraState().moving);
+  await page.waitForTimeout(250);
+  const png = (await page.screenshot()).toString('base64');
+  return page.evaluate(async (data) => {
+    const rect = window.inlayr.canvasRect();
+    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    const scale = image.width / window.innerWidth;
+    const colours = [[-3.5, -1.5], [-3.5, 3], [-1.5, -3.5], [-1.5, 2], [2, -1.5], [3, 3.5], [3.5, -3.5], [3.5, 1.5]].map(([u, v]) => {
+      const point = window.inlayr.faceScreenPoint(null, u!, v!)!;
+      return [...context.getImageData(Math.round((rect.x + point.x) * scale), Math.round((rect.y + point.y) * scale), 1, 1).data];
+    });
+    return Math.max(...[0, 1, 2].map((c) => Math.max(...colours.map((rgb) => rgb[c]!)) - Math.min(...colours.map((rgb) => rgb[c]!))));
+  }, png);
+}
+
+/** The same in the generated result, going back to placement after. */
+async function resultSpread(): Promise<number> {
+  await harness.page.click('#generate');
+  await harness.page.waitForFunction(() => window.inlayr.viewMode() === 'result');
+  const spread = await shadingSpread();
+  await harness.page.click('#viewResult');
+  await harness.page.waitForFunction(() => window.inlayr.viewMode() === 'placement');
+  return spread;
+}
+
+it('shades a newly loaded drawing flat and leaves a saved one as it was (0056 AC16)', async () => {
+  const { page } = harness;
+  const art = svg('<rect width="100" height="100" fill="#808080"/>');
+  await load(art);
+  expect(await shadingSpread()).toBeLessThan(5);
+  expect(await resultSpread()).toBeLessThan(5);
+  const [download] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  const saved = await readFile(await download.path(), 'utf8');
+
+  await harness.upload('#projectFile', 'newer.inlayr', saved);
+  await waitStatus('newer.inlayr: 1 face');
+  expect(await shadingSpread()).toBeLessThan(5);
+
+  const older = JSON.parse(saved);
+  expect(older.faces[0].artworks[0].parser).toBe(4);
+  older.faces[0].artworks[0].parser = 3;
+  await harness.upload('#projectFile', 'older.inlayr', JSON.stringify(older));
+  await waitStatus('older.inlayr: 1 face');
+  const before = await shadingSpread();
+  expect(before).toBeGreaterThan(6);
+  expect(await resultSpread()).toBeGreaterThan(6);
+
+  // Replacing the drawing reads it anew; Undo brings the older one back as it looked.
+  await openSection(page, 'filesSection');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Replace art.svg' }).click()]);
+  await chooser.setFiles({ name: 'new.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(art) });
+  await waitStatus('Replaced art.svg');
+  expect(await shadingSpread()).toBeLessThan(5);
+  await page.click('#undo');
+  await expect.poll(shadingSpread).toBe(before);
+  await page.click('#redo');
+  await expect.poll(shadingSpread).toBeLessThan(5);
 }, 240_000);

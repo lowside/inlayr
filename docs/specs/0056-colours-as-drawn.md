@@ -48,6 +48,18 @@ passed.
   [phone](../screenshots/0056-hidden-shapes-phone.png).
 - Issue [#163](https://github.com/lowside/inlayr/issues/163) is for a general fix that needs no extra groups.
 
+**Points on curves.** A newly loaded SVG (reading 4) gets only as many points on a curve as it needs, and never more than
+before. Until now each curve became 24 pieces, however small, so a photo traced at 1500 × 2000 had 3.7 million points.
+
+- A filled outline stays within 1/50,000 of the drawing's longer side: 0.0005 mm on artwork 27 mm wide and 0.004 mm at
+  200 mm, where a nozzle is 0.4 mm. Only a curve that 24 pieces could not hold that close is further off, as before.
+  The page limits the longer side, so a stray shape far outside does not count.
+- It is one distance for the whole drawing. Measured per shape, two shapes would follow the edge they share differently,
+  and overlap.
+- A shape scaled up on its own shows its pieces sooner: one 1/100 of the drawing wide is off by up to 1/500 of its width.
+- A saved project keeps the reading it has, so its outlines do not change and it is not faster. Replacing its drawing
+  with the same file makes it so.
+
 **Limit: 5 million compared points.** Shapes whose boxes overlap are compared by outline, and the points of both outlines
 are counted. Once that passes 5 million in one click, comparing stops and each colour gets one group. A drawing in which
 no colours overlap never reaches the limit: it gets one group per colour and the ordinary status line.
@@ -174,7 +186,10 @@ unchanged.
 - **AC14** — After a swap past the limit on points, the message says that **By fill colour** may still split the drawing
   only when part of the limit went to the old one.
 
-AC1 to AC4, AC6, AC7, AC9, AC12 and AC13 are in `test/fill-groups.test.ts`, AC8, AC9 and AC12 to AC14 for a replaced drawing in
+- **AC15** — A newly loaded curve stays within 1/50,000 of the drawing's longer side with fewer points, and shapes that
+  share an edge get the same points on it. A saved project keeps its points.
+
+AC15 is in `test/svg-groups.test.ts`. AC1 to AC4, AC6, AC7, AC9, AC12 and AC13 are in `test/fill-groups.test.ts`, AC8, AC9 and AC12 to AC14 for a replaced drawing in
 `test/replace-artwork.test.ts`, body order in `test/body-order.test.ts`, AC1 and AC5 in the app in
 `test/e2e/export-overlap.test.ts`, and AC10 to AC14 in `test/e2e/replace-artwork.test.ts`.
 

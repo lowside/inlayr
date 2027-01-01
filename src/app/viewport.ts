@@ -36,6 +36,8 @@ export interface PreviewShape {
    */
   owner?: string;
   color: string;
+  /** Shade each surface on its own, without blending across edges. */
+  flat: boolean;
   /** Clipped part: drawn opaque. */
   mesh: MeshData;
   /** The part outside the face: drawn translucent so drags show what is lost. */
@@ -1253,6 +1255,11 @@ export class Viewport {
       entry.mesh.renderOrder = 2 + index / shapes.length;
       entry.materials[0].color.set(shape.color);
       entry.materials[1].color.set(shape.color);
+      for (const material of entry.materials) {
+        if (material.flatShading === shape.flat) continue;
+        material.flatShading = shape.flat;
+        material.needsUpdate = true;
+      }
       // A previous draft frame may have left a placement matrix on this mesh;
       // freshly clipped geometry is already in world space.
       entry.mesh.matrixAutoUpdate = true;

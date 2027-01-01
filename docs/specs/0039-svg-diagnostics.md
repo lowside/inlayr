@@ -266,7 +266,7 @@ same objects.
 
 Decided as a separate change with its own project version bump; not a release gate.
 
-`ARTWORK_PARSER` is 3. New imports skip:
+From `ARTWORK_PARSER` 3, new imports skip:
 
 - any element hidden by `display:none`, `visibility:hidden` or zero opacity, own or inherited;
 - any element with neither fill nor stroke;
@@ -348,9 +348,9 @@ one, so the notes drop the wrong path.
 Options for the next format change:
 
 - **A.** Upgrade three and keep the 0.187 SVG reader in this repository (MIT, about 2,000 lines or
-  more). Readings 1–3 should then stay the same. We maintain the file, new imports keep the 0.187
+  more). Readings 1–4 should then stay the same. We maintain the file, new imports keep the 0.187
   mistakes above, and `THIRD_PARTY_LICENSES.md` must say we carry a modified copy.
-- **B.** A, plus a reading 4 that uses the 0.188 reader for new imports. This fixes those mistakes and
+- **B.** A, plus a reading 5 that uses the 0.188 reader for new imports. This fixes those mistakes and
   needs a project version bump and a migration.
 
 Code around the 0.188 reader is not enough on its own: the old rectangles, transforms and reading 1

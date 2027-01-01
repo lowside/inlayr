@@ -10,7 +10,7 @@
 
 import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
 import { Color, Vector2 } from 'three';
-import type { ShapePath, Shape } from 'three';
+import type { CubicBezierCurve, Curve, EllipseCurve, Path, QuadraticBezierCurve, ShapePath, Shape } from 'three';
 import type { StrokeStyle } from 'three/examples/jsm/loaders/SVGLoader.js';
 import type { Vec2 } from 'manifold-3d';
 import { ImportNotes, paints } from './import-notes.js';
@@ -23,12 +23,15 @@ import type { ViewBoxTransform } from './svg-viewport.js';
 /**
  * How an SVG is read. A project finds group members by object index, so a change
  * in which objects an SVG yields needs a new number, and older files keep theirs.
+ * So does a change in their outlines, or a saved project would change when opened.
  *
+ * 4: a curve gets only the points it needs (`curvePieces`), not always 24 pieces, and
+ *    the 3D view shades its surfaces flat.
  * 3: shapes the file does not show are left out (spec 0039 Part 2).
  * 2: a stroke imports as the area it covers (spec 0039 Part 1).
  * 1: straight and single-elbow strokes were dropped, and most others malformed.
  */
-export const ARTWORK_PARSER = 3;
+export const ARTWORK_PARSER = 4;
 
 export interface Bounds2 { min: Vec2; max: Vec2 }
 
@@ -47,6 +50,8 @@ export interface Artwork {
   bounds: Bounds2;
   /** Outline width in SVG units when the object came from a stroke, not a fill. */
   strokeWidth?: number;
+  /** Set from reading 4 (`flatShaded` in groups.ts). Older drawings and text keep their look. */
+  flatShaded?: true;
 }
 
 /** Mapped-space rectangle of the SVG viewport, so off-canvas content is detectable. */
@@ -142,6 +147,49 @@ function simplify(points: Vector2[], tolerance: number, ends = false): Vector2[]
 
 /** Tolerance in SVG units for stroke outlines: far below one printed millimetre. */
 const STROKE_TOLERANCE = 0.1;
+
+/** Pieces per curve before reading 4, and the most a curve gets now. */
+const CURVE_PIECES = 24;
+
+/**
+ * How far a filled outline may leave the drawn curve, as part of the drawing's longer side:
+ * 0.002 mm on artwork 100 mm wide. One distance for the whole drawing. With one per shape,
+ * two shapes would follow the edge they share differently, and overlap.
+ */
+const CURVE_ERROR = 2e-5;
+
+/** Longer side of the box round the ends of every curve. */
+function extentOf(paths: Path[]): number {
+  const { min, max } = contourBounds(paths.map((path) => path.getPoints(1).map(({ x, y }): Vec2 => [x, y])));
+  return Math.max(0, max[0] - min[0], max[1] - min[1]);
+}
+
+/**
+ * Straight pieces that keep a curve within `tolerance`. A chord over 1/n of a curve is off
+ * by at most |B''| / 8n². A curve drawn the other way round gets the same points, so
+ * shapes that share an edge still share it.
+ */
+function curvePieces(curve: Curve<Vector2>, tolerance: number): number {
+  const turn = (a: Vector2, b: Vector2, c: Vector2) => Math.hypot(a.x - 2 * b.x + c.x, a.y - 2 * b.y + c.y);
+  let bend: number;
+  if ((curve as CubicBezierCurve).isCubicBezierCurve) {
+    const { v0, v1, v2, v3 } = curve as CubicBezierCurve;
+    bend = 0.75 * Math.max(turn(v0, v1, v2), turn(v1, v2, v3));
+  } else if ((curve as QuadraticBezierCurve).isQuadraticBezierCurve) {
+    const { v0, v1, v2 } = curve as QuadraticBezierCurve;
+    bend = 0.25 * turn(v0, v1, v2);
+  } else return (curve as EllipseCurve).isEllipseCurve ? 2 * CURVE_PIECES : 1;
+  return tolerance > 0 ? Math.min(CURVE_PIECES, Math.max(1, Math.ceil(Math.sqrt(bend / tolerance)))) : CURVE_PIECES;
+}
+
+/** The ring a filled path draws, within `tolerance` of its curves. */
+function ringOf(path: Path, tolerance: number): Vector2[] {
+  const ring: Vector2[] = [];
+  for (const curve of path.curves) {
+    for (const point of curve.getPoints(curvePieces(curve, tolerance))) if (!ring.at(-1)?.equals(point)) ring.push(point);
+  }
+  return ring;
+}
 
 const isClosed = (points: Vector2[]): boolean =>
   points.length >= 2 && points[0].distanceTo(points[points.length - 1]) < 1e-6;
@@ -295,6 +343,9 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
 
   const loaded = new SVGLoader().parse(text);
   const notes = new ImportNotes(loaded.xml as unknown as Element, parser);
+  // The page limits it, so a stray shape far outside does not make the rest coarse.
+  const page = viewBoxRect ? Math.max(viewBoxRect.max[0] - viewBoxRect.min[0], viewBoxRect.max[1] - viewBoxRect.min[1]) : Infinity;
+  const tolerance = CURVE_ERROR * Math.min(page, extentOf((loaded.paths as ShapePath[]).flatMap((path) => path.subPaths)));
   for (const [index, path] of (loaded.paths as ShapePath[]).entries()) {
     const node = path.userData?.node as Element | undefined;
     if (!node) continue;
@@ -338,7 +389,9 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
       // Region geometry. A stroke-only path yields its silhouette, which is what
       // an inlay needs; the stroke itself contributes no area.
       for (const shape of path.toShapes() as Shape[]) {
-        const points = shape.extractPoints(24);
+        const points = parser < 4 ? shape.extractPoints(CURVE_PIECES) : {
+          shape: ringOf(shape, tolerance), holes: shape.holes.map((hole) => ringOf(hole, tolerance)),
+        };
         contours.push(points.shape.map(map));
         for (const hole of points.holes) contours.push(hole.map(map));
       }
@@ -378,6 +431,7 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
       depth: -0.5,
       group: scope,
       bounds,
+      ...(parser >= 4 && { flatShaded: true as const }),
     });
   }
 
