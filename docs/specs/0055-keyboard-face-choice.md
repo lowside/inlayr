@@ -97,6 +97,17 @@ list closes while holding focus. Otherwise it stays where the maker put it.
 Help gets a Quick start sentence with the keys and "Each name says which way the face points." The
 README says the same.
 
+## Round walls
+
+Round walls follow the flat faces, named by the same rule: "Round wall 1 · 125 × 40 mm", then the body and
+"added as …" where they apply. The size is the way around by the height. They are looked for in a worker
+while the list is open. A line under the hint says "Looking for round walls…", then "1 round wall, at the end
+of the list." or "No round walls found.", or that it could not look.
+
+Selecting one tints the whole wall and turns the view to it. Enter adds it as a click does, so **Follow the
+surface** is then offered (spec [0047](0047-wrap-onto-cylinder.md)). Walls are found from the flat faces in
+the list, so a wall that none of them touches is not listed. The strips of a wall keep their own entries.
+
 ## With 0052 built
 
 The list keeps flat regions, so it needs nothing from 0052. A strip of a round wall adds the whole
@@ -119,7 +130,7 @@ when it is itself listed, not because its wall is; until then Enter adds it, as 
   still reaches them.
 - **Search, filters, sorting and typing a face number.** The sides and type-ahead are enough.
 - **Keyboard orbit, pan and zoom,** and keyboard access to the view cube. Separate need.
-- **Grouping or tinting a whole round wall.** It would tie this to 0052's search.
+- **Hiding the flat strips of a listed round wall.** A click can still add one.
 - Picking a group on the model (the group cards already do it) and new shortcuts.
 
 ## Acceptance criteria

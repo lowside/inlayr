@@ -53,6 +53,7 @@ export function pageTemplate(appVersion: string): string {
         <select id="faceSelect" size="8" aria-describedby="faceListHint"></select>
         <p id="faceListHint" class="hint">Up and Down arrows move through the faces. Enter uses one. Esc cancels.</p>
         <p id="faceListCount" class="hint" hidden></p>
+        <p id="faceListWalls" class="hint" role="status"></p>
         <div class="toolbar">
           <button type="button" id="useFace">Use face</button>
           <button type="button" id="cancelFace">Cancel</button>
@@ -98,6 +99,10 @@ export function pageTemplate(appVersion: string): string {
             <label>Scale Y (%) <span class="scopeTag" id="scaleYScope"></span><input id="scaleY" type="number" min="0.1" step="1"></label>
             <div class="placementDepthRow">Depth <span class="scopeTag" id="depthScope"></span><div id="placementDepth"></div></div>
             <p class="hint inline-notice">Negative depth cuts inward; positive raises the artwork.</p>
+          </div>
+          <div id="wrapRow" hidden>
+            <label class="toggle"><input id="wrap" type="checkbox" aria-describedby="wrapHint"> Follow the surface</label>
+            <p id="wrapHint" class="hint"></p>
           </div>
           <label class="toggle draft inline-notice notice-warning"><input id="draft" type="checkbox" checked> Draft preview (faster; shapes are not trimmed to the part)</label>
           <button id="reset" type="button">Reset placement</button>
@@ -238,6 +243,7 @@ export function pageTemplate(appVersion: string): string {
       <h3>Key concepts</h3>
       <dl>
         <dt>Faces</dt><dd>A flat region of your model that you click to add. Each face holds its own artwork, groups, and placement.</dd>
+        <dt>Follow the surface</dt><dd>Shown in Placement when you click the outside of a round wall, such as the side of a mug. On takes inward artwork around the wall at an even depth, in the preview and the 3MF. Off cuts it straight in, which is deep in the middle and shallow at the sides. It is off to start with. While you drag, artwork is drawn straight; let go to see it around the wall. Artwork that reaches past the wall that was found, or into a hole, is named before you generate. Cones, domes, the insides of holes and raised artwork are always cut straight.</dd>
         <dt>Clip to owning body</dt><dd>New faces clip artwork and cut pockets only on the connected body you clicked. Uncheck this on a face to let inward artwork span bodies. Older projects open with it off. Touching STL parts can weld into one body. Pocketed 3MF files list each source body separately; raw export keeps one untouched source.</dd>
         <dt>Colour groups</dt><dd>Regions from your SVG grouped by &lt;g&gt; elements (or by fill colour). Each group exports as one body with one colour. <strong>By fill colour</strong> makes more than one group of a colour when another colour is drawn in between, so shapes on top still print. They share a print slot. If that takes more than 8 extra groups, as in many traced pictures, each colour keeps one group and a message says that some shapes will be hidden. A very detailed drawing in which colours overlap can also keep one group per colour, and a message says that some shapes may print under others.</dd>
         <dt>Change colour</dt><dd>Use a swatch for a new colour or its name for the job palette. The colour you choose is the colour that prints, and other groups keep theirs. ≈ means the nearest name. Moving objects keeps the destination colour; merging keeps the first selection’s colour. A group prints in one colour: if its artwork has several, <strong>By fill colour</strong> regroups the face so each prints in its own. <strong>Use artwork colour</strong> restores the original fill that shows the most area, without changing the SVG.</dd>

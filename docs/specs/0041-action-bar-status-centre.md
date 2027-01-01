@@ -135,7 +135,9 @@ taking from it, so a success is visible without a click whatever risks are showi
 
    **Show all** opens the list at the first shortened notice. Where not even this fits beside the
    handles, or a list without these two is too crowded, the list collapses to its button, which
-   names an error and the pinned notices, as in "Check error, overlap and outline". The button
+   names an error and the pinned notices, as in "Check error, overlap and outline". Artwork that
+   reaches past its round wall ([0047](0047-wrap-onto-cylinder.md)) folds like other risks, but
+   the button names it whenever it is out of view: "Check trimming · 2 notices — Show all". The button
    always sits above the results and is never covered by them. From there **Show all** opens the
    list at the top, where an error is.
 

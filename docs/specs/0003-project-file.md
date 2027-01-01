@@ -16,12 +16,12 @@ never zipped**, which is what makes AC5's byte-identical second save possible
 compression dependency at all: `serialize()` returns
 `JSON.stringify(project, null, 2) + '\n'` and `parse()` is `JSON.parse`.
 
-The current writer emits **version 16** (`PROJECT_VERSION`, `src/core/project.ts`).
+The current writer emits **version 17** (`PROJECT_VERSION`, `src/core/project.ts`).
 This is a real `serialize()` output, elided only in the two base64 blobs:
 
 ```jsonc
 {
-  "version": 16,
+  "version": 17,
   "model": {
     "name": "scales.stl",
     "data": "…base64 of the model file…",
@@ -33,6 +33,7 @@ This is a real `serialize()` output, elided only in the two base64 blobs:
       "label": "Face 1",
       "triangle": 4021,               // the face's first triangle
       "picker": 2,                    // how its other triangles are found
+      "wall": { "triangle": 4025, "picker": 1 },  // the triangle clicked, and how the round wall on it is found
       "scope": "owning-body",         // or "whole-source"
       "artworks": [{ "name": "ruby.svg", "text": "<svg …>", "strokeMode": "fill", "parser": 4 }],
       "shared": { "x": 0, "y": 0, "rotation": 0, "scaleX": 1.2, "scaleY": 1.2 },  // x, y from the balance point
@@ -48,6 +49,7 @@ This is a real `serialize()` output, elided only in the two base64 blobs:
           "clearance": 0,
           "underprint": [],
           "outline": null,
+          "wrap": false,              // true: follows the round wall
           "slot": 2
         }
       ],
@@ -173,6 +175,12 @@ entry states its reading. Saved drawings keep 1, 2 or 3 until the maker chooses 
 other triangles from `triangle`. Rule 2 selects the whole flat face. Rule 1 grew the face from the clicked
 triangle and could stop at a patch; migration writes it on every older face, so the area, zero point and
 artwork stay as saved. It is always written, and a value the app does not know is refused.
+
+**Version 17** ([0047](0047-wrap-onto-cylinder.md)) adds `wall` to every face and `wrap` to every group.
+`wall.triangle` is the triangle that was clicked and `wall.picker` the rule that finds a round wall from it;
+neither says that there is one. Migration writes the face's own `triangle`, `picker: 1` and `wrap: false`, so
+older projects open and export as before. Both are always written. A `wall.picker` the app does not know is
+refused.
 
 **Where positions are measured from.** In every version, `shared.x` and `shared.y` are millimetres from the
 balance point of the face: the centre of area of its triangles. The app shows positions from the middle of
