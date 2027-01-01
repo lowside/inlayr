@@ -61,7 +61,9 @@ The owner checked both slicer windows again on 2027-01-01:
 The owner closed #158 with that: separate parts with numbered filaments are enough. To get matching colours in
 OrcaSlicer, load the filaments there in slot order. A plain model 3MF has no filament colour list that OrcaSlicer
 uses. The tried way to add one, `Metadata/project_settings.config`, makes the file a slicer project, which by
-both slicers' source drops the parts to the bed.
+both slicers' source drops the parts to the bed. The measurements and source reading are in
+`/Users/lloyd/.orca/bots/thor/memory/reports/inlayr-orcaslicer-colours-2027-01-01.md` (on the owner's machine,
+not in this repository).
 
 ## What was tested
 

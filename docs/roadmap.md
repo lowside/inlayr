@@ -206,9 +206,10 @@ face millimetres, overlap warnings and slot names.
 | Zero step 1: X and Y measured from the middle of the face | [0053](specs/0053-measure-from.md) |
 | Keyboard face picking (VoiceOver not run) | [0055](specs/0055-keyboard-face-choice.md) |
 | Outline reasons, the model and controls stay in view | — |
-
-The thin-floor hint ([0037](specs/0037-printability-hints.md) Part A) and merge slots
-([0038](specs/0038-colour-consolidation.md)) shipped in 0.2.0.
+| Overlap warning and outline reason readable on a phone | [0041](specs/0041-action-bar-status-centre.md) |
+| SVG shapes the file hides or never paints are left out on import (project version 14) | [0039](specs/0039-svg-diagnostics.md) Part 2 |
+| Thin-floor hint under an inlay | [0037](specs/0037-printability-hints.md) Part A |
+| Merge one filament slot into another | [0038](specs/0038-colour-consolidation.md) |
 
 **Still open:**
 

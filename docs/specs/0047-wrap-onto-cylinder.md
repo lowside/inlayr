@@ -3,6 +3,7 @@
 **Status:** geometry implemented; not yet reachable from the app ·
 **Uses:** spec [0002](0002-pocket-export.md) (clearance, closed-mesh check) ·
 **Decision:** [ADR-0042](../decisions.md)
+**Parked:** the owner parked curved faces on 2027-01-01; PRs 156 and 166 are left unmerged.
 
 ## Problem
 
