@@ -122,7 +122,8 @@ taking from it, so a success is visible without a click whatever risks are showi
    Items that exceed the cap remain reachable by scrolling the container, with stale after them.
 
    **The overlap warning and the outline reason keep their words on screen.** While either shows
-   and the list is still too tall, notices give way in this order, each only if needed:
+   and the list is still too tall, for its cap or for the space clear of the view cube and the
+   artwork handles, other risks fold first. Then notices give way in this order, each only if needed:
    1. the stale notice, which the action bar repeats;
    2. the model notice, which the sidebar repeats: the button names it, as in "Check model · 4
       notices — Show all";
@@ -133,7 +134,9 @@ taking from it, so a success is visible without a click whatever risks are showi
 
    **Show all** opens the list at the first shortened notice. Where not even this fits beside the
    handles, or a list without these two is too crowded, the list collapses to its button, which
-   names the pinned notices, as in "Check model, overlap and outline".
+   names an error and the pinned notices, as in "Check error, overlap and outline". The button
+   always sits above the results and is never covered by them. From there **Show all** opens the
+   list at the top, where an error is.
 
 The toggle is a `<button aria-expanded aria-controls>`; click, tap, Enter or Space toggles it and
 **focus stays on the toggle**. Escape while expanded collapses and returns focus to the toggle.

@@ -4,6 +4,9 @@
 #statusList,#statusDone{min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin}
 #statusList:has(.sc-item,#statusToggle:not([hidden]))+#statusDone:has(.sc-item){margin-top:4px}
 #statusDone{flex:none}
+/* Collapsed to its button, the list keeps the button's height; the results scroll instead of covering it. */
+#statusList:has(>#statusRisks[hidden]){flex:none}
+#statusList:has(>#statusRisks[hidden])+#statusDone{flex:0 1 auto}
 #statusDone .sc-text{max-height:2.7em;overflow-y:auto}
 #statusDone .sc-export-details .sc-text{max-height:6.75em}
 /* A report is read once, then dismissed: show all of an ordinary one. */

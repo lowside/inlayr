@@ -158,12 +158,13 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
   // Measure the normal stack only when its contents change. Camera-only updates reuse it.
   let listHeight = 0, doneHeight = 0, toggleHeight = 0;
   let summary = '';
-  /** The list height the Generate warnings ask for, and the room on a phone they were last fitted to. */
+  /** The button text `toggleHeight` was measured for. */
+  let measured = '';
+  /** The list height the Generate warnings ask for, and the room they were last fitted to. */
   let wanted = 0, fitted = Infinity;
   const warned = () => shows('overlap') || shows('outline');
-  /** Room for the list between the view cube and the results. Only a phone is short of it. */
+  /** Room for the list above the results, clear of the view cube and the artwork's handles. */
   function clearHeight() {
-    if (!phone.matches) return Infinity;
     const width = view.clientWidth, height = view.clientHeight;
     return placement(width, height, Math.min(320, width - 16), height, obstacles, bar, drawer).room - doneHeight;
   }
@@ -178,17 +179,17 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     const crowded = phone.matches && listHeight > height * 0.25 && !shows('error') && !warned();
     // Only the risk list collapses; a success stays in view.
     const compact = !expanded && (area.collision || crowded) && risks.childElementCount > 0;
-    // The collapsed button hides every risk, so it names the pinned ones itself.
-    const label = compact ? checkLabel(pinned.filter(shows)) : summary;
-    const renamed = toggle.textContent !== label;
-    if (renamed) toggle.textContent = label;
+    // The collapsed button hides every risk, so it names an error and the pinned ones itself.
+    const label = compact ? checkLabel((['error', ...pinned] as const).filter(shows)) : summary;
+    if (toggle.textContent !== label) toggle.textContent = label;
     toggle.hidden = !compact && !summary;
     risks.hidden = compact;
     if (compact) {
       // Three names wrap on a phone, so the button needs its real height, not one line's.
-      if (renamed) {
+      if (measured !== label) {
         centre.style.width = `${w}px`;
         toggleHeight = toggle.offsetHeight;
+        measured = label;
       }
       area = placement(width, height, w, toggleHeight + doneHeight, obstacles, bar, drawer);
     }
@@ -255,6 +256,7 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     summarise();
     toggle.setAttribute('aria-expanded', String(expanded));
     risks.hidden = false;
+    measured = '';
     centre.style.width = centre.style.maxHeight = list.style.maxHeight = '';
     // Includes the 4 px between the two.
     // Rounded up: a fraction short here would be shaved off the last risk notice.
@@ -268,15 +270,22 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     const kept = pinned.some(shows) && !shows('error') ? 0 : 1;
     const small = phone.matches && warned();
     const roomy = small ? view.clientHeight * 0.25 : Math.min(192, limit);
-    while (!expanded && foldable.length > kept && list.scrollHeight > (small || foldable.length > 1 ? roomy : limit)) {
-      foldable.pop()!.hidden = true;
-      hidden++;
-      summarise();
+    /** Folds the last of the other notices until the list is no taller than `most`, given how many are left. */
+    function foldOthers(most: (left: number) => number) {
+      while (foldable.length > kept && list.scrollHeight > most(foldable.length)) {
+        foldable.pop()!.hidden = true;
+        hidden++;
+        summarise();
+      }
     }
+    if (!expanded) foldOthers(left => small || left > 1 ? roomy : limit);
     fitted = clearHeight();
     wanted = Math.min(limit, list.scrollHeight);
     const space = Math.min(limit, fitted);
-    if (!expanded && warned()) fitWarnings(space);
+    if (!expanded && warned()) {
+      foldOthers(() => space);
+      fitWarnings(space);
+    }
     /**
      * The overlap warning and the outline reason keep their words on screen. What else is left
      * gives way first: the stale notice, which the action bar repeats, then the model's, which the
@@ -346,8 +355,8 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
   }
 
   function expand(next: boolean) {
-    // Show all answers what was cut short, so it opens there.
-    const cut = next && [...risks.children].find(item => (item as HTMLElement).style.getPropertyValue('--lines'));
+    // Show all answers what was cut short, so it opens there. From the button alone it opens at the top.
+    const cut = next && !risks.hidden && [...risks.children].find(item => (item as HTMLElement).style.getPropertyValue('--lines'));
     expanded = next;
     render();
     if (toggle.hidden) list.focus();

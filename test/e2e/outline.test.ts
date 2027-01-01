@@ -257,6 +257,49 @@ describe('the outline block', () => {
     expect(await toggle.innerText()).toMatch(/— Show less$/);
   }, 240_000);
 
+  for (const [width, height, banner] of [
+    [390, 667, 'open'], [390, 667, 'closed'], [599, 667, 'open'], [599, 667, 'closed'],
+    [600, 844, 'open'], [600, 844, 'closed'], [1024, 768, 'no'],
+  ] as const) {
+    it(`keeps a failed import in reach after an edit at ${width}×${height} with ${banner === 'no' ? 'no banner' : `the banner ${banner}`}`, async () => {
+      const { page } = harness;
+      await page.setViewportSize({ width, height });
+      await page.reload();
+      if (banner !== 'no') await page.locator('#viewport-notice').waitFor();
+      if (banner === 'closed') await page.click('#viewport-notice button');
+      const view = (await page.locator('#view').boundingBox())!;
+      await setUp(logoSvg, [view.x + view.width / 2, view.y + view.height * .6]);
+      await click('Logo background', '.outlineOn');
+      await generate();
+      await page.locator('.sc-overlap').waitFor({ state: 'attached' });
+      await exportNames();
+      await page.locator('.sc-transient').filter({ hasText: 'Exported' }).waitFor();
+      await page.locator('.sc-transient').waitFor({ state: 'detached' });
+      await editNumber(page.locator('#x'), '1');
+      await page.locator('.sc-stale').waitFor({ state: 'attached' });
+      await harness.upload('#svg', 'broken.svg', 'not SVG');
+      await page.locator('.sc-error').waitFor({ state: 'attached' });
+
+      const toggle = page.locator('#statusToggle');
+      const error = () => page.evaluate(() => {
+        const list = document.getElementById('statusList')!.getBoundingClientRect();
+        const { top, bottom, height } = document.querySelector('.sc-error .sc-text')!.getBoundingClientRect();
+        return height > 0 && top >= list.top - 1 && bottom <= list.bottom + 1;
+      });
+      // Readable, or named on the button.
+      await expect.poll(async () => await error() || /^Check error\b/.test(await toggle.innerText())).toBe(true);
+      if (width >= 600) expect(await error()).toBe(true);
+      const button = (await toggle.boundingBox())!, results = (await page.locator('#statusDone').boundingBox())!;
+      expect(button.y + button.height).toBeLessThanOrEqual(results.y);
+      // A plain click fails where something covers the button.
+      await toggle.click();
+      expect(await toggle.innerText()).toMatch(/— Show less$/);
+      await page.locator('.sc-error .sc-text').scrollIntoViewIfNeeded();
+      await toggle.click();
+      expect(await toggle.innerText()).toMatch(/— Show all$/);
+    }, 240_000);
+  }
+
   it('refuses a cluster whose groups disagree, then builds the band once they match', async () => {
     await setUp();
     await click('left', '.outlineOn');
