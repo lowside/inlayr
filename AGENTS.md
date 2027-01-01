@@ -48,6 +48,15 @@ Every PR author must:
 - `next` only: a fresh reviewer agent, one that took no part in writing the PR,
   may merge it once it has reviewed the diff and `test`, `e2e` and `next-order`
   are green on the current head.
+- The reviewer of a `next` PR may fix small defects itself: failing test first,
+  push to the PR branch, and still merge once CI is green. It sends back only
+  design problems or large fixes, and the same reviewer does the re-check.
+- Reviewers do not rerun suites CI already passed on that head. They spend the
+  time on their own inputs and on using the app.
+- `next` does not require a branch to be up to date; CI runs on `next` after
+  each merge. Builders do not rebase or merge `next` unless GitHub shows a
+  conflict, and leave a PR alone once it is open, unless a reviewer sends it
+  back.
 - `staging` and `main` stay with the owner. No agent merges into them or enables
   auto-merge on a PR that targets them.
 - PRs into `next` do not edit `docs/roadmap.md`. The batch updates it once, in
@@ -60,8 +69,9 @@ Every PR author must:
 
 - Force-push and `git reset --hard` are fine only on your own feature branch
   in your own worktree — never on `next`, `staging` or `main`.
-- If your PR's base branch (`origin/staging` or `origin/next`) moved, rebase
-  your branch onto it; do not reset.
+- If your PR targets `staging` and `origin/staging` moved, rebase your branch
+  onto it; do not reset. For `next`, rebase or merge only when GitHub shows a
+  conflict.
 
 ## Hygiene
 
