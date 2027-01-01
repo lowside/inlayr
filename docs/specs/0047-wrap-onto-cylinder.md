@@ -39,8 +39,9 @@ the click is then measured in the background. What comes next depends on the ans
   again. On a very large model the message can show for a flat face too.
 - **Keyboard.** The Faces list adds "Round wall 1 · 125 × 40 mm" after the flat
   faces (spec 0055).
-- **Generate and export.** All wrapped artwork on a face is cut in one call.
-  Straight artwork on the same body is then cut from the body that call returns.
+- **Generate and export.** All wrapped artwork on a wall is cut in one call, from
+  every face on it. Straight artwork on the same body is then cut from the body that
+  call returns.
 - **Saving.** The project stores the clicked triangle, the number of the rule that
   finds walls, and the switch on each group, not the shape of the wall. Opening
   measures it again. If it is no longer found, the artwork is kept and cut
@@ -89,9 +90,16 @@ the part with their pockets. Flat faces do not use any of this code.
   band. Wider than one turn is refused.
 - **Layers.** A base layer sits under the artwork above it. A base layer that
   reaches past that artwork is refused.
-- **Overlap.** No two bodies share material. Where two artworks overlap, the one
-  nearer the skin keeps the area, or the first in the list when they start level,
-  and a note names both.
+- **Overlap.** No two bodies on one wall share material. Where two artworks
+  overlap, the later one in drawing order keeps it, as it prints over the earlier
+  one on a flat face. An earlier one that is deeper keeps what lies below it. The
+  overlap warning in Generate and export names both and says which prints on top.
+  Artwork that lies completely under another is left out, and Generate says so.
+- **Several faces on one wall.** They are one wall: it is laid out once and cut once,
+  with the artwork of every face on it, in the order of the face list. So nothing is
+  lost to a pocket that another face cut, except what a warning names. Two picks are
+  on one wall when their cylinders have the same axis and radius, within what counts as
+  on the cylinder when it is laid out, and they share part of the surface.
 
 Refused with a message: raised artwork, the inside of a bore, a depth that
 reaches the axis, and a cut that removes the whole part.
@@ -114,7 +122,11 @@ reaches the axis, and a cut that removes the whole part.
   its diagonal, and the faces are cut along those lines before they are bent. Two
   colours that share a slanted edge therefore share the same surface.
 - All artwork on a wall must go in one call, because the pieces depend on the
-  deepest artwork.
+  deepest artwork, and because a second cut would find the material of the first
+  gone. `shareWalls` in `src/core/round-wall.ts` sorts the faces by wall.
+- Two different walls of one body can meet inside it, at a sharp edge. Every insert
+  is cut from the whole body and only the pockets are cut one after the other, so
+  both keep the material they share and the overlap warning names them.
 - Tools start above the highest corner of the wall and are finished before any of them cuts the part.
   Each insert is the part inside its tool, and the pocketed part is what lies
   outside all of them, so the insert's skin is the part's own. Cutting one
@@ -128,16 +140,17 @@ reaches the axis, and a cut that removes the whole part.
 - Cylinders only: no cones, bores or raised artwork, and no projection.
 - A cone of less than about 1 degree still reads as a round wall, which covers
   only part of it. The warning above is what says so.
-- Each click on a new facet of a wall adds its own face, as before. Two faces on
-  one wall are cut one after the other. Where their wrapped artwork overlaps, the
-  face higher in the list keeps the material and the other loses it, with no note
-  unless nothing is left.
+- Each click on a new facet of a wall adds its own face, as before.
+- The warnings on a thin wall and on artwork past the edge use the wall as its own
+  face measured it, also where it is cut as part of a larger one.
 - The tint and the handles stay on the clicked facet. Artwork dragged past the
   side of the part keeps moving in the plane of that facet.
 - `trimmed` describes the outline only.
 - A wall of 1.2 million triangles takes about 5 to 8 s to measure in the
-  worker. Generate then holds the page for 3 to 6 s, against 1 to 2 s for a
-  straight cut.
+  worker. Opening a project waits for that, with **Cancel** beside the message; the
+  work on screen stays as it was. Generate then holds the page for 3 to 6 s, against
+  1 to 2 s for a straight cut. Turning the switch on or off can hold it for a second
+  or two, with a message on screen first.
 - Side walls bow by at most 0.005 mm between skin and floor.
 - Faces keep all their triangles, so files are larger than the shape needs: about
   6,000 triangles for a 12 mm disc on a cylinder of 10 mm radius.
@@ -161,9 +174,14 @@ reaches the axis, and a cut that removes the whole part.
 - [x] A click on a round wall offers the switch; a flat face, the inside of a tube
       and a refused pick offer nothing and report no error.
 - [x] Wrapped and straight artwork of one face are cut into one closed body.
+- [x] Two faces that share 0%, 13%, 59% and 100% of one artwork on a wall export the
+      later one whole, the earlier one less what is under it, and bodies that add up to
+      the part. The overlap warning is there exactly when they share something.
 - [x] The preview at rest is the body that is exported.
 - [x] A saved job reopens with the same wall and switch, and exports the same bytes.
       A wall that is no longer found opens cut straight, with its artwork and a notice.
 - [x] The three warnings name the face and the group.
+- [x] Opening a project can be cancelled while its wall is measured, and the switch
+      shows its message before it holds the page (`test/e2e/round-wall.test.ts`).
 - [x] The switch, a drag, undo, export, reopening and the keyboard list work in the
       browser (`test/e2e/round-wall.test.ts`).

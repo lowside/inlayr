@@ -26,7 +26,8 @@ import { markMakerSlots, paintColor, printSlot } from './filaments.js';
 import type { MeshData } from './mesh.js';
 import type { ClipScope, Project } from './project.js';
 import type { ImportNote } from './import-notes.js';
-import { knownWall, measureWall, onWall } from './round-wall.js';
+import type { CylinderWall } from './cylinder-wall.js';
+import { knownWall, measureWall, onWall, shareWalls } from './round-wall.js';
 import type { WallPick } from './round-wall.js';
 import { newReading, parseArtwork } from './svg-artwork.js';
 import type { Artwork, ParseOptions, ParsedArtwork, StrokeMode } from './svg-artwork.js';
@@ -830,8 +831,14 @@ export interface Generated {
    * are cut here, together with their inserts, so that the two fit exactly.
    */
   wrapped: Map<number, PocketResult>;
-  /** Wrapped artwork that met other artwork on its wall, and which one kept the material. */
-  overlaps: string[];
+  /**
+   * Wrapped artwork that met other artwork on its wall, by body name: the first lost
+   * the shared material to the second. Their bodies no longer share any, so the
+   * overlap check cannot find them.
+   */
+  overlaps: [string, string][];
+  /** Wrapped artwork that lost everything that way, by body name. */
+  covered: string[];
   /** Faces with artwork set to follow the surface that is no longer round, so it was cut straight. */
   straightened: string[];
   /** Bands with surviving geometry but some volume outside their owning body. */
@@ -844,6 +851,31 @@ export interface Generated {
   notes: string[];
 }
 
+export interface WrappedFace {
+  face: FaceWork;
+  /** What it exports that follows the surface, in drawing order. */
+  bodies: ExportGroup[];
+}
+
+/** Artwork as it lies on its wall, with the body it stands for. */
+interface PlacedOnWall { face: FaceWork; art: ExportGroup; placed: ExportGroup }
+
+/**
+ * The walls that wrapped artwork goes into, each once however many faces were
+ * picked on it, with all of its artwork in print order. The walls have to be
+ * measured. A cut per face would take the second from a part that the first
+ * already hollowed out, and lose what they share without a word.
+ */
+export function artworkOnWalls(source: MeshData, wrapped: WrappedFace[]): { wall: CylinderWall; artwork: PlacedOnWall[] }[] {
+  return shareWalls(source, [...new Set(wrapped.map(({ face }) => face.wall.triangle))]).map(({ wall, picks }) => ({
+    wall,
+    artwork: wrapped.flatMap(({ face, bodies }) => {
+      const pick = picks.find(({ triangle }) => triangle === face.wall.triangle);
+      return pick ? bodies.map((art) => ({ face, art, placed: onWall(art, face.frame, knownWall(source, pick.triangle)!.wall, pick.at) })) : [];
+    }),
+  }));
+}
+
 /**
  * Clips each face's groups against its chosen source material.
  *
@@ -851,24 +883,27 @@ export interface Generated {
  * layer, nearest the face first, each at its own band past the group's depth.
  * The layers join `inserts` so the pocket is cut to the whole stack.
  *
- * Groups that follow a round wall come after the straight ones on their face.
+ * Groups that follow a round wall come after the straight ones on their face, and
+ * are cut with everything else on that wall.
  * Measure a large model's walls first (`rememberWall`): it takes seconds here.
  */
 export async function generateBodies(source: MeshData, faces: FaceWork[], slots?: readonly FilamentSlot[]): Promise<Generated> {
   await kernelReady;
   const m = manifoldKernel();
-  const result: Generated = { bodies: [], inserts: [], missing: [], trimmed: [], excluded: [], notes: [], wrapped: new Map(), overlaps: [], straightened: [] };
+  const result: Generated = { bodies: [], inserts: [], missing: [], trimmed: [], excluded: [], notes: [], wrapped: new Map(), overlaps: [], covered: [], straightened: [] };
   const used = new Set<string>();
-  const add = (face: FaceWork, art: ExportGroup, clipped: ClippedBand | null, rest: { body?: number; wrapped?: true }): void => {
+  /** Answers the name the body got, or would have had: nothing left of it puts that on the `lost` list. */
+  const add = (face: FaceWork, art: ExportGroup, clipped: ClippedBand | null, rest: { body?: number; wrapped?: true }, lost = result.missing): string => {
     const label = bandName(face, art);
-    if (!clipped) { result.missing.push(label); return; }
+    if (!clipped) { lost.push(label); return label; }
     const name = unique(label, used);
     if (clipped.trimmed) result.trimmed.push(name);
     const color = slots ? slots[printSlot(art) - 1].color : art.color;
     result.bodies.push({ name, color, mesh: clipped.mesh });
     result.inserts.push({ art, mesh: clipped.mesh, ...rest });
+    return name;
   };
-  for (const face of faces) {
+  const plans = faces.map((face) => {
     for (const entry of excludedObjects(face.groups)) result.excluded.push({ name: bodyName(face, entry.group), ...entry });
     // Clusters and their bands are planned in the face plane, before any clip, so
     // a band and the bodies it wraps share one edge (spec 0026).
@@ -878,7 +913,29 @@ export async function generateBodies(source: MeshData, faces: FaceWork[], slots?
     const { bodies, notes } = planOutlines(flattenGroups(face.groups, face.shared));
     result.notes.push(...notes.map((note) => `${face.label}: ${note}`));
     const bent = round ? bodies.filter((art) => wraps(art.group)) : [];
-    const planned = bent.length ? bodies.filter((art) => !wraps(art.group)) : bodies;
+    return { face, bodies: bent, planned: bent.length ? bodies.filter((art) => !wraps(art.group)) : bodies };
+  });
+
+  const wrapped = plans.filter(({ bodies }) => bodies.length);
+  const cuts = new Map<ExportGroup, { clipped: ClippedBand | null; body: number }>();
+  const overlapping: [PlacedOnWall, PlacedOnWall][] = [];
+  const { meshes, byTriangle } = wrapped.length ? sourceBodies(source) : { meshes: [], byTriangle: [] };
+  for (const { wall, artwork } of wrapped.length ? artworkOnWalls(source, wrapped) : []) {
+    const body = byTriangle[artwork[0].face.wall.triangle], before = result.wrapped.get(body);
+    const solid = solidFromMesh(m, meshes[body]), pocketed = before && solidFromMesh(m, before.mesh);
+    try {
+      const cut = wrapInlay(m, solid, wall, artwork.map(({ placed }) => placed), pocketed);
+      cut.inserts.forEach((clipped, i) => cuts.set(artwork[i].art, { clipped, body }));
+      result.wrapped.set(body, cut.body);
+      overlapping.push(...cut.overlaps.map(([under, over]): [PlacedOnWall, PlacedOnWall] => [artwork[under], artwork[over]]));
+    } finally {
+      solid.delete();
+      pocketed?.delete();
+    }
+  }
+
+  const names = new Map<ExportGroup, string>();
+  for (const { face, bodies, planned } of plans) {
     if (planned.length) {
       const target = faceTarget(source, face);
       const solid = solidFromMesh(m, target.mesh);
@@ -888,19 +945,11 @@ export async function generateBodies(source: MeshData, faces: FaceWork[], slots?
         solid.delete();
       }
     }
-    if (!round || !bent.length) continue;
-    const { meshes, byTriangle } = sourceBodies(source), body = byTriangle[face.wall.triangle];
-    // An earlier face may have cut into the same body already.
-    const solid = solidFromMesh(m, result.wrapped.get(body)?.mesh ?? meshes[body]);
-    try {
-      // Where two overlap the first one given keeps the material; on a flat face the later group prints over the earlier.
-      const cut = wrapInlay(m, solid, round.wall, bent.map((art) => onWall(art, face.frame, round.wall)).reverse());
-      cut.inserts.reverse().forEach((clipped, i) => add(face, bent[i], clipped, { body, wrapped: true }));
-      result.wrapped.set(body, cut.body);
-      result.overlaps.push(...cut.notes.map((note) => `${face.label}: ${note}.`));
-    } finally {
-      solid.delete();
+    for (const art of bodies) {
+      const { clipped, body } = cuts.get(art)!, covered = overlapping.some(([under]) => under.art === art);
+      names.set(art, add(face, art, clipped, { body, wrapped: true }, covered ? result.covered : result.missing));
     }
   }
+  result.overlaps = overlapping.map(([under, over]) => [names.get(under.art)!, names.get(over.art)!]);
   return result;
 }

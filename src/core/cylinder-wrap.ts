@@ -25,8 +25,8 @@ export interface WrappedInlay {
   inserts: (ClippedBand | null)[];
   /** The part with every insert's pocket cut. */
   body: PocketResult;
-  /** Places where two artworks claimed the same material. */
-  notes: string[];
+  /** Artworks that share material, as places in the order given: the first loses it to the second. */
+  overlaps: [number, number][];
 }
 
 interface Layer {
@@ -39,7 +39,7 @@ interface Layer {
   trimmed: boolean;
 }
 
-/** Part of the drawing that the same layers cover throughout. */
+/** Part of the drawing that the same layers cover throughout, in the caller's order. */
 interface Cell { section: CrossSection; covers: number[] }
 
 type Own = <T extends { delete(): void }>(value: T) => T;
@@ -58,14 +58,21 @@ const PART = -1;
  * once and given to both. The tools built this way are complete before they touch
  * the part, so no tool side ever runs along a pocket that is already there.
  *
- * Pass everything on a wall in one call. Neighbours meet exactly only when they
- * are bent by the same map, and the map depends on the deepest artwork.
+ * Pass everything on a wall in one call, from every face picked on it. Neighbours
+ * meet exactly only when they are bent by the same map, and the map depends on the
+ * deepest artwork. A second cut would also find the material of the first gone.
+ *
+ * List it in drawing order: where two artworks share material the later one keeps
+ * it, as it prints over the earlier on a flat face.
+ *
+ * `pocketed` is the part with the pockets of its other walls in it. Inserts are
+ * still taken from the whole `solid`, so none goes short where two walls meet.
  */
-export function wrapInlay(m: ManifoldToplevel, solid: Solid, wall: CylinderWall, artworks: Artwork[]): WrappedInlay {
+export function wrapInlay(m: ManifoldToplevel, solid: Solid, wall: CylinderWall, artworks: Artwork[], pocketed = solid): WrappedInlay {
   const owned: { delete(): void }[] = [];
   const own: Own = (value) => { owned.push(value); return value; };
   try {
-    const { layers, tools, all, notes } = toolsFor(m, own, wall, artworks);
+    const { layers, tools, all, overlaps } = toolsFor(m, own, wall, artworks);
     const inserts: (ClippedBand | null)[] = artworks.map(() => null);
     layers.forEach(({ art, index, trimmed }, i) => {
       const tool = tools[i];
@@ -73,10 +80,10 @@ export function wrapInlay(m: ManifoldToplevel, solid: Solid, wall: CylinderWall,
       const insert = own(solid.intersect(tool));
       if (!insert.isEmpty()) inserts[index] = { mesh: closedMesh(insert, art.name), trimmed };
     });
-    const body = all ? own(solid.subtract(all)) : solid;
+    const body = all ? own(pocketed.subtract(all)) : pocketed;
     if (body.isEmpty()) throw new Error('Pocket cut removed the whole part; reduce insert depth');
     const parts = body.decompose().map(own);
-    return { inserts, body: { mesh: closedMesh(body, 'Pocketed part'), pieces: parts.length }, notes };
+    return { inserts, body: { mesh: closedMesh(body, 'Pocketed part'), pieces: parts.length }, overlaps };
   } finally {
     for (const value of owned) value.delete();
   }
@@ -101,7 +108,7 @@ export function wrapPreview(m: ManifoldToplevel, wall: CylinderWall, artworks: A
 }
 
 /** One tool per layer on the wall, and `all` of them as one. */
-function toolsFor(m: ManifoldToplevel, own: Own, wall: CylinderWall, artworks: Artwork[]): { layers: Layer[]; tools: (Solid | null)[]; all: Solid | null; notes: string[] } {
+function toolsFor(m: ManifoldToplevel, own: Own, wall: CylinderWall, artworks: Artwork[]): { layers: Layer[]; tools: (Solid | null)[]; all: Solid | null; overlaps: [number, number][] } {
   const support = own(own(m.CrossSection.nonZero(wall.region)).offset(EDGE_MARGIN, 'Miter'));
   const layers = artworks.map((art, index): Layer => {
     if (art.direction !== 'inward') throw new Error(`${art.name}: only inlaid artwork can wrap onto a cylinder`);
@@ -114,18 +121,17 @@ function toolsFor(m: ManifoldToplevel, own: Own, wall: CylinderWall, artworks: A
     const turns = shifts(box, support.bounds(), wall.period).map((x) => own(support.translate([x, 0])));
     const section = own(drawn.intersect(own(m.CrossSection.union(turns))));
     return { art, index, top, floor, section, trimmed: drawn.area() - section.area() > AREA_TOLERANCE };
-  // From the skin down; layers that start level keep the caller's order.
-  }).filter(({ section }) => !section.isEmpty()).sort((a, b) => a.top - b.top);
-  if (!layers.length) return { layers, tools: [], all: null, notes: [] };
+  }).filter(({ section }) => !section.isEmpty());
+  if (!layers.length) return { layers, tools: [], all: null, overlaps: [] };
 
   const bend = bendMap(wall, Math.max(...layers.map(({ floor }) => floor)), OVERSHOOT + wall.tolerance);
   const seam = foldX(bend, foldBefore(bend, Math.min(...layers.map(({ section }) => section.bounds().min[0]))));
   const cells = cellsOf(layers.map(({ section }) => oneTurn(m, own, section, seam, wall.period)), own);
   const floors = layers.map(({ floor }) => floor).sort((a, b) => a - b).filter((f, i, all) => i === 0 || f - all[i - 1] > ON_LINE);
-  const { owners, notes } = claim(layers, cells, floors);
+  const { owners, overlaps } = claim(layers, cells, floors);
   const tools = bentTools(m, bend, cells, owners, floors, layers.length, seam);
   for (const tool of tools) if (tool) own(tool);
-  return { layers, tools, all: tools[layers.length], notes };
+  return { layers, tools, all: tools[layers.length], overlaps };
 }
 
 function closedMesh(solid: Solid, name: string) {
@@ -170,32 +176,46 @@ function cellsOf(sections: CrossSection[], own: Own): Cell[] {
   return cells;
 }
 
-/** Gives every cell an owner at each depth, from the skin down to each of `floors`. */
-function claim(layers: Layer[], cells: Cell[], floors: number[]): { owners: number[][]; notes: string[] } {
+/**
+ * Gives every cell an owner at each depth, from the skin down to each of
+ * `floors`: the last layer that covers it there.
+ */
+function claim(layers: Layer[], cells: Cell[], floors: number[]): { owners: number[][]; overlaps: [number, number][] } {
   const zeros = (): number[] => layers.map(() => 0);
   const bare = zeros(), taken = zeros(), shared = layers.map(zeros);
-  const owners = cells.map(({ section, covers }) => {
-    const owner = floors.map(() => PART), area = section.area();
-    let depth = 0;
-    covers.forEach((i, at) => {
-      const { top, floor } = layers[i], above = covers.slice(0, at);
-      if (top > 0 && !above.length) { bare[i] += area; return; }
-      for (const j of above) if (layers[j].floor > top + ON_LINE) shared[i][j] += area;
-      const free = floors.filter((f) => f > depth && f <= floor + ON_LINE);
-      if (!free.length) return;
-      for (const f of free) owner[floors.indexOf(f)] = i;
-      taken[i] += area;
-      depth = floor + ON_LINE;
-    });
+  const covering = (covers: number[], level: number): number[] => {
+    const from = (level ? floors[level - 1] : 0) + ON_LINE;
+    return covers.filter((i) => layers[i].top <= from && layers[i].floor > from);
+  };
+  for (const { section, covers } of cells) {
+    const area = section.area();
+    let level = 0;
+    for (; level < floors.length; level++) {
+      const here = covering(covers, level), last = here.pop();
+      if (last === undefined) break;
+      taken[last] += area;
+      for (const i of here) shared[i][last] += area;
+    }
+    // Whatever reaches further down has the part's own material above it.
+    const reached = (level ? floors[level - 1] : 0) + ON_LINE;
+    for (const i of covers) if (layers[i].floor > reached) bare[i] += area;
+  }
+  const overlaps: [number, number][] = [];
+  layers.forEach(({ art, index }, i) => {
+    if (bare[i] > AREA_TOLERANCE) throw new Error(`${art.name}: a base layer cannot reach past the artwork above it`);
+    shared[i].forEach((area, j) => { if (area > AREA_TOLERANCE) overlaps.push([index, layers[j].index]); });
+  });
+  // Rounding between two outlines drawn alike is not artwork, and nothing may be left under it.
+  const owners = cells.map(({ covers }) => {
+    const real = covers.filter((i) => taken[i] > AREA_TOLERANCE), owner = floors.map(() => PART);
+    for (let level = 0; level < floors.length; level++) {
+      const last = covering(real, level).pop();
+      if (last === undefined) break;
+      owner[level] = last;
+    }
     return owner;
   });
-  const notes: string[] = [];
-  layers.forEach(({ art }, i) => {
-    if (bare[i] > AREA_TOLERANCE) throw new Error(`${art.name}: a base layer cannot reach past the artwork above it`);
-    shared[i].forEach((area, j) => { if (area > AREA_TOLERANCE) notes.push(`${layers[j].art.name} and ${art.name} overlap; ${layers[j].art.name} keeps the shared area`); });
-  });
-  // Rounding between two outlines drawn alike is not artwork.
-  return { owners: owners.map((owner) => owner.map((i) => i !== PART && taken[i] > AREA_TOLERANCE ? i : PART)), notes };
+  return { owners, overlaps };
 }
 
 /**

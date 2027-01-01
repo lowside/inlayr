@@ -150,12 +150,12 @@ describe('wrapping an inlay onto a cylinder', () => {
   it('gives two colours one shared slanted edge', () => {
     for (const segments of [24, 256]) {
       const { source, solid, wall } = setUp(segments);
-      const { inserts, body, notes } = wrapInlay(m, solid, wall, [
+      const { inserts, body, overlaps } = wrapInlay(m, solid, wall, [
         art([[[-15, -6], [9, -6], [-7, 6], [-15, 6]]]),
         art([[[9, -6], [15, -6], [15, 6], [-7, 6]]], { name: 'B' }),
       ]);
       expectPartition(source, [...inserts.map((x) => x!.mesh), body.mesh]);
-      expect(notes).toEqual([]);
+      expect(overlaps).toEqual([]);
     }
   });
 
@@ -176,10 +176,10 @@ describe('wrapping an inlay onto a cylinder', () => {
     const { min, max } = artworkBounds(parsed.objects), scale = 52 / (max[0] - min[0]);
     const layers = flattenGroups(groupsFromSvg(parsed.objects, parsed.groups.map((x) => x.name)), { ...defaultPlacement(), scaleX: scale, scaleY: scale })
       .flatMap((a) => [{ ...a, depth: 0.4, offset: 0.8, name: `${a.name} base` }, { ...a, depth: 0.8 }]);
-    const { inserts, body, notes } = wrapInlay(m, solid, wall, layers);
+    const { inserts, body, overlaps } = wrapInlay(m, solid, wall, layers);
     const bodies = [body.mesh, ...inserts.map((x) => x!.mesh)].map((mesh, i) => ({ name: `Body ${i}`, color: '#ff0000', mesh }));
     expect(bodies.length).toBeGreaterThan(6);
-    expect(notes).toEqual([]);
+    expect(overlaps).toEqual([]);
     expect(body.pieces).toBe(1);
     const bytes = write3mf(bodies);
     const read = parse3mf(bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer);
@@ -190,20 +190,30 @@ describe('wrapping an inlay onto a cylinder', () => {
     }
   });
 
-  it('gives the shared area to the first of two overlapping artworks, and says so', () => {
+  it('gives the shared area to the later of two overlapping artworks, and says so', () => {
     const { source, solid, wall } = setUp(64);
     // B is drawn a turn further round, on top of A.
-    const { inserts, body, notes } = wrapInlay(m, solid, wall, [art([box(10, 10)]), art([box(10, 10, wall.period + 4)], { name: 'B' })]);
+    const { inserts, body, overlaps } = wrapInlay(m, solid, wall, [art([box(10, 10)]), art([box(10, 10, wall.period + 4)], { name: 'B' })]);
     expectPartition(source, [...inserts.map((x) => x!.mesh), body.mesh]);
-    expect(notes).toEqual(['A and B overlap; A keeps the shared area']);
-    expect(signedVolume(inserts[1]!.mesh) / signedVolume(inserts[0]!.mesh)).toBeCloseTo(0.4, 2);
+    expect(overlaps).toEqual([[0, 1]]);
+    expect(signedVolume(inserts[0]!.mesh) / signedVolume(inserts[1]!.mesh)).toBeCloseTo(0.4, 2);
     const shallow = art([box(10, 10)], { depth: 0.4 }), deep = art([box(6, 6)], { name: 'B' });
-    const under = wrapInlay(m, solid, wall, [shallow, deep]);
+    const under = wrapInlay(m, solid, wall, [deep, shallow]);
     expectPartition(source, [...under.inserts.map((x) => x!.mesh), under.body.mesh]);
-    expect(signedVolume(under.inserts[1]!.mesh)).toBeCloseTo(36 * 0.8 * (1 - 0.8 / RADIUS), 0);
-    const hidden = wrapInlay(m, solid, wall, [art([box(10, 10)]), deep]);
-    expect(hidden.inserts[1]).toBeNull();
-    expect(hidden.notes).toEqual(['A and B overlap; A keeps the shared area']);
+    expect(signedVolume(under.inserts[0]!.mesh)).toBeCloseTo(36 * 0.8 * (1 - 0.8 / RADIUS), 0);
+    const hidden = wrapInlay(m, solid, wall, [deep, art([box(10, 10)])]);
+    expect(hidden.inserts[0]).toBeNull();
+    expect(hidden.overlaps).toEqual([[0, 1]]);
+    expect(wrapInlay(m, solid, wall, [deep, art([box(6, 6, 8)])]).overlaps).toEqual([]);
+  });
+
+  it('lets a later artwork print over an earlier one at every depth, base layer included', () => {
+    const { source, solid, wall } = setUp(64);
+    const stack = (x: number) => [art([box(10, 10, x)], { depth: 0.4 }), art([box(10, 10, x)], { name: 'Base', depth: 0.4, offset: 0.4 })];
+    const { inserts, body, overlaps } = wrapInlay(m, solid, wall, [...stack(0), ...stack(4)]);
+    expectPartition(source, [...inserts.map((x) => x!.mesh), body.mesh]);
+    expect(overlaps).toEqual([[0, 2], [1, 3]]);
+    for (const layer of [0, 1]) expect(signedVolume(inserts[layer]!.mesh) / signedVolume(inserts[layer + 2]!.mesh)).toBeCloseTo(0.4, 2);
   });
 
   it('works anywhere round the part, across the seam and as a full band', () => {

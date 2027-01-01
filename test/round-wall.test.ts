@@ -3,20 +3,21 @@ import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import type { Manifold as Solid, Vec2 } from 'manifold-3d';
 import { describe, expect, it } from 'vitest';
-import { output } from '../src/app/export';
+import { output, overlapWarning } from '../src/app/export';
 import { shallowHint, taperHint, wallWarning } from '../src/app/group-rows';
 import { stopsShort, pickWall } from '../src/core/cylinder-pick';
 import { wrapPreview } from '../src/core/cylinder-wrap';
 import { selectFace } from '../src/core/faces';
 import { assignSlots, sourcePalette } from '../src/core/filaments';
-import { depthRisk, edgeCounts, kernelReady, manifoldKernel } from '../src/core/geometry';
+import { depthRisk, edgeCounts, kernelReady, manifoldKernel, solidFromMesh } from '../src/core/geometry';
 import { createGroup, defaultPlacement, flattenGroups } from '../src/core/groups';
 import { signedVolume, triangleCount } from '../src/core/mesh';
 import type { MeshData } from '../src/core/mesh';
 import { openProject, settleWraps } from '../src/core/model-file';
 import { artworkOverlaps } from '../src/core/overlap';
 import { parse, PROJECT_VERSION, serialize, sha256 } from '../src/core/project';
-import { knownWall, measureWall, onWall } from '../src/core/round-wall';
+import { unrollCylinder } from '../src/core/cylinder-wall';
+import { knownWall, measureWall, onWall, rememberWall, shareWalls } from '../src/core/round-wall';
 import type { MeasuredWall } from '../src/core/round-wall';
 import { parseStl } from '../src/core/stl';
 import { loadFont } from '../src/core/text';
@@ -190,6 +191,125 @@ describe('artwork that follows the wall', () => {
     const { result } = await exported(raised);
     expect(result.wrapped.size).toBe(0);
     expect(result.inserts.some((entry) => entry.wrapped)).toBe(false);
+  });
+});
+
+describe('several faces on one wall', () => {
+  /** A tube 50 mm in radius outside, so a facet is 3.27 mm wide. */
+  const wide = stl(m.Manifold.cylinder(60, 50, 50, 96).subtract(m.Manifold.cylinder(60, 45, 45, 96))), facet = 2 * 50 * Math.sin(Math.PI / 96);
+  /** The triangle whose middle is nearest in direction, on the outside. */
+  function side(mesh: MeshData, angle: number, radius = 49): number {
+    const p = mesh.vertProperties, off = Array.from({ length: triangleCount(mesh) }, (_, i) => {
+      const corners = [0, 1, 2].map((j) => mesh.triVerts[i * 3 + j] * 3), zs = corners.map((v) => p[v + 2]);
+      const [x, y] = [0, 1].map((k) => corners.reduce((sum, v) => sum + p[v + k] / 3, 0));
+      return Math.max(...zs) - Math.min(...zs) < 1 || Math.hypot(x, y) < radius ? Infinity : Math.abs(Math.atan2(y, x) - angle);
+    });
+    return off.indexOf(Math.min(...off));
+  }
+  interface Pick { facet: number; width: number; height: number; x?: number; layers?: number[] }
+  /** One rectangle per face, 1.2 mm deep, on the facet with that number. */
+  function shared(picks: Pick[], bytes = wide) {
+    const mesh = load(bytes), workspace: Workspace = { faces: [], activeFaceId: null, ...sourcePalette() };
+    picks.forEach(({ facet: number, width, height, x = 0 }, i) => {
+      const picked = side(mesh, 2 * Math.PI * (number + 0.5) / 96), face = addFace(workspace, selectFace(mesh, picked), picked);
+      const fill = ['#ff0000', '#0000ff', '#00ff00'][i];
+      importArtwork(face, `<svg xmlns="http://www.w3.org/2000/svg"><g id="Logo"><path fill="${fill}" d="M0 0H${width}V${height}H0Z"/></g></svg>`, 'logo.svg', 'fill', { DOMParser });
+      face.shared = { ...defaultPlacement(), x };
+      for (const group of face.groups) Object.assign(group, { wrap: true, depth: -1.2 });
+    });
+    assignSlots(workspace);
+    return { mesh, workspace };
+  }
+  const solid = (width: number, height: number): number => width * height * 1.2 * (1 - 0.6 / 50);
+  const volumes = (bodies: { mesh: MeshData }[]): number[] => bodies.map(({ mesh }) => signedVolume(mesh));
+
+  // The width they share, and the share of the lost face that a cut per face used to take without a word.
+  const big = { facet: 0, width: 16, height: 10 };
+  it.each([
+    ['13% of one', { facet: 4, width: 16, height: 10, x: 16 - 2.05 - 4 * facet }, 2.05 * 10],
+    ['59% of one', { facet: 2, width: 8, height: 5, x: 12 - 4.72 - 2 * facet }, 4.72 * 5],
+    ['all of one', { facet: 1, width: 8, height: 5 }, 8 * 5],
+    ['nothing', { facet: 12, width: 16, height: 10 }, 0],
+  ] as [string, Pick, number][])('keeps every material where two faces share %s', async (_, other, area) => {
+    for (const picks of [[big, other], [other, big]]) {
+      const alone = await Promise.all(picks.map(async (pick) => volumes((await exported(shared([pick]))).bodies)[1]));
+      picks.forEach(({ width, height }, i) => expect(alone[i]).toBeCloseTo(solid(width, height), 0));
+      const { result, bodies } = await exported(shared(picks)), hidden = area > 0 && picks[1] === big && other.width * other.height <= area;
+      const [model, ...inserts] = volumes(bodies), lost = solid(area, 1);
+      // The face that prints on top is whole, and the other loses only what is under it.
+      expect(inserts).toHaveLength(hidden ? 1 : 2);
+      expect(Math.abs(inserts[inserts.length - 1] - alone[1])).toBeLessThan(0.02);
+      if (!hidden) expect(Math.abs(inserts[0] - (alone[0] - lost))).toBeLessThan(0.3);
+      const whole = signedVolume(load(wide));
+      expect(Math.abs(model + inserts.reduce((sum, x) => sum + x, 0) - whole)).toBeLessThan(0.05);
+      for (const { mesh } of bodies) expect(edgeCounts(mesh)).toEqual({ free: 0, nonManifold: 0 });
+      expect(result.wrapped.size).toBe(1);
+      expect(result.missing).toEqual([]);
+      expect(result.covered).toEqual(hidden ? ['Face 1: Logo'] : []);
+      expect(await overlapWarning(result)).toBe(area ? 'Face 2: Logo prints over Face 1: Logo where they overlap. Check the shared area in your slicer.' : '');
+    }
+  });
+
+  it('puts artwork of every face where its own face alone puts it', async () => {
+    const picks = [big, { facet: 12, width: 8, height: 5, x: 3 }];
+    const both = await exported(shared(picks));
+    for (const [i, pick] of picks.entries()) {
+      const { bodies: [, alone] } = await exported(shared([pick])), box = ({ vertProperties: p }: MeshData) => [0, 1, 2].flatMap((k) => {
+        const along = Array.from({ length: p.length / 3 }, (_, v) => p[v * 3 + k]);
+        return [Math.min(...along), Math.max(...along)];
+      });
+      box(both.bodies[i + 1].mesh).forEach((edge, k) => expect(edge).toBeCloseTo(box(alone.mesh)[k], 3));
+    }
+  });
+
+  it('lays a wall out once where two picks found different parts of it', () => {
+    const mesh = load(wide), [a, b] = [0.5, 12.5].map((k) => side(mesh, 2 * Math.PI * k / 96)), whole = measureWall(mesh, a)!;
+    // The second pick stopped a quarter of the way round, and still holds its own facet.
+    const p = mesh.vertProperties, near = whole.triangles.filter((t) => [0, 1, 2].every((j) => { const v = mesh.triVerts[t * 3 + j] * 3; return p[v] > 1 && p[v + 1] > -1; }));
+    expect(near.length).toBeLessThan(whole.triangles.length / 2);
+    rememberWall(mesh, b, { ...whole, triangles: near, wall: unrollCylinder(mesh, { surface: whole.surface, triangles: [...near] }, b) });
+    for (const [first, second, way] of [[a, b, 1], [b, a, -1]]) {
+      const [only, ...others] = shareWalls(mesh, [first, second]);
+      expect(others).toEqual([]);
+      const wall = only.wall, xs = wall.region.flat().map(([x]) => x);
+      expect(Math.max(...xs) - Math.min(...xs)).toBeCloseTo(96 * facet, 1);
+      const at = (t: number) => only.picks.find(({ triangle }) => triangle === t)!.at;
+      const turn = (at(second)[0] - at(first)[0]) / wall.period * 96;
+      expect(((turn % 96) + 96) % 96).toBeCloseTo(way > 0 ? 12 : 84, 2);
+      expect(at(second)[1] - at(first)[1]).toBeCloseTo(0, 1);
+    }
+  });
+
+  it('keeps the walls of one body apart, and takes each insert from the whole part', async () => {
+    // Two arcs that meet at a sharp edge, so deep artwork near it meets inside the part.
+    const lens = stl(m.Manifold.cylinder(40, 50, 50, 96).translate([-30, 0, 0]).intersect(m.Manifold.cylinder(40, 50, 50, 96).translate([30, 0, 0])));
+    const mesh = load(lens), p = mesh.vertProperties, whole = signedVolume(mesh);
+    const picked = [1, -1].map((way) => Array.from({ length: triangleCount(mesh) }, (_, i) => i).find((i) => {
+      const { normal } = selectFace(mesh, i).frame, y = [0, 1, 2].reduce((sum, j) => sum + p[mesh.triVerts[i * 3 + j] * 3 + 1] / 3, 0);
+      return normal[0] * way > 0.1 && y > 30;
+    })!);
+    const run = async (sides: number[]) => {
+      const workspace: Workspace = { faces: [], activeFaceId: null, ...sourcePalette() };
+      for (const t of sides) {
+        const face = addFace(workspace, selectFace(mesh, t), t);
+        importArtwork(face, badge, 'badge.svg', 'fill', { DOMParser });
+        face.shared = defaultPlacement();
+        for (const group of face.groups) Object.assign(group, { wrap: true, depth: -4 });
+      }
+      assignSlots(workspace);
+      return exported({ mesh, workspace });
+    };
+    const alone = [...volumes((await run([picked[0]])).result.bodies), ...volumes((await run([picked[1]])).result.bodies)];
+    const { result } = await run(picked);
+    volumes(result.bodies).forEach((volume, i) => expect(volume).toBeCloseTo(alone[i], 2));
+    expect(result.overlaps).toEqual([]);
+    expect(await overlapWarning(result)).toContain('prints over');
+    const body = result.wrapped.get(0)!.mesh;
+    expect(edgeCounts(body)).toEqual({ free: 0, nonManifold: 0 });
+    const solids = result.bodies.map((entry) => solidFromMesh(m, entry.mesh)), near = solids.slice(0, 2), far = solids.slice(2);
+    const shared = near.reduce((sum, a) => far.reduce((inner, b) => inner + a.intersect(b).volume(), sum), 0);
+    expect(shared).toBeGreaterThan(1);
+    expect(signedVolume(body) + volumes(result.bodies).reduce((sum, x) => sum + x, 0) - shared).toBeCloseTo(whole, 1);
   });
 });
 

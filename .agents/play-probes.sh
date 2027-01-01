@@ -60,7 +60,7 @@ check 'direction dropdown removed'     "! grep -q 'class=\"direction\"' src/app/
 check 'no window.prompt for naming'    "! grep -rq 'window.prompt' src/app"
 check 'Include in export checkbox'     "grep -q 'class=\"include\"' src/app/group-rows.ts"
 check 'restoredDepth in Group type'    "grep -q 'restoredDepth' src/core/groups.ts"
-check 'project version 16'            "grep -q 'PROJECT_VERSION = 16' src/core/project.ts"
+check 'project version 17'            "grep -q 'PROJECT_VERSION = 17' src/core/project.ts"
 # Spec 0039: import notes under the SVG row.
 check 'import notes disclosure'       "grep -q \"className = 'artwork-notes'\" src/app/import-notes.ts"
 check 'signedCountText exported'       "grep -q 'export function signedCountText' src/core/depth-form.ts"

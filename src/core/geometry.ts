@@ -730,26 +730,7 @@ function planCluster(m: ManifoldToplevel, cluster: ExportGroup[], notes: string[
 // --- Synchronous wall-thickness helpers (no Manifold kernel) ---
 
 type V3 = [number, number, number];
-const v3sub = (a: V3, b: V3): V3 => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
 const v3dot = (a: V3, b: V3): number => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
-const v3cross = (a: V3, b: V3): V3 => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
-
-/** Möller–Trumbore double-sided ray-triangle test. Returns t along ray, or -1 on miss. */
-function rayTri(o: V3, d: V3, a: V3, b: V3, c: V3): number {
-  const EPS = 1e-10;
-  const e1 = v3sub(b, a), e2 = v3sub(c, a);
-  const h = v3cross(d, e2);
-  const det = v3dot(e1, h);
-  if (Math.abs(det) < EPS) return -1;
-  const inv = 1 / det;
-  const s = v3sub(o, a);
-  const u = v3dot(s, h) * inv;
-  if (u < 0 || u > 1) return -1;
-  const q = v3cross(s, e1);
-  const v = v3dot(d, q) * inv;
-  if (v < 0 || u + v > 1) return -1;
-  return v3dot(e2, q) * inv;
-}
 
 /** Measure the footprint after clearance. A collapsed offset has no wall
  * samples; the clipper reports the clearance error at generate time. */
@@ -764,19 +745,33 @@ export function wallFootprint(art: Artwork): Vec2[][] {
   return contours;
 }
 
-/** All ray-mesh intersection t values where t ≥ 0, sorted ascending. */
-function castRay(mesh: MeshData, o: V3, d: V3): number[] {
+/**
+ * All ray-mesh intersection t values where t ≥ 0, sorted ascending: a double-sided
+ * Möller–Trumbore test of every triangle. Plain numbers throughout, because a
+ * warning casts hundreds of rays at meshes of a million triangles.
+ */
+function castRay(mesh: MeshData, [ox, oy, oz]: V3, [dx, dy, dz]: V3): number[] {
   const p = mesh.vertProperties, t = mesh.triVerts;
   const hits: number[] = [];
   for (let i = 0; i < t.length; i += 3) {
-    const ai = t[i]*3, bi = t[i+1]*3, ci = t[i+2]*3;
-    const hit = rayTri(o, d,
-      [p[ai], p[ai+1], p[ai+2]] as V3,
-      [p[bi], p[bi+1], p[bi+2]] as V3,
-      [p[ci], p[ci+1], p[ci+2]] as V3);
+    const a = t[i]*3, b = t[i+1]*3, c = t[i+2]*3;
+    const ax = p[a], ay = p[a+1], az = p[a+2];
+    const e1x = p[b]-ax, e1y = p[b+1]-ay, e1z = p[b+2]-az;
+    const e2x = p[c]-ax, e2y = p[c+1]-ay, e2z = p[c+2]-az;
+    const hx = dy*e2z-dz*e2y, hy = dz*e2x-dx*e2z, hz = dx*e2y-dy*e2x;
+    const det = e1x*hx+e1y*hy+e1z*hz;
+    if (Math.abs(det) < 1e-10) continue;
+    const inv = 1 / det;
+    const sx = ox-ax, sy = oy-ay, sz = oz-az;
+    const u = (sx*hx+sy*hy+sz*hz) * inv;
+    if (u < 0 || u > 1) continue;
+    const qx = sy*e1z-sz*e1y, qy = sz*e1x-sx*e1z, qz = sx*e1y-sy*e1x;
+    const v = (dx*qx+dy*qy+dz*qz) * inv;
+    if (v < 0 || u + v > 1) continue;
+    const hit = (e2x*qx+e2y*qy+e2z*qz) * inv;
     if (hit >= 0) hits.push(hit);
   }
-  return hits.sort((a, b) => a - b);
+  return hits.sort((x, y) => x - y);
 }
 
 /**

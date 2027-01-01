@@ -27,7 +27,7 @@ import { createGroupPicker } from './group-picker';
 import { createColorControls } from './color-controls';
 import { History } from '../core/history';
 import {
-  activeFace, addArtwork, addFace, captureLayout, faceAt, faceTarget, generateBodies, importArtwork, jobTarget, pasteLayout,
+  activeFace, addArtwork, addFace, artworkOnWalls, captureLayout, faceAt, faceTarget, generateBodies, importArtwork, jobTarget, pasteLayout,
   prepareArtworkCopy, regroupObjects, removeArtwork, removeFace, resetGroupPlacement, resetGroupPlacements, sharpGroups, snapshot,
   textRunsOffFace,
 } from '../core/workspace';
@@ -1142,13 +1142,19 @@ function renderPreview(exact: boolean): void {
   draftShape.clear();
   const target = faceTarget(source, face);
   const sharp = new Set(sharpGroups(face));
-  const wall = exact ? activeWall() : null;
-  const bent = wall ? planned.filter((art) => wraps(art.group)) : [];
+  const bent = exact && activeWall() ? planned.filter((art) => wraps(art.group)) : [];
   const onIt = new Map<string, MeshData | null>();
-  if (wall && bent.length) {
+  if (bent.length) {
     try {
-      wrapPreview(manifoldKernel(), wall.wall, bent.map((art) => onWall(art, face.frame, wall.wall)))
-        .forEach((mesh, i) => onIt.set(bent[i].id, mesh));
+      // Everything on the wall takes part, as it does in the export: artwork of
+      // another face that prints over this one leaves the same gap in it here.
+      const wrapped = state.faces.filter((other) => other === face || other.groups.some(wraps) && knownWall(source!, other.wall.triangle)).map((other) => ({
+        face: other,
+        bodies: other === face ? bent : planOutlines(flattenGroups(other.groups, other.shared)).bodies.filter((art) => wraps(art.group)),
+      }));
+      const { wall, artwork } = artworkOnWalls(source, wrapped).find((entry) => entry.artwork.some((on) => on.face === face))!;
+      wrapPreview(manifoldKernel(), wall, artwork.map(({ placed }) => placed))
+        .forEach((mesh, i) => { if (artwork[i].face === face) onIt.set(artwork[i].art.id, mesh); });
     } catch (err) {
       errors.push(err instanceof Error ? err.message : String(err));
       for (const art of bent) onIt.set(art.id, null);
@@ -1283,10 +1289,30 @@ async function measureActiveWall(): Promise<void> {
 
 /**
  * Measures the walls that wrapped artwork needs, so the steps after this do not
- * freeze the page. One that could not be measured here they measure themselves.
+ * freeze the page. Resolves false when the user cancelled, or once `wanted` turned
+ * false. A wall the worker failed on is left to those steps to measure.
  */
-async function measureWraps(mesh: MeshData, faces: FaceWork[]): Promise<void> {
-  for (const face of faces) if (face.groups.some(wraps)) await findWall(mesh, face.wall.triangle).catch(() => false);
+async function measureWraps(mesh: MeshData, faces: FaceWork[], wanted: () => boolean): Promise<boolean> {
+  let stopped = false, slow = false;
+  const show = (): void => sc.setMeasuring('Measuring the wall...', () => { stopped = true; stopFinding(); });
+  const timer = setTimeout(() => { slow = true; show(); }, 300);
+  try {
+    for (const { groups, wall: { triangle } } of faces) {
+      if (!groups.some(wraps)) continue;
+      // A click on a face stops this search for its own. This one is waited for, so it starts again.
+      while (knownWall(mesh, triangle) === undefined) {
+        measurement++;
+        if (slow) show();
+        try { if (await findWall(mesh, triangle)) break; } catch { break; }
+        if (stopped || !wanted()) return false;
+      }
+      if (stopped) return false;
+    }
+    return true;
+  } finally {
+    clearTimeout(timer);
+    sc.setMeasuring(null);
+  }
 }
 
 /** The groups the switch acts on: raised artwork has no wall to go into. */
@@ -1309,14 +1335,28 @@ function syncWrap(): void {
   get('wrapHint').textContent = `Round wall, ${sizeText(wall, getPreferences().units)}.${effect}`;
 }
 
-get<HTMLInputElement>('wrap').onchange = () => {
-  const on = get<HTMLInputElement>('wrap').checked, groups = wrappable();
-  checkpoint();
-  for (const group of groups) group.wrap = on;
-  syncWrap();
-  queuePreview();
-  const names = groups.length === 1 ? groups[0].name : `${groups.length} groups`;
-  status(`${names}: ${on ? 'following the surface' : 'cut straight in'}. Generate bodies to export.`);
+get<HTMLInputElement>('wrap').onchange = async () => {
+  const on = get<HTMLInputElement>('wrap').checked, face = current(), groups = wrappable();
+  const finish = sc.progress(get('wrap'), on ? 'Taking the artwork around the wall…' : 'Putting the artwork back straight…');
+  try {
+    // The preview and its warnings hold the page for a second or two on a wall of a
+    // million triangles, so the message is drawn first and the change comes after it.
+    await nextPaint();
+    // Undo or another job may have replaced the face by now; another active face has not.
+    if (!face || !state.faces.includes(face)) return;
+    checkpoint();
+    for (const group of groups) group.wrap = on;
+    queuePreview();
+    await nextPaint();
+    // Drawing that frame can take as long again; the next one waits for it.
+    await nextPaint();
+    finish();
+    const names = groups.length === 1 ? groups[0].name : `${groups.length} groups`;
+    status(`${names}: ${on ? 'following the surface' : 'cut straight in'}. Generate bodies to export.`);
+  } finally {
+    finish();
+    syncWrap();
+  }
 };
 
 /** Shows what Placement edits. `typing` is a field whose half-typed text must stay. */
@@ -3544,18 +3584,20 @@ get('generate').onclick = async () => {
     await kernelReady;
     await nextPaint();
     if (job !== source) return;
-    await measureWraps(source, state.faces);
+    const ready = await measureWraps(source, state.faces, () => job === source && serial === editSerial);
     if (job !== source) return;
     // Measuring those walls stops a search for the active face's.
     void measureActiveWall();
-    const produced = await generateBodies(source, state.faces, state.slots);
+    if (!ready && serial === editSerial) { finish(); status('Cancelled. No bodies were generated.'); return; }
+    const produced = ready && await generateBodies(source, state.faces, state.slots);
     if (job !== source) return;
     // An edit, a project open or a model load during the await makes this result
     // stale; never claim bodies that no longer match what is on screen.
-    if (serial !== editSerial) { statusError('generate', 'The artwork changed while generating; press Generate bodies again.'); return; }
+    if (!produced || serial !== editSerial) { statusError('generate', 'The artwork changed while generating; press Generate bodies again.'); return; }
     const notes: string[] = [];
     if (produced.excluded.length) notes.push(`Left out: ${produced.excluded.map((entry) => `${entry.name} (${entry.group.visible ? 'excluded' : 'hidden'})`).join(', ')}.`);
     if (produced.missing.length) notes.push(`Not on the face, so left out: ${produced.missing.join(', ')}.`);
+    if (produced.covered.length) notes.push(`Completely under other artwork, so left out: ${produced.covered.join(', ')}.`);
     if (produced.trimmed.length) notes.push(`Partly outside the owning body, so trimmed: ${produced.trimmed.join(', ')}.`);
     if (produced.straightened.length) notes.push(`No longer recognised as a round wall, so cut straight in: ${produced.straightened.join(', ')}.`);
     if (state.slots.length === MAX_SLOTS) notes.push('Slot limit reached. Check the nearest-colour assignments.');
@@ -3606,8 +3648,8 @@ async function warnOfOverlap(produced: Generated): Promise<void> {
   const wanted = () => result === produced && !generating;
   await nextPaint();
   if (!wanted()) return;
-  const warning = await overlapWarning(produced.bodies, wanted);
-  if (wanted()) sc.setOverlap([...produced.overlaps, warning].filter(Boolean).join(' '));
+  const warning = await overlapWarning(produced, wanted);
+  if (wanted()) sc.setOverlap(warning);
 }
 
 get('viewResult').onclick = () => {
@@ -3690,6 +3732,7 @@ get('open').onclick = () => get<HTMLInputElement>('projectFile').click();
 async function prepareProject(
   origin: string, read: () => Promise<string>, projectName: string | null, restoredKey?: string,
 ): Promise<PreparedJob> {
+  const request = pendingLoad;
   const parsed = await parseProject(await read(), getPreferences().sourceColor);
   await textPanel.ready;
   await kernelReady;
@@ -3697,7 +3740,11 @@ async function prepareProject(
   // Rebuild every face before touching app state, so a bad file changes nothing.
   const opened = openProject(parsed, { fonts: (id) => textPanel.fonts.get(id) ?? projectFonts.get(id) });
   const { mesh, leftOut, workspace, notices, corrected, reading } = opened;
-  await measureWraps(mesh, workspace.faces);
+  if (!await measureWraps(mesh, workspace.faces, () => request === pendingLoad)) {
+    if (request === pendingLoad) cancelLoad();
+    void measureActiveWall();
+    throw new Error('Cancelled');
+  }
   settleWraps(opened);
   const { name } = parsed.project.model;
   // Restore resolves the references, but malformed values can still fail

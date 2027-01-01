@@ -3,6 +3,7 @@
 import { readFile } from 'node:fs/promises';
 import createManifold from 'manifold-3d';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { signedVolume } from '../../src/core/mesh';
 import { parse3mf } from '../../src/core/threemf';
 import { boxStl, oneGroupSvg } from './fixtures';
 import { editNumber, openSection, startHarness, type Harness } from './harness';
@@ -93,6 +94,7 @@ describe('following a round wall (spec 0047)', () => {
     await page.reload();
     await page.waitForSelector('#view canvas');
     await harness.upload('#projectFile', 'tube.inlayr', saved);
+    await waitStatus('tube.inlayr: 1 face');
     await expect.poll(thickness).toBeCloseTo(bent, 1);
     expect(await follow().isChecked()).toBe(true);
     expect(Buffer.from(await exported()).equals(Buffer.from(bytes))).toBe(true);
@@ -112,6 +114,91 @@ describe('following a round wall (spec 0047)', () => {
     await editNumber(page.locator('#depth'), '1');
     await expect.poll(() => follow().isDisabled()).toBe(true);
     await page.getByText('Raised artwork stays straight.').waitFor();
+    expect(harness.failures).toEqual([]);
+  }, 120_000);
+
+  it('cuts two faces on the wall together, and names which prints on top only where they overlap', async () => {
+    const { page } = harness;
+    await clickWall();
+    // A second facet, 45 degrees round to the right.
+    const box = await page.evaluate(() => window.inlayr.modelScreenBox()!);
+    await page.mouse.click(box.x + box.width / 2 + box.width / 2 * Math.sin(Math.PI / 4), box.y + box.height / 2);
+    await waitStatus('Added Face 2');
+    await harness.upload('#svg', 'mark.svg', oneGroupSvg);
+    await waitStatus('onto Face 2');
+    await follow().check();
+    await openSection(page, 'facesSection');
+    await page.locator('#faces .face').first().locator('.activate').click();
+    await addArtwork();
+    await follow().check();
+    const volumes = (bytes: Uint8Array) => parse3mf(bytes.slice().buffer).slice(1).map(({ mesh }) => signedVolume(mesh));
+    // Discs of 18 mm, 15.7 mm from one facet to the other.
+    await editNumber(page.locator('#x'), '-6');
+    const apart = volumes(await exported());
+    expect(apart[1]).toBeCloseTo(apart[0]!, 0);
+    expect(await page.locator('.sc-overlap').count()).toBe(0);
+
+    await editNumber(page.locator('#x'), '5');
+    const together = volumes(await exported());
+    await page.locator('.sc-overlap').filter({ hasText: 'Face 2: wolf prints over Face 1: wolf where they overlap. Check the shared area in your slicer.' }).waitFor();
+    await page.locator('.sc-export-details').filter({ hasText: 'Face 2: wolf prints over Face 1: wolf' }).waitFor({ state: 'attached' });
+    expect(together[1]).toBeCloseTo(apart[1]!, 1);
+    expect(together[0]).toBeLessThan(apart[0]! - 1);
+    expect(together[0]).toBeGreaterThan(apart[0]! / 2);
+    expect(harness.failures).toEqual([]);
+  }, 180_000);
+
+  it('says what the switch is doing before it does it', async () => {
+    const { page } = harness;
+    await clickWall();
+    await addArtwork();
+    const flat = await thickness();
+    await page.evaluate(() => {
+      const seen: { text: string; thick: number }[] = [];
+      Object.assign(window, { seen });
+      const look = () => {
+        const text = document.querySelector('.sc-progress')?.textContent, [body] = window.inlayr.previewBounds();
+        if (text && seen.at(-1)?.text !== text) seen.push({ text, thick: body!.max[1] - body!.min[1] });
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    await follow().check();
+    await waitStatus('following the surface');
+    const [first] = await page.evaluate(() => (window as unknown as { seen: { text: string; thick: number }[] }).seen);
+    expect(first!.text).toContain('Taking the artwork around the wall…');
+    expect(first!.thick).toBeCloseTo(flat, 5);
+    expect(await page.locator('.sc-progress').count()).toBe(0);
+    expect(harness.failures).toEqual([]);
+  }, 120_000);
+
+  it('can stop opening a project while its wall is measured, and keeps the current work', async () => {
+    const { page } = harness;
+    await clickWall();
+    await addArtwork();
+    await follow().check();
+    await waitStatus('following the surface');
+    const pending = page.waitForEvent('download');
+    await page.evaluate(() => window.inlayr.save());
+    const saved = await readFile((await (await pending).path())!, 'utf8');
+    await page.reload();
+    await page.waitForSelector('#view canvas');
+    await harness.upload('#model', 'box.stl', boxStl());
+    await waitStatus('Click a flat face');
+    const width = () => page.evaluate(() => window.inlayr.modelScreenBox()!.width);
+    const before = await width();
+    // A wall that takes for ever: its worker never arrives.
+    await page.route('**/wall-worker*', () => {});
+    await harness.upload('#projectFile', 'tube.inlayr', saved);
+    const measuring = page.locator('.sc-progress').filter({ hasText: 'Measuring the wall...' });
+    await measuring.getByRole('button', { name: 'Cancel' }).click();
+    await waitStatus('Cancelled. Your current work is unchanged.');
+    expect(await page.locator('.sc-progress').count()).toBe(0);
+    expect(await width()).toBeCloseTo(before, 3);
+    await page.unroute('**/wall-worker*');
+    await harness.upload('#projectFile', 'tube.inlayr', saved);
+    await waitStatus('tube.inlayr: 1 face');
+    expect(await follow().isChecked()).toBe(true);
     expect(harness.failures).toEqual([]);
   }, 120_000);
 
