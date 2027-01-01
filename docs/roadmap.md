@@ -174,17 +174,52 @@ The owner also approved the two layout designs on 2026-12-25:
 |---|------|------|-----|
 | 7 | **Text support** (via font-to-path) · **done** (opentype.js, bundled Atkinson Hyperlegible Bold under OFL 1.1; project files are version 3) | [0006](specs/0006-text.md) | Most common artwork people have; currently "convert to paths first" |
 | 12 | **Hover preview / selection highlight** for a group under the pointer · **done**, including the click-and-hold picker for overlapping groups, and the three-rank visual language below (AC11–AC14) | [0011](specs/0011-hover-and-selection.md) | With several groups overlapping, a drag currently grabs *the active group*, whichever that is. Hover feedback would make the target unambiguous |
-| 8 | **Print-ready material mapping** — project slots, preview, standard 3MF materials and legend implemented (version 10); **manual checks pending** | [0009](specs/0009-material-mapping.md) | Bambu Studio v2.9.2.65 showed the mapping dialog. Automatic matching unconfirmed; review assignments in the slicer. A chosen colour, and each colour split **By fill colour**, prints in its own slot. Private extruders remain probe-only |
+| 8 | **Print-ready material mapping** — project slots, preview, standard 3MF materials and legend implemented (version 10); **OrcaSlicer filament mapping done** and checked by the owner in both windows (2027-01-01); the AC10 record is partial and AC11 unverified | [0009](specs/0009-material-mapping.md) | Bambu Studio takes filaments and colours; OrcaSlicer takes filament numbers and shows its own palette (accepted, [#158](https://github.com/lowside/inlayr/issues/158)). A chosen colour, and each colour split **By fill colour**, prints in its own slot. Private extruders remain probe-only |
 | 9 | **V-bit / chamfer profile** for engraved lettering · **deferred, out of scope** (owner, 2026-12-12) | [0010](specs/0010-vbit-profile.md) (deferred) | Engraving is a secondary job and wants a V floor, not a flat one |
 | 0047 | **Curved faces** — flat faces come first; round walls next, then more complex curvature. Cylinder wrapping: geometry implemented, not yet reachable from the app | [0047](specs/0047-wrap-onto-cylinder.md) | A flat inlay pushed into a round wall is deep in the middle and shallow at the sides |
 | — | **Preserve first-class imported body identities** — explore retaining source body identities separately from derived mesh components, after initial object-scoped inlay | — | Derived components cannot distinguish STL bodies fused by position welding, and import currently drops 3MF body identity |
 
 ### Known limit — text STL numbers
 
-A text STL with negative exponents or damaged numbers is refused on load
-(ADR-0041, spec 0017). Reading negative exponents correctly is open: it should
-keep projects already saved with the old reading unchanged where it can, and say
-so when it cannot.
+A new text STL with a damaged number is refused on load. Numbers with negative
+exponents are read as written, and a saved project that an earlier version read
+wrongly opens corrected with a notice ([0048](specs/0048-correct-readers.md),
+ADR-0043) · **done in `next`**.
+
+### Since 0.2.0
+
+**Released in 0.2.1** (done): the fixes for preview order, outline conflicts,
+clicks that moved artwork, shift-click on the model, mirrored paste, X and Y in
+face millimetres, overlap warnings and slot names.
+
+**In `next`, not yet released** (all done):
+
+| Item | Spec |
+|---|---|
+| Text STLs and mirrored 3MFs read as written (project version 15); the SVG half is open | [0048](specs/0048-correct-readers.md) |
+| Edit text after placing it | [0049](specs/0049-edit-text.md) |
+| Swap a drawing and keep its settings | [0050](specs/0050-swap-drawing.md) |
+| Whole flat face selected wherever it is clicked (project version 16) | ADR-0044 |
+| Cheaper overlap check on detailed artwork | — |
+| Slot tidy: a colour change drops the slots it empties, and apply keeps chosen colours | [0009](specs/0009-material-mapping.md) |
+| Each part on its own filament in OrcaSlicer | [0009](specs/0009-material-mapping.md), [0054](specs/0054-one-object-export.md) |
+| Zero step 1: X and Y measured from the middle of the face | [0053](specs/0053-measure-from.md) |
+| Keyboard face picking (VoiceOver not run) | [0055](specs/0055-keyboard-face-choice.md) |
+| Outline reasons, the model and controls stay in view | — |
+
+The thin-floor hint ([0037](specs/0037-printability-hints.md) Part A) and merge slots
+([0038](specs/0038-colour-consolidation.md)) shipped in 0.2.0.
+
+**Still open:**
+
+| Item | Spec |
+|---|---|
+| Zero steps 2 and 3: show the zero while in use, then measure from a hole | [0053](specs/0053-measure-from.md) |
+| Reading files correctly: the SVG half | [0048](specs/0048-correct-readers.md) |
+| Move and size selected groups together (only the existing faults are fixed) | [0051](specs/0051-selected-groups.md) |
+| Curved faces: **parked** | [0047](specs/0047-wrap-onto-cylinder.md), [0052](specs/0052-round-faces.md) |
+| Point cap on colour ordering ([PR 155](https://github.com/lowside/inlayr/pull/155), not merged) | — |
+| The "choose Yes" sentence after export | [0054](specs/0054-one-object-export.md) |
 
 ### Won't do (deliberately)
 
@@ -223,7 +258,7 @@ Left deliberately, with reasons:
 
 - **The export path** (`output()`, `download()` and the two export handlers) moved
   to `src/app/export.ts` when export naming (R16) changed it.
-- **Project files have a version hop per shipped field change** (v1 through v14
+- **Project files have a version hop per shipped field change** (v1 through v16
   today). That is correct, not debt: each hop has a test and none was renumbered.
 
 Line counts and test counts are deliberately not recorded here: they rot within a
@@ -240,7 +275,7 @@ two-face box (separate SVGs per face, face-prefixed 3MF body names, project
 round-trip, undo of drags, field edits, group and face deletes).
 
 Clearance (0005) is done — project files gained `clearance` at version 4, and the
-current writer emits **version 14** (shapes the file does not show left out at 14; pinned SVG reading at 13; depth form and exact restoration ruler at 12; restoration fields at 11; material mapping at 10; signed depth at 5; per-axis scale at 6);
+current writer emits **version 16** (whole flat face at 16; corrected model reading at 15; shapes the file does not show left out at 14; pinned SVG reading at 13; depth form and exact restoration ruler at 12; restoration fields at 11; material mapping at 10; signed depth at 5; per-axis scale at 6);
 per-group clearance survives save/open. The P1.5 UI work (0007, 0008) and the
 P1.5b fixes from the play review (R13-R16) have since shipped.
 

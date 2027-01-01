@@ -236,6 +236,10 @@ interface Group {
 
 Owner, `01-objects.3mf`, Bambu Studio v2.9.2.65: “mapping dialog shows up, objects appear to be correct.”
 This does not confirm a three-colour count or automatic matching without edits.
+On 2027-01-01 the owner checked current exports in both windows: right filaments in Bambu Studio and OrcaSlicer,
+right colours in Bambu Studio, OrcaSlicer's own palette accepted
+([spec 0054](0054-one-object-export.md#after-the-fix-for-158)). The dialog, colour count and versions that AC10
+asks for were not recorded, so AC10 stays partial.
 Review the mapping in the slicer. The owner also reported that
 `03-extruders.3mf` in Bambu Studio v2.9.2.65 showed three black objects, all
 the same colour. This failed colour result does not identify the cause or

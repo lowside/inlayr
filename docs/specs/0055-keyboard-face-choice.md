@@ -1,10 +1,11 @@
 # 0055 — Choose a face with the keyboard
 
-**Status:** built. The two by-hand checks are still to do: VoiceOver (AC10) and the timings of AC8.
+**Status:** shipped: keyboard face picking is in `next` ([PR 172](https://github.com/lowside/inlayr/pull/172)).
+**VoiceOver was not run** (AC10), so nobody has checked what a screen reader announces.
 **Issue:** [#124](https://github.com/lowside/inlayr/issues/124) ·
 **Uses:** [0007](0007-view-cube.md) (`setView`), [0011](0011-hover-and-selection.md) (hover tint) ·
-**Works with, does not need:** [0052](0052-round-faces.md) and spec 0053 on
-[PR 149](https://github.com/lowside/inlayr/pull/149), neither built
+**Works with, does not need:** [0052](0052-round-faces.md) (not built) and
+[0053](0053-measure-from.md) (step 1 built)
 
 **Charter:** principles 6 (a first-time maker can finish) and 1 (the mouse path does not change).
 Not a sensitive change: no format, dependency or existing behaviour changes, and two pull requests.
@@ -139,8 +140,10 @@ send no pointer events after the model is loaded, except in AC9.
 | 9 | With the list open, a click on the model adds or activates the face under the pointer and closes the list; existing e2e tests pass unchanged | e2e |
 | 10 | With VoiceOver, each arrow press reads the entry and its position; a selected inner floor of a cup shows, and can be told from the face in front of it | by hand, in PR 2 |
 
-The 1 s in AC8 is not yet measured in a browser. Sorting by area and growing every region, the main
-cost, took 232 ms in Node for 101,000 triangles and 1.5 s for 500,000, with the `PlanarRegions` of that time.
+AC8's timings, measured in headless Chromium with 100,440 triangles and 5,580 faces: the list opened in
+57 ms and the arrow handler took under 1 ms, not counting the frame paint. Before the build, sorting by area
+and growing every region, the main cost, took 232 ms in Node for 101,000 triangles and 1.5 s for 500,000,
+with the `PlanarRegions` of that time.
 
 ## Build steps
 
