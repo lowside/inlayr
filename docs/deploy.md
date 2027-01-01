@@ -69,8 +69,9 @@ A repository admin applies these once; CI does not. In order:
    - **Require a pull request**, zero approvals (author and reviewer agents may
      share one GitHub identity), merge methods **merge** and **squash**.
    - **Require status checks**: `test`, `e2e` and `next-order`, each from GitHub
-     Actions (app 15368), with **branches must be up to date** on. `next-order`
-     can be selected once one PR into `next` has run it.
+     Actions (app 15368), with **branches must be up to date** off (CI runs on
+     `next` after each merge). `next-order` can be selected once one PR into
+     `next` has run it.
 
 Leave the `staging` and `main` rules as they are, and do not add `next-order`
 to them. Because author and reviewer agents can share credentials, GitHub does

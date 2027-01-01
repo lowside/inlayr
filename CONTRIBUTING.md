@@ -39,6 +39,14 @@ it. Each PR gets a preview link; `test`, `e2e` and `next-order` must pass.
 | `next` | A fresh reviewer agent that did not write the PR, or the owner. |
 | `staging`, `main` | The owner. |
 
+- A reviewer of a `next` PR may fix small defects itself (failing test first,
+  pushed to the PR branch) and still merge once CI is green. It sends back only
+  design problems or large fixes, and does the re-check itself.
+- Reviewers do not rerun suites CI already passed on that head; they test their
+  own inputs and use the app.
+- A `next` PR need not be up to date with `next`; CI runs on `next` after each
+  merge. Do not rebase or merge `next` into your branch unless GitHub shows a
+  conflict, and leave an open PR alone unless a reviewer sends it back.
 - PRs into `next` do not edit `docs/roadmap.md`. State the roadmap item and
   status change in the PR body. Just before the batch PR, one PR into `next`
   that changes only the roadmap records the whole batch.
