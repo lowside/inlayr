@@ -1,5 +1,8 @@
 /** How the app words what an SVG import left out, changed or added (spec 0039). */
 
+import type { ReplaceRule, Replacement } from '../core/replace-artwork';
+import { formatSummary, unitSuffix } from '../core/units';
+import type { UnitSystem } from '../core/units';
 import { NoShapesError } from '../core/workspace';
 import type { FaceArtwork } from '../core/workspace';
 import type { ImportNote, NoteCode } from '../core/import-notes';
@@ -52,8 +55,43 @@ export function notesPointer({ name, affected }: Pick<FaceArtwork, 'name' | 'aff
   return affected ? `${differs(affected)} — open the list under ${name}.` : '';
 }
 
+const RULE_TEXT: Record<ReplaceRule, string> = {
+  'lined-up': 'Lined up with the old drawing’s page.',
+  'page-differs': 'Fitted in the old drawing’s box, because the page is different.',
+  'past-edge': 'Fitted in the old drawing’s box, because lined up by page it would pass the edge of the face.',
+};
+
+/** `a`, `a and b`, `a, b and c`; the tail of a long list is counted, not named. */
+function listed(names: string[]): string {
+  if (!names.length) return 'none';
+  const shown = names.length > NAMES_SHOWN ? [...names.slice(0, NAMES_SHOWN), `${names.length - NAMES_SHOWN} more`] : names;
+  return shown.length < 2 ? shown[0] : `${shown.slice(0, -1).join(', ')} and ${shown.at(-1)}`;
+}
+
+/** What a drawing swap did (spec 0050). `others` are the other faces still on the old file. */
+export function replacedMessage(
+  report: Replacement, { from, to, face, others }: { from: string; to: string; face: string; others: string[] }, units: UnitSystem,
+): string {
+  const size = ([width, height]: readonly number[]) =>
+    `${formatSummary(width, units)} × ${formatSummary(height, units)} ${unitSuffix(units)}`;
+  const sentences = [
+    `Replaced ${from} with ${to} on ${face}.`,
+    RULE_TEXT[report.rule],
+    `Size ${size(report.size)} (was ${size(report.was)}).`,
+    report.byHand
+      ? 'Group settings were not kept: the groups had been merged or split by hand, or with One per object.'
+      : `Kept settings for ${listed(report.kept)}. New: ${listed(report.added)}. Gone: ${listed(report.gone)}.`,
+  ];
+  if (report.recoloured) sentences.push('Matched groups keep their colours, not the new ones in the file.');
+  if (report.separateLost) sentences.push('A colour you had moved, turned or sized on its own is back with the rest.');
+  if (others.length) sentences.push(`${listed(others)} still ${others.length === 1 ? 'uses' : 'use'} ${from}.`);
+  const notes = notesPointer({ name: to, affected: report.parsed.affected });
+  if (notes) sentences.push(notes);
+  return sentences.join(' ');
+}
+
 /** Why `name` was not added and what to do about it. */
-export function importError(name: string, error: unknown): string {
+export function importError(name: string, error: unknown, refusal = 'was not added'): string {
   let reason = 'it is not a readable SVG. Export it as SVG again from your drawing app.';
   if (error instanceof NoShapesError) {
     const steps = error.notes.filter(({ code }) => code === 'text' || code === 'image' || code === 'stroke-lost');
@@ -63,7 +101,7 @@ export function importError(name: string, error: unknown): string {
   } else if (error instanceof SvgLayoutError) {
     reason = error.advice;
   }
-  return `${name} was not added: ${reason}`;
+  return `${name} ${refusal}: ${reason}`;
 }
 
 function noteItem({ code, count, names }: ImportNote): HTMLLIElement {

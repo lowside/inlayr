@@ -729,15 +729,16 @@ export function artworkBounds(objects: Pick<Artwork, 'bounds'>[]): { min: Vec2; 
  * `reference` bounds decide the centre and default to all of `objects`. Pass the
  * visible subset so hidden, off-canvas duplicates do not pull the artwork aside.
  */
-export function centerArtwork(objects: Artwork[], reference: Artwork[] = objects): void {
+export function centerArtwork(objects: Artwork[], reference: Artwork[] = objects): Vec2 {
   const { min, max } = artworkBounds(reference);
-  if (!Number.isFinite(min[0])) return;
+  if (!Number.isFinite(min[0])) return [0, 0];
   const cx = (min[0] + max[0]) / 2, cy = (min[1] + max[1]) / 2;
   for (const object of objects) {
     for (const ring of object.contours) for (const point of ring) { point[0] -= cx; point[1] -= cy; }
     object.bounds.min[0] -= cx; object.bounds.min[1] -= cy;
     object.bounds.max[0] -= cx; object.bounds.max[1] -= cy;
   }
+  return [cx, cy];
 }
 
 /**
@@ -761,7 +762,7 @@ function windingNumber(contours: Vec2[][], u: number, v: number): number {
 }
 
 /** Even-odd crossing parity of `contours` at `(u, v)`. */
-function insideEvenOdd(contours: Vec2[][], u: number, v: number): boolean {
+export function insideEvenOdd(contours: Vec2[][], u: number, v: number): boolean {
   let inside = false;
   for (const contour of contours) {
     for (let i = 0, j = contour.length - 1; i < contour.length; j = i++) {

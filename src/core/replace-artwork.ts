@@ -1,0 +1,248 @@
+/**
+ * Swap one SVG on a face for a new version of it and keep what was set up
+ * (spec 0050). The new drawing takes the old one's slot in the artwork list;
+ * nothing else on the face moves.
+ */
+
+import {
+  artworkBounds, colorName, contoursBounds, createGroup, defaultPlacement, dominantColor, effectivePlacement, exportsGroup,
+  fitScaleInBox, groupsByColor, inDrawingOrder, insideEvenOdd, placeContour, relativePlacement,
+} from './groups.js';
+import type { FilamentSlot, Group, Placement } from './groups.js';
+import { paintColor } from './filaments.js';
+import { ARTWORK_PARSER } from './svg-artwork.js';
+import type { Artwork, ParseOptions, ParsedArtwork } from './svg-artwork.js';
+import { readDrawing, restateForFirst, withoutObjects } from './workspace.js';
+import type { FaceArtwork, FaceWork, ReadDrawing } from './workspace.js';
+import type { Vec2 } from 'manifold-3d';
+
+/** How the new drawing was placed: lined up page on page, or fitted in the old one's box and why. */
+export type ReplaceRule = 'lined-up' | 'page-differs' | 'past-edge';
+
+export interface Replacement {
+  rule: ReplaceRule;
+  /** Width and height in mm, measured along the drawing's own axes. */
+  size: Vec2;
+  was: Vec2;
+  /** Names of the groups whose settings carried over, the new ones and the old ones with no match. */
+  kept: string[];
+  added: string[];
+  gone: string[];
+  /** Groups had been merged or split by hand, so only place and size carried over. */
+  byHand: boolean;
+  /** The file gave a matched group a colour it neither had nor prints in. */
+  recoloured: boolean;
+  /** A colour moved, turned or sized on its own is back with the rest. */
+  separateLost: boolean;
+  parsed: ParsedArtwork;
+}
+
+/** Millimetres a point may sit outside the face and still count as on it. */
+const EDGE = 0.01;
+
+export function replaceArtwork(
+  face: FaceWork, index: number, text: string, name: string, options: ParseOptions & { slots: readonly FilamentSlot[] },
+): Replacement {
+  const old = face.artworks[index];
+  const start = face.artworks.slice(0, index).reduce((sum, a) => sum + a.objectCount, 0);
+  const end = start + old.objectCount;
+  // Both reads happen before the face changes, so a file that cannot be read changes nothing.
+  const next = readDrawing(text, old.strokeMode, { ...options, parser: undefined });
+  const before = readDrawing(old.text, old.strokeMode, { ...options, parser: old.parser });
+
+  const oldSet = new Set(face.objects.slice(start, end));
+  const oldGroups = face.groups.filter((group) => group.objects.some((object) => oldSet.has(object)));
+  // The drawing alone, without what a hand merge added to its groups.
+  const own = oldGroups.map((group) => ({ ...group, objects: group.objects.filter((object) => oldSet.has(object)) }));
+  const reference = oldGroups[0]?.placement ?? { ...defaultPlacement(), ...old.ownScale };
+  const measured = own.length ? own : [{ ...createGroup('', [...oldSet], ''), placement: reference }];
+
+  const match = matchGroups(oldGroups, oldSet, next);
+  const shared = face.shared;
+
+  // Lining up: the placement under which every unchanged shape lands where it was.
+  const from = before.parsed.page, to = next.parsed.page;
+  const kx = to.sx / from.sx, ky = to.sy / from.sy;
+  const offset: Vec2 = [
+    (next.centre[0] - (to.x - kx * from.x)) / kx - before.centre[0],
+    (next.centre[1] - (ky * from.y - to.y)) / ky - before.centre[1],
+  ];
+  const lineUp = (placement: Placement): Placement => {
+    const at = effectivePlacement(placement, shared);
+    const [[x, y]] = placeContour([offset], at);
+    return relativePlacement({ x, y, rotation: at.rotation, scaleX: at.scaleX / kx, scaleY: at.scaleY / ky }, shared);
+  };
+  // Each new group takes its match's settings, or the drawing's first placement.
+  const groups = match.groups.map(([group, kept]): Group => kept
+    ? { ...kept, objects: group.objects, placement: lineUp(kept.placement) }
+    : Object.assign(group, { placement: lineUp(reference) }));
+
+  let rule: ReplaceRule = from.key !== null && from.key === to.key ? 'lined-up' : 'page-differs';
+  if (rule === 'lined-up' && pastEdge(groups, shared, face.contours) && !pastEdge(measured, shared, face.contours)) rule = 'past-edge';
+  const turn = effectivePlacement(reference, shared);
+  const was = box(measured, shared, turn.rotation);
+  if (rule !== 'lined-up') {
+    const fitted = relativePlacement(fitInto(was, turn, groups), shared);
+    for (const group of groups) group.placement = { ...fitted };
+  }
+  const now = box(groups, shared, turn.rotation);
+
+  const entry: FaceArtwork = {
+    name, text, strokeMode: old.strokeMode, parser: ARTWORK_PARSER, objectCount: next.parsed.objects.length,
+    strokeObjects: next.parsed.strokeObjects, notes: next.parsed.notes, affected: next.parsed.affected,
+    ownScale: rule === 'lined-up'
+      ? { ...old.ownScale, scaleX: old.ownScale.scaleX / kx, scaleY: old.ownScale.scaleY / ky }
+      // Reset placement comes back to the size the drawing was just given.
+      : {
+        scaleX: Math.sign(old.ownScale.scaleX) * Math.abs(groups[0].placement.scaleX),
+        scaleY: Math.sign(old.ownScale.scaleY) * Math.abs(groups[0].placement.scaleY),
+      },
+  };
+  const objects = [...face.objects.slice(0, start), ...next.parsed.objects, ...face.objects.slice(end)];
+  const earlier = new Set(face.objects.slice(0, start));
+  const retained = withoutObjects(face.groups, oldSet);
+  const at = retained.findIndex((group) => group.objects.some((object) => !earlier.has(object)));
+  retained.splice(at < 0 ? retained.length : at, 0, ...groups);
+  face.groups = inDrawingOrder(retained, objects);
+  const present = new Set(face.groups.map((group) => group.id));
+  const selected = face.selectedGroupIds.filter((id) => present.has(id));
+  face.selectedGroupIds = selected.length || !face.selectedGroupIds.length ? selected : [groups[0].id];
+  face.objects = objects;
+  face.artworks = face.artworks.map((artwork, i) => (i === index ? entry : artwork));
+  restateForFirst(face);
+
+  const matched = new Set(match.groups.flatMap(([, kept]) => kept ?? []));
+  return {
+    rule,
+    size: [now.max[0] - now.min[0], now.max[1] - now.min[1]],
+    was: [was.max[0] - was.min[0], was.max[1] - was.min[1]],
+    kept: [...matched].map((group) => group.name),
+    added: match.groups.flatMap(([group, kept]) => (kept ? [] : group.name)),
+    gone: oldGroups.filter((group) => !matched.has(group)).map((group) => group.name),
+    byHand: match.byHand,
+    recoloured: match.groups.some(([group, kept]) => {
+      if (!kept) return false;
+      const had = new Set([paintColor(options.slots, kept), ...kept.objects.map((object) => object.color)]);
+      return group.objects.some((object) => !had.has(object.color));
+    }),
+    separateLost: (match.byHand || rule !== 'lined-up') && own.some((group) => !samePlacement(group.placement, own[0].placement)),
+    parsed: next.parsed,
+  };
+}
+
+/**
+ * Pairs the new drawing's groups with the old ones by name. The old groups say
+ * how they were made: by the file's own groups or By fill colour, each old
+ * group holding one of them. Anything else was merged or split by hand.
+ */
+function matchGroups(oldGroups: Group[], drawing: Set<Artwork>, next: ReadDrawing) {
+  const alone = oldGroups.every((group) => group.objects.every((object) => drawing.has(object)));
+  // A group still named after its colour is matched by the file's colour, not a repaint.
+  const identity = (group: Group): string =>
+    group.name === colorName(group.color) ? colorName(dominantColor(group.objects)) : group.name;
+  /** Old groups whose name the partition would give them, or -1 when they are not that partition. */
+  const score = (key: (object: Artwork) => string | null, label: (object: Artwork) => string): number => {
+    const seen = new Set<string | null>();
+    let named = 0;
+    for (const group of oldGroups) {
+      const of = key(group.objects[0]);
+      if (!alone || seen.has(of) || !group.objects.every((object) => key(object) === of)) return -1;
+      seen.add(of);
+      if (identity(group) === label(group.objects[0])) named++;
+    }
+    return named;
+  };
+  const byFile = score((object) => object.group, (object) => object.group ?? 'Ungrouped');
+  const byColour = score((object) => object.color, (object) => colorName(object.color));
+  const colour = byColour > 0 && byColour > byFile;
+  const byHand = !colour && byFile < 0;
+  let groups = next.groups;
+  if (colour) {
+    const hidden = next.groups.filter((group) => !group.visible).flatMap((group) => group.objects);
+    groups = inDrawingOrder(groupsByColor(next.parsed.objects, hidden), next.parsed.objects);
+  }
+  const waiting = byHand ? [] : [...oldGroups];
+  return {
+    byHand,
+    groups: groups.map((group): [Group, Group | undefined] => {
+      const found = waiting.findIndex((candidate) => identity(candidate) === group.name);
+      return [group, found < 0 ? undefined : waiting.splice(found, 1)[0]];
+    }),
+  };
+}
+
+/** What a set of groups shows: its exporting groups, or all of them when none export. */
+function shownGroups(groups: Group[]): Group[] {
+  const shown = groups.filter(exportsGroup);
+  return shown.length ? shown : groups;
+}
+
+/** The rings of each shown group, on the face. */
+function* placed(groups: Group[], shared: Placement): Generator<Vec2[]> {
+  for (const group of shownGroups(groups)) {
+    const at = effectivePlacement(group.placement, shared);
+    for (const object of group.objects) for (const ring of object.contours) yield placeContour(ring, at);
+  }
+}
+
+/** Bounds on the face measured along axes turned by `rotation` degrees. */
+function box(groups: Group[], shared: Placement, rotation: number): { min: Vec2; max: Vec2 } {
+  const radians = (-rotation * Math.PI) / 180;
+  const cos = Math.cos(radians), sin = Math.sin(radians);
+  const min: Vec2 = [Infinity, Infinity], max: Vec2 = [-Infinity, -Infinity];
+  for (const ring of placed(groups, shared)) {
+    for (const [x, y] of ring) {
+      const u = x * cos - y * sin, v = x * sin + y * cos;
+      min[0] = Math.min(min[0], u); min[1] = Math.min(min[1], v);
+      max[0] = Math.max(max[0], u); max[1] = Math.max(max[1], v);
+    }
+  }
+  return { min, max };
+}
+
+/**
+ * Face placement that fits `groups` in the old drawing's box, centred, keeping
+ * the proportions of the new file and the rotation and mirroring of the old.
+ */
+function fitInto(was: { min: Vec2; max: Vec2 }, old: Placement, groups: Group[]): Placement {
+  const objects = shownGroups(groups).flatMap((group) => group.objects);
+  const size = { width: was.max[0] - was.min[0], height: was.max[1] - was.min[1] };
+  // A box with no extent (a single line's) gives nothing to fit: keep the old scale.
+  const scale = size.width > 0 || size.height > 0 ? fitScaleInBox(objects, size, 1) : Math.abs(old.scaleX);
+  const scaleX = scale * (Math.sign(old.scaleX) || 1), scaleY = scale * (Math.sign(old.scaleY) || 1);
+  const bounds = artworkBounds(objects);
+  const radians = (old.rotation * Math.PI) / 180;
+  const cos = Math.cos(radians), sin = Math.sin(radians);
+  const u = (was.min[0] + was.max[0]) / 2, v = (was.min[1] + was.max[1]) / 2;
+  const x = (scaleX * (bounds.min[0] + bounds.max[0])) / 2, y = (scaleY * (bounds.min[1] + bounds.max[1])) / 2;
+  return { x: (u - x) * cos - (v - y) * sin, y: (u - x) * sin + (v - y) * cos, rotation: old.rotation, scaleX, scaleY };
+}
+
+/** Whether any shown point lies outside the face; `contours` are its triangles. */
+function pastEdge(groups: Group[], shared: Placement, contours: Vec2[][]): boolean {
+  const triangles = contours.map((ring) => ({ ring, ...contoursBounds([ring]) }));
+  for (const ring of placed(groups, shared)) {
+    for (const [u, v] of ring) {
+      if (!triangles.some((triangle) =>
+        u >= triangle.min[0] - EDGE && u <= triangle.max[0] + EDGE && v >= triangle.min[1] - EDGE && v <= triangle.max[1] + EDGE
+        && (insideEvenOdd([triangle.ring], u, v) || distanceToRing(triangle.ring, u, v) <= EDGE))) return true;
+    }
+  }
+  return false;
+}
+
+/** Shortest distance from a point to a closed ring's edges. */
+function distanceToRing(ring: Vec2[], u: number, v: number): number {
+  let best = Infinity;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [ax, ay] = ring[j], dx = ring[i][0] - ax, dy = ring[i][1] - ay;
+    const along = Math.max(0, Math.min(1, ((u - ax) * dx + (v - ay) * dy) / (dx * dx + dy * dy || 1)));
+    best = Math.min(best, Math.hypot(u - ax - dx * along, v - ay - dy * along));
+  }
+  return best;
+}
+
+function samePlacement(a: Placement, b: Placement): boolean {
+  const near = (x: number, y: number) => Math.abs(x - y) <= 1e-6 * Math.max(1, Math.abs(x), Math.abs(y));
+  return near(a.x, b.x) && near(a.y, b.y) && near(a.rotation, b.rotation) && near(a.scaleX, b.scaleX) && near(a.scaleY, b.scaleY);
+}

@@ -1,0 +1,96 @@
+{
+  "version": 7,
+  "model": {
+    "name": "box.stl",
+    "data": "c29saWQgYm9kaWVzCiAgZmFjZXQgbm9ybWFsIDAgMCAwCiAgICBvdXRlciBsb29wCiAgICAgIHZlcnRleCAtMzAgMCAwCiAgICAgIHZlcnRleCAtMTAgMjAgMAogICAgICB2ZXJ0ZXggLTEwIDAgMAogICAgZW5kbG9vcAogIGVuZGZhY2V0CiAgZmFjZXQgbm9ybWFsIDAgMCAwCiAgICBvdXRlciBsb29wCiAgICAgIHZlcnRleCAtMzAgMCAwCiAgICAgIHZlcnRleCAtMzAgMjAgMAogICAgICB2ZXJ0ZXggLTEwIDIwIDAKICAgIGVuZGxvb3AKICBlbmRmYWNldAogIGZhY2V0IG5vcm1hbCAwIDAgMAogICAgb3V0ZXIgbG9vcAogICAgICB2ZXJ0ZXggLTMwIDAgMTAKICAgICAgdmVydGV4IC0xMCAwIDEwCiAgICAgIHZlcnRleCAtMTAgMjAgMTAKICAgIGVuZGxvb3AKICBlbmRmYWNldAogIGZhY2V0IG5vcm1hbCAwIDAgMAogICAgb3V0ZXIgbG9vcAogICAgICB2ZXJ0ZXggLTMwIDAgMTAKICAgICAgdmVydGV4IC0xMCAyMCAxMAogICAgICB2ZXJ0ZXggLTMwIDIwIDEwCiAgICBlbmRsb29wCiAgZW5kZmFjZXQKICBmYWNldCBub3JtYWwgMCAwIDAKICAgIG91dGVyIGxvb3AKICAgICAgdmVydGV4IC0zMCAwIDAKICAgICAgdmVydGV4IC0xMCAwIDAKICAgICAgdmVydGV4IC0xMCAwIDEwCiAgICBlbmRsb29wCiAgZW5kZmFjZXQKICBmYWNldCBub3JtYWwgMCAwIDAKICAgIG91dGVyIGxvb3AKICAgICAgdmVydGV4IC0zMCAwIDAKICAgICAgdmVydGV4IC0xMCAwIDEwCiAgICAgIHZlcnRleCAtMzAgMCAxMAogICAgZW5kbG9vcAogIGVuZGZhY2V0CiAgZmFjZXQgbm9ybWFsIDAgMCAwCiAgICBvdXRlciBsb29wCiAgICAgIHZlcnRleCAtMTAgMCAwCiAgICAgIHZlcnRleCAtMTAgMjAgMAogICAgICB2ZXJ0ZXggLTEwIDIwIDEwCiAgICBlbmRsb29wCiAgZW5kZmFjZXQKICBmYWNldCBub3JtYWwgMCAwIDAKICAgIG91dGVyIGxvb3AKICAgICAgdmVydGV4IC0xMCAwIDAKICAgICAgdmVydGV4IC0xMCAyMCAxMAogICAgICB2ZXJ0ZXggLTEwIDAgMTAKICAgIGVuZGxvb3AKICBlbmRmYWNldAogIGZhY2V0IG5vcm1hbCAwIDAgMAogICAgb3V0ZXIgbG9vcAogICAgICB2ZXJ0ZXggLTEwIDIwIDAKICAgICAgdmVydGV4IC0zMCAyMCAwCiAgICAgIHZlcnRleCAtMzAgMjAgMTAKICAgIGVuZGxvb3AKICBlbmRmYWNldAogIGZhY2V0IG5vcm1hbCAwIDAgMAogICAgb3V0ZXIgbG9vcAogICAgICB2ZXJ0ZXggLTEwIDIwIDAKICAgICAgdmVydGV4IC0zMCAyMCAxMAogICAgICB2ZXJ0ZXggLTEwIDIwIDEwCiAgICBlbmRsb29wCiAgZW5kZmFjZXQKICBmYWNldCBub3JtYWwgMCAwIDAKICAgIG91dGVyIGxvb3AKICAgICAgdmVydGV4IC0zMCAyMCAwCiAgICAgIHZlcnRleCAtMzAgMCAwCiAgICAgIHZlcnRleCAtMzAgMCAxMAogICAgZW5kbG9vcAogIGVuZGZhY2V0CiAgZmFjZXQgbm9ybWFsIDAgMCAwCiAgICBvdXRlciBsb29wCiAgICAgIHZlcnRleCAtMzAgMjAgMAogICAgICB2ZXJ0ZXggLTMwIDAgMTAKICAgICAgdmVydGV4IC0zMCAyMCAxMAogICAgZW5kbG9vcAogIGVuZGZhY2V0CiAgZmFjZXQgbm9ybWFsIDAgMCAwCiAgICBvdXRlciBsb29wCiAgICAgIHZlcnRleCAyLjAwMDAwMGUtMDEgMCAwCiAgICAgIHZlcnRleCA4LjAwMDAwMGUtMDEgMjAgMAogICAgICB2ZXJ0ZXggOC4wMDAwMDBlLTAxIDAgMAogICAgZW5kbG9vcAogIGVuZGZhY2V0CiAgZmFjZXQgbm9ybWFsIDAgMCAwCiAgICBvdXRlciBsb29wCiAgICAgIHZlcnRleCAyLjAwMDAwMGUtMDEgMCAwCiAgICAgIHZlcnRleCAyLjAwMDAwMGUtMDEgMjAgMAogICAgICB2ZXJ0ZXggOC4wMDAwMDBlLTAxIDIwIDAKICAgIGVuZGxvb3AKICBlbmRmYWNldAogIGZhY2V0IG5vcm1hbCAwIDAgMAogICAgb3V0ZXIgbG9vcAogICAgICB2ZXJ0ZXggMi4wMDAwMDBlLTAxIDAgMTAKICAgICAgdmVydGV4IDguMDAwMDAwZS0wMSAwIDEwCiAgICAgIHZlcnRleCA4LjAwMDAwMGUtMDEgMjAgMTAKICAgIGVuZGxvb3AKICBlbmRmYWNldAogIGZhY2V0IG5vcm1hbCAwIDAgMAogICAgb3V0ZXIgbG9vcAogICAgICB2ZXJ0ZXggMi4wMDAwMDBlLTAxIDAgMTAKICAgICAgdmVydGV4IDguMDAwMDAwZS0wMSAyMCAxMAogICAgICB2ZXJ0ZXggMi4wMDAwMDBlLTAxIDIwIDEwCiAgICBlbmRsb29wCiAgZW5kZmFjZXQKICBmYWNldCBub3JtYWwgMCAwIDAKICAgIG91dGVyIGxvb3AKICAgICAgdmVydGV4IDIuMDAwMDAwZS0wMSAwIDAKICAgICAgdmVydGV4IDguMDAwMDAwZS0wMSAwIDAKICAgICAgdmVydGV4IDguMDAwMDAwZS0wMSAwIDEwCiAgICBlbmRsb29wCiAgZW5kZmFjZXQKICBmYWNldCBub3JtYWwgMCAwIDAKICAgIG91dGVyIGxvb3AKICAgICAgdmVydGV4IDIuMDAwMDAwZS0wMSAwIDAKICAgICAgdmVydGV4IDguMDAwMDAwZS0wMSAwIDEwCiAgICAgIHZlcnRleCAyLjAwMDAwMGUtMDEgMCAxMAogICAgZW5kbG9vcAogIGVuZGZhY2V0CiAgZmFjZXQgbm9ybWFsIDAgMCAwCiAgICBvdXRlciBsb29wCiAgICAgIHZlcnRleCA4LjAwMDAwMGUtMDEgMCAwCiAgICAgIHZlcnRleCA4LjAwMDAwMGUtMDEgMjAgMAogICAgICB2ZXJ0ZXggOC4wMDAwMDBlLTAxIDIwIDEwCiAgICBlbmRsb29wCiAgZW5kZmFjZXQKICBmYWNldCBub3JtYWwgMCAwIDAKICAgIG91dGVyIGxvb3AKICAgICAgdmVydGV4IDguMDAwMDAwZS0wMSAwIDAKICAgICAgdmVydGV4IDguMDAwMDAwZS0wMSAyMCAxMAogICAgICB2ZXJ0ZXggOC4wMDAwMDBlLTAxIDAgMTAKICAgIGVuZGxvb3AKICBlbmRmYWNldAogIGZhY2V0IG5vcm1hbCAwIDAgMAogICAgb3V0ZXIgbG9vcAogICAgICB2ZXJ0ZXggOC4wMDAwMDBlLTAxIDIwIDAKICAgICAgdmVydGV4IDIuMDAwMDAwZS0wMSAyMCAwCiAgICAgIHZlcnRleCAyLjAwMDAwMGUtMDEgMjAgMTAKICAgIGVuZGxvb3AKICBlbmRmYWNldAogIGZhY2V0IG5vcm1hbCAwIDAgMAogICAgb3V0ZXIgbG9vcAogICAgICB2ZXJ0ZXggOC4wMDAwMDBlLTAxIDIwIDAKICAgICAgdmVydGV4IDIuMDAwMDAwZS0wMSAyMCAxMAogICAgICB2ZXJ0ZXggOC4wMDAwMDBlLTAxIDIwIDEwCiAgICBlbmRsb29wCiAgZW5kZmFjZXQKICBmYWNldCBub3JtYWwgMCAwIDAKICAgIG91dGVyIGxvb3AKICAgICAgdmVydGV4IDIuMDAwMDAwZS0wMSAyMCAwCiAgICAgIHZlcnRleCAyLjAwMDAwMGUtMDEgMCAwCiAgICAgIHZlcnRleCAyLjAwMDAwMGUtMDEgMCAxMAogICAgZW5kbG9vcAogIGVuZGZhY2V0CiAgZmFjZXQgbm9ybWFsIDAgMCAwCiAgICBvdXRlciBsb29wCiAgICAgIHZlcnRleCAyLjAwMDAwMGUtMDEgMjAgMAogICAgICB2ZXJ0ZXggMi4wMDAwMDBlLTAxIDAgMTAKICAgICAgdmVydGV4IDIuMDAwMDAwZS0wMSAyMCAxMAogICAgZW5kbG9vcAogIGVuZGZhY2V0CiAgZmFjZXQgbm9ybWFsIDAgMCAwCiAgICBvdXRlciBsb29wCiAgICAgIHZlcnRleCAxMCAwIDAKICAgICAgdmVydGV4IDMwIDIwIDAKICAgICAgdmVydGV4IDMwIDAgMAogICAgZW5kbG9vcAogIGVuZGZhY2V0CiAgZmFjZXQgbm9ybWFsIDAgMCAwCiAgICBvdXRlciBsb29wCiAgICAgIHZlcnRleCAxMCAwIDAKICAgICAgdmVydGV4IDEwIDIwIDAKICAgICAgdmVydGV4IDMwIDIwIDAKICAgIGVuZGxvb3AKICBlbmRmYWNldAogIGZhY2V0IG5vcm1hbCAwIDAgMAogICAgb3V0ZXIgbG9vcAogICAgICB2ZXJ0ZXggMTAgMCAxMAogICAgICB2ZXJ0ZXggMzAgMCAxMAogICAgICB2ZXJ0ZXggMzAgMjAgMTAKICAgIGVuZGxvb3AKICBlbmRmYWNldAogIGZhY2V0IG5vcm1hbCAwIDAgMAogICAgb3V0ZXIgbG9vcAogICAgICB2ZXJ0ZXggMTAgMCAxMAogICAgICB2ZXJ0ZXggMzAgMjAgMTAKICAgICAgdmVydGV4IDEwIDIwIDEwCiAgICBlbmRsb29wCiAgZW5kZmFjZXQKICBmYWNldCBub3JtYWwgMCAwIDAKICAgIG91dGVyIGxvb3AKICAgICAgdmVydGV4IDEwIDAgMAogICAgICB2ZXJ0ZXggMzAgMCAwCiAgICAgIHZlcnRleCAzMCAwIDEwCiAgICBlbmRsb29wCiAgZW5kZmFjZXQKICBmYWNldCBub3JtYWwgMCAwIDAKICAgIG91dGVyIGxvb3AKICAgICAgdmVydGV4IDEwIDAgMAogICAgICB2ZXJ0ZXggMzAgMCAxMAogICAgICB2ZXJ0ZXggMTAgMCAxMAogICAgZW5kbG9vcAogIGVuZGZhY2V0CiAgZmFjZXQgbm9ybWFsIDAgMCAwCiAgICBvdXRlciBsb29wCiAgICAgIHZlcnRleCAzMCAwIDAKICAgICAgdmVydGV4IDMwIDIwIDAKICAgICAgdmVydGV4IDMwIDIwIDEwCiAgICBlbmRsb29wCiAgZW5kZmFjZXQKICBmYWNldCBub3JtYWwgMCAwIDAKICAgIG91dGVyIGxvb3AKICAgICAgdmVydGV4IDMwIDAgMAogICAgICB2ZXJ0ZXggMzAgMjAgMTAKICAgICAgdmVydGV4IDMwIDAgMTAKICAgIGVuZGxvb3AKICBlbmRmYWNldAogIGZhY2V0IG5vcm1hbCAwIDAgMAogICAgb3V0ZXIgbG9vcAogICAgICB2ZXJ0ZXggMzAgMjAgMAogICAgICB2ZXJ0ZXggMTAgMjAgMAogICAgICB2ZXJ0ZXggMTAgMjAgMTAKICAgIGVuZGxvb3AKICBlbmRmYWNldAogIGZhY2V0IG5vcm1hbCAwIDAgMAogICAgb3V0ZXIgbG9vcAogICAgICB2ZXJ0ZXggMzAgMjAgMAogICAgICB2ZXJ0ZXggMTAgMjAgMTAKICAgICAgdmVydGV4IDMwIDIwIDEwCiAgICBlbmRsb29wCiAgZW5kZmFjZXQKICBmYWNldCBub3JtYWwgMCAwIDAKICAgIG91dGVyIGxvb3AKICAgICAgdmVydGV4IDEwIDIwIDAKICAgICAgdmVydGV4IDEwIDAgMAogICAgICB2ZXJ0ZXggMTAgMCAxMAogICAgZW5kbG9vcAogIGVuZGZhY2V0CiAgZmFjZXQgbm9ybWFsIDAgMCAwCiAgICBvdXRlciBsb29wCiAgICAgIHZlcnRleCAxMCAyMCAwCiAgICAgIHZlcnRleCAxMCAwIDEwCiAgICAgIHZlcnRleCAxMCAyMCAxMAogICAgZW5kbG9vcAogIGVuZGZhY2V0CmVuZHNvbGlkIGJvZGllcwo=",
+    "sha256": "31b10317ef947fc3bd4d855e4017c75e09159654d19c3fef13e6aa4074392981"
+  },
+  "faces": [
+    {
+      "id": "face-3",
+      "label": "Top",
+      "triangle": 2,
+      "artwork": {
+        "name": "logo.svg",
+        "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-3 -3 6 6\"><g id=\"logo\"><rect x=\"-3\" y=\"-3\" width=\"6\" height=\"6\" fill=\"#c02020\"/></g></svg>\n"
+      },
+      "strokeMode": "fill",
+      "shared": {
+        "x": 5,
+        "y": 3,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1
+      },
+      "groups": [
+        {
+          "id": "group-3",
+          "name": "logo",
+          "color": "#c02020",
+          "depth": -0.4,
+          "direction": "inward",
+          "visible": true,
+          "fillRule": "evenodd",
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "objectIndexes": [
+            0
+          ],
+          "clearance": 0,
+          "underprint": [],
+          "outline": null
+        }
+      ],
+      "texts": []
+    },
+    {
+      "id": "face-4",
+      "label": "Side",
+      "triangle": 18,
+      "artwork": {
+        "name": "logo.svg",
+        "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-3 -3 6 6\"><g id=\"logo\"><rect x=\"-3\" y=\"-3\" width=\"6\" height=\"6\" fill=\"#c02020\"/></g></svg>\n"
+      },
+      "strokeMode": "fill",
+      "shared": {
+        "x": 0,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1
+      },
+      "groups": [
+        {
+          "id": "group-4",
+          "name": "logo",
+          "color": "#c02020",
+          "depth": -0.4,
+          "direction": "inward",
+          "visible": true,
+          "fillRule": "evenodd",
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "objectIndexes": [
+            0
+          ],
+          "clearance": 0,
+          "underprint": [],
+          "outline": null
+        }
+      ],
+      "texts": []
+    }
+  ],
+  "activeFaceId": "face-4",
+  "fonts": []
+}

@@ -21,6 +21,7 @@ import type { StrokeMode } from './svg-artwork.js';
 import type { TextParams } from './text.js';
 
 /**
+ * 15: STL and 3MF models read correctly, and every artwork records its SVG reading (spec 0048).
  * 14: the current SVG reading skips shapes the file does not show (spec 0039 Part 2).
  * 13: each artwork can pin the SVG reading it was saved with (spec 0039 Part 1).
  * 12: preserve the active depth form and the exact ruler at exclusion.
@@ -36,7 +37,7 @@ import type { TextParams } from './text.js';
  * 3: faces carry typed texts and the project embeds loaded fonts.
  * 2: several faces, each with its own artwork. Older versions migrate on open.
  */
-export const PROJECT_VERSION = 14;
+export const PROJECT_VERSION = 15;
 
 export type ClipScope = 'owning-body' | 'whole-source';
 
@@ -46,7 +47,11 @@ export interface ProjectModel {
   data: string;
   /** SHA-256 of the decoded model bytes, to detect a corrupt or edited file. */
   sha256: string;
+  /** Set when the faces stand on v0.2.0's reading of an odd text STL (spec 0048). */
+  reading?: ModelReading;
 }
+
+export type ModelReading = 'v0.2.0';
 
 /** Pre-v9 single artwork; kept for migration only. */
 interface ProjectArtwork {
@@ -60,8 +65,8 @@ export interface ProjectArtworkEntry {
   /** The SVG source text, unchanged. */
   text: string;
   strokeMode: StrokeMode;
-  /** `ARTWORK_PARSER` its object indexes were made with; absent when current (v13). */
-  parser?: number;
+  /** `ARTWORK_PARSER` its object indexes were made with. */
+  parser: number;
 }
 
 /** A typed text: the parameters it renders from, never its outlines. */
@@ -163,7 +168,7 @@ export interface SerializeFace {
 }
 
 export interface SerializeInput {
-  model: { name: string; bytes: Uint8Array };
+  model: { name: string; bytes: Uint8Array; reading?: ModelReading };
   faces: SerializeFace[];
   activeFaceId: string | null;
   /** Loaded font files available to embed; only those a text uses are written. */
@@ -188,15 +193,14 @@ export async function serialize(input: SerializeInput): Promise<string> {
       name: input.model.name,
       data: base64(input.model.bytes),
       sha256: await sha256(input.model.bytes),
+      reading: input.model.reading,
     },
     faces: input.faces.map((face) => ({
       id: face.id,
       label: face.label,
       triangle: face.triangles[0],
       scope: face.scope,
-      artworks: face.artworks.map(({ name, text, strokeMode, parser }) => ({
-        name, text, strokeMode, parser: parser === ARTWORK_PARSER ? undefined : parser,
-      })),
+      artworks: face.artworks.map(({ name, text, strokeMode, parser }) => ({ name, text, strokeMode, parser })),
       shared: roundPlacement(face.shared),
       groups: face.groups.map((group) => ({
         id: group.id,
@@ -240,13 +244,18 @@ export async function serialize(input: SerializeInput): Promise<string> {
 }
 
 export interface ParsedProject {
+  /** The version it was saved with; `project` is migrated. */
+  version: number;
   project: Project;
   modelBytes: Uint8Array;
   /** Embedded font files, decoded, for the caller to parse before restoring texts. */
   fonts: { id: string; name: string; bytes: Uint8Array }[];
 }
 
-type ProjectV9 = Omit<Project, 'slots' | 'sourceSlot'>;
+/** Until version 15 an artwork could leave its reading out. */
+type FaceV14 = Omit<ProjectFace, 'artworks'> & { artworks: (Omit<ProjectArtworkEntry, 'parser'> & { parser?: number })[] };
+type ProjectV14 = Omit<Project, 'faces'> & { faces: FaceV14[] };
+type ProjectV9 = Omit<ProjectV14, 'slots' | 'sourceSlot'>;
 type FaceV8 = Omit<ProjectFace, 'artworks'> & { artwork: ProjectArtwork | null; strokeMode: StrokeMode };
 type ProjectV8 = Omit<ProjectV9, 'faces'> & { faces: FaceV8[] };
 
@@ -364,7 +373,7 @@ function migrateV8(project: ProjectV8): ProjectV9 {
   };
 }
 
-function migrateV9(project: ProjectV9, sourceColor?: string): Project {
+function migrateV9(project: ProjectV9, sourceColor?: string): ProjectV14 {
   const mapped = { ...project, version: 10, ...sourcePalette(sourceColor) };
   visitPaints(mapped.faces, (paint) => { delete paint.slot; });
   assignSlots(mapped);
@@ -375,7 +384,7 @@ function migrateV9(project: ProjectV9, sourceColor?: string): Project {
  * Version 10 → 11: additive restoration fields. No data moves; absent
  * `restoredDepth`/`restoredForm` means "no saved depth" (spec 0042 §3, AC8).
  */
-function migrateV10(project: Project): Project {
+function migrateV10(project: ProjectV14): ProjectV14 {
   for (const face of project.faces) {
     for (const group of face.groups) {
       delete group.restoredDepth;
@@ -387,7 +396,7 @@ function migrateV10(project: Project): Project {
 
 /** v11 knew the excluded form, but only saved explicit rulers. A missing
  * layer ruler cannot be inferred from this device's current preferences. */
-function migrateV11(project: Project): Project {
+function migrateV11(project: ProjectV14): ProjectV14 {
   for (const face of project.faces) {
     for (const group of face.groups) {
       delete group.depthForm;
@@ -400,7 +409,7 @@ function migrateV11(project: Project): Project {
 }
 
 /** Groups hold object indexes, so an older SVG keeps the reading that made them. */
-function migrateV12(project: Project): Project {
+function migrateV12(project: ProjectV14): ProjectV14 {
   return {
     ...project,
     version: 13,
@@ -409,11 +418,20 @@ function migrateV12(project: Project): Project {
 }
 
 /** Version 13 left the reading out when it was the current one, which was 2. */
-function migrateV13(project: Project): Project {
+function migrateV13(project: ProjectV14): ProjectV14 {
   return {
     ...project,
     version: 14,
     faces: project.faces.map((face) => ({ ...face, artworks: face.artworks.map((artwork) => ({ ...artwork, parser: artwork.parser ?? 2 })) })),
+  };
+}
+
+/** Version 14 left the reading out when it was the current one, which was 3. */
+function migrateV14(project: ProjectV14): Project {
+  return {
+    ...project,
+    version: 15,
+    faces: project.faces.map((face) => ({ ...face, artworks: face.artworks.map((artwork) => ({ ...artwork, parser: artwork.parser ?? 3 })) })),
   };
 }
 
@@ -507,22 +525,27 @@ export async function parse(text: string, sourceColor?: string): Promise<ParsedP
   if (stored.version < 8) data = migrateV7(data as ProjectV8);
   if (stored.version < 9) data = migrateV8(data as ProjectV8);
   if (stored.version < 10) data = migrateV9(data as ProjectV9, sourceColor);
-  if (stored.version < 11) data = migrateV10(data as Project);
-  if (stored.version < 12) data = migrateV11(data as Project);
-  if (stored.version < 13) data = migrateV12(data as Project);
-  const project = stored.version < 14 ? migrateV13(data as Project) : data as Project;
+  if (stored.version < 11) data = migrateV10(data as ProjectV14);
+  if (stored.version < 12) data = migrateV11(data as ProjectV14);
+  if (stored.version < 13) data = migrateV12(data as ProjectV14);
+  if (stored.version < 14) data = migrateV13(data as ProjectV14);
+  const project = stored.version < 15 ? migrateV14(data as ProjectV14) : data as Project;
   validateSlots(project);
+  if (project.model.reading !== undefined && project.model.reading !== 'v0.2.0') {
+    throw new Error(`Project was saved by a newer inlayr (its model uses reading ${project.model.reading})`);
+  }
   for (const face of project.faces) {
     for (const group of face.groups) validateDepthEntry(group);
     if (face.scope !== 'owning-body' && face.scope !== 'whole-source') {
       throw new Error(`${face.label}: invalid clipping scope`);
     }
-    for (const { name, parser = ARTWORK_PARSER } of face.artworks) {
-      if (!Number.isInteger(parser) || parser < 1 || parser > ARTWORK_PARSER) throw new Error(`${face.label}: ${name} has an unknown SVG reading`);
+    for (const { name, parser } of face.artworks) {
+      if (!Number.isInteger(parser) || parser < 1) throw new Error(`${face.label}: ${name} has an unknown SVG reading`);
+      if (parser > ARTWORK_PARSER) throw new Error(`Project was saved by a newer inlayr (${face.label}: ${name} uses SVG reading ${parser})`);
     }
   }
   const fonts = project.fonts.map((font) => ({ id: font.id, name: font.name, bytes: decodeBase64(font.data) }));
-  return { project, modelBytes, fonts };
+  return { project, version: stored.version, modelBytes, fonts };
 }
 
 function round(value: number): number {

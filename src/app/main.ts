@@ -4,14 +4,15 @@ declare const __GIT_SHA__: string;
 declare const __BUILD_DATE__: string;
 
 import { checkFeatures, readBrowserEnv } from './feature-detect';
-import { parseStl, type StlOptions } from '../core/stl';
-import { read3mf, mergeMeshes } from '../core/threemf';
-import type { LeftOutPart } from '../core/threemf';
+import { parseStl } from '../core/stl';
+import { openProject, readNewModel } from '../core/model-file';
+import type { ModelNotice } from '../core/model-file';
 import { selectFace } from '../core/faces';
 import { edgeCounts, groupRisk, kernelModuleReady, kernelReady, manifoldKernel, outlineClusters, outlineErases, planOutlines, previewArtwork, solidFromMesh, wallFootprint } from '../core/geometry';
 import type { Artwork, StrokeMode } from '../core/svg-artwork';
 import { parse as parseProject, serialize as serializeProject } from '../core/project';
-import { fileStem, safeStem } from '../core/file-name';
+import type { ModelReading } from '../core/project';
+import { correctedName, fileStem, safeStem } from '../core/file-name';
 import { loadFont } from '../core/text';
 import type { TextFont } from '../core/text';
 import type { Band, ExportGroup, Group, Outline, OutlineEdges, Placement } from '../core/groups';
@@ -24,11 +25,12 @@ import { createGroupPicker } from './group-picker';
 import { createColorControls } from './color-controls';
 import { History } from '../core/history';
 import {
-  activeFace, addArtwork, addFace, captureLayout, faceAt, faceTarget, generateBodies, importArtwork, pasteLayout,
-  prepareArtworkCopy, regroupObjects, removeArtwork, removeFace, resetGroupPlacement, restoreWorkspace, snapshot,
-  textRunsOffFace,
+  activeFace, addArtwork, addFace, captureLayout, faceAt, faceTarget, generateBodies, importArtwork, jobTarget, pasteLayout,
+  prepareArtworkCopy, regroupObjects, removeArtwork, removeFace, resetGroupPlacement, snapshot, textRunsOffFace,
 } from '../core/workspace';
-import type { CopiedLayout, FaceWork, Generated, Workspace } from '../core/workspace';
+import type { CopiedLayout, FaceArtwork, FaceWork, Generated, Workspace } from '../core/workspace';
+import { replaceArtwork } from '../core/replace-artwork';
+import type { Replacement } from '../core/replace-artwork';
 import { sourceBodies } from '../core/mesh';
 import { assignSlots, MAX_SLOTS, paintColor, sourcePalette, printSlot } from '../core/filaments';
 import type { MeshData } from '../core/mesh';
@@ -57,7 +59,7 @@ import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
 import type { TransformHandles } from './viewport';
 import { createStatusCentre } from './status-centre';
 import type { WallNotice } from './status-centre';
-import { importError, leftOutSentence, notesPointer, plural, renderImportNotes } from './import-notes';
+import { importError, leftOutSentence, notesPointer, plural, renderImportNotes, replacedMessage } from './import-notes';
 import { pageTemplate } from './template';
 import './style.css';
 
@@ -275,6 +277,11 @@ function newWorkspace(): Workspace {
 }
 let state = newWorkspace();
 let savedState: Workspace | null = snapshot(state);
+/**
+ * An unsaved job as it opened, until its first change. The draft or file it came
+ * from still holds the work, and can still say how its model was read before.
+ */
+let openedState: Workspace | null = null;
 /** Bodies from the last generate, across every face. */
 let result: Generated | null = null;
 /** True while `result` still matches the authoring state; any edit clears it. */
@@ -503,6 +510,10 @@ document.body.classList.toggle('draft', draft);
 /** Model bytes and name, kept so a project can embed the model. */
 let modelBytes: Uint8Array | null = null;
 let modelName = 'model.stl';
+/** Set when the open job stands on an older reading of its model, which a save has to record. */
+let modelReading: ModelReading | undefined;
+/** What to check about the open model; stays until another job is loaded (spec 0048). */
+let modelNotices: ModelNotice[] = [];
 /**
  * The opened project's file name without its extension; null when the work did
  * not come from a project file. Loading a model on its own closes the project.
@@ -570,6 +581,9 @@ function syncOpenState(): void {
   const modelLoaded = get('modelLoaded');
   modelLoaded.textContent = source ? modelName : 'None loaded';
   modelLoaded.title = source ? modelName : '';
+  const modelNote = get('modelNote');
+  modelNote.textContent = modelNotices.map((notice) => notice.text).join('\n');
+  modelNote.hidden = !modelNotices.length;
   const modelBtn = get<HTMLButtonElement>('replaceModelBtn');
   modelBtn.textContent = source ? 'Replace' : 'Load model';
   modelBtn.setAttribute('aria-label', source ? 'Replace model' : 'Load model (STL or 3MF)');
@@ -632,6 +646,8 @@ function syncDirtyState(): void {
   syncStateLine();
   // Every transition this guard sees is also a transition worth a draft, or the
   // end of one: a face switch persists, and a clean job must leave nothing behind.
+  if (openedState && !hasUnsavedChanges(state, openedState)) return;
+  openedState = null;
   recovery?.schedule();
 }
 
@@ -1670,6 +1686,12 @@ function activateFace(id: string): void {
   status(`${face.label} active (${bodyLabel(face)}): ${face.groups.length ? `${face.groups.length} groups from ${face.artworks.map((a) => a.name).join(', ') || 'artwork'}` : 'load artwork for it'}.`);
 }
 
+/** A model notice's button; its face can have been removed since. */
+function goToFace({ id, label }: { id: string; label: string }): void {
+  if (state.faces.some((face) => face.id === id)) activateFace(id);
+  else status(`${label} is no longer in this job.`);
+}
+
 /**
  * Redraws everything that depends on which face is active: the highlighted face,
  * the camera, the cached previews (they belong to the previous face), inputs and
@@ -1847,9 +1869,13 @@ interface PreparedJob {
   mesh: MeshData;
   bytes: Uint8Array;
   name: string;
+  reading?: ModelReading;
   workspace: Workspace;
   projectName?: string;
   embeddedFonts?: Map<string, TextFont>;
+  notices?: ModelNotice[];
+  /** The job no longer holds all its file does, so nothing saved matches it. */
+  corrected?: boolean;
   /** A restored draft is already persisted but has no saved-file baseline. */
   restoredKey?: string;
   message: string;
@@ -1884,8 +1910,7 @@ async function replaceJob(control: string, loading: string, action: string, prep
     if (request !== pendingLoad) return;
     sourceBodies(next.mesh);
     assignSlots(next.workspace);
-    const face = activeFace(next.workspace);
-    const target = face ? faceTarget(next.mesh, face).mesh : next.mesh;
+    const target = jobTarget(next.mesh, next.workspace);
     const solid = solidFromMesh(manifoldKernel(), target);
     // A label or material field may have received focus during the read.
     if (document.activeElement instanceof HTMLInputElement) document.activeElement.blur();
@@ -1906,12 +1931,16 @@ async function replaceJob(control: string, loading: string, action: string, prep
     source = next.mesh;
     modelBytes = next.bytes;
     modelName = next.name;
+    modelReading = next.reading;
+    modelNotices = next.notices ?? [];
     projectName = next.projectName ?? null;
     state = next.workspace;
     // A restored draft has no saved baseline, even if it contains only a palette.
-    savedState = next.restoredKey ? null : snapshot(state);
+    savedState = next.restoredKey || next.corrected ? null : snapshot(state);
+    openedState = savedState ? null : snapshot(state);
     result = null;
     sc.clearAll();
+    sc.setModelNotices(modelNotices, goToFace);
     resultIsStale = false;
     lastError = '';
     hideHoldHint();
@@ -1936,20 +1965,13 @@ async function replaceJob(control: string, loading: string, action: string, prep
   }
 }
 
-function readModelFile(name: string, buffer: ArrayBuffer, stl?: StlOptions): { mesh: MeshData; leftOut: LeftOutPart[] } {
-  if (name.toLowerCase().endsWith('.stl')) return { mesh: parseStl(buffer, stl), leftOut: [] };
-  const { bodies, leftOut } = read3mf(buffer);
-  return { mesh: mergeMeshes(bodies.map((body) => body.mesh)), leftOut };
-}
-
 /** Replaces the job with a model file, chosen or dropped. */
 function loadModelFile(file: File, afterSuccess?: () => void): void {
   void replaceJob('model', 'Loading model…', 'load this model', async () => {
     const buffer = await file.arrayBuffer();
-    const { mesh, leftOut } = readModelFile(file.name, buffer, { refuseMisread: true });
-    if (!mesh.triVerts.length) throw new Error('No model triangles found');
+    const { mesh, leftOut, notices } = readNewModel(file.name, buffer);
     return {
-      mesh, bytes: new Uint8Array(buffer), name: file.name, workspace: newWorkspace(),
+      mesh, bytes: new Uint8Array(buffer), name: file.name, workspace: newWorkspace(), notices,
       message: `Loaded ${file.name}. Click a flat face to add it.${leftOutSentence(leftOut)}`,
     };
   }, '', afterSuccess);
@@ -2151,6 +2173,56 @@ function addArtworkToFace(face: FaceWork, text: string, name: string): void {
   success('svg', `Loaded ${name} onto ${face.label}: ${added}. ${next}`);
 }
 
+/** The drawing whose Replace button opened the file picker. */
+let replacing: { face: FaceWork; artwork: FaceArtwork } | null = null;
+
+get<HTMLInputElement>('replaceSvg').onchange = (event) => {
+  const input = event.target as HTMLInputElement;
+  const file = input.files?.[0];
+  input.value = '';
+  if (file && replacing) void replaceFromFile(file, replacing);
+  replacing = null;
+};
+
+async function replaceFromFile(file: File, { face, artwork }: { face: FaceWork; artwork: FaceArtwork }): Promise<void> {
+  const intent = ++artworkIntent;
+  assignmentDialog?.close();
+  const serial = editSerial;
+  const isCurrent = () => intent === artworkIntent && serial === editSerial && current() === face && face.artworks.includes(artwork);
+  const finish = sc.progress(get('svg'), 'Loading artwork…');
+  try {
+    const text = await file.text();
+    finish();
+    if (isCurrent()) replaceArtworkOnFace(face, face.artworks.indexOf(artwork), text, file.name);
+  } catch {
+    if (isCurrent()) statusError('svg', `${file.name} did not replace ${artwork.name}: it could not be opened. Choose the file again.`);
+  } finally {
+    finish();
+  }
+}
+
+/** Swaps one drawing for another and keeps its settings (spec 0050). One undo step. */
+function replaceArtworkOnFace(face: FaceWork, index: number, text: string, name: string): void {
+  const before = snapshot(state);
+  const old = face.artworks[index];
+  let report: Replacement;
+  try {
+    report = replaceArtwork(face, index, text, name, { slots: state.slots });
+  } catch (err) {
+    statusError('svg', importError(name, err, `did not replace ${old.name}`));
+    return;
+  }
+  history.record(() => before);
+  invalidate();
+  syncHistoryButtons();
+  showActiveFace({ frame: false });
+  const others = state.faces.filter((other) => other !== face && other.artworks.some((a) => a.text === old.text));
+  sc.clearError('svg');
+  sc.setReport(replacedMessage(
+    report, { from: old.name, to: name, face: face.label, others: others.map((other) => other.label) }, getPreferences().units,
+  ));
+}
+
 /**
  * Reloads artwork at a slot with a new stroke mode. Recorded as one undo step.
  * Called from the per-artwork stroke-mode selector in the artwork list.
@@ -2185,6 +2257,7 @@ function renderArtworkList(): void {
     const row = document.createElement('div');
     row.className = 'artwork-entry';
     row.innerHTML = `<span class="artwork-name"></span><span class="artwork-count">${artwork.objectCount} obj</span>
+      <button class="replace-artwork" type="button" title="Choose a new version of this drawing and keep its settings">Replace</button>
       <button class="remove-artwork" type="button" title="Remove artwork">Remove</button>`;
     const name = row.querySelector<HTMLElement>('.artwork-name')!;
     name.title = name.textContent = artwork.name;
@@ -2200,7 +2273,13 @@ function renderArtworkList(): void {
     }
     const notes = renderImportNotes(artwork);
     if (notes) row.append(notes);
-    row.querySelector('button')!.onclick = () => {
+    const replace = row.querySelector<HTMLButtonElement>('.replace-artwork')!;
+    replace.setAttribute('aria-label', `Replace ${artwork.name}`);
+    replace.onclick = () => {
+      replacing = { face, artwork };
+      get<HTMLInputElement>('replaceSvg').click();
+    };
+    row.querySelector<HTMLButtonElement>('.remove-artwork')!.onclick = () => {
       checkpoint();
       removeArtwork(face, index);
       showActiveFace({ frame: false });
@@ -2669,8 +2748,9 @@ wireFeedbackForm(feedbackDialog, {
 function restore(next: Workspace | null): void {
   if (!next) return;
   state = next;
-  // A confirmation on screen may describe the edit this just took back.
+  // A confirmation or a report on screen may describe the edit this just took back.
   sc.clearTransient();
+  sc.setReport(null);
   invalidate();
   syncHistoryButtons();
   showActiveFace({ frame: false });
@@ -3021,7 +3101,8 @@ wireExportButtons(get('export3mf'), {
   begin: () => sc.progress(get('export3mf'), 'Building the 3MF…'),
   nextPaint,
   onError: message => statusError('export', message),
-  onExportComplete: text => {
+  onExportComplete: summary => {
+    const text = [summary, ...modelNotices.map((notice) => notice.text)].join(' ');
     sc.setLatestExport(text);
     success('export', `Exported ${text} Open it in your slicer.`);
   },
@@ -3031,7 +3112,7 @@ wireExportButtons(get('export3mf'), {
 
 /** The text a Save of `work` writes; a recovery draft holds exactly these bytes. */
 function serializeJob(work: Workspace): Promise<string> {
-  return serializeProject({ ...work, model: { name: modelName, bytes: modelBytes! }, fonts: textPanel.embeddedFonts() });
+  return serializeProject({ ...work, model: { name: modelName, bytes: modelBytes!, reading: modelReading }, fonts: textPanel.embeddedFonts() });
 }
 
 get('save').onclick = async () => {
@@ -3077,13 +3158,13 @@ get('open').onclick = () => get<HTMLInputElement>('projectFile').click();
 async function prepareProject(
   origin: string, read: () => Promise<string>, projectName: string | null, restoredKey?: string,
 ): Promise<PreparedJob> {
-  const { project, modelBytes: bytes, fonts: embedded } = await parseProject(await read(), getPreferences().sourceColor);
-  const { mesh: model, leftOut } = readModelFile(project.model.name, bytes.buffer as ArrayBuffer);
-  if (!model.triVerts.length) throw new Error('Project model has no triangles');
+  const parsed = await parseProject(await read(), getPreferences().sourceColor);
   await textPanel.ready;
-  const projectFonts = new Map(embedded.map((entry) => [entry.id, loadFont(entry.bytes, entry.id, true)]));
+  await kernelReady;
+  const projectFonts = new Map(parsed.fonts.map((entry) => [entry.id, loadFont(entry.bytes, entry.id, true)]));
   // Rebuild every face before touching app state, so a bad file changes nothing.
-  const workspace = restoreWorkspace(project, model, { fonts: (id) => textPanel.fonts.get(id) ?? projectFonts.get(id) });
+  const { mesh, leftOut, workspace, notices, corrected, reading } = openProject(parsed, { fonts: (id) => textPanel.fonts.get(id) ?? projectFonts.get(id) });
+  const { name } = parsed.project.model;
   // Restore resolves the references, but malformed values can still fail
   // while formatting a card. Reject those before disposing the old job.
   const validPlacement = (p: Placement) => Number.isFinite(p.x) && Number.isFinite(p.y)
@@ -3099,8 +3180,10 @@ async function prepareProject(
   }
   const groups = workspace.faces.reduce((total, face) => total + face.groups.length, 0);
   return {
-    mesh: model, bytes, name: project.model.name, workspace, projectName: projectName ?? undefined, embeddedFonts: projectFonts,
-    restoredKey,
+    mesh, bytes: parsed.modelBytes, name, reading, workspace, embeddedFonts: projectFonts, notices, corrected,
+    // A corrected job gets its own name and draft, so the file and the draft it came from stay whole.
+    projectName: corrected ? correctedName(projectName ?? fileStem(name)) : projectName ?? undefined,
+    restoredKey: corrected ? undefined : restoredKey,
     message: `Opened ${origin}: ${workspace.faces.length} face${workspace.faces.length === 1 ? '' : 's'}, ${groups} group${groups === 1 ? '' : 's'}. Generate bodies to export.${leftOutSentence(leftOut)}`,
   };
 }
