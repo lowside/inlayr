@@ -67,7 +67,7 @@ async function exported(workspace: Workspace, source: MeshData = box) {
 }
 
 /** By fill colour in the app, without its UI. */
-const byColour = (face: FaceWork) => splitCovered(regroupObjects(face, groupsByColor), face.objects)!;
+const byColour = (face: FaceWork) => splitCovered(regroupObjects(face, groupsByColor), face.objects) as Group[];
 const names = (groups: Group[]) => groups.map((group) => group.name);
 const find = (face: FaceWork, name: string) => face.groups.find((group) => group.name === name)!;
 /** The merge and move handlers in the app, without their UI. */

@@ -9,7 +9,16 @@ const MIN_SHARED = 1e-3;
 /** More groups than this beyond one per colour, and the list is too long to work with (spec 0056). */
 export const MAX_EXTRA_GROUPS = 8;
 
-interface Footprint { section: CrossSection; box: Rect; area: number }
+/**
+ * Points of the outlines compared in one action, past which a drawing is too detailed to split (spec 0056).
+ * Comparing takes about half a second per million. A count, not a time, so that a file groups the same everywhere.
+ */
+export const MAX_COMPARED_POINTS = 5_000_000;
+
+/** Why groups were not split. */
+export type Unsplit = 'too-many-groups' | 'too-detailed';
+
+interface Footprint { section: CrossSection; box: Rect; area: number; points: number }
 
 const apart = (a: Rect, b: Rect): boolean =>
   a.max[0] <= b.min[0] || b.max[0] <= a.min[0] || a.max[1] <= b.min[1] || b.max[1] <= a.min[1];
@@ -23,13 +32,14 @@ const apart = (a: Rect, b: Rect): boolean =>
  * end. The result stays in order of first shape, which `inDrawingOrder` keeps, and groups
  * that already print as drawn are returned as they are.
  *
- * Returns null as soon as this takes more than `MAX_EXTRA_GROUPS` extra groups. Keep
- * `groups` then, and say that some shapes will be hidden.
+ * Returns why not as soon as this takes more than `MAX_EXTRA_GROUPS` extra groups or
+ * `MAX_COMPARED_POINTS`. Keep `groups` then, and say that shapes can be hidden.
  *
  * `groups` hold one placement each and are in order of first shape; `objects` is the
- * face's artwork as drawn.
+ * face's artwork as drawn. `compared` is the running total of points: pass the same one
+ * to every call of one action.
  */
-export function splitCovered(groups: Group[], objects: Artwork[]): Group[] | null {
+export function splitCovered(groups: Group[], objects: Artwork[], compared = { points: 0 }): Group[] | Unsplit {
   const kernel = manifoldKernel();
   const owner = new Map(groups.flatMap((group) => group.objects.map((object) => [object, group] as const)));
   const footprints = new Map<Artwork, Footprint>();
@@ -39,13 +49,17 @@ export function splitCovered(groups: Group[], objects: Artwork[]): Group[] | nul
       const { placement, fillRule } = owner.get(object)!;
       const regions = object.regions.map((region) => region.map((ring) => placeContour(ring, placement)));
       const section = sectionWithClearance(kernel, { ...object, regions, fillRule });
-      footprints.set(object, known = { section, box: section.bounds(), area: section.area() });
+      const points = object.regions.reduce((sum, region) => region.reduce((n, ring) => n + ring.length, sum), 0);
+      footprints.set(object, known = { section, box: section.bounds(), area: section.area(), points });
     }
     return known;
   };
   const covers = (upper: Artwork, lower: Artwork): boolean => {
     const a = footprint(upper), b = footprint(lower);
     if (apart(a.box, b.box)) return false;
+    compared.points += a.points + b.points;
+    // Ends the search below, which then stops for good.
+    if (compared.points > MAX_COMPARED_POINTS) return true;
     const shared = a.section.intersect(b.section);
     const area = shared.area();
     shared.delete();
@@ -64,8 +78,9 @@ export function splitCovered(groups: Group[], objects: Artwork[]): Group[] | nul
         if (part.of === of) home = part.objects;
         else if (part.of.color !== of.color && part.objects.some((lower) => covers(object, lower))) break;
       }
+      if (compared.points > MAX_COMPARED_POINTS) return 'too-detailed';
       if (home) { home.push(object); continue; }
-      if (lowest >= 0 && ++extra > MAX_EXTRA_GROUPS) return null;
+      if (lowest >= 0 && ++extra > MAX_EXTRA_GROUPS) return 'too-many-groups';
       parts.push({ of, objects: [object] });
     }
   } finally {

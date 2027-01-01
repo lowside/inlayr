@@ -2,9 +2,9 @@
 import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 import { assignSlots, sourcePalette } from '../src/core/filaments';
-import { splitCovered } from '../src/core/fill-groups';
+import { MAX_COMPARED_POINTS, splitCovered } from '../src/core/fill-groups';
 import { kernelReady, manifoldKernel } from '../src/core/geometry';
-import { dominantColor, groupsByColor, inDrawingOrder } from '../src/core/groups';
+import { dominantColor, groupsByColor, inDrawingOrder, type Group } from '../src/core/groups';
 import { parse, serialize } from '../src/core/project';
 import {
   addArtwork, createFace, importArtwork, regroupObjects, restoreWorkspace, type FaceWork, type Workspace,
@@ -24,7 +24,7 @@ function faceOf(...files: string[]): FaceWork {
   return face;
 }
 
-const byFill = (face: FaceWork) => splitCovered(regroupObjects(face, groupsByColor), face.objects)!;
+const byFill = (face: FaceWork) => splitCovered(regroupObjects(face, groupsByColor), face.objects) as Group[];
 const listed = (face: FaceWork) => byFill(face).map((group) => `${group.name}: ${group.objects.map((object) => object.name).join(' ')}`);
 
 describe('By fill colour', () => {
@@ -69,8 +69,28 @@ describe('By fill colour', () => {
     const over = nested(12);
     const groups = regroupObjects(over, groupsByColor);
     Object.defineProperty(over.objects[11], 'regions', { get() { throw new Error('measured after the limit was passed'); } });
-    expect(splitCovered(groups, over.objects)).toBeNull();
+    expect(splitCovered(groups, over.objects)).toBe('too-many-groups');
     expect(groups.map((group) => [group.name, group.objects.length])).toEqual([['Red', 6], ['Blue', 6]]);
+  });
+
+  it('compares 5 million points at most in one action, and stops at the pair that passes that', () => {
+    const face = faceOf(svg(rect('a', RED, 0, 0, 90, 90) + rect('b', BLUE, 10, 10, 60, 60) + rect('c', RED, 20, 20, 40, 40) +
+      rect('apart', RED, 92, 92, 8, 8) + rect('d', BLUE, 30, 30, 20, 20)));
+    const groups = regroupObjects(face, groupsByColor);
+    const names = (from: number) => {
+      const compared = { points: from };
+      const result = splitCovered(groups, face.objects, compared);
+      return [Array.isArray(result) ? result.map((group) => group.name) : result, compared.points - from];
+    };
+    // Two pairs of squares overlap, c on b and d on c: 5 points a square, as a ring
+    // ends where it starts. The box of the one aside is clear of the others.
+    expect(MAX_COMPARED_POINTS).toBe(5_000_000);
+    expect(names(0)).toEqual([['Red', 'Blue', 'Red', 'Blue'], 20]);
+    expect(names(MAX_COMPARED_POINTS - 20)).toEqual([['Red', 'Blue', 'Red', 'Blue'], 20]);
+    expect(names(MAX_COMPARED_POINTS - 19)).toEqual(['too-detailed', 20]);
+    // Used up by an earlier drawing of the same action: nothing more is compared.
+    expect(names(MAX_COMPARED_POINTS)).toEqual(['too-detailed', 10]);
+    expect(groups.map((group) => [group.name, group.objects.length])).toEqual([['Red', 3], ['Blue', 2]]);
   });
 
   it('sees shapes of two SVGs with different scales where they print', () => {

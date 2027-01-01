@@ -22,6 +22,7 @@ import {
   mergeGroups, placeContour, placedBounds, relativePlacement, stackDepth,
 } from '../core/groups';
 import { splitCovered } from '../core/fill-groups';
+import type { Unsplit } from '../core/fill-groups';
 import { createGroupPicker } from './group-picker';
 import { createColorControls } from './color-controls';
 import { History } from '../core/history';
@@ -62,7 +63,7 @@ import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
 import type { TransformHandles, ViewPose } from './viewport';
 import { createStatusCentre } from './status-centre';
 import type { WallNotice } from './status-centre';
-import { HIDDEN_SHAPES, importError, leftOutSentence, notesPointer, plural, renderImportNotes, replacedMessage } from './import-notes';
+import { importError, leftOutSentence, notesPointer, plural, renderImportNotes, replacedMessage, UNSPLIT_TEXT } from './import-notes';
 import { pageTemplate } from './template';
 import './style.css';
 
@@ -2291,7 +2292,7 @@ async function replaceFromFile(file: File, { face, artwork }: { face: FaceWork; 
   assignmentDialog?.close();
   const serial = editSerial;
   const isCurrent = () => intent === artworkIntent && serial === editSerial && current() === face && face.artworks.includes(artwork);
-  const finish = sc.progress(get('svg'), 'Replacing the drawing… A very detailed one can take a few minutes.');
+  const finish = sc.progress(get('svg'), 'Replacing the drawing… A very detailed one can take a minute.');
   try {
     const text = await file.text();
     await nextPaint();
@@ -2951,8 +2952,8 @@ get('byColor').onclick = async () => {
   const button = get('byColor');
   const face = current();
   if (!face?.objects.length || button.hasAttribute('aria-busy')) return;
-  const finish = sc.progress(button, 'Grouping by fill colour… A very detailed drawing can take a few minutes.');
-  let whole: Group[], groups: Group[] | null;
+  const finish = sc.progress(button, 'Grouping by fill colour… A very detailed drawing can take a minute.');
+  let whole: Group[], groups: Group[] | Unsplit;
   try {
     await nextPaint();
     // Undo, another face or another project in that frame: nothing is left to group.
@@ -2965,9 +2966,9 @@ get('byColor').onclick = async () => {
   } finally {
     finish();
   }
-  if (!groups) {
+  if (!Array.isArray(groups)) {
     regroup(whole);
-    splitStatus(`Grouped ${face.objects.length} objects on ${face.label} into ${whole.length} fill colours. ${HIDDEN_SHAPES}`, true);
+    splitStatus(`Grouped ${face.objects.length} objects on ${face.label} into ${whole.length} fill colours. ${UNSPLIT_TEXT[groups]}`, true);
     return;
   }
   const kept = new Set(groups);

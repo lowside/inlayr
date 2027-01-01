@@ -11,6 +11,7 @@ import {
 import type { FilamentSlot, Group, Placement } from './groups.js';
 import { paintColor } from './filaments.js';
 import { splitCovered } from './fill-groups.js';
+import type { Unsplit } from './fill-groups.js';
 import { ARTWORK_PARSER } from './svg-artwork.js';
 import type { Artwork, ParseOptions, ParsedArtwork } from './svg-artwork.js';
 import { readDrawing, restateForFirst, withoutObjects } from './workspace.js';
@@ -33,8 +34,8 @@ export interface Replacement {
   byHand: boolean;
   /** The file gave a matched group a colour it neither had nor prints in. */
   recoloured: boolean;
-  /** By fill colour would need too many groups to keep every shape on top, so some are hidden (spec 0056). */
-  hidesShapes: boolean;
+  /** Why By fill colour kept one group per colour, so that shapes can be hidden (spec 0056). */
+  unsplit: Unsplit | null;
   /** A colour moved, turned or sized on its own is back with the rest. */
   separateLost: boolean;
   parsed: ParsedArtwork;
@@ -128,7 +129,7 @@ export function replaceArtwork(
     added: match.groups.flatMap(([group, kept]) => (kept ? [] : group.name)),
     gone: oldGroups.filter((group) => !matched.has(group)).map((group) => group.name),
     byHand: match.byHand,
-    hidesShapes: match.hidesShapes,
+    unsplit: match.unsplit,
     recoloured: match.groups.some(([group, kept]) => {
       if (!kept) return false;
       const had = new Set([paintColor(options.slots, kept), ...kept.objects.map((object) => object.color)]);
@@ -162,23 +163,28 @@ function matchGroups(oldGroups: Group[], drawing: Set<Artwork>, next: ReadDrawin
     return named;
   };
   const byFile = score((object) => object.group, (object) => object.group ?? 'Ungrouped');
+  const compared = { points: 0 };
   let byColour = score((object) => object.color, (object) => colorName(object.color));
   if (byColour < 0 && alone && oldGroups.every(({ objects }) => objects.every((object) => object.color === objects[0].color))) {
     // Some colour has several groups: By fill colour made them if they are the split of spec 0056.
     const drawn = [...drawing];
-    const parts = new Map(splitCovered(groupsByColor(drawn), drawn)?.flatMap((part) => part.objects.map((object) => [object, part] as const)));
-    byColour = score((object) => parts.get(object), (object) => colorName(object.color));
+    // Too detailed to tell means that By fill colour could not have split it either.
+    const split = splitCovered(groupsByColor(drawn), drawn, compared);
+    if (Array.isArray(split)) {
+      const parts = new Map(split.flatMap((part) => part.objects.map((object) => [object, part] as const)));
+      byColour = score((object) => parts.get(object), (object) => colorName(object.color));
+    }
   }
   const colour = byColour > 0 && byColour > byFile;
   const byHand = !colour && byFile < 0;
   let groups = next.groups;
-  let hidesShapes = false;
+  let unsplit: Unsplit | null = null;
   if (colour) {
     const hidden = next.groups.filter((group) => !group.visible).flatMap((group) => group.objects);
     const whole = inDrawingOrder(groupsByColor(next.parsed.objects, hidden), next.parsed.objects);
-    const split = splitCovered(whole, next.parsed.objects);
-    hidesShapes = !split;
-    groups = split ?? whole;
+    const split = splitCovered(whole, next.parsed.objects, compared);
+    if (Array.isArray(split)) groups = split;
+    else { groups = whole; unsplit = split; }
   }
   const waiting = byHand ? [] : [...oldGroups];
   const pairs: [Group, Group | undefined][] = [];
@@ -188,7 +194,7 @@ function matchGroups(oldGroups: Group[], drawing: Set<Artwork>, next: ReadDrawin
       : colour ? pairs.find(([earlier]) => earlier.name === group.name)?.[1] : undefined;
     pairs.push([group, kept]);
   }
-  return { byHand, hidesShapes, groups: pairs };
+  return { byHand, unsplit, groups: pairs };
 }
 
 /** What a set of groups shows: its exporting groups, or all of them when none export. */

@@ -5,11 +5,12 @@ import { JSDOM } from 'jsdom';
 import type { Vec2 } from 'manifold-3d';
 import { selectFace } from '../src/core/faces';
 import {
-  defaultOutline, defaultUnderLayer, effectivePlacement, groupsByColor, mergeGroups, moveObjects, placeContour,
+  defaultOutline, defaultUnderLayer, effectivePlacement, groupsByColor, mergeGroups, moveObjects, placeContour, type Group,
 } from '../src/core/groups';
 import { applyColor } from '../src/core/group-colors';
 import { assignSlots, sourcePalette } from '../src/core/filaments';
 import { splitCovered } from '../src/core/fill-groups';
+import { detailedSvg } from './fixtures';
 import { kernelReady } from '../src/core/geometry';
 import type { MeshData } from '../src/core/mesh';
 import { parse, serialize } from '../src/core/project';
@@ -243,7 +244,7 @@ it('keeps the stars of a flag on top, with the settings of each group', () => {
   const star = rect('star1', 10, 25, 5, 5, '#ffffff'), more = star + rect('star2', 30, 5, 5, 5, '#ffffff');
   const summary = (face: FaceWork) => face.groups.map((group) => [group.name, group.depth, group.objects.length]);
   const { face } = setup(flag(star));
-  face.groups = splitCovered(regroupObjects(face, groupsByColor), face.objects)!;
+  face.groups = splitCovered(regroupObjects(face, groupsByColor), face.objects) as Group[];
   face.groups.forEach((group, i) => { group.depth = -1 - i; });
   const ids = face.groups.map((group) => group.id);
   expect(replaceArtwork(face, 0, flag(more), 'v2.svg', options)).toMatchObject({ added: [], gone: [], byHand: false });
@@ -274,12 +275,30 @@ it('keeps one group per colour when the new drawing needs more than 8 extra grou
   const swap = (count: number) => replaceArtwork(face, 0, nested(count), 'v2.svg', options);
   const depths = () => face.groups.map((group) => [group.name, group.depth]);
   const pair = [['Red', -2], ['Blue', -3]];
-  expect(swap(10)).toMatchObject({ hidesShapes: false, byHand: false });
+  expect(swap(10)).toMatchObject({ unsplit: null, byHand: false });
   expect(depths()).toEqual([...pair, ...pair, ...pair, ...pair, ...pair]);
-  expect(swap(11)).toMatchObject({ hidesShapes: true, byHand: false, kept: ['Red', 'Blue'], added: [] });
+  expect(swap(11)).toMatchObject({ unsplit: 'too-many-groups', byHand: false, kept: ['Red', 'Blue'], added: [] });
   expect(depths()).toEqual(pair);
-  expect(swap(10)).toMatchObject({ hidesShapes: false, byHand: false });
+  expect(swap(10)).toMatchObject({ unsplit: null, byHand: false });
   expect(depths()).toEqual([...pair, ...pair, ...pair, ...pair, ...pair]);
+});
+
+it('counts the points of the old and the new drawing together, and keeps the settings when that is too many', () => {
+  // About 3 of the 5 million points to compare: one such drawing is split, two in one swap are not.
+  const text = detailedSvg(40, 940);
+  const { face } = setup(text);
+  const split = splitCovered(regroupObjects(face, groupsByColor), face.objects) as Group[];
+  expect(split.map((group) => group.name)).toEqual(['Red', 'Blue', 'Red']);
+  face.groups = split;
+  groupNamed(face, 'Red').depth = -2;
+  groupNamed(face, 'Blue').depth = -3;
+  const swap = () => replaceArtwork(face, 0, text, 'v2.svg', options);
+  const depths = () => face.groups.map((group) => [group.name, group.depth]);
+  expect(swap()).toMatchObject({ unsplit: 'too-detailed', byHand: false, kept: ['Red', 'Blue'], added: [] });
+  expect(depths()).toEqual([['Red', -2], ['Blue', -3]]);
+  // One group per colour needs no comparing to recognise, so now the new drawing has all of it.
+  expect(swap()).toMatchObject({ unsplit: null, byHand: false });
+  expect(depths()).toEqual([['Red', -2], ['Blue', -3], ['Red', -2]]);
 });
 
 it('keeps place and size only after a hand merge, and leaves the text in the mixed group', () => {

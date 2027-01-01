@@ -3,6 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { groupByFill, openSection, startHarness, type Harness } from './harness';
 import { boxStl } from './fixtures';
+import { detailedSvg } from '../fixtures';
 
 let harness: Harness;
 beforeEach(async () => { harness = await startHarness(); }, 180_000);
@@ -24,6 +25,20 @@ const nested = (count: number) => svg(Array.from({ length: count }, (_, i) =>
 /** Unlike harness.upload, keeps the file name the artwork list shows. */
 const addSvg = (name: string, data: string) =>
   harness.page.locator('#svg').setInputFiles({ name, mimeType: 'image/svg+xml', buffer: Buffer.from(data) });
+
+/** Whether every word of `warning` is on screen in the report, not covered, folded or scrolled away. */
+const reads = (warning: string) => harness.page.locator('.sc-report .sc-text').evaluate((element, text) => {
+  const node = element.firstChild!, start = node.textContent!.indexOf(text);
+  if (start < 0) return `not in: ${node.textContent}`;
+  const range = document.createRange();
+  // By word: the space that ends a wrapped line hangs outside the box.
+  return [...text.matchAll(/\S+/g)].every((word) => {
+    range.setStart(node, start + word.index);
+    range.setEnd(node, start + word.index + word[0].length);
+    const box = range.getBoundingClientRect();
+    return [box.left + 1, box.right - 1].every((x) => element.contains(document.elementFromPoint(x, box.top + box.height / 2)));
+  });
+}, warning);
 
 async function addFaceWithDrawing(): Promise<void> {
   await harness.upload('#model', 'box.stl', boxStl());
@@ -149,19 +164,7 @@ describe('swapping a drawing', () => {
     const { page } = harness;
     const warning = 'Some shapes will be hidden by others. Showing them all takes more than 8 extra groups, so each colour has one group. ' +
       'If this is a traced picture, trace it again without stacking the colours.';
-    /** Whether every word of the warning is on screen, not covered, folded or scrolled away. */
-    const readable = () => page.locator('.sc-report .sc-text').evaluate((element, text) => {
-      const node = element.firstChild!, start = node.textContent!.indexOf(text);
-      if (start < 0) return `not in: ${node.textContent}`;
-      const range = document.createRange();
-      // By word: the space that ends a wrapped line hangs outside the box.
-      return [...text.matchAll(/\S+/g)].every((word) => {
-        range.setStart(node, start + word.index);
-        range.setEnd(node, start + word.index + word[0].length);
-        const box = range.getBoundingClientRect();
-        return [box.left + 1, box.right - 1].every((x) => element.contains(document.elementFromPoint(x, box.top + box.height / 2)));
-      });
-    }, warning);
+    const readable = () => reads(warning);
 
     await page.setViewportSize({ width: 1280, height: 720 });
     await addFaceWithDrawing();
@@ -196,6 +199,37 @@ describe('swapping a drawing', () => {
     expect(harness.failures).toEqual([]);
   }, 240_000);
 
+  it('says that a drawing is too detailed to split, and not that it needs too many groups', async () => {
+    const { page } = harness;
+    const warning = 'The artwork is too detailed to split where colours overlap, so each colour has one group. ' +
+      'Some shapes may print under others. Check the preview before you print.';
+    const report = page.locator('.sc-report');
+    // About 6.4 million points to compare, to print one red square on the blue one.
+    const detailed = detailedSvg(40, 2000);
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await addFaceWithDrawing();
+    await replace('cup.svg', 'detailed.svg', detailed);
+    await waitStatus('Replaced cup.svg with detailed.svg');
+    await groupByFill(page);
+    await waitStatus('Grouped 83 objects on Face 1 into 2 fill colours.');
+    expect(await groups()).toEqual([['Red', 'Blue']]);
+    expect(await reads(warning)).toBe(true);
+    expect(await report.innerText()).not.toContain('extra groups');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => reads(warning)).toBe(true);
+    await report.locator('.sc-dismiss').click();
+    expect(await report.count()).toBe(0);
+
+    await replace('detailed.svg', `${'a long file name '.repeat(8)}.svg`, detailed);
+    await waitStatus('Kept settings for Red and Blue.');
+    expect(await groups()).toEqual([['Red', 'Blue']]);
+    await expect.poll(() => reads(warning)).toBe(true);
+    expect(await report.innerText()).not.toContain('extra groups');
+    await report.locator('.sc-dismiss').click();
+    expect(await report.count()).toBe(0);
+    expect(harness.failures).toEqual([]);
+  }, 240_000);
+
   it('says it is grouping before it starts, and stops saying it when that fails', async () => {
     const { page } = harness;
     const progress = page.locator('.sc-progress');
@@ -209,7 +243,7 @@ describe('swapping a drawing', () => {
       document.querySelector<HTMLButtonElement>('#byColor')!.click();
       return { message: document.querySelector('.sc-progress')?.textContent, groups: window.inlayr.faces().map((face) => face.groups) };
     });
-    const grouping = { message: 'Grouping by fill colour… A very detailed drawing can take a few minutes.', groups: before };
+    const grouping = { message: 'Grouping by fill colour… A very detailed drawing can take a minute.', groups: before };
 
     // Stands in for the geometry kernel running out of memory.
     await page.evaluate(() => {
@@ -239,7 +273,7 @@ describe('swapping a drawing', () => {
     await replace('ten.svg', 'eleven.svg', nested(11));
     await waitStatus('Kept settings for Red and Blue. New: none. Gone: none. Red and Blue have fewer groups now');
     expect(await page.evaluate(() => (window as unknown as { seen: string[] }).seen[0]))
-      .toBe('Replacing the drawing… A very detailed one can take a few minutes. 10');
+      .toBe('Replacing the drawing… A very detailed one can take a minute. 10');
     expect(await progress.count()).toBe(0);
     await replace('eleven.svg', 'empty.svg', svg(''));
     await waitStatus('empty.svg did not replace eleven.svg');
