@@ -106,6 +106,8 @@ drawing units never carry over from one file to another.
     or text was first added to the face, whatever moved, turned, mirrored or
     resized it since, on All groups or on the group. Pressing it again changes
     nothing, and it gives the same result after a reopen.
+  - Switching the stroke mode changes what the artwork covers, so Reset then gives
+    the size **Add SVG** gives it in that mode.
   - The exception is a group merged from drawings of different added sizes: it
     has no one added size, so it keeps the size it has and is only centred and
     straightened.
@@ -118,9 +120,9 @@ drawing units never carry over from one file to another.
   scale without moving or resizing anything.
 - The project file does not record own scales. After a reopen, the first SVG's is
   1 and any other's is the scale its groups share. If they differ, a group still
-  at the scale the SVG would be added at decides; otherwise Reset keeps each
-  group's scale. So a later SVG whose groups were all resized before saving resets
-  to that saved size.
+  at the scale the SVG would be added at decides; otherwise Reset on a group keeps
+  its scale. So a later SVG whose groups were all resized before saving resets to
+  that saved size on a group, and to its added size on **All groups**.
 
 **AC7** — A small and a large SVG added to one face, in either order, each fit
 the face; a saved project reopens with the scales it was saved with.
