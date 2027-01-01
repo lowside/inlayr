@@ -12,8 +12,11 @@
  * their order: put new behaviour behind `slicer`. Both turn a mirrored object
  * the right way out (ADR-0043).
  *
- * Writing: one <object> per body, all materials in a single basematerials
- * group, keyed by colour or, for explicit filament assignments, by slot.
+ * Writing: one <object> per body. A single basematerials group lists the
+ * filaments in use by name and colour, and each triangle points at its entry.
+ * Each object points at a colour group of the same colour: OrcaSlicer reads
+ * only those, one colour per group, and other readers may know only base
+ * materials, which are core 3MF (spec 0009, tier A).
  */
 
 import { unzipSync, zipSync, strToU8, strFromU8 } from 'fflate';
@@ -409,33 +412,33 @@ export interface ExportBody {
 export function write3mf(bodies: ExportBody[]): Uint8Array {
   const solid = bodies.filter((b) => b.mesh.triVerts.length > 0);
 
-  // Deduplicate colours into a basematerials group; each object points at its index.
+  // One material per distinct colour, in first-seen order.
   const colorIndex = new Map<string, number>();
   const palette: Material[] = [];
   const objects = solid.map((body) => {
     const color = normalizeColor(body.color);
-    let pindex = colorIndex.get(color);
-    if (pindex === undefined) {
-      pindex = palette.length;
-      colorIndex.set(color, pindex);
-      palette.push({ name: `color_${pindex}`, color });
+    let material = colorIndex.get(color);
+    if (material === undefined) {
+      material = palette.length;
+      colorIndex.set(color, material);
+      palette.push({ name: `color_${material}`, color });
     }
-    return { body, pindex };
+    return { body, material, group: material };
   });
-  return serialize3mf(objects, palette);
+  return serialize3mf(objects, palette, palette.map(({ color }) => color));
 }
 
 interface Material { name: string; color: string }
 export interface AssignedBody extends ExportBody { slot: number; source?: boolean }
-type Probe = 'triangles' | 'extruders';
 
 /** The source objects come first, then inserts in the order given: slicers print the
- * later of two bodies that overlap (spec 0009). Slot numbers are one-based;
- * only the used slots receive dense, zero-based 3MF property indices. */
+ * later of two bodies that overlap (spec 0009). Slot numbers are one-based.
+ * Only the used slots are listed as materials, but every slot up to the last
+ * used one gets a colour group: OrcaSlicer numbers filaments by counting them. */
 export function writeFilament3mf(
   bodies: readonly AssignedBody[],
   slots: readonly Material[],
-  probe?: Probe,
+  probe?: 'extruders',
 ) {
   const grouped = new Map<number, AssignedBody[]>();
   for (const body of bodies) {
@@ -463,27 +466,28 @@ export function writeFilament3mf(
       }
     }
   }
-  const objects: { body: AssignedBody; pindex: number }[] = [];
+  const objects: { body: AssignedBody; material: number; group: number }[] = [];
   let sourceCount = 0;
   for (const body of bodies) {
     if (!body.mesh.triVerts.length) continue;
-    const object = { body, pindex: used.indexOf(body.slot) };
+    const object = { body, material: used.indexOf(body.slot), group: body.slot - 1 };
     if (body.source ?? body === bodies[0]) objects.splice(sourceCount++, 0, object);
     else objects.push(object);
   }
   const legend = sentences.join(' ');
-  // Only the Node probe and tests may request experimental files. Vite strips
-  // these branches, including the private archive part, from the browser build.
+  const colors = slots.slice(0, Math.max(0, ...used)).map(({ color }) => normalizeColor(color));
+  // Only the Node probe and tests may request the experimental file. Vite strips
+  // this branch, including the private archive part, from the browser build.
   const extruders = import.meta.env.SSR && probe === 'extruders' ? objects.map(({ body }) => body.slot) : undefined;
-  const bytes = serialize3mf(objects, palette, legend, import.meta.env.SSR && probe === 'triangles', extruders);
+  const bytes = serialize3mf(objects, palette, colors, legend, extruders);
   return { bytes, legend, warnings };
 }
 
 function serialize3mf(
-  objects: { body: ExportBody; pindex: number }[],
+  objects: { body: ExportBody; material: number; group: number }[],
   palette: Material[],
+  colors: string[],
   legend = '',
-  triangles = false,
   extruders?: number[],
 ): Uint8Array {
 
@@ -496,8 +500,14 @@ function serialize3mf(
   }
 
   const firstId = 2;
+  // OrcaSlicer matches the literal `m:` prefix, keeps one colour per group and
+  // numbers filaments by ascending group id.
+  const firstGroup = firstId + objects.length;
+  colors.forEach((color, i) => resources.push(
+    `  <m:colorgroup id="${firstGroup + i}">\n   <m:color color="${color.toUpperCase()}FF"/>\n  </m:colorgroup>`,
+  ));
   const buildItems: string[] = [];
-  objects.forEach(({ body, pindex }, index) => {
+  objects.forEach(({ body, material, group }, index) => {
     const id = firstId + index;
     const { vertProperties, triVerts } = body.mesh;
     const vLines: string[] = [];
@@ -507,12 +517,11 @@ function serialize3mf(
       );
     }
     const tLines: string[] = [];
-    const property = triangles ? ` pid="1" p1="${pindex}"` : '';
     for (let i = 0; i < triVerts.length; i += 3) {
-      tLines.push(`     <triangle v1="${triVerts[i]}" v2="${triVerts[i + 1]}" v3="${triVerts[i + 2]}"${property}/>`);
+      tLines.push(`     <triangle v1="${triVerts[i]}" v2="${triVerts[i + 1]}" v3="${triVerts[i + 2]}" pid="1" p1="${material}"/>`);
     }
     resources.push(
-      `  <object id="${id}" type="model" name="${escapeXml(body.name)}" pid="1" pindex="${pindex}">\n` +
+      `  <object id="${id}" type="model" name="${escapeXml(body.name)}" pid="${firstGroup + group}" pindex="0">\n` +
         `   <mesh>\n    <vertices>\n${vLines.join('\n')}\n    </vertices>\n    <triangles>\n${tLines.join('\n')}\n    </triangles>\n   </mesh>\n` +
         `  </object>`,
     );
@@ -521,7 +530,7 @@ function serialize3mf(
 
   const model =
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
-    '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n' +
+    '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02">\n' +
     ' <metadata name="Title">inlayr</metadata>\n' +
     ' <metadata name="Application">inlayr</metadata>\n' +
     (legend ? ` <metadata name="Description">${escapeXml(legend)}</metadata>\n` : '') +

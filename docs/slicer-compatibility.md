@@ -2,7 +2,10 @@
 
 **Status: command-line observations only; no GUI result for the current files.**
 Nothing here establishes alignment, colour mapping, repair behaviour or
-printability in any slicer window. Spec
+printability in any slicer window. The owner opened the earlier `coupon.3mf` in both
+windows on 2026-12-31: places and names were right in both, filaments only in Bambu
+Studio (#158). The fix for that changes every export, and
+[its evidence](#filaments-in-orcaslicer-after-the-fix-for-158) is from the command line. Spec
 [0009](specs/0009-material-mapping.md) AC10 and AC11 are untested on these
 files. An older Bambu Studio 2.9.2.65 observation recorded in that spec belongs
 to different exports and is not evidence for these hashes. The
@@ -60,11 +63,16 @@ Each run also slices four damaged copies of the coupon: a broken mesh, a missing
 body, a body shifted by 1 mm and two overlapping bodies. The check fails if the
 comparison does not notice one of them.
 
+It then loads all four captures **untouched** and fails unless OrcaSlicer gives every
+part the filament number of its slot. A copy of the coupon without its colour
+groups, as exports were before #158, must fail that comparison.
+
 What it does not show:
 
-- **Colour mapping.** OrcaSlicer's command line refuses our bodies as separate
-  objects, so the script wraps them, meshes unchanged, as parts of one object
-  and assigns each part its filament.
+- **Slicing with the file's own filaments.** OrcaSlicer's command line refuses to slice
+  our bodies as separate objects where they are, so for the volumes the script wraps
+  them, meshes unchanged, as parts of one object and assigns each part its filament.
+- **Colours in the window.** See step 3 of the hand check.
 - **A real printer.** `machine.json`, `process.json` and `filament.json` in
   `test/slicer-gate/` were written for this check and hold only the settings it
   needs, not a vendor profile. They print solid at 0.1 mm layers, so printed
@@ -94,6 +102,9 @@ Do not print, connect a printer or save over a project of yours.
    answer **Yes**. Note every question it asks and what you answered.
 3. If a colour or filament matching window opens, note how many colours it
    lists, then accept what it proposes without editing. If none opens, note that.
+   OrcaSlicer is expected to open none and to take only the filament **number** from the
+   file: part by part, compare it with the order of colours below (grey 1, red 2, …).
+   The colours shown are those of the filaments loaded there.
 4. Check the parts list, then the colours and positions on the model. Each
    insert must sit in its pocket on the face named below, not dropped to the
    bed or moved aside. Moving the whole model to mid-plate is fine.
@@ -230,6 +241,45 @@ windows can merge our separate objects where the command line does not: Bambu
 Studio 02.09.02.65 without asking, OrcaSlicer 2.5.4 only on a Yes.
 
 All window behaviour remains **untested** until the hand check is filled in.
+
+### Filaments in OrcaSlicer after the fix for #158
+
+2026-12-31, OrcaSlicer 2.5.5 command line on macOS 27 arm64, `test/slicer-gate/` profile,
+temporary `HOME` and `--datadir`. Files as exported, not wrapped. *Before* is the
+files in the table above and two more jobs exported from `next` at `96c0739`; *after* is the
+same jobs exported with one colour group per slot and a base material on every triangle. The number is the `extruder` of each part in
+OrcaSlicer's own `--export-3mf`.
+
+| File | Before | After |
+|---|---|---|
+| `example.3mf` | all 7 parts on 1 | `Model` 1, `cube-top` 2, `cube-left` 3, `cube-right` 4, `inlay-top` 5, `inlay-side` 6, `wordmark` 7 |
+| `example-4-slots.3mf` | all 7 parts on 1 | `Model` 1, `cube-top` + `inlay-top` 2, `cube-left` + `inlay-side` 3, `cube-right` + `wordmark` 4 |
+| `coupon.3mf` | all 4 parts on 1 | `Model` 1, `ring` 2, `ring base 1` 3, `BO` 4 |
+| `hollow.3mf` | all 3 parts on 1 | `Model` 1, `ring` 2, `ring outline` 3 |
+| Two faces, two colours each | all 5 parts on 1 | `Model` 1, `Ruby` 2, `Jade` 3, `Sky` 4, `Sun` 5 |
+| Two overlapping drawings | all 3 parts on 1 | `Model` 1, `Ruby` 2, `Jade` 3 |
+| The same, model on slot 4, slot 1 unused | all 3 parts on 1 | `Ruby` 2, `Jade` 3, `Model` 4 |
+
+- Each number is the part's slot in the file's legend, so part, number and colour agree.
+- Sliced with auto-arrange on, which lays the parts out side by side, the plastic
+  moved from filament 1 alone to every used filament: the coupon went from 16092 mm³ on
+  filament 1 to 15828, 135, 108 and 21 mm³ on filaments 1 to 4.
+- Bambu Studio was **not run**. Applying the rule in its source (02.09.02.65) to both
+  sets of files gives the same number and colour for every part before and after. It reads a
+  triangle's own material first; where all triangles of a part agree, the part takes one
+  filament and no painting.
+- Readers that know only base materials keep them. Blender's 3MF add-on (Ghostkeeper,
+  `master`), its parsing code run outside Blender, finds a material for every part before and
+  after, 32 of 32 in these seven files. With the colour groups on the objects alone it found none.
+- OrcaSlicer's command line does not put the file's colours into its project, and by its source
+  the window does not either. It adds missing filaments in colours of its own.
+
+| New capture | SHA-256 | Bytes |
+|---|---|---:|
+| example.3mf | `531032bf8f70e91c056f233bd8d9bfc780fb73d39598bbd5874f77c18696678e` | 93447 |
+| example-4-slots.3mf | `5357ed535164c8f888127ff4c5a1228cd97cd349d784d6aeedcd9aeacbfdaf98` | 93281 |
+| coupon.3mf | `bb20cc0c14ee2193dd59760986883c7680f0ac065dbb78aca2676761d4b4f988` | 8154 |
+| hollow.3mf | `6243dba729f7cfed9c0f53b7082d92ea77a1ab8bfe4ac8d6ecc6d81f49642f49` | 3665 |
 
 ### Slicer-authored input
 

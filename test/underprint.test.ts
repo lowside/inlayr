@@ -7,7 +7,7 @@
  * AC3  adjacent bands abut and never overlap; the bands sum to area × total
  * AC6  a band clips where the insert clips on a tapered face
  * AC7  an outward stack reaches 0.9 mm from the face plane; the insert 0.5 mm
- * AC8  each layer is its own colour volume, with its own `<base>` and `pindex`
+ * AC8  each layer is its own colour volume, with its own `<base>` and colour
  * AC9  body names and order: insert, then its layers, then the next group
  * AC10 refusals change nothing; a third layer is refused at the cap
  * AC11 project round trip, and the version 6 → 7 hop
@@ -290,7 +290,7 @@ describe('AC7 — an outward stack continues outward', () => {
 // ─── AC8 — every layer is its own colour volume ──────────────────────────────
 
 describe('AC8 — each layer carries its own colour', () => {
-  it('two greys give two `<base>` colours and the right pindex per object', async () => {
+  it('two greys give two `<base>` colours and the right colour per object', async () => {
     const flat = bands(layered(-0.5, [
       { thickness: 0.4, color: '#ffffff' },
       { thickness: 0.4, color: '#e8e8e8' },

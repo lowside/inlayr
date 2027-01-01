@@ -94,7 +94,7 @@ use fewer filaments, merge slots in Settings."
   numbers.
 - **AC2** — Generate and export before and after merging 7 into 6. The set of object names and each
   object's vertices and triangles are identical, there is one fewer `<base>`, and both merged
-  bodies share a `pindex`. Order follows 0009 AC5.
+  bodies share a colour group. Order follows 0009 AC5.
 - **AC3** — With a fill, a base layer, an outline, a hidden group and an excluded group on slot 3
   across two faces, the form names all five, marking the last two "(hidden)" and "(excluded)". All
   five move. Bodies on other slots keep the same slot name and colour.
