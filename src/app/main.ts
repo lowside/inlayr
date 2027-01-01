@@ -1794,8 +1794,12 @@ function renderFaces(): void {
     row.querySelector<HTMLButtonElement>('.delete')!.onclick = () => {
       closeFaceList();
       checkpoint();
+      const before = viewport.viewPose();
       removeFace(state, face.id);
       showActiveFace();
+      // With no face left to frame, the view stayed put, so this step has none to put back.
+      if (current()) viewsAroundRemove.set(face.id, { before, after: viewport.viewPose() });
+      else viewsAroundRemove.delete(face.id);
 
       status(`Deleted ${face.label}${face.groups.length ? ` and its ${face.groups.length} group${face.groups.length === 1 ? '' : 's'}` : ''}.`);
     };
@@ -2120,8 +2124,14 @@ get<HTMLInputElement>('model').addEventListener('change', (event) => {
   loadModelFile(file, () => { get<HTMLButtonElement>('replaceModelBtn').focus(); });
 });
 
-/** Where the camera was before each clicked face was added, so Undo can go back. */
-const viewBeforeFace = new Map<string, ViewPose>();
+/**
+ * Where the camera was on each side of adding and of removing a face, by face id,
+ * so Undo and Redo put the view back along with the face. Only steps that moved it
+ * are here: removing the last face does not.
+ */
+interface ViewStep { before: ViewPose; after: ViewPose }
+const viewsAroundAdd = new Map<string, ViewStep>();
+const viewsAroundRemove = new Map<string, ViewStep>();
 
 /**
  * A click on the model adds that face, or activates it when it is already listed.
@@ -2140,9 +2150,10 @@ function pickFace(triangle: number, claimed: boolean): boolean {
   try {
     const selection = selectFace(source, triangle);
     checkpoint();
+    const before = viewport.viewPose();
     const face = addFace(state, selection);
-    viewBeforeFace.set(face.id, viewport.viewPose());
     showActiveFace();
+    viewsAroundAdd.set(face.id, { before, after: viewport.viewPose() });
 
     success('face', `Added ${face.label} (${bodyLabel(face)}). Load an SVG or type text for it.`);
     return true;
@@ -2975,11 +2986,28 @@ wireFeedbackForm(feedbackDialog, {
 
 /* ---------- undo / redo ---------- */
 
-/** Restores a snapshot; derived previews are rebuilt rather than undone. */
-function restore(next: Workspace | null): void {
+/**
+ * The view to go back to when a step that moved it adds or removes the face being
+ * edited; null for every other step, which leaves the view alone. A face that appears
+ * on Redo, or goes on Undo, was added by that step; the other two ways round it was
+ * removed.
+ */
+function viewForStep(from: Workspace, to: Workspace, direction: 'undo' | 'redo'): ViewPose | null {
+  const gone = from.faces.find((face) => face.id === from.activeFaceId && !to.faces.some(({ id }) => id === face.id));
+  const come = to.faces.find((face) => face.id === to.activeFaceId && !from.faces.some(({ id }) => id === face.id));
+  const face = gone ?? come;
+  if (!face) return null;
+  const undoing = direction === 'undo';
+  const step = (undoing === Boolean(gone) ? viewsAroundAdd : viewsAroundRemove).get(face.id);
+  return step?.[undoing ? 'before' : 'after'] ?? null;
+}
+
+/** Steps to a snapshot; derived previews are rebuilt rather than undone. */
+function stepHistory(direction: 'undo' | 'redo'): void {
+  const next = history[direction](state);
   if (!next) return;
   closeFaceList();
-  const shown = state.activeFaceId;
+  const pose = viewForStep(state, next, direction);
   state = next;
   // A confirmation or a report on screen may describe the edit this just took back.
   sc.clearTransient();
@@ -2987,14 +3015,12 @@ function restore(next: Workspace | null): void {
   invalidate();
   syncHistoryButtons();
   showActiveFace({ frame: false });
-  // Taking back a clicked face also takes back the zoom that came with it.
-  const pose = shown && !next.faces.some((face) => face.id === shown) ? viewBeforeFace.get(shown) : undefined;
   if (pose) viewport.setViewPose(pose);
   refreshWallWarnings();
 }
 
-get('undo').onclick = () => restore(history.undo(state));
-get('redo').onclick = () => restore(history.redo(state));
+get('undo').onclick = () => stepHistory('undo');
+get('redo').onclick = () => stepHistory('redo');
 
 /* ---------- placement shortcuts ---------- */
 
@@ -3155,7 +3181,7 @@ window.addEventListener('keydown', (event) => {
   // Ctrl+Z there must still undo the last edit rather than doing nothing.
   if ((event.metaKey || event.ctrlKey) && (key === 'z' || key === 'y') && !editable) {
     event.preventDefault();
-    restore(key === 'y' || event.shiftKey ? history.redo(state) : history.undo(state));
+    stepHistory(key === 'y' || event.shiftKey ? 'redo' : 'undo');
     return;
   }
   // Layout clipboard shortcuts (spec 0014): Ctrl/⌘+Shift+C/V/M on the active face.

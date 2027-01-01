@@ -125,7 +125,10 @@ Undo restores copies of the face list (groups, placements, labels, active face),
 not inverse commands. Snapshots share artwork objects and face geometry, which
 nothing mutates after import, so a snapshot is cheap enough to take at the start
 of a drag. Continuous edits coalesce by key (one drag, one field edit, one held
-arrow key). Generated bodies are not part of it (see "Won't do").
+arrow key). Generated bodies are not part of it (see "Won't do"). Nor is the
+camera, except that undo and redo of adding or removing the active face put back
+the view from before or after that step, unless the step removed the last face,
+which does not move the view (spec 0004 AC10).
 
 *Reason:* every edit already mutates plain data, so one restore path covers all
 of them and cannot drift as edits are added.
