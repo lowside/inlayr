@@ -40,6 +40,30 @@ export function boxStl(width = 20, depth = 20, height = 10, offset: [number, num
   return new Uint8Array(buffer);
 }
 
+/**
+ * A 100x100x10 box, corner at the origin, whose top is flat but split across the middle by two triangles
+ * 0.12 µm high. One corner is rounded up 0.01 µm, which turns the second one by degrees.
+ */
+export function splitTopStl(): Uint8Array {
+  const y = 50 + 2 ** -13;
+  const vertices = [
+    [0, 0, 0], [100, 0, 0], [100, 100, 0], [0, 100, 0],
+    [0, 0, 10], [100, 0, 10], [100, 100, 10], [0, 100, 10],
+    [0, 50, 10], [100, 50, 10], [0, y, 10.00001], [100, y, 10],
+  ];
+  const faces = [
+    [4, 5, 9], [4, 9, 8], [8, 9, 11], [8, 11, 10], [10, 11, 6], [10, 6, 7], // top: front half, slivers, back half
+    [0, 2, 1], [0, 3, 2], [0, 1, 5], [0, 5, 4], [2, 3, 7], [2, 7, 6],
+    [1, 2, 6], [1, 6, 11], [1, 11, 9], [1, 9, 5],
+    [0, 7, 3], [0, 10, 7], [0, 8, 10], [0, 4, 8],
+  ];
+  const stl = new Uint8Array(84 + faces.length * 50), view = new DataView(stl.buffer);
+  view.setUint32(80, faces.length, true);
+  faces.forEach((face, i) => face.forEach((vertex, corner) => vertices[vertex].forEach((value, axis) =>
+    view.setFloat32(84 + i * 50 + 12 + (corner * 3 + axis) * 4, value, true))));
+  return stl;
+}
+
 /** A 40x30x10 box with a sealed 36x26x6 cavity (2 mm walls), and optionally a loose 10x10x2 solid in it. */
 export function hollowBoxStl(core = false, [x, y, z] = BOX_OFFSET): Uint8Array {
   const cavity = boxStl(36, 26, 6, [x, y, z - 2]);

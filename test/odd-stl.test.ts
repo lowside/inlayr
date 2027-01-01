@@ -10,7 +10,7 @@ import { signedVolume } from '../src/core/mesh';
 import type { MeshData } from '../src/core/mesh';
 import { openProject, readNewModel } from '../src/core/model-file';
 import type { OpenedProject } from '../src/core/model-file';
-import { parse, serialize } from '../src/core/project';
+import { parse, PROJECT_VERSION, serialize } from '../src/core/project';
 import type { ClipScope } from '../src/core/project';
 import { addArtwork, createFace, generateBodies, jobTarget } from '../src/core/workspace';
 import { oneGroupSvg } from './e2e/fixtures';
@@ -48,7 +48,7 @@ function readAsV020(text: string): MeshData {
 async function savedByV020(text: string, triangle: number, scope: ClipScope): Promise<string | null> {
   const mesh = readAsV020(text);
   try {
-    const face = createFace(selectFace(mesh, triangle), 'Top');
+    const face = createFace(selectFace(mesh, triangle, 1), 'Top');
     face.scope = scope;
     addArtwork(face, oneGroupSvg, 'logo.svg', 'fill', { DOMParser });
     const workspace = { faces: [face], activeFaceId: face.id, slots: [], sourceSlot: 1 };
@@ -240,7 +240,7 @@ describe('a saved project with an odd text STL', () => {
     expect(opened.notices.map((entry) => entry.text)).toEqual([notice(damagedLine(text, /e-1$/))]);
 
     const saved = await save(project, opened);
-    expect(JSON.parse(saved)).toMatchObject({ version: 15, model: { reading: 'v0.2.0' } });
+    expect(JSON.parse(saved)).toMatchObject({ version: PROJECT_VERSION, model: { reading: 'v0.2.0' } });
     // Another face, or none, does not change how the model is read.
     const again = await open(JSON.stringify({ ...JSON.parse(saved), faces: [], activeFaceId: null }));
     expect(again).toMatchObject({ mesh: opened.mesh, notices: opened.notices, reading: 'v0.2.0' });

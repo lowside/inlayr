@@ -54,13 +54,13 @@ check 'shortcut: group card numbers'   "grep -q 'Toggle group visibility by its 
 check 'shortcut: paste + mirror X'     "grep -q 'Paste + Mirror X' README.md && grep -q 'Paste + Mirror X' src/app/template.ts"
 check 'shortcut: ignored while typing' "grep -q 'Shortcuts are ignored while you are typing in a field' src/app/template.ts"
 check 'CONTRIBUTING exists'            "test -f CONTRIBUTING.md"
-# Spec 0042: signed counts, direction dropdown removed, Include checkbox; project version from spec 0039.
+# Spec 0042: signed counts, direction dropdown removed, Include checkbox; project version from spec 0004.
 check 'spec 0042 exists'               "test -f docs/specs/0042-depth-direction-scope.md"
 check 'direction dropdown removed'     "! grep -q 'class=\"direction\"' src/app/group-rows.ts"
 check 'no window.prompt for naming'    "! grep -rq 'window.prompt' src/app"
 check 'Include in export checkbox'     "grep -q 'class=\"include\"' src/app/group-rows.ts"
 check 'restoredDepth in Group type'    "grep -q 'restoredDepth' src/core/groups.ts"
-check 'project version 15'            "grep -q 'PROJECT_VERSION = 15' src/core/project.ts"
+check 'project version 16'            "grep -q 'PROJECT_VERSION = 16' src/core/project.ts"
 # Spec 0039: import notes under the SVG row.
 check 'import notes disclosure'       "grep -q \"className = 'artwork-notes'\" src/app/import-notes.ts"
 check 'signedCountText exported'       "grep -q 'export function signedCountText' src/core/depth-form.ts"

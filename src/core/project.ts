@@ -12,6 +12,7 @@
  * Pure: no DOM, no filesystem. The app supplies the bytes to embed.
  */
 
+import { FACE_PICKER } from './faces.js';
 import { directionOf } from './groups.js';
 import { assignSlots, sourcePalette, validateSlots, visitPaints } from './filaments.js';
 import type { FilamentSlot, Group, Outline, OutlineEdges, Placement, UnderLayer } from './groups.js';
@@ -21,6 +22,7 @@ import type { StrokeMode } from './svg-artwork.js';
 import type { TextParams } from './text.js';
 
 /**
+ * 16: each face names the rule its triangles are found with (spec 0004).
  * 15: STL and 3MF models read correctly, and every artwork records its SVG reading (spec 0048).
  * 14: the current SVG reading skips shapes the file does not show (spec 0039 Part 2).
  * 13: each artwork can pin the SVG reading it was saved with (spec 0039 Part 1).
@@ -37,7 +39,7 @@ import type { TextParams } from './text.js';
  * 3: faces carry typed texts and the project embeds loaded fonts.
  * 2: several faces, each with its own artwork. Older versions migrate on open.
  */
-export const PROJECT_VERSION = 15;
+export const PROJECT_VERSION = 16;
 
 export type ClipScope = 'owning-body' | 'whole-source';
 
@@ -125,11 +127,13 @@ export interface ProjectFace {
   id: string;
   label: string;
   /**
-   * The triangle the face was picked from. The model is hash-checked, so the
-   * coplanar region and its frame re-derive exactly from this one index; storing
-   * every triangle would only bloat the file.
+   * The face's first triangle. The model is hash-checked, so the flat region and
+   * its frame re-derive exactly from this one index and `picker`; storing every
+   * triangle would only bloat the file.
    */
   triangle: number;
+  /** `FACE_PICKER` its triangles are found with (v16). Always written, so its meaning cannot shift. */
+  picker: number;
   scope: ClipScope;
   /**
    * Ordered artwork list (v9+). Objects concatenate in artwork order, then text
@@ -158,6 +162,7 @@ export interface SerializeFace {
   id: string;
   label: string;
   triangles: number[];
+  picker: number;
   scope: ClipScope;
   /** Ordered artwork entries; each carries its SVG text and stroke mode. */
   artworks: ProjectArtworkEntry[];
@@ -199,6 +204,7 @@ export async function serialize(input: SerializeInput): Promise<string> {
       id: face.id,
       label: face.label,
       triangle: face.triangles[0],
+      picker: face.picker,
       scope: face.scope,
       artworks: face.artworks.map(({ name, text, strokeMode, parser }) => ({ name, text, strokeMode, parser })),
       shared: roundPlacement(face.shared),
@@ -252,11 +258,13 @@ export interface ParsedProject {
   fonts: { id: string; name: string; bytes: Uint8Array }[];
 }
 
+type FaceV15 = Omit<ProjectFace, 'picker'>;
+type ProjectV15 = Omit<Project, 'faces'> & { faces: FaceV15[] };
 /** Until version 15 an artwork could leave its reading out. */
-type FaceV14 = Omit<ProjectFace, 'artworks'> & { artworks: (Omit<ProjectArtworkEntry, 'parser'> & { parser?: number })[] };
+type FaceV14 = Omit<FaceV15, 'artworks'> & { artworks: (Omit<ProjectArtworkEntry, 'parser'> & { parser?: number })[] };
 type ProjectV14 = Omit<Project, 'faces'> & { faces: FaceV14[] };
 type ProjectV9 = Omit<ProjectV14, 'slots' | 'sourceSlot'>;
-type FaceV8 = Omit<ProjectFace, 'artworks'> & { artwork: ProjectArtwork | null; strokeMode: StrokeMode };
+type FaceV8 = Omit<FaceV15, 'artworks'> & { artwork: ProjectArtwork | null; strokeMode: StrokeMode };
 type ProjectV8 = Omit<ProjectV9, 'faces'> & { faces: FaceV8[] };
 
 /** Version 1 layout: one artwork and its groups, on at most one face. */
@@ -427,12 +435,17 @@ function migrateV13(project: ProjectV14): ProjectV14 {
 }
 
 /** Version 14 left the reading out when it was the current one, which was 3. */
-function migrateV14(project: ProjectV14): Project {
+function migrateV14(project: ProjectV14): ProjectV15 {
   return {
     ...project,
     version: 15,
     faces: project.faces.map((face) => ({ ...face, artworks: face.artworks.map((artwork) => ({ ...artwork, parser: artwork.parser ?? 3 })) })),
   };
+}
+
+/** Until version 16 a face grew from the clicked triangle; its artwork was placed on that area. */
+function migrateV15(project: ProjectV15): Project {
+  return { ...project, version: 16, faces: project.faces.map((face) => ({ ...face, picker: 1 })) };
 }
 
 function validateDepthEntry(group: ProjectGroup): void {
@@ -529,7 +542,8 @@ export async function parse(text: string, sourceColor?: string): Promise<ParsedP
   if (stored.version < 12) data = migrateV11(data as ProjectV14);
   if (stored.version < 13) data = migrateV12(data as ProjectV14);
   if (stored.version < 14) data = migrateV13(data as ProjectV14);
-  const project = stored.version < 15 ? migrateV14(data as ProjectV14) : data as Project;
+  if (stored.version < 15) data = migrateV14(data as ProjectV14);
+  const project = stored.version < 16 ? migrateV15(data as ProjectV15) : data as Project;
   validateSlots(project);
   if (project.model.reading !== undefined && project.model.reading !== 'v0.2.0') {
     throw new Error(`Project was saved by a newer inlayr (its model uses reading ${project.model.reading})`);
@@ -539,6 +553,7 @@ export async function parse(text: string, sourceColor?: string): Promise<ParsedP
     if (face.scope !== 'owning-body' && face.scope !== 'whole-source') {
       throw new Error(`${face.label}: invalid clipping scope`);
     }
+    if (!Number.isInteger(face.picker) || face.picker < 1 || face.picker > FACE_PICKER) throw new Error(`${face.label}: unknown face selection rule`);
     for (const { name, parser } of face.artworks) {
       if (!Number.isInteger(parser) || parser < 1) throw new Error(`${face.label}: ${name} has an unknown SVG reading`);
       if (parser > ARTWORK_PARSER) throw new Error(`Project was saved by a newer inlayr (${face.label}: ${name} uses SVG reading ${parser})`);
