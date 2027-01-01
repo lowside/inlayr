@@ -26,7 +26,7 @@ import { createColorControls } from './color-controls';
 import { History } from '../core/history';
 import {
   activeFace, addArtwork, addFace, captureLayout, faceAt, faceTarget, generateBodies, importArtwork, jobTarget, pasteLayout,
-  prepareArtworkCopy, regroupObjects, removeArtwork, removeFace, resetGroupPlacement, snapshot, textRunsOffFace,
+  prepareArtworkCopy, regroupObjects, removeArtwork, removeFace, resetGroupPlacement, resetGroupPlacements, snapshot, textRunsOffFace,
 } from '../core/workspace';
 import type { CopiedLayout, FaceArtwork, FaceWork, Generated, Workspace } from '../core/workspace';
 import { replaceArtwork } from '../core/replace-artwork';
@@ -55,10 +55,12 @@ import { depthDisplay, layerText, setDepthForm, setGroupDepth } from './depth-di
 import { sameDepth, snapToLayers, type DepthForm } from '../core/depth-form';
 import { convertStep, formatField, toMillimetres, unitSuffix } from '../core/units';
 import { artworkDimensions, centerGroups, centerPlacement, fitAndCenter, fitGroups, groupsBox, heightToScale, sizeGroups, widthToScale } from '../core/dimensions';
+import { boxCorners, changeSelection, limitResize, MIN_SCALE, selectionBox } from '../core/selection';
+import type { SelectionBox, SelectionChange } from '../core/selection';
 import { createPlacementSizeControl } from './placement-size';
 import type { PlacementSizeControl, PlacementSizeState } from './placement-size';
 import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
-import type { TransformHandles, ViewPose } from './viewport';
+import type { DragDelta, TransformHandles, ViewPose } from './viewport';
 import { createStatusCentre } from './status-centre';
 import type { WallNotice } from './status-centre';
 import { importError, leftOutSentence, notesPointer, plural, renderImportNotes, replacedMessage } from './import-notes';
@@ -496,7 +498,7 @@ let lastClip = 0;
 const CLIP_INTERVAL = 120;
 /** Resizing changes magnitude, not a mirror or a text group's compensating sign. */
 function resizedScale(previous: number, requested: number): number {
-  const size = Math.max(0.001, Math.abs(requested));
+  const size = Math.max(MIN_SCALE, Math.abs(requested));
   return previous < 0 ? -size : size;
 }
 
@@ -822,6 +824,53 @@ function activeGroup(): Group | null {
   return face.groups.find((group) => group.id === face.selectedGroupIds[0]) ?? null;
 }
 
+/**
+ * The selected groups in list order when Placement edits several as one piece
+ * (spec 0051); null with one group, none, or All groups chosen.
+ */
+function severalSelected(): Group[] | null {
+  const face = current();
+  if (!face || groupScope === 'all' || face.selectedGroupIds.length < 2 || !activeGroup()) return null;
+  return face.groups.filter((group) => face.selectedGroupIds.includes(group.id));
+}
+
+/** The box round several selected groups; null when Placement edits one placement. */
+function severalBox(): SelectionBox | null {
+  const several = severalSelected();
+  return several && selectionBox(several, activeGroup()!, current()!.shared);
+}
+
+/** Stores new placements as one undo step under `key`; no step when nothing changes. */
+function placeGroups(key: string | null, groups: Group[], next: Placement[]): void {
+  if (groups.every(({ placement }, i) => (Object.keys(placement) as (keyof Placement)[])
+    .every((field) => Math.abs(placement[field] - next[i][field]) < 1e-9))) return;
+  checkpoint(key);
+  groups.forEach((group, i) => Object.assign(group.placement, next[i]));
+}
+
+/** Moves, turns or resizes several selected groups about the centre of their box. */
+function changeSeveral(key: string | null, change: Omit<SelectionChange, 'about'>): void {
+  const several = severalSelected();
+  const box = severalBox();
+  if (!several || !box) return;
+  // A key of its own: one group's edit may still be open when a second is added.
+  placeGroups(key && `several:${key}`, several, changeSelection(several, current()!.shared, { about: box.center, ...change }));
+}
+
+/** One pointer step of a drag on several selected groups. */
+function dragSeveral(several: Group[], delta: DragDelta): void {
+  if (delta.handle === 'scale') {
+    const factor = limitResize(several, delta.scaleFactor / lastScaleFactor);
+    // Only what was applied counts, so coming back from the limit returns the size.
+    lastScaleFactor *= factor;
+    changeSeveral('drag', { resize: factor });
+  } else if (delta.drot) {
+    changeSeveral('drag', { turn: delta.drot * DEG });
+  } else if (delta.du || delta.dv) {
+    changeSeveral('drag', { move: [delta.du, delta.dv] });
+  }
+}
+
 /** The placement the handles and numeric inputs currently edit; null without artwork. */
 function activePlacement(): Placement | null {
   const face = current();
@@ -842,7 +891,7 @@ function onFace(placement: Placement): Placement {
  *
  * All-groups scope: exported groups only, matching the canvas frame (finding 7 owner
  * decision). Using excluded groups would make the Width/Height numbers disagree with
- * what the frame outlines. Single-group scope: the active group's objects as before.
+ * what the frame outlines. One selected group: its own objects as before.
  */
 function scopeObjects(): Pick<Artwork, 'bounds'>[] {
   const face = current();
@@ -855,12 +904,17 @@ function scopeObjects(): Pick<Artwork, 'bounds'>[] {
  * State for the placement-size control (spec 0036).
  *
  * All-groups scope: shared placement + all objects.
- * Active-group scope: effective placement (shared × group) + group objects.
+ * One selected group: effective placement (shared × group) + group objects.
+ * Several: the box round them, and they always keep their proportions (spec 0051).
  */
 function readSizeState(): PlacementSizeState {
   const face = current();
   const group = activeGroup();
   if (!face || (groupScope === 'group' && !group)) return { dimensions: { width: 0, height: 0 }, locked: aspectLocked };
+  if (severalSelected()) {
+    const { width, height } = severalBox() ?? { width: 0, height: 0 };
+    return { dimensions: { width, height }, locked: true, lockReason: 'Several groups keep their proportions.' };
+  }
   const placement = groupScope === 'all'
     ? face.shared
     : effectivePlacement(group!.placement, face.shared);
@@ -878,6 +932,7 @@ const picker = createGroupPicker(document.body, (group) => paintColor(state.slot
 const viewport = new Viewport(get('view'), {
   onObstacles: sc.setObstacles,
   placement: () => activePlacement(),
+  selectionSize: severalBox,
   // One hit test for hover, press and the picker (spec 0011, ADR-0020).
   groupsAt: (u, v) => {
     const face = current();
@@ -892,15 +947,16 @@ const viewport = new Viewport(get('view'), {
       ? (current_.includes(id) ? current_.filter((other) => other !== id) : [...current_, id])
       : [id]);
   },
-  // In Active-group scope a move-press on artwork makes the pressed group active
+  // In Selected-groups scope a move-press on artwork makes the topmost group active
   // before the drag is built, so the drag moves what was pressed (spec 0011 AC6).
-  // No checkpoint: a press that ends as a click or picker changes nothing, and a
-  // drag records its own undo step.
-  onPressGroup: (id) => {
+  // With several selected, a press on any of them keeps them all, even under an
+  // unselected group (spec 0051). No checkpoint: a press that ends as a click or
+  // picker changes nothing, and a drag records its own undo step.
+  onPressGroup: (ids) => {
     if (groupScope !== 'group') return;
     const face = current();
-    if (!face || face.selectedGroupIds[0] === id) return;
-    applySelection([id]);
+    if (!face || severalSelected()?.some((group) => ids.includes(group.id))) return;
+    if (face.selectedGroupIds[0] !== ids[0]) applySelection([ids[0]]);
   },
   // First multi-group press: show the one-time discoverable hold hint (spec 0041 D).
   onMultiHit: (_ids, anchor) => { showHoldHint(anchor); },
@@ -934,6 +990,14 @@ const viewport = new Viewport(get('view'), {
     hideHoldHint();  // drag starts: dismiss hint (spec 0041 D).
     const placement = activePlacement();
     if (!placement) return;
+    const several = severalSelected();
+    if (several) {
+      dragSeveral(several, delta);
+      syncTransformInputs();
+      updateHandleSummary();
+      queuePreview({ exact: false });
+      return;
+    }
     checkpoint('drag');
     if (delta.handle === 'scale') {
       const factor = delta.scaleFactor / lastScaleFactor;
@@ -974,11 +1038,15 @@ const viewport = new Viewport(get('view'), {
     const placement = activePlacement();
     if (!placement) return;
     // A wheel gesture is many events; it becomes one undo step once it pauses.
-    checkpoint('wheel');
     clearTimeout(wheelSeal);
     wheelSeal = setTimeout(seal, 400);
-    placement.scaleX = resizedScale(placement.scaleX, placement.scaleX * factor);
-    placement.scaleY = resizedScale(placement.scaleY, placement.scaleY * factor);
+    const several = severalSelected();
+    if (several) changeSeveral('wheel', { resize: limitResize(several, factor) });
+    else {
+      checkpoint('wheel');
+      placement.scaleX = resizedScale(placement.scaleX, placement.scaleX * factor);
+      placement.scaleY = resizedScale(placement.scaleY, placement.scaleY * factor);
+    }
     syncTransformInputs();
     updateHandleSummary();
     queuePreview({ exact: false });
@@ -1063,7 +1131,7 @@ function renderPreview(exact: boolean): void {
  * Corner/centre/ring geometry for a group, in face-plane millimetres.
  *
  * Scope "all" draws one box around every group, so the whole artwork can be
- * moved, rotated or scaled together; scope "group" boxes only the active group.
+ * moved, rotated or scaled together; scope "group" boxes the selected groups.
  */
 function handlesFor(group: Group | null): TransformHandles | null {
   if (viewMode === 'result') return null;
@@ -1077,6 +1145,12 @@ function handlesFor(group: Group | null): TransformHandles | null {
     const corners: [number, number][] = [min, [max[0], min[1]], max, [min[0], max[1]]];
     const center: [number, number] = [(min[0] + max[0]) / 2, (min[1] + max[1]) / 2];
     return { id: 'all', color: paintColor(state.slots, group ?? exported[0]), center, corners };
+  }
+  const several = severalSelected();
+  if (several) {
+    // The box only surrounds what is drawn; with every group hidden there is nothing to grab.
+    const box = several.some(exportsGroup) ? severalBox() : null;
+    return box && { id: 'several', color: paintColor(state.slots, group!), center: box.center, corners: boxCorners(box) };
   }
   if (!group || !exportsGroup(group)) return null;
   const { min, max } = localBounds(group);
@@ -1106,7 +1180,8 @@ function depthScopeText(groups: Group[], result = false): string {
     + (breakdown ? ` · ${breakdown}` : '') + (skipped.length ? `. Skipped: ${skipped.join(', ')}` : '');
 }
 
-function syncTransformInputs(): void {
+/** Shows what Placement edits. `typing` is a field whose half-typed text must stay. */
+function syncTransformInputs(typing?: string): void {
   const label = get('transformFor');
   const face = current();
   const noSelection = face !== null && face.groups.length > 0 && face.selectedGroupIds.length === 0;
@@ -1115,9 +1190,25 @@ function syncTransformInputs(): void {
   // Draft preview stays usable without a selection; only the group's own fields go.
   get('placementControls').classList.toggle('needs-selection', needsSelection);
   get<HTMLButtonElement>('reset').disabled = needsSelection;
-  // Placement shows the same line in Active-group scope, so say it once.
+  // Placement shows the same line in Selected-groups scope, so say it once.
   get('selectionHint').hidden = !noSelection || needsSelection;
   const group = activeGroup();
+  const several = severalSelected();
+  // Always there with a selection, so the fields stay still when a second group is added.
+  const line = get('placementLine');
+  line.hidden = groupScope === 'all' || !group;
+  if (several) {
+    line.textContent = `${several.length} groups move, turn and resize together. X, Y and Rotation are those of ${group!.name}.`;
+  } else if (group) {
+    const more = window.matchMedia('(pointer: coarse)').matches ? '' : ' ⇧-click another group to move several together.';
+    line.textContent = `Placement edits ${group.name} only.${more}`;
+  }
+  for (const id of ['scaleX', 'scaleY']) {
+    const input = get<HTMLInputElement>(id);
+    input.disabled = several !== null;
+    // On the label for the pointer, on the field as its description for a screen reader.
+    input.title = input.labels![0].title = several ? 'Several groups keep their proportions. Use Width or Height.' : '';
+  }
   const placement = activePlacement();
   if (!placement || (groupScope === 'group' && !group)) {
     label.textContent = '';
@@ -1126,21 +1217,24 @@ function syncTransformInputs(): void {
     sizeControl?.sync(readSizeState());
     return;
   }
-  label.textContent = groupScope === 'all' ? '· all groups' : `· ${group!.name}`;
+  label.textContent = groupScope === 'all' ? '· all groups' : several ? `· ${several.length} groups` : `· ${group!.name}`;
   const groups = current()!.groups;
   const totalGroups = groups.length;
-  get('depthScope').textContent = groupScope === 'all' ? depthScopeText(groups) : group!.name;
+  get('depthScope').textContent = groupScope === 'all' ? depthScopeText(groups) : several ? `${group!.name} only` : group!.name;
   // Transform fields show the same scope tag (all vs single-group).
   const xyScopeTag = groupScope !== 'all' ? group!.name : totalGroups > 1 ? `all ${totalGroups}` : '';
-  for (const id of ['xScope', 'yScope', 'rotationScope', 'scaleXScope', 'scaleYScope']) get(id).textContent = xyScopeTag;
+  for (const id of ['xScope', 'yScope', 'rotationScope']) get(id).textContent = xyScopeTag;
+  for (const id of ['scaleXScope', 'scaleYScope']) get(id).textContent = several ? 'use Width' : xyScopeTag;
   const at = onFace(placement);
   for (const axis of ['x', 'y'] as const) {
     // Converting to the stored units and back leaves noise that would read -0.00.
-    get<HTMLInputElement>(axis).value = formatField(Math.abs(at[axis]) < 1e-4 ? 0 : at[axis], getPreferences().units);
+    if (axis !== typing) get<HTMLInputElement>(axis).value = formatField(Math.abs(at[axis]) < 1e-4 ? 0 : at[axis], getPreferences().units);
   }
-  get<HTMLInputElement>('rotation').value = placement.rotation.toFixed(1);
-  get<HTMLInputElement>('scaleX').value = (placement.scaleX * 100).toFixed(1);
-  get<HTMLInputElement>('scaleY').value = (placement.scaleY * 100).toFixed(1);
+  if (typing !== 'rotation') get<HTMLInputElement>('rotation').value = placement.rotation.toFixed(1);
+  for (const id of ['scaleX', 'scaleY'] as const) {
+    // Several groups have several scales, so there is no one number to show.
+    get<HTMLInputElement>(id).value = several ? '' : (placement[id] * 100).toFixed(1);
+  }
   placementDepthEntry.sync();
   sizeControl?.sync(readSizeState());
 }
@@ -1163,7 +1257,15 @@ function applyTransformInputs(field: string): void {
   if (!placement) return;
   const value = numberField(field, { positive: field === 'scaleX' || field === 'scaleY' });
   if (value === null) return;
-  if (field === 'x' || field === 'y') {
+  if (severalSelected()) {
+    if (field === 'rotation') changeSeveral('field:rotation', { turn: value - placement.rotation });
+    else {
+      const by = toMillimetres(value, getPreferences().units) - onFace(placement)[field as 'x' | 'y'];
+      changeSeveral(`field:${field}`, { move: field === 'x' ? [by, 0] : [0, by] });
+    }
+    // A turn about the middle of the box also moves the active group.
+    syncTransformInputs(field);
+  } else if (field === 'x' || field === 'y') {
     const at = onFace(placement);
     const next = toMillimetres(value, getPreferences().units);
     if (at[field] === next) return;
@@ -1252,8 +1354,26 @@ placementDepthEntry.sync();
 
 /* ---------- physical size control (spec 0036) ---------- */
 
+/** Redraws everything that shows a placement after the size control changed it. */
+function showPlacement(): void {
+  syncTransformInputs();
+  updateHandleSummary();
+  renderGroups();
+  queuePreview();
+}
+
+/** Resizes several selected groups until `side` of their box is `mm`. */
+function sizeSeveral(several: Group[], side: 'width' | 'height', mm: number): void {
+  const box = severalBox();
+  if (!box) return;
+  changeSeveral(`field:${side}`, { resize: limitResize(several, mm / box[side]) });
+  showPlacement();
+}
+
 sizeControl = createPlacementSizeControl(readSizeState, {
   onWidth(mm: number): void {
+    const several = severalSelected();
+    if (several) { sizeSeveral(several, 'width', mm); return; }
     const face = current();
     const group = activeGroup();
     if (!face || (groupScope === 'group' && !group)) return;
@@ -1271,12 +1391,11 @@ sizeControl = createPlacementSizeControl(readSizeState, {
       group!.placement.scaleX = eff.scaleX;
       group!.placement.scaleY = eff.scaleY;
     }
-    syncTransformInputs();
-    updateHandleSummary();
-    renderGroups();
-    queuePreview();
+    showPlacement();
   },
   onHeight(mm: number): void {
+    const several = severalSelected();
+    if (several) { sizeSeveral(several, 'height', mm); return; }
     const face = current();
     const group = activeGroup();
     if (!face || (groupScope === 'group' && !group)) return;
@@ -1294,10 +1413,7 @@ sizeControl = createPlacementSizeControl(readSizeState, {
       group!.placement.scaleX = eff.scaleX;
       group!.placement.scaleY = eff.scaleY;
     }
-    syncTransformInputs();
-    updateHandleSummary();
-    renderGroups();
-    queuePreview();
+    showPlacement();
   },
   onLockChange(locked: boolean): void {
     aspectLocked = locked;
@@ -1308,6 +1424,15 @@ sizeControl = createPlacementSizeControl(readSizeState, {
     if (!face || (groupScope === 'group' && !group)) return;
     const faceContours = contoursBounds(face.contours);
     const fb = { width: faceContours.max[0] - faceContours.min[0], height: faceContours.max[1] - faceContours.min[1] };
+    const several = severalSelected();
+    if (several) {
+      const box = severalBox();
+      if (!box) return;
+      const fitted = fitScaleInBox([{ bounds: { min: [0, 0], max: [box.width, box.height] } }], fb);
+      changeSeveral(null, { move: [-box.center[0], -box.center[1]], resize: limitResize(several, fitted) });
+      showPlacement();
+      return;
+    }
     if (groupScope === 'all') {
       const next = fitGroups(face.shared, face.groups.filter(exportsGroup), fb);
       if (next === face.shared) return;
@@ -1323,12 +1448,16 @@ sizeControl = createPlacementSizeControl(readSizeState, {
       group!.placement.x = rel.x; group!.placement.y = rel.y;
       group!.placement.scaleX = rel.scaleX; group!.placement.scaleY = rel.scaleY;
     }
-    syncTransformInputs();
-    updateHandleSummary();
-    renderGroups();
-    queuePreview();
+    showPlacement();
   },
   onCenter(): void {
+    if (severalSelected()) {
+      const box = severalBox();
+      if (!box || (Math.abs(box.center[0]) < 1e-6 && Math.abs(box.center[1]) < 1e-6)) return;
+      changeSeveral(null, { move: [-box.center[0], -box.center[1]] });
+      showPlacement();
+      return;
+    }
     const face = current();
     const group = activeGroup();
     if (!face || (groupScope === 'group' && !group)) return;
@@ -1345,13 +1474,12 @@ sizeControl = createPlacementSizeControl(readSizeState, {
       const rel = relativePlacement(centerPlacement(effective), face.shared);
       group!.placement.x = rel.x; group!.placement.y = rel.y;
     }
-    syncTransformInputs();
-    updateHandleSummary();
-    renderGroups();
-    queuePreview();
+    showPlacement();
   },
 });
 get('placementControls').append(sizeControl.element);
+// Each typed width or height of a selection is its own undo step, as X and Y are.
+sizeControl.element.addEventListener('change', () => { if (severalSelected()) seal(); });
 
 function setPanelDepth(depth: number): void {
   const group = activeGroup();
@@ -1399,12 +1527,14 @@ for (const id of ['x', 'y', 'rotation', 'scaleX', 'scaleY']) {
   });
 }
 
-/** Live copy of the active transform in its group row, so rows read at a glance. */
+/** Live copy of the edited transforms in their group rows, so rows read at a glance. */
 function updateHandleSummary(): void {
-  const group = activeGroup();
-  if (!group) return;
-  const row = get('groups').querySelector<HTMLElement>(`[data-id="${group.id}"] .summaryText`);
-  if (row) row.textContent = transformSummary(group, current()!.shared);
+  const active = activeGroup();
+  if (!active) return;
+  for (const group of severalSelected() ?? [active]) {
+    const row = get('groups').querySelector<HTMLElement>(`[data-id="${group.id}"] .summaryText`);
+    if (row) row.textContent = transformSummary(group, current()!.shared);
+  }
 }
 
 /**
@@ -2931,13 +3061,14 @@ for (const input of document.querySelectorAll<HTMLInputElement>('input[name=scop
 function resetPlacement(): void {
   const placement = activePlacement();
   if (!placement) return;
-  checkpoint();
-  Object.assign(placement, groupScope === 'all' ? defaultPlacement() : resetGroupPlacement(current()!, activeGroup()!));
-  syncTransformInputs();
-  updateHandleSummary();
-  renderGroups();
-  queuePreview();
-  status(groupScope === 'all' ? 'Placement reset for all groups.' : `Placement reset for ${activeGroup()!.name}.`);
+  const several = severalSelected();
+  if (several) placeGroups(null, several, resetGroupPlacements(current()!, several));
+  else {
+    checkpoint();
+    Object.assign(placement, groupScope === 'all' ? defaultPlacement() : resetGroupPlacement(current()!, activeGroup()!));
+  }
+  showPlacement();
+  status(several ? `${several.length} groups are back where they were added.` : groupScope === 'all' ? 'Placement reset for all groups.' : `Placement reset for ${activeGroup()!.name}.`);
 }
 
 get('reset').onclick = resetPlacement;
@@ -3086,12 +3217,15 @@ window.addEventListener('keydown', (event) => {
   if (nudge[event.key] && placement) {
     event.preventDefault();
     // Holding an arrow key repeats; the run is one undo step, sealed on key up.
-    checkpoint('nudge');
-    // Nudge is typed in millimetres, so it needs the same layer conversion as a drag.
-    const face = current();
-    const [dx, dy] = toLayerUnits(face?.shared ?? defaultPlacement(), groupScope === 'all' ? 'shared' : 'group', nudge[event.key][0], nudge[event.key][1]);
-    placement.x += dx;
-    placement.y += dy;
+    if (severalSelected()) changeSeveral('nudge', { move: nudge[event.key] });
+    else {
+      checkpoint('nudge');
+      // Nudge is typed in millimetres, so it needs the same layer conversion as a drag.
+      const face = current();
+      const [dx, dy] = toLayerUnits(face?.shared ?? defaultPlacement(), groupScope === 'all' ? 'shared' : 'group', nudge[event.key][0], nudge[event.key][1]);
+      placement.x += dx;
+      placement.y += dy;
+    }
     syncTransformInputs();
     updateHandleSummary();
     queuePreview();
@@ -3420,7 +3554,7 @@ declare global {
       cursorAt(x: number, y: number): string;
       /** Screen span of a rendered mesh, so a test can aim at the model itself. */
       modelScreenBox(): { x: number; y: number; width: number; height: number } | null;
-      /** The active group's handles in face-plane millimetres, for aiming tests. */
+      /** The handles round what Placement edits, in face-plane millimetres, for aiming tests. */
       handles(): { center: [number, number]; corners: [number, number][]; edges: [number, number][]; rotationRadius: number; ring: boolean } | null;
       /** World-space bounds of each drawn preview mesh, for verifying the transform. */
       previewBounds(): { id: string; min: number[]; max: number[]; color: string }[];

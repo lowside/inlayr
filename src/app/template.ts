@@ -85,8 +85,9 @@ export function pageTemplate(appVersion: string): string {
       <div class="transform-content">
         <div class="scope" role="group" aria-label="Transform scope">
           <label><input type="radio" name="scope" value="all" checked> All groups</label>
-          <label><input type="radio" name="scope" value="group"> Active group</label>
+          <label><input type="radio" name="scope" value="group"> Selected groups</label>
         </div>
+        <p id="placementLine" class="hint" hidden></p>
         <p id="placementHint" class="hint" hidden>Select a group to edit.</p>
         <div id="placementControls">
           <div class="grid">
@@ -255,8 +256,8 @@ export function pageTemplate(appVersion: string): string {
     <section>
       <h3>What is selected on the model</h3>
       <dl>
-        <dt><span class="strokeKey solid"></span>Solid outline</dt><dd>The <strong>active group</strong>: the one the handles, the Placement fields and <strong>Active group</strong> scope edit. Its card carries a filled disc and the words "Active group".</dd>
-        <dt><span class="strokeKey dashed"></span>Dashed outline</dt><dd><strong>Also selected</strong>: extra groups you added with ⇧-click or ⇧+Enter, which "From selection" merges. They never take the handles.</dd>
+        <dt><span class="strokeKey solid"></span>Solid outline</dt><dd>The <strong>active group</strong>: with <strong>Selected groups</strong> chosen in Placement, X, Y, Rotation and Depth are its own. Its card carries a filled disc and the words "Active group".</dd>
+        <dt><span class="strokeKey dashed"></span>Dashed outline</dt><dd><strong>Also selected</strong>: extra groups you added with ⇧-click or ⇧+Enter. With <strong>Selected groups</strong> chosen, one box goes round all the selected groups: dragging, turning, resizing, Fit, Centre and Reset act on them as one piece. "From selection" merges them.</dd>
         <dt><span class="strokeKey dotted"></span>Fine dotted outline</dt><dd>The <strong>group under the pointer</strong> or the <strong>picker row the arrow keys are on</strong>. It is a preview of what a press or Enter would act on, not a selection, so it never changes what the fields edit.</dd>
         <dt>Hidden or excluded</dt><dd>Visible off hides the artwork without changing depth. Turn off Include in export or enter zero distance to exclude it. All groups depth edits skip both hidden and excluded groups. Include restores the saved signed depth, form and layer height without changing visibility. With no saved depth, enter a nonzero distance or signed layer count and choose Include, or press Escape to cancel.</dd>
       </dl>

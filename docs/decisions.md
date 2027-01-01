@@ -67,8 +67,8 @@ which dwarfs the part and hides whether the artwork is correct.
 ## ADR-0007 — Placement is layered: per-group under a shared transform
 
 Each group has its own `placement`; a `shared` placement is composed on top
-(`effectivePlacement`). "All groups" scope edits the shared layer; "Active group"
-edits one group.
+(`effectivePlacement`). "All groups" scope edits the shared layer; "Selected groups"
+edits the groups' own layer.
 
 *Reason:* lets the whole artwork move as a unit without destroying per-group
 adjustments. *Cost of reversing:* low, but it is the basis of multi-face.
@@ -249,10 +249,11 @@ gaps between a group's objects remain grabbable, as in drawing tools, while
 hover, click and the picker answer "which group" with the tighter point-in-region
 test. The two answer different questions and are allowed to differ on that gap —
 hovering there shows one group while the drag still grabs the bounding box. In
-Active-group scope the divergence is invisible in practice, because a move-press
-on artwork makes the pressed group active before anything moves (spec 0011 AC6;
-with ⇧ held, when the press becomes a drag, AC18), so the drag always moves the
-group `groupsAt` named.
+Selected-groups scope a press on a group that is not selected makes it the only
+selected one when the press becomes a drag (spec 0011 AC6, AC18), so the drag moves
+the group `groupsAt` named. With several selected, a press where any of them lies,
+even under an unselected group, drags the whole selection (spec 0051): `groupsAt`
+still names every group there, and the selection decides which of them counts.
 
 Choosing among overlapping groups is a **click-and-hold picker at the pointer**, not
 a modal and not a modifier cycle: one press becomes drag (moved >4 px), picker
@@ -281,16 +282,17 @@ keyboard, the cube and any future widget agree.
 
 ## ADR-0022 — Artwork is grabbed by its projected bounding box
 
-A drag moves artwork when it starts inside the active group's projected bounding
-quadrilateral, otherwise the same drag orbits the camera. The grab does not raycast
-the preview meshes.
+A drag moves artwork when it starts inside the projected bounding quadrilateral of
+what the handles surround (the artwork, one group, or the box round several selected
+groups, spec 0051), otherwise the same drag orbits the camera. The grab does not
+raycast the preview meshes.
 
 *Reason:* the preview is re-clipped asynchronously, so its mesh matrices lag the
 placement and a raycast against them was unreliable (a body drag silently did
 nothing). A projected quad is cheap, needs no matrix upkeep, and is directly
-assertable in e2e. The trade is that the gaps between a group's objects are part of
-its grab area, which matches how selection bounds behave in drawing tools; the sidebar
-hint says so.
+assertable in e2e. The trade is that the gaps between a group's objects, and between
+selected groups, are part of the grab area, which matches how selection bounds behave
+in drawing tools; the sidebar hint says so.
 *Cost of reversing:* low.
 
 ## ADR-0023 — A group's depth is signed, and its sign is the direction
@@ -705,9 +707,11 @@ display (`docs/open-questions.md` item 6) changes the formatter only.
 
 ## ADR-0037 — Selection state is ranked, and each rank has its own line pattern
 
-`selectedGroupIds` is not a set with one meaning. `[0]` is the **active** group —
-the one the handles, the Placement fields and Active-group scope edit — and the
-rest are **also selected**: the extras ⇧-click adds and "From selection" merges.
+`selectedGroupIds` is not a set with one meaning. `[0]` is the **active** group,
+whose X, Y, Rotation and Depth the Placement fields show, and the rest are **also
+selected**: the extras ⇧-click adds and "From selection" merges. In Selected-groups
+scope the handles surround all of them and move, turn and resize them together
+(spec 0051); the active group is the one the numbers are read from.
 Hover is a third, weaker state that never enters the array. The model draws all
 three at once and states the rank by **line pattern and weight** (solid / dashed /
 fine dotted), with the same three ranks restated on the group cards (filled disc /
