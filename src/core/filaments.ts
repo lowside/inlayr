@@ -100,6 +100,21 @@ export function mergeSlot(palette: Palette, from: number, to: number): number {
   return target;
 }
 
+/** Removes slot `n`, never the source: its bodies move to the source slot and later slots renumber. */
+export function removeSlot(palette: Palette, n: number): void {
+  const { slots, faces } = palette;
+  slots.splice(n - 1, 1);
+  // A name that is the default for the old number follows the new one. Any other was typed.
+  for (let i = n - 1; i < slots.length; i++) {
+    if (slots[i].name === defaultName(i + 2)) slots[i].name = defaultName(i + 1);
+  }
+  if (palette.sourceSlot > n) palette.sourceSlot--;
+  visitPaints(faces, (paint) => {
+    if (paint.slot === n) paint.slot = palette.sourceSlot;
+    else if (paint.slot! > n) paint.slot = paint.slot! - 1;
+  });
+}
+
 /** The colour a paint prints in and the app shows. Its own colour only seeds the slot. */
 export function paintColor(slots: readonly FilamentSlot[], paint: Paint): string {
   return (paint.slot ? slots[paint.slot - 1].color : paint.color).toLowerCase();

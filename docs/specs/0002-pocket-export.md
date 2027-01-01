@@ -71,6 +71,11 @@ the later body shows the shape drawn on top. The warning names the later body of
 that prints over the other, so it reports the file order; it does not choose one.
 The advisory compares artwork with artwork, not with `Model`.
 
+The check never delays Generate: it starts once Generate shows as done, runs in
+slices, and an edit drops its result. The warning is its own canvas notice, never
+folded away ([0041](0041-action-bar-status-centre.md)); Latest export keeps its
+own overlap sentence.
+
 The regression checks read the written 3MF back. For the flush example slab,
 each mesh must have zero free or non-manifold edges and positive signed volume.
 Every pair **including the pocketed source** must have intersection volume at

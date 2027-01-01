@@ -91,7 +91,7 @@ the canvas**, inside `#view`, not inside the sidebar or action bar.
 | **Live risk** | Wall-depth, artwork overlap at Generate and thin-floor (spec 0037, listed in that order; overlap is never folded), non-watertight, trimmed-to-body, overlap/export-split notices and slot-count/legend information with current actionable text | Recomputed from current state after every relevant edit/generate/export; each key updates or resolves independently | Persistent list; severity/order never inferred from colour alone |
 
 **Risk is not cleared wholesale on artwork change.** Wall risks are recomputed against current
-geometry and face scope. Generate-derived non-watertight/trimmed results are labelled
+geometry and face scope. Generate-derived overlap/non-watertight/trimmed results are labelled
 **“Previous generate: …”** once stale and are replaced on success; an export overlap, pocket
 split and filament-slot legend remains available in a **Latest export** disclosure **inside the
 status centre** until the next export or job change. The legend keeps body names, slot
@@ -116,6 +116,9 @@ taking from it, so a success is visible without a click whatever risks are showi
    2 risks · 1 hidden — Show all”**. A single risk is counted as one risk.
 3. Below it, errors then **risks (wall-depth first)**, in severity order, then the results.
    Collapsed shows the **two** highest-severity non-stale items; expanded shows **all** of them.
+   An artwork overlap warning holds one of the two places, so only the highest other item shows
+   beside it. When the list is too crowded for any item and collapses to its button, the button
+   reads "Check overlap".
    Items that exceed the cap remain reachable by scrolling the container, with stale after them.
 
 The toggle is a `<button aria-expanded aria-controls>`; click, tap, Enter or Space toggles it and
