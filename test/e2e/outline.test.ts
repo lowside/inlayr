@@ -20,7 +20,7 @@
 import { unzipSync, strFromU8 } from 'fflate';
 import { readFile } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { startHarness, type Harness } from './harness';
+import { editNumber, startHarness, type Harness } from './harness';
 import { boxStl } from './fixtures';
 
 let harness: Harness;
@@ -82,10 +82,10 @@ const change = (name: string, selector: string, value: string) => harness.page.e
   input.dispatchEvent(new Event('change', { bubbles: true }));
 }, [name, selector, value] as [string, string, string]);
 
-async function setUp(svg = abuttingSvg): Promise<void> {
+async function setUp(svg = abuttingSvg, [x, y] = [900, 450]): Promise<void> {
   await harness.upload('#model', 'box.stl', boxStl());
   await waitStatus(/Click a flat face to add it/);
-  await harness.page.mouse.click(900, 450);
+  await harness.page.mouse.click(x, y);
   await waitStatus(/Added Face 1/);
   await harness.upload('#svg', 'shapes.svg', svg);
   await waitStatus(/onto Face 1/);
@@ -156,6 +156,68 @@ describe('the outline block', () => {
     });
     await expect.poll(whole).toEqual([true, true]);
   }, 240_000);
+
+  for (const width of [390, 599]) {
+    it(`keeps the overlap warning and the outline reason readable on a ${width} px phone with the banner open`, async () => {
+      const { page } = harness;
+      await page.setViewportSize({ width, height: 844 });
+      await page.reload();
+      await page.locator('#viewport-notice').waitFor();
+      const view = (await page.locator('#view').boundingBox())!;
+      await setUp(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-15 -15 30 30">
+        <g id="Logo background"><rect x="-8" y="-4" width="10" height="8" fill="#ff0000"/></g>
+        <g id="Logo lettering"><rect x="-2" y="-2" width="10" height="8" fill="#00ff00"/></g>
+      </svg>`, [view.x + view.width / 2, view.y + view.height * .6]);
+      await click('Logo background', '.outlineOn');
+
+      /** How much of each text is on screen: all of it, its first line at least, or none. */
+      const shown = () => page.evaluate(() => {
+        const list = document.getElementById('statusList')!.getBoundingClientRect();
+        return ['.sc-overlap', '.sc-outline'].map((selector) => {
+          const text = document.querySelector(`${selector} .sc-text`)!;
+          const { top, bottom, height } = text.getBoundingClientRect();
+          const line = parseFloat(getComputedStyle(text).lineHeight);
+          if (!height || top < list.top - 1 || top + line > list.bottom + 1) return 'none';
+          return bottom <= list.bottom + 1 && text.scrollHeight <= text.clientHeight + 1 ? 'all' : 'first line';
+        });
+      });
+      const toggle = page.locator('#statusToggle');
+
+      await generate();
+      await page.locator('.sc-overlap').filter({ hasText: 'Logo lettering prints over Face 1: Logo background' }).waitFor();
+      await expect.poll(shown, { message: 'after Generate' }).toEqual(['all', 'all']);
+      expect(await page.locator('.sc-transient').isVisible()).toBe(true);
+      await exportNames();
+      await page.locator('.sc-transient').filter({ hasText: 'Exported' }).waitFor();
+      await expect.poll(shown, { message: 'after Export' }).toEqual(['all', 'all']);
+      await page.locator('.sc-transient').waitFor({ state: 'detached' });
+      await expect.poll(shown, { message: 'once the success has gone' }).toEqual(['all', 'all']);
+
+      // A failed import comes on top. How much is left for the two depends on the font,
+      // here and below.
+      await harness.upload('#svg', 'broken.svg', 'not SVG');
+      await page.locator('.sc-error').waitFor();
+      await expect.poll(async () => (await shown()).includes('none'), { message: 'with an error' }).toBe(false);
+      await page.click('.sc-dismiss');
+
+      // Another warning gives way to them, and the button counts it.
+      await editNumber(page.locator('#depth'), '-11');
+      await generate();
+      await page.locator('.sc-wall').first().waitFor({ state: 'attached' });
+      await expect.poll(async () => (await shown()).includes('none'), { message: 'beside a wall warning' }).toBe(false);
+      expect(await page.locator('.sc-wall:visible').count()).toBe(0);
+      expect(await toggle.innerText()).toMatch(/ hidden — Show all$/);
+
+      // A shorter phone has no room for both, so each keeps its start and one tap opens them.
+      await page.setViewportSize({ width, height: 667 });
+      await page.locator('.sc-transient').waitFor({ state: 'detached' });
+      await expect.poll(async () => (await shown()).includes('none'), { message: '667 high' }).toBe(false);
+      await toggle.click();
+      await expect.poll(async () => (await shown())[0], { message: 'opened' }).toBe('all');
+      await page.locator('.sc-outline').scrollIntoViewIfNeeded();
+      expect((await shown())[1]).toBe('all');
+    }, 240_000);
+  }
 
   it('refuses a cluster whose groups disagree, then builds the band once they match', async () => {
     await setUp();

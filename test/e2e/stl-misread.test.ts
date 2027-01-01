@@ -197,7 +197,7 @@ describe('a project whose model was read wrongly before', () => {
     expect(harness.failures).toEqual([]);
   }, 180_000);
 
-  it('shows the model, overlap and outline notices whole beside an export, and names them on a phone', async () => {
+  it('shows the model, overlap and outline notices whole beside an export, and folds the model one first', async () => {
     const { page } = harness;
     await page.setViewportSize({ width: 1280, height: 1000 });
     await put('#projectFile', 'keycap.inlayr', await project('v0.1.3-plate'));
@@ -220,20 +220,23 @@ describe('a project whose model was read wrongly before', () => {
       return box.height > 0 && box.top >= home.top - 1 && box.bottom <= home.bottom + 1;
     }).map((item) => item.dataset.kind));
     await expect.poll(whole).toEqual(expect.arrayContaining(['model', 'overlap', 'outline', 'export', 'transient']));
-    // With less room, each of the four risks is either whole or counted. How many fit depends on the font.
+    // With less room, each of the four risks is either whole or counted, and the button names the
+    // model's once it folds. How many fit depends on the font.
     for (const height of [720, 560]) {
       await page.setViewportSize({ width: 1280, height });
       await expect.poll(async () => {
-        const seen = (await whole()).filter((kind) => kind !== 'export' && kind !== 'transient').length;
-        return await page.locator('#statusToggle').innerText() === `4 notices: 4 risks · ${4 - seen} hidden — Show all`;
+        const seen = (await whole()).filter((kind) => kind !== 'export' && kind !== 'transient');
+        return await page.locator('#statusToggle').innerText() === (seen.includes('model')
+          ? `4 notices: 4 risks · ${4 - seen.length} hidden — Show all` : 'Check model · 4 notices — Show all');
       }, { message: `${height} high` }).toBe(true);
       expect(await whole()).toEqual(expect.arrayContaining(['export', 'transient']));
     }
 
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect.poll(() => page.locator('#statusToggle').innerText()).toBe('Check model, overlap and outline · 4 notices — Show all');
-    expect(await whole()).toEqual(['export', 'transient']);
-    // Three names take two lines here, and neither is cut.
+    await expect.poll(() => page.locator('#statusToggle').innerText()).toBe('Check model · 4 notices — Show all');
+    expect(await whole()).toEqual(['overlap', 'outline', 'export', 'transient']);
+    // The model's notice is in the sidebar too.
+    expect(await page.locator('#modelNote').textContent()).toBe(await modelNotices().locator('.sc-text').textContent());
     expect(await page.locator('#statusList').evaluate((list) => list.scrollHeight - list.clientHeight)).toBe(0);
 
     // An edit makes the Generate notices old. The model's is about the file, so it stays as it was.
