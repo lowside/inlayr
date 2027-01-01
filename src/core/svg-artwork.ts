@@ -10,7 +10,7 @@
 
 import { SVGLoader } from 'three/addons/loaders/SVGLoader.js';
 import { Color, Vector2 } from 'three';
-import type { ShapePath, Shape } from 'three';
+import type { CubicBezierCurve, Curve, EllipseCurve, Path, QuadraticBezierCurve, ShapePath, Shape } from 'three';
 import type { StrokeStyle } from 'three/examples/jsm/loaders/SVGLoader.js';
 import type { Vec2 } from 'manifold-3d';
 import { manifoldKernel } from './geometry.js';
@@ -26,10 +26,11 @@ import type { ViewBoxTransform } from './svg-viewport.js';
 /**
  * The newest way inlayr knows to read an SVG. A project finds group members by object
  * index, so a change in which objects an SVG yields needs a new number, and older files
- * keep theirs.
+ * keep theirs. So does a change in their outlines, or a saved project would change when opened.
  *
  * 4: shapes come in as drawn: 0.187's misreadings are corrected and a path that
- *    crosses itself keeps what its fill rule fills (spec 0048).
+ *    crosses itself keeps what its fill rule fills (spec 0048). A curve gets only the
+ *    points it needs (`curvePieces`), not always 24 pieces (spec 0056).
  * 3: shapes the file does not show are left out (spec 0039 Part 2).
  * 2: a stroke imports as the area it covers (spec 0039 Part 1).
  * 1: straight and single-elbow strokes were dropped, and most others malformed.
@@ -112,6 +113,8 @@ export interface ParseOptions {
   strokeMode?: StrokeMode;
   /** Reading to use; defaults to `newReading()`. Saved projects pin theirs. */
   parser?: number;
+  /** Cuts every curve into 24 pieces, as readings before 4 do, so that outlines of two readings can be compared. */
+  evenCurves?: boolean;
 }
 
 /** Tags SVGLoader can turn into filled shapes. */
@@ -153,6 +156,49 @@ function simplify(points: Vector2[], tolerance: number, ends = false): Vector2[]
 
 /** Tolerance in SVG units for stroke outlines: far below one printed millimetre. */
 const STROKE_TOLERANCE = 0.1;
+
+/** Pieces per curve before reading 4, and the most a curve gets now. */
+const CURVE_PIECES = 24;
+
+/**
+ * How far a filled outline may leave the drawn curve, as part of the drawing's longer side:
+ * 0.002 mm on artwork 100 mm wide. One distance for the whole drawing. With one per shape,
+ * two shapes would follow the edge they share differently, and overlap.
+ */
+const CURVE_ERROR = 2e-5;
+
+/** Longer side of the box round the ends of every curve. */
+function extentOf(paths: Path[]): number {
+  const { min, max } = contourBounds(paths.map((path) => path.getPoints(1).map(({ x, y }): Vec2 => [x, y])));
+  return Math.max(0, max[0] - min[0], max[1] - min[1]);
+}
+
+/**
+ * Straight pieces that keep a curve within `tolerance`. A chord over 1/n of a curve is off
+ * by at most |B''| / 8n². A curve drawn the other way round gets the same points, so
+ * shapes that share an edge still share it.
+ */
+function curvePieces(curve: Curve<Vector2>, tolerance: number): number {
+  const turn = (a: Vector2, b: Vector2, c: Vector2) => Math.hypot(a.x - 2 * b.x + c.x, a.y - 2 * b.y + c.y);
+  let bend: number;
+  if ((curve as CubicBezierCurve).isCubicBezierCurve) {
+    const { v0, v1, v2, v3 } = curve as CubicBezierCurve;
+    bend = 0.75 * Math.max(turn(v0, v1, v2), turn(v1, v2, v3));
+  } else if ((curve as QuadraticBezierCurve).isQuadraticBezierCurve) {
+    const { v0, v1, v2 } = curve as QuadraticBezierCurve;
+    bend = 0.25 * turn(v0, v1, v2);
+  } else return (curve as EllipseCurve).isEllipseCurve ? 2 * CURVE_PIECES : 1;
+  return tolerance > 0 ? Math.min(CURVE_PIECES, Math.max(1, Math.ceil(Math.sqrt(bend / tolerance)))) : CURVE_PIECES;
+}
+
+/** The ring a filled path draws, within `tolerance` of its curves, or with 24 pieces for each when that is 0. */
+function ringOf(path: Path, tolerance: number): Vector2[] {
+  const ring: Vector2[] = [];
+  for (const curve of path.curves) {
+    for (const point of curve.getPoints(curvePieces(curve, tolerance))) if (!ring.at(-1)?.equals(point)) ring.push(point);
+  }
+  return ring;
+}
 
 const isClosed = (points: Vector2[]): boolean =>
   points.length >= 2 && points[0].distanceTo(points[points.length - 1]) < 1e-6;
@@ -213,9 +259,9 @@ function ringsWithArea(contours: Vec2[][]): Vec2[][] {
  * three reads each subpath as one plain ring, which empties the middle of a star and
  * drops a bow tie whose halves cancel. Outlines that only nest are right as three has them.
  */
-function crossedFill(path: ShapePath, evenOdd: boolean): Vec2[][] | null {
+function crossedFill(path: ShapePath, evenOdd: boolean, tolerance: number): Vec2[][] | null {
   const rings = path.subPaths.map((subPath) => {
-    const points = subPath.getPoints(24);
+    const points = ringOf(subPath, tolerance);
     return points.filter((point, i) => !point.equals(points[(i + 1) % points.length]));
   }).filter((ring) => ring.length > 2);
   // Damaged path data gives points that are no number; the kernel cannot hold those.
@@ -328,6 +374,9 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
 
   const loaded = new SVGLoader().parse(parser >= 4 ? root.outerHTML : text);
   const notes = new ImportNotes(loaded.xml as unknown as Element, parser);
+  // The page limits it, so a stray shape far outside does not make the rest coarse. Zero gives every curve 24 pieces.
+  const page = viewBoxRect ? Math.max(viewBoxRect.max[0] - viewBoxRect.min[0], viewBoxRect.max[1] - viewBoxRect.min[1]) : Infinity;
+  const tolerance = parser < 4 || options.evenCurves ? 0 : CURVE_ERROR * Math.min(page, extentOf((loaded.paths as ShapePath[]).flatMap((path) => path.subPaths)));
   for (const [index, path] of (loaded.paths as ShapePath[]).entries()) {
     const node = path.userData?.node as Element | undefined;
     if (!node) continue;
@@ -374,14 +423,12 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
     } else {
       // Region geometry. A stroke-only path yields its silhouette, which is what
       // an inlay needs; the stroke itself contributes no area.
-      const crossed = parser >= 4 ? crossedFill(path, style?.fillRule === 'evenodd') : null;
+      const crossed = parser >= 4 ? crossedFill(path, style?.fillRule === 'evenodd', tolerance) : null;
       if (crossed) {
         contours.push(...crossed.map((ring) => ring.map(([x, y]) => map({ x, y }))));
       } else {
         for (const shape of path.toShapes() as Shape[]) {
-          const points = shape.extractPoints(24);
-          contours.push(points.shape.map(map));
-          for (const hole of points.holes) contours.push(hole.map(map));
+          for (const ring of [shape, ...shape.holes]) contours.push(ringOf(ring, tolerance).map(map));
         }
       }
       // A line has nothing to fill, so what the drawing shows is its stroke.

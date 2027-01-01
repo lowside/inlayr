@@ -10,6 +10,8 @@ import {
 } from './groups.js';
 import type { FilamentSlot, Group, Placement } from './groups.js';
 import { assignSlots, heldSlots, paintColor, printEach } from './filaments.js';
+import { splitCovered } from './fill-groups.js';
+import type { Unsplit } from './fill-groups.js';
 import { newReading } from './svg-artwork.js';
 import type { Artwork, ParseOptions, ParsedArtwork } from './svg-artwork.js';
 import { readDrawing, restateForFirst, withoutObjects } from './workspace.js';
@@ -32,6 +34,10 @@ export interface Replacement {
   byHand: boolean;
   /** The file gave a matched group a colour it neither had nor prints in. */
   recoloured: boolean;
+  /** Why By fill colour kept one group per colour, so that shapes can be hidden (spec 0056). */
+  unsplit: Unsplit | null;
+  /** Telling how the old drawing was grouped used up part of the limit, so By fill colour may still split the new one. */
+  retry: boolean;
   /** A colour moved, turned or sized on its own is back with the rest. */
   separateLost: boolean;
   parsed: ParsedArtwork;
@@ -191,6 +197,8 @@ function swap(
     added: match.groups.flatMap(([group, kept]) => (kept ? [] : group.name)),
     gone: oldGroups.filter((group) => !matched.has(group)).map((group) => group.name),
     byHand: match.byHand,
+    unsplit: match.unsplit,
+    retry: match.retry,
     recoloured: match.groups.some(([group, kept]) => {
       if (!kept) return false;
       const had = new Set([paintColor(options.slots, group), ...kept.objects.map((object) => object.color)]);
@@ -203,7 +211,7 @@ function swap(
 }
 
 /** A new group with the settings of the old one it came from, if it came from one. */
-interface Match { byHand: boolean; groups: [Group, Group | undefined][]; fixes?: ColorFix[] }
+interface Match extends Pick<Replacement, 'byHand' | 'unsplit' | 'retry'> { groups: [Group, Group | undefined][]; fixes?: ColorFix[] }
 
 /** A group still named after its colour is matched by the file's colour, not a repaint. */
 function identity(group: Group): string {
@@ -212,13 +220,14 @@ function identity(group: Group): string {
 
 /**
  * How a drawing's groups were made: by the file's own groups or By fill colour, each
- * old group holding one of them. Anything else was merged or split by hand.
+ * old group holding one of them. Anything else was merged or split by hand. `compared`
+ * counts the points it had to compare.
  */
-function madeBy(oldGroups: Group[], drawing: Set<Artwork>): 'file' | 'colour' | 'hand' {
+function madeBy(oldGroups: Group[], drawing: Set<Artwork>, compared: { points: number }): 'file' | 'colour' | 'hand' {
   const alone = oldGroups.every((group) => group.objects.every((object) => drawing.has(object)));
   /** Old groups whose name the partition would give them, or -1 when they are not that partition. */
-  const score = (key: (object: Artwork) => string | null, label: (object: Artwork) => string): number => {
-    const seen = new Set<string | null>();
+  const score = (key: (object: Artwork) => unknown, label: (object: Artwork) => string): number => {
+    const seen = new Set<unknown>();
     let named = 0;
     for (const group of oldGroups) {
       const of = key(group.objects[0]);
@@ -229,30 +238,51 @@ function madeBy(oldGroups: Group[], drawing: Set<Artwork>): 'file' | 'colour' | 
     return named;
   };
   const byFile = score((object) => object.group, (object) => object.group ?? 'Ungrouped');
-  const byColour = score((object) => object.color, (object) => colorName(object.color));
+  let byColour = score((object) => object.color, (object) => colorName(object.color));
+  if (byColour < 0 && alone && oldGroups.every(({ objects }) => objects.every((object) => object.color === objects[0].color))) {
+    // Some colour has several groups: By fill colour made them if they are the split of spec 0056.
+    const drawn = [...drawing];
+    // Too detailed to tell means that By fill colour could not have split it either.
+    const split = splitCovered(groupsByColor(drawn), drawn, compared);
+    if (Array.isArray(split)) {
+      const parts = new Map(split.flatMap((part) => part.objects.map((object) => [object, part] as const)));
+      byColour = score((object) => parts.get(object), (object) => colorName(object.color));
+    }
+  }
   if (byColour > 0 && byColour > byFile) return 'colour';
   return byFile < 0 ? 'hand' : 'file';
 }
 
 /** Pairs the new drawing's groups with the old ones by name. */
 function matchGroups(oldGroups: Group[], drawing: Set<Artwork>, next: ReadDrawing): Match {
-  const made = madeBy(oldGroups, drawing);
+  const compared = { points: 0 };
+  const made = madeBy(oldGroups, drawing, compared);
+  const spent = compared.points > 0;
   const byHand = made === 'hand';
   let groups = next.groups;
+  let unsplit: Unsplit | null = null;
   if (made === 'colour') {
     const hidden = next.groups.filter((group) => !group.visible).flatMap((group) => group.objects);
-    groups = inDrawingOrder(groupsByColor(next.parsed.objects, hidden), next.parsed.objects);
+    const whole = inDrawingOrder(groupsByColor(next.parsed.objects, hidden), next.parsed.objects);
+    const split = splitCovered(whole, next.parsed.objects, compared);
+    if (Array.isArray(split)) groups = split;
+    else { groups = whole; unsplit = split; }
   }
   const waiting = byHand ? [] : [...oldGroups];
-  return {
-    byHand,
-    groups: groups.map((group): [Group, Group | undefined] => {
-      const found = waiting.findIndex((candidate) => identity(candidate) === group.name);
-      if (found < 0) return [group, undefined];
+  const first = new Map<string, Group>();
+  const pairs = groups.map((group): [Group, Group | undefined] => {
+    const found = waiting.findIndex((candidate) => identity(candidate) === group.name);
+    if (found >= 0) {
       const [kept] = waiting.splice(found, 1);
+      if (!first.has(group.name)) first.set(group.name, kept);
       return [{ ...kept, objects: group.objects }, kept];
-    }),
-  };
+    }
+    // A colour can need more groups than it had (spec 0056): the extra ones copy its settings.
+    const kept = made === 'colour' ? first.get(group.name) : undefined;
+    if (!kept) return [group, undefined];
+    return [{ ...structuredClone({ ...kept, objects: [] }), id: group.id, objects: group.objects }, kept];
+  });
+  return { byHand, unsplit, retry: spent && unsplit === 'too-detailed', groups: pairs };
 }
 
 /**
@@ -264,7 +294,7 @@ function matchShapes(oldGroups: Group[], drawing: Set<Artwork>, next: ReadDrawin
   for (const group of oldGroups) for (const object of group.objects) if (drawing.has(object)) holders.set(object.shape!, group);
   const known = new Set([...drawing].map((object) => object.shape!));
   const split = oldGroups.length > 0 && oldGroups.every((group) => group.objects.length === 1 && group.name === group.objects[0].name);
-  const colour = madeBy(oldGroups, drawing) === 'colour';
+  const colour = madeBy(oldGroups, drawing, { points: 0 }) === 'colour';
   const kin = (object: Artwork) => (colour ? object.color : object.group);
 
   const members = new Map<Group, Artwork[]>();
@@ -307,7 +337,7 @@ function matchShapes(oldGroups: Group[], drawing: Set<Artwork>, next: ReadDrawin
     if (was !== now && printed !== now) fixes.push({ id: group.id, was, now, follows: printed === was });
     return [group, kept];
   });
-  return { byHand: false, groups: [...groups, ...[...added.values()].map((group): [Group, undefined] => [group, undefined])], fixes };
+  return { byHand: false, unsplit: null, retry: false, groups: [...groups, ...[...added.values()].map((group): [Group, undefined] => [group, undefined])], fixes };
 }
 
 /** What a set of groups shows: its exporting groups, or all of them when none export. */

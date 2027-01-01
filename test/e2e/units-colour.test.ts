@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { strFromU8, unzipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { editNumber, startHarness, type Harness } from './harness';
+import { editNumber, groupByFill, startHarness, type Harness } from './harness';
 import { boxStl, oneGroupSvg, twoGroupsSvg } from './fixtures';
 import { parse3mf } from '../../src/core/threemf';
 
@@ -99,7 +99,7 @@ describe('device units and model colour', () => {
     for (const foldBtn of await page.locator('#groups fieldset.group .fold').all()) await foldBtn.click();
     await page.locator('.slotSelect').nth(1).selectOption('2');
     await page.click('#byObject');
-    await page.click('#byColor');
+    await groupByFill(page);
     // After regroup, cards are folded; open them before interacting (spec 0042 §1).
     for (const foldBtn of await page.locator('#groups fieldset.group .fold').all()) await foldBtn.click();
     expect(await page.locator('.slotSelect').evaluateAll((items) => items.map((el) => (el as HTMLSelectElement).value))).toEqual(['6', '4', '5']);

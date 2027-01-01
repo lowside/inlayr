@@ -21,12 +21,15 @@ import {
   toLayerUnits, directionOf, exportsGroup, fitScaleInBox, flattenGroups, groupsAt, groupsByColor, hasOutline, inDrawingOrder, localBounds,
   mergeGroups, placeContour, placedBounds, relativePlacement, stackDepth,
 } from '../core/groups';
+import { splitCovered } from '../core/fill-groups';
+import type { Unsplit } from '../core/fill-groups';
 import { createGroupPicker } from './group-picker';
 import { createColorControls } from './color-controls';
 import { History } from '../core/history';
 import {
   activeFace, addArtwork, addFace, captureLayout, faceAt, faceTarget, generateBodies, importArtwork, jobTarget, pasteLayout,
-  prepareArtworkCopy, regroupObjects, removeArtwork, removeFace, resetGroupPlacement, resetGroupPlacements, snapshot, textRunsOffFace,
+  prepareArtworkCopy, regroupObjects, removeArtwork, removeFace, resetGroupPlacement, resetGroupPlacements, sharpGroups, snapshot,
+  textRunsOffFace,
 } from '../core/workspace';
 import type { CopiedLayout, FaceArtwork, FaceWork, Generated, Workspace } from '../core/workspace';
 import { misreadDrawings } from '../core/old-drawings';
@@ -64,7 +67,9 @@ import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
 import type { DragDelta, TransformHandles, ViewPose } from './viewport';
 import { createStatusCentre } from './status-centre';
 import type { WallNotice } from './status-centre';
-import { correctedMessage, importError, leftOutSentence, misreadText, notesPointer, plural, renderImportNotes, replacedMessage } from './import-notes';
+import {
+  correctedMessage, importError, leftOutSentence, misreadText, notesPointer, plural, renderImportNotes, replacedMessage, UNSPLIT_TEXT,
+} from './import-notes';
 import { pageTemplate } from './template';
 import './style.css';
 
@@ -422,9 +427,13 @@ function enterResultView(): void {
   syncViewModeButton();
   viewport.setFace(null);
   viewport.setHandles(null);
-  const shapes = result.bodies.map((body, index) => ({
+  const sharp = new Set(state.faces.flatMap(sharpGroups));
+  // `inserts` has the bodies in the same order, with the group of each.
+  const { bodies, inserts } = result;
+  const shapes = bodies.map((body, index) => ({
     id: `result-${index}`,
     color: body.color,
+    flatShading: sharp.has(inserts[index].art.group),
     mesh: body.mesh,
     outside: { vertProperties: new Float32Array(0), triVerts: new Uint32Array(0) },
   }));
@@ -1104,6 +1113,7 @@ function renderPreview(exact: boolean): void {
   draftMeshes.clear();
   draftShape.clear();
   const target = faceTarget(source, face);
+  const sharp = new Set(sharpGroups(face));
   const shapes = planned.map((art) => {
     try {
       const shape = previewArtwork(manifoldKernel(), sourceSolid!, face.frame, target.contours, art, {
@@ -1114,7 +1124,7 @@ function renderPreview(exact: boolean): void {
         draftMeshes.set(art.id, effectivePlacement(art.group.placement, face.shared));
         draftShape.set(art.id, shapeKey(art));
       }
-      return { id: art.id, owner: art.group.id, color: state.slots[printSlot(art) - 1].color, mesh: shape.mesh, outside: shape.outside };
+      return { id: art.id, owner: art.group.id, color: state.slots[printSlot(art) - 1].color, flatShading: sharp.has(art.group), mesh: shape.mesh, outside: shape.outside };
     } catch (err) {
       errors.push(`${art.name}: ${String(err)}`);
       return null;
@@ -2437,10 +2447,10 @@ async function replaceFromFile(file: File, { face, artwork }: { face: FaceWork; 
   assignmentDialog?.close();
   const serial = editSerial;
   const isCurrent = () => intent === artworkIntent && serial === editSerial && current() === face && face.artworks.includes(artwork);
-  const finish = sc.progress(get('svg'), 'Loading artwork…');
+  const finish = sc.progress(get('svg'), 'Replacing the drawing… A very detailed one can take a minute.');
   try {
     const text = await file.text();
-    finish();
+    await nextPaint();
     if (isCurrent()) replaceArtworkOnFace(face, face.artworks.indexOf(artwork), text, file.name);
   } catch {
     if (isCurrent()) statusError('svg', `${file.name} did not replace ${artwork.name}: it could not be opened. Choose the file again.`);
@@ -3135,19 +3145,50 @@ function regroup(groups: Group[], selected: string[] = groups.slice(0, 1).map((g
   queuePreview();
 }
 
-/** Past the slot limit a split colour prints in the closest slot, so say which. */
-function splitStatus(message: string): void {
+/**
+ * Past the slot limit a split colour prints in the closest slot, so say which.
+ * A message that `stays` is shown whole until it is dismissed or the face is regrouped.
+ */
+function splitStatus(message: string, stays = false): void {
   const nearest = current()!.groups.filter((group) => paintColor(state.slots, group) !== group.color.toLowerCase());
-  status(nearest.length
+  const text = nearest.length
     ? `${message} All ${MAX_SLOTS} print slots are in use, so ${nearest.map((group) => group.name).join(', ')} will print in the closest slot colour.`
-    : message);
+    : message;
+  sc.clearError('group');
+  sc.setReport(stays ? text : null);
+  if (!stays) status(text);
 }
 
-get('byColor').onclick = () => {
+get('byColor').onclick = async () => {
+  const button = get('byColor');
   const face = current();
-  if (!face?.objects.length) return;
-  regroup(regroupObjects(face, groupsByColor));
-  splitStatus(`Grouped ${face.objects.length} objects into ${face.groups.length} fill colours.`);
+  if (!face?.objects.length || button.hasAttribute('aria-busy')) return;
+  const finish = sc.progress(button, 'Grouping by fill colour… A very detailed drawing can take a minute.');
+  let whole: Group[], groups: Group[] | Unsplit;
+  try {
+    await nextPaint();
+    // Undo, another face or another project in that frame: nothing is left to group.
+    if (current() !== face || !face.objects.length) return;
+    whole = regroupObjects(face, groupsByColor);
+    groups = splitCovered(whole, face.objects);
+  } catch (err) {
+    statusError('group', `Not grouped by fill colour, so the groups are as they were. ${err instanceof Error ? err.message : String(err)}`);
+    return;
+  } finally {
+    finish();
+  }
+  if (!Array.isArray(groups)) {
+    regroup(whole);
+    splitStatus(`Grouped ${face.objects.length} objects on ${face.label} into ${whole.length} fill colours. ${UNSPLIT_TEXT[groups]}`, true);
+    return;
+  }
+  const kept = new Set(groups);
+  const split = new Set(whole.filter((group) => !kept.has(group)).map((group) => group.name));
+  regroup(groups);
+  splitStatus(split.size
+    ? `Grouped ${face.objects.length} objects into ${groups.length} groups. ${[...split].map((name) =>
+      `${name} has ${groups.filter((group) => group.name === name).length}`).join(', ')}, because other colours are drawn in between.`
+    : `Grouped ${face.objects.length} objects into ${groups.length} fill colours.`);
 };
 
 get('byObject').onclick = () => {

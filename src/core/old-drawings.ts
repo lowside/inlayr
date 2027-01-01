@@ -52,7 +52,7 @@ export function misreadDrawings(faces: FaceWork[], options: ParseOptions = {}): 
 
 function wrongShapes({ text, strokeMode, parser }: FaceArtwork, options: ParseOptions): string[] {
   const read = (reading: number) => new Map(
-    parseArtwork(text, { ...options, strokeMode, parser: reading }).objects.map((object) => [object.shape!, object]),
+    parseArtwork(text, { ...options, strokeMode, parser: reading, evenCurves: true }).objects.map((object) => [object.shape!, object]),
   );
   const was = read(parser), now = read(newReading());
   return [...new Set([...was.keys(), ...now.keys()])].sort((a, b) => a - b).flatMap((shape) => {

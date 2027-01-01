@@ -473,7 +473,8 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
       el.toggleAttribute('data-full', full);
       remaining = lifetime;
       render();
-      updateTimer();
+      // From when it is on screen: drawing a detailed preview can hold that up for longer than it lasts.
+      requestAnimationFrame(() => setTimeout(updateTimer));
     },
     setStale() {
       stopTimer();

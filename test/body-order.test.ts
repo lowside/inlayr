@@ -7,6 +7,7 @@ import { JSDOM } from 'jsdom';
 import { describe, expect, it } from 'vitest';
 import { output, overlapWarning } from '../src/app/export';
 import { assignSlots, mergeSlot, sourcePalette } from '../src/core/filaments';
+import { splitCovered } from '../src/core/fill-groups';
 import { kernelReady, manifoldKernel } from '../src/core/geometry';
 import {
   createGroup, effectivePlacement, groupsByColor, inDrawingOrder, mergeGroups, moveObjects, relativePlacement, type Group,
@@ -32,9 +33,9 @@ const model = { name: 'box.stl', bytes: new Uint8Array([1]) };
 
 const svg = (shapes: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${shapes}</svg>`;
 const STAR = 'M50 15 L58 39 L84 39 L63 54 L71 78 L50 63 L29 78 L37 54 L16 39 L42 39 Z';
-/** Dark is the minority colour, so white takes the first free slot on import. */
+/** White shows more area than the dark rim, so it takes the first free slot on import. */
 const flat = svg(`<circle cx="50" cy="50" r="50" fill="#111111"/><path d="${STAR}" fill="#ffffff"/>
-  <rect x="30" y="80" width="40" height="6" fill="#ffffff"/>`);
+  <circle cx="50" cy="50" r="42" fill="#ffffff"/>`);
 /** The plate and the star share white's slot; the disc between them has the next one. */
 const layered = svg(`<g id="plate"><rect width="100" height="100" fill="#ffffff"/></g>
   <g id="disc"><circle cx="50" cy="50" r="45" fill="#111111"/></g>
@@ -65,6 +66,8 @@ async function exported(workspace: Workspace, source: MeshData = box) {
   return inserts.map((body) => body.name);
 }
 
+/** By fill colour in the app, without its UI. */
+const byColour = (face: FaceWork) => splitCovered(regroupObjects(face, groupsByColor), face.objects) as Group[];
 const names = (groups: Group[]) => groups.map((group) => group.name);
 const find = (face: FaceWork, name: string) => face.groups.find((group) => group.name === name)!;
 /** The merge and move handlers in the app, without their UI. */
@@ -77,7 +80,7 @@ describe('body order in the exported file', () => {
   it('prints a flat badge split by fill colour with its white star after the dark disc', async () => {
     const workspace = job(['Top', flat]);
     const [face] = workspace.faces;
-    face.groups = regroupObjects(face, groupsByColor);
+    face.groups = byColour(face);
     expect(await exported(workspace)).toEqual(['Top: Color #111111', 'Top: White']);
     expect(face.groups.map((group) => group.slot)).toEqual([3, 2]);
   });
@@ -85,7 +88,12 @@ describe('body order in the exported file', () => {
   it('prints a layered badge plate, disc, star, though plate and star share a filament', async () => {
     const workspace = job(['Top', layered]);
     expect(await exported(workspace)).toEqual(['Top: plate', 'Top: disc', 'Top: star']);
-    expect(workspace.faces[0].groups.map((group) => group.slot)).toEqual([2, 3, 2]);
+    const [face] = workspace.faces;
+    expect(face.groups.map((group) => group.slot)).toEqual([2, 3, 2]);
+    // By fill colour keeps the star on top too (spec 0056).
+    face.groups = byColour(face);
+    expect(await exported(workspace)).toEqual(['Top: White', 'Top: Color #111111', 'Top: White (2)']);
+    expect(face.groups.map((group) => group.slot)).toEqual([2, 3, 2]);
   });
 
   it('warns that the body later in the file prints over the earlier one, whatever their slots', async () => {
@@ -103,7 +111,7 @@ describe('body order in the exported file', () => {
     expect(await exported(workspace)).toEqual(['Top: a', 'Top: b', 'Top: c']);
     expect(face.groups.map((group) => group.slot)).toEqual([2, 3, 2]);
     // A split goes by artwork colour again, on a new slot for the one merged away.
-    face.groups = regroupObjects(face, groupsByColor);
+    face.groups = byColour(face);
     expect(await exported(workspace)).toHaveLength(3);
     expect(face.groups.map((group) => group.slot)).toEqual([2, 3, 4]);
     expect(workspace.slots.slice(1).map((slot) => slot.color)).toEqual(['#ff0000', '#00ff00', '#0000ff']);
@@ -114,7 +122,7 @@ describe('body order in the exported file', () => {
       <circle cx="50" cy="50" r="50" fill="#111111"/><rect width="60" height="60" fill="#0000ff" display="none"/>
       <path d="${STAR}" fill="#ffffff"/>`)]);
     const [face] = workspace.faces;
-    face.groups = regroupObjects(face, groupsByColor);
+    face.groups = byColour(face);
     expect(await exported(workspace)).toEqual(['Top: Color #111111', 'Top: White']);
     expect(workspace.slots.slice(1).map((slot) => slot.color).sort()).toEqual(['#111111', '#ffffff']);
   });
@@ -122,7 +130,7 @@ describe('body order in the exported file', () => {
   it('keeps the order through undo, save and reopen, and per face', async () => {
     const workspace = job(['Top', layered], ['Side', flat]);
     const [top, side] = workspace.faces;
-    side.groups = regroupObjects(side, groupsByColor);
+    side.groups = byColour(side);
     const expected = ['Top: plate', 'Top: disc', 'Top: star', 'Side: Color #111111', 'Side: White'];
     expect(await exported(workspace)).toEqual(expected);
 
@@ -178,9 +186,11 @@ describe('group order follows the drawing', () => {
     expect(names(face(svg(
       '<g id="outer"><rect width="9" height="9"/><g id="inner"><circle r="4"/></g><circle r="2"/></g>')).groups))
       .toEqual(['outer', 'inner']);
-    // By fill colour goes by the first shape of each colour.
-    const colours = face(squares(['a', '#ff0000'], ['b', '#0000ff'], ['c', '#ff0000']));
-    expect(regroupObjects(colours, groupsByColor).map((group) => group.color)).toEqual(['#ff0000', '#0000ff']);
+    // By fill colour goes by the first shape of each colour, unless a later one covers another colour.
+    const apart = (...fills: string[]) => svg(fills.map((fill, i) => `<rect x="${i * 20}" width="9" height="9" fill="${fill}"/>`).join(''));
+    expect(byColour(face(apart('#ff0000', '#0000ff', '#ff0000'))).map((group) => group.color)).toEqual(['#ff0000', '#0000ff']);
+    expect(byColour(face(squares(['a', '#ff0000'], ['b', '#0000ff'], ['c', '#ff0000']))).map((group) => group.color))
+      .toEqual(['#ff0000', '#0000ff', '#ff0000']);
   });
 
   it('regroups by first shape when groups have different scales', () => {

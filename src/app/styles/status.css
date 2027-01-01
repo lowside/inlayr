@@ -10,7 +10,9 @@
 #statusDone .sc-text{max-height:2.7em;overflow-y:auto}
 #statusDone .sc-export-details .sc-text{max-height:6.75em}
 /* A report is read once, then dismissed: show all of an ordinary one. */
-#statusDone .sc-report .sc-text{max-height:12em}
+#statusDone .sc-report .sc-text{max-height:11em}
+/* A glow under the last line while there is more to scroll to; at the end the text's own background covers it. */
+.sc-report .sc-text{background:linear-gradient(#1e2025,#1e2025) 0 100%/100% 1.35em no-repeat local,linear-gradient(transparent,#4f86c6b3) 0 100%/100% 1.35em no-repeat scroll}
 #statusDone [data-full] .sc-text{max-height:10.8em}
 #statusList:focus-visible,#statusCentre :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #statusToggle,.sc-item{pointer-events:auto}
@@ -25,8 +27,12 @@
 .sc-error{color:#ff9a8a;border-left-color:#a04a3a;background:rgba(36,27,27,.9)}
 .sc-model,.sc-drawing,.sc-wall,.sc-floor,.sc-other,.sc-slots{color:#ffd479;border-left-color:#a07820}
 .sc-report{color:#e9eef6;border-left-color:#4f86c6}
+/* Its button sits beside the text, so a long report cannot push it off a phone's screen. */
+.sc-item.sc-report:not([hidden]){flex-direction:row}
+.sc-report .sc-text{flex:1;min-width:0}
 /* Dismiss button (errors) and Go to group button (wall risks) */
 .sc-dismiss,.sc-action{align-self:flex-end;font-size:.75rem;padding:2px 7px;border:1px solid var(--cube-top);border-radius:3px;background:var(--cube-left);color:inherit;cursor:pointer;margin-top:2px}
+.sc-report .sc-dismiss{align-self:flex-start;margin-top:0}
 .sc-dismiss:hover,.sc-action:hover{background:var(--cube-right)}
 /* Latest export disclosure */
 .sc-export details,.sc-export-details{pointer-events:all}

@@ -284,7 +284,9 @@ What was tried:
   `currentColor` rows were completed, which account for 262 of the 271 that 0.188 still did better.
 
 **When an SVG is on an old reading.** inlayr reads it both ways and compares outlines and colours. It
-compares with the reading new files get now, and only when the stored number is lower.
+compares with the reading new files get now, and only when the stored number is lower. Both are read with 24 pieces
+per curve. Reading 4 also puts fewer points on curves ([0056](0056-colours-as-drawn.md)), which is no mistake in the
+saved drawing, so it gives no notice.
 
 ## The SVG loader stays at 0.187
 
@@ -333,7 +335,7 @@ Instead turn off what is wrong, for **new files only**. There are three switches
 |---|---|---|
 | Text STL exponents | Refused again, with today's message | Open and export the same |
 | Mirrored 3MF | Refused, asking to apply the mirror and save again. Not loaded inside out as today. | Open and export the same |
-| SVG reading | Read with reading 3 | Drawings on 4 stay on 4 |
+| SVG reading | Read with reading 3, so also with 24 pieces per curve | Drawings on 4 stay on 4 |
 
 - The code for reading 4 stays in the build, so its drawings still open.
 - With the SVG switch off, drawings on reading 3 lose their notice and their button, because there is
@@ -379,8 +381,8 @@ fixture. The fixtures are:
 - **AC8** — A file with a corrected shape beside a hidden shape, an unused `<symbol>` and a zero-size
   circle imports only the visible shapes, with a note only for the circle.
 - **AC9** — Every fixture in `test/import-fixtures.ts`, the bundled logo, and one real file each exported
-  from Inkscape, Illustrator and Figma give the same result in readings 3 and 4, or the difference is one
-  a browser confirms. Readings 1 to 3 of every 0039 sample, in both stroke modes, equal recorded results.
+  from Inkscape, Illustrator and Figma give the same result in readings 3 and 4 but for the points on
+  curves, or the difference is one a browser confirms. Readings 1 to 3 of every 0039 sample, in both stroke modes, equal recorded results.
 
 **Saved work**
 

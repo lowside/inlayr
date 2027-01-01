@@ -62,6 +62,16 @@ async function drawn(text: string, parser?: number): Promise<{ workspace: Worksp
 
 afterEach(() => { newFiles.svgAsDrawn = true; });
 
+it('gives no notice for fewer points on the curves, which is no mistake in the saved drawing', async () => {
+  // 0.2 units wide on a page of 100, so what fewer points cut off is over 1/1000 of its area.
+  const speck = '<path d="M10 10.1C10 9.97 10.2 9.97 10.2 10.1C10.2 10.23 10 10.23 10 10.1Z"/>';
+  const text = `${speck}<rect width="100" height="100" fill="#eee"/>`;
+  const { workspace, face } = await drawn(text, 3);
+  const now = await drawn(text);
+  expect(now.face.objects[0].contours[0].length).toBeLessThan(face.objects[0].contours[0].length);
+  expect(misread(workspace)).toEqual([]);
+});
+
 describe.each(RECORDED)('the drawing project from %s', (name) => {
   it('AC13: opens as it was saved and says what is wrong', async () => {
     const { mesh, workspace } = await open(file(name));

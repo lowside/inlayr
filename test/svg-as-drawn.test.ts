@@ -155,7 +155,8 @@ describe('what was already right', () => {
   ];
   it.each(files)('AC9: %s is the same in readings 3 and 4', (_, text) => {
     for (const strokeMode of ['fill', 'stroke'] as const) {
-      expect(parseArtwork(text, { ...options, strokeMode })).toEqual(parseArtwork(text, { ...options, strokeMode, parser: 3 }));
+      // But for the points on curves, which reading 4 spends only where they are needed (spec 0056).
+      expect(parseArtwork(text, { ...options, strokeMode, evenCurves: true })).toEqual(parseArtwork(text, { ...options, strokeMode, parser: 3 }));
     }
   });
 });

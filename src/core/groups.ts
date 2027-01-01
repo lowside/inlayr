@@ -9,6 +9,7 @@ import type { Vec2 } from 'manifold-3d';
 import type { Artwork, Bounds2 } from './svg-artwork.js';
 import type { DepthForm } from './depth-form.js';
 import { colorDistance } from './color.js';
+import { visibleAreas } from './visible-area.js';
 
 /**
  * One base-colour band stacked past a group's own extrusion depth (spec 0025).
@@ -170,11 +171,14 @@ export function createGroup(name: string, objects: Artwork[], color: string, sav
   };
 }
 
+/** The colour that shows the most area when the objects are drawn in order; the first drawn on a tie. */
 export function dominantColor(objects: Artwork[]): string {
-  const counts = new Map<string, number>();
-  for (const object of objects) counts.set(object.color, (counts.get(object.color) ?? 0) + 1);
-  let best = '#ffffff', bestCount = 0;
-  for (const [color, count] of counts) if (count > bestCount) { best = color; bestCount = count; }
+  let best = objects[0]?.color ?? '#ffffff', bestArea = 0;
+  if (objects.every((object) => object.color === best)) return best;
+  const shown = new Map<string, number>();
+  visibleAreas(objects).forEach((area, i) => shown.set(objects[i].color, (shown.get(objects[i].color) ?? 0) + area));
+  // The margin keeps rounding from deciding between equal areas.
+  for (const [color, area] of shown) if (area > bestArea * (1 + 1e-6)) { best = color; bestArea = area; }
   return best;
 }
 

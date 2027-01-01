@@ -560,7 +560,8 @@ seeds a colour only where a group did not exist before: `groupsFromSvg`,
 `groupsByColor`, `One per object`, a new text group (`createGroup(textName(…),
 objects, TEXT_COLOR)` in `src/core/workspace.ts`). The artwork colour of a group
 stays reachable through **Use artwork colour** on the card, which takes the
-dominant colour of the group's own objects.
+dominant colour of the group's own objects: the one that shows the most area
+(spec 0056; it was the one with the most shapes).
 
 *Reason:* a colour is a decision the user made, and both commands were throwing
 it away to re-derive something the artwork already said. Keeping it needs no

@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { parse3mf } from '../../src/core/threemf';
 import { boxStl, twoGroupsSvg } from './fixtures';
-import { editNumber, startHarness, type Harness } from './harness';
+import { editNumber, groupByFill, startHarness, type Harness } from './harness';
 
 let harness: Harness;
 beforeEach(async () => { harness = await startHarness(); });
@@ -158,10 +158,15 @@ it('exports in drawing order after a colour split, a merge, a new group and undo
   await regenerate();
   expect(await order()).toEqual(['Base', 'disc', 'star']);
 
-  await page.click('#byColor');
-  await expect.poll(async () => (await cards()).length).toBe(2);
+  // One white group would sit under the disc and lose the star (spec 0056).
+  await groupByFill(page);
+  await expect.poll(cards).toEqual(['White', 'Color #111111', 'White']);
+  await waitStatus('Grouped 3 objects into 3 groups. White has 2, because other colours are drawn in between.');
+  const slots = await page.locator('#groups .slotSelect').evaluateAll((all) => all.map((el) => (el as HTMLSelectElement).value));
+  expect(slots[2]).toBe(slots[0]);
   await regenerate();
-  expect((await exportFile()).bodies.slice(1).map((body) => body.color)).toEqual(['#ffffff', '#111111']);
+  const { bodies } = await exportFile();
+  expect(bodies.slice(1).map((body) => body.color)).toEqual(['#ffffff', '#111111', '#ffffff']);
 }, 120_000);
 
 it('does not warn about the intentional intersection with the uncut raw model', async () => {

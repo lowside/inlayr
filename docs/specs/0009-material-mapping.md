@@ -174,7 +174,9 @@ interface Group {
     before another ahead of it.
   - **Interleaved groups** (each has a shape drawn before a shape of the other) have no single
     drawing order, because a group is one body. They keep the order 0.1.3 gave them. **By fill
-    colour** and **One per object** go by each group's first shape. Shapes outside every `<g>`
+    colour** and **One per object** go by each group's first shape, and **By fill colour** makes
+    another group of a colour where one would hide a shape drawn on top
+    ([0056](0056-colours-as-drawn.md)). Shapes outside every `<g>`
     come after the `<g>` groups, and an outer `<g>` before an inner one. A merged group comes
     before the groups it interleaves with, a **New group…** after them, and moving shapes to
     an existing group leaves it in its place.
