@@ -63,7 +63,7 @@ describe('swapping a drawing', () => {
     expect(await page.locator('.artwork-name').allInnerTexts()).toEqual(['cup-v2.svg']);
     // The kept groups still cut 1.2 mm; the new one has the default, so All groups reads as mixed.
     expect(await page.locator('#depth').inputValue()).toBe('');
-    await page.getByRole('radio', { name: 'Active group' }).check();
+    await page.getByRole('radio', { name: 'Selected groups' }).check();
     expect(await page.locator('#depth').inputValue()).toBe('-1.20');
     expect(await page.evaluate(() => window.inlayr.undoDepth())).toBe(depth + 1);
 

@@ -87,6 +87,12 @@ export interface ViewportCallbacks {
    */
   placement?(): { rotation: number; scaleX: number; scaleY: number } | null;
   /**
+   * The size of several groups resized together, for the readout; null for one
+   * placement, whose percentage is shown instead. Several groups cannot stretch
+   * one way, so Alt on an edge then resizes evenly (spec 0051).
+   */
+  selectionSize?(): { width: number; height: number } | null;
+  /**
    * Ids of the groups under a face-plane point, topmost first (spec 0011).
    *
    * Supplied by the app because the viewport holds no group state. Hover, press and
@@ -109,12 +115,13 @@ export interface ViewportCallbacks {
   /** A click (not a drag) landed on artwork; `additive` carries the modifier keys. */
   onSelectGroup?(id: string, additive: boolean): void;
   /**
-   * A move-kind press landed on artwork with no handle. In Active-group scope the
-   * app makes the pressed group active before the drag is built, so the drag moves
-   * what was pressed (spec 0011 AC6). The app decides by scope; All-groups does
-   * nothing, and no undo step is recorded.
+   * A move-kind press landed on artwork with no handle; `ids` are the groups under
+   * it, topmost first. In Selected-groups scope the app makes the topmost active
+   * before the drag is built, so the drag moves what was pressed (spec 0011 AC6),
+   * unless the press is on several groups already selected (spec 0051). All-groups
+   * does nothing, and no undo step is recorded.
    */
-  onPressGroup?(id: string): void;
+  onPressGroup?(ids: string[]): void;
   /**
    * A click (not a drag) landed on the active face plane but not on any artwork,
    * or on empty 3D space while a face is active. Used to clear the group selection
@@ -465,7 +472,7 @@ export class Viewport {
      */
     started: boolean;
     /** The group a ⇧-press makes active if it becomes a drag; as a click it toggles instead. */
-    pressed: string | null;
+    pressed: string[];
     /** Pointer position (face mm) where the drag began, for Shift's dominant-axis move. */
     startU: number;
     startV: number;
@@ -1662,22 +1669,23 @@ export class Viewport {
     }
     const target = event.button === 0 ? this.hitHandle(at.x, at.y, point) : null;
     const handle = target?.kind ?? null;
-    // In Active-group scope a move-press on artwork makes the pressed group
-    // active before the drag starts, so the drag moves what was pressed, not
-    // whatever was active before (spec 0011 AC6). All-groups scope moves
-    // everything, so the selection stays as it was. Handles win: a corner press
-    // keeps editing the active group, and only a plain left press selects: a
-    // rotate gesture keeps the active group. It runs before the grab test, so
-    // the new active group's own bounding box is what the drag is built from.
+    // In Selected-groups scope a move-press on artwork selects the pressed group
+    // before the drag starts, so the drag moves what was pressed, not whatever was
+    // active before (spec 0011 AC6). A press that reaches one of several selected
+    // groups keeps them all (spec 0051). All-groups scope moves everything, so the
+    // selection stays as it was. Handles win: a corner press keeps the selection,
+    // and only a plain left press selects: a rotate gesture keeps it too. It runs
+    // before the grab test, so the box of the new selection is what the drag is
+    // built from.
     // A ⇧-press may be a click that adds to or removes from the selection, so it
     // selects only once it turns into a drag.
     const plainMove = handle === null && event.button === 0 && !event.ctrlKey && !event.metaKey;
-    const pressed = plainMove ? this.groupsUnderPoint(point.u, point.v)[0] ?? null : null;
-    if (pressed && !event.shiftKey) this.callbacks.onPressGroup?.(pressed);
+    const pressed = plainMove ? this.groupsUnderPoint(point.u, point.v) : [];
+    if (pressed.length && !event.shiftKey) this.callbacks.onPressGroup?.(pressed);
     // A drag only edits artwork when it starts on a handle, or on the artwork
     // itself. Anywhere else the pointer belongs to the camera, so orbiting works
     // on a trackpad and a stray drag cannot fling the artwork off the part.
-    const onArtwork = handle !== null || pressed !== null || this.pointIsOnArtwork(event.clientX, event.clientY);
+    const onArtwork = handle !== null || pressed.length > 0 || this.pointIsOnArtwork(event.clientX, event.clientY);
     const kind: 'move' | 'rotate' | 'scale' | null = handle
       ?? (onArtwork ? (event.button === 2 || event.ctrlKey || event.metaKey ? 'rotate' : event.button === 0 ? 'move' : null) : null);
     if (!kind) {
@@ -1719,12 +1727,13 @@ export class Viewport {
     event.stopImmediatePropagation();
     this.renderer.domElement.setPointerCapture(event.pointerId);
     const center: [number, number] = this.handles ? [...this.handles.center] : [0, 0];
+    const stretches = event.altKey && !this.callbacks.selectionSize?.();
     const cursor = target?.kind === 'move' ? 'grabbing' : target?.cursor ?? (kind === 'rotate' ? ROTATE_CURSOR : 'grabbing');
     this.drag = {
       kind,
       handle,
       started: handle !== null,
-      pressed: event.shiftKey ? pressed : null,
+      pressed: event.shiftKey ? pressed : [],
       startU: point.u,
       startV: point.v,
       sentU: 0,
@@ -1738,8 +1747,8 @@ export class Viewport {
       startDistance: Math.hypot(point.u - center[0], point.v - center[1]),
       // Alt on an edge handle stretches the axis it moves in (spec 0008): a
       // horizontal edge travels in y, a vertical one in x.
-      stretchAxis: event.altKey && /^edge[02]$/.test(target?.id ?? '') ? 'y'
-        : event.altKey && /^edge[13]$/.test(target?.id ?? '') ? 'x' : null,
+      stretchAxis: stretches && /^edge[02]$/.test(target?.id ?? '') ? 'y'
+        : stretches && /^edge[13]$/.test(target?.id ?? '') ? 'x' : null,
       startAxisDistance: 1,
       scaleFactor: 1,
       center,
@@ -1789,7 +1798,7 @@ export class Viewport {
       if (!left) return;
       // The first move sent is measured from the press, so the artwork catches up.
       drag.started = true;
-      if (drag.pressed) this.callbacks.onPressGroup?.(drag.pressed);
+      if (drag.pressed.length) this.callbacks.onPressGroup?.(drag.pressed);
     }
     const point = this.planePoint(event);
     if (!point) return;
@@ -1851,11 +1860,15 @@ export class Viewport {
     const drag = this.drag;
     if (!drag) return;
     const placement = this.callbacks.placement?.() ?? null;
+    const size = this.callbacks.selectionSize?.();
+    const units = getPreferences().units;
     let text: string;
     if (drag.kind === 'rotate') {
       text = placement ? `${placement.rotation.toFixed(1)}°` : `${drag.sentDegrees >= 0 ? '+' : ''}${drag.sentDegrees.toFixed(1)}°`;
     } else if (drag.kind === 'scale') {
-      if (drag.stretchAxis) {
+      if (size) {
+        text = `${formatSummary(size.width, units)} × ${formatSummary(size.height, units)} ${unitSuffix(units)}`;
+      } else if (drag.stretchAxis) {
         const value = placement ? placement[drag.stretchAxis === 'x' ? 'scaleX' : 'scaleY'] * 100 : drag.scaleFactor * 100;
         text = `${drag.stretchAxis === 'x' ? 'X' : 'Y'} ${(value).toFixed(1)}%`;
       } else if (placement) {
@@ -1865,7 +1878,6 @@ export class Viewport {
         text = `×${drag.scaleFactor.toFixed(3)}`;
       }
     } else {
-      const units = getPreferences().units;
       text = `Δx ${formatSummary(drag.sentU, units)} ${unitSuffix(units)} · Δy ${formatSummary(drag.sentV, units)} ${unitSuffix(units)}`;
     }
     const host = this.host.getBoundingClientRect();

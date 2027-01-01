@@ -18,7 +18,7 @@ import type { MeshData } from '../src/core/mesh';
 import { parse, serialize } from '../src/core/project';
 import {
   activeFace, addArtwork, addFace, captureLayout, faceAt, generateBodies, importArtwork, pasteLayout, prepareArtworkCopy, regroupObjects,
-  removeArtwork, removeFace, resetGroupPlacement, restoreWorkspace, snapshot,
+  removeArtwork, removeFace, resetGroupPlacement, resetGroupPlacements, restoreWorkspace, snapshot,
 } from '../src/core/workspace';
 import type { Workspace } from '../src/core/workspace';
 import type { Artwork } from '../src/core/svg-artwork';
@@ -740,6 +740,25 @@ describe('each SVG keeps its own scale (0034)', () => {
     expect(resetGroupPlacement(restored, restored.groups[0]).scaleX).toBe(1);
     // Neither group of c.svg is at a known scale, so the untouched one must not move.
     expect(resetGroupPlacement(restored, restored.groups[3]).scaleX).toBe(restored.groups[3].placement.scaleX);
+  });
+
+  it('Reset placement for several is what each gets alone, and keeps a drawing of unknown size whole (0051 AC11)', async () => {
+    const { workspace, face: target } = pair(20, 600);
+    addArtwork(target, twoPart(4000), 'c.svg', 'fill', options);
+    const moved = { x: 4, y: -3, rotation: 25 };
+    for (const [i, group] of target.groups.entries()) {
+      Object.assign(group.placement, moved, { scaleX: group.placement.scaleX * (i + 2), scaleY: group.placement.scaleY * (i + 2) });
+    }
+    // Every size is known in the session it was added in.
+    expect(resetGroupPlacements(target, target.groups)).toEqual(target.groups.map((group) => resetGroupPlacement(target, group)));
+
+    // After a reopen nothing says what size c.svg was added at: its first listed group leads.
+    const [restored] = (await reopen(workspace)).faces;
+    const [first, , left, right] = restored.groups;
+    const alone = [left, right].map((group) => resetGroupPlacement(restored, group));
+    expect(alone[0].scaleX).not.toBeCloseTo(alone[1].scaleX, 6);
+    expect(resetGroupPlacements(restored, [first, left, right])).toEqual([resetGroupPlacement(restored, first), alone[0], alone[0]]);
+    expect(alone[0]).toMatchObject({ x: 0, y: 0, rotation: 0 });
   });
 
   it('an unlocked All groups width or height reaches the typed value with a rotated group', () => {
