@@ -1,6 +1,8 @@
 /** How the app words what an SVG import left out, changed or added (spec 0039). */
 
-import type { ReplaceRule, Replacement } from '../core/replace-artwork';
+import { MAX_SLOTS } from '../core/filaments';
+import type { Corrected, Correction, PlacedGroup, ReplaceRule, Replacement } from '../core/replace-artwork';
+import type { MisreadDrawing } from '../core/old-drawings';
 import { formatSummary, unitSuffix } from '../core/units';
 import type { UnitSystem } from '../core/units';
 import { NoShapesError } from '../core/workspace';
@@ -86,6 +88,41 @@ export function replacedMessage(
   if (report.separateLost) sentences.push('A colour you had moved, turned or sized on its own is back with the rest.');
   if (others.length) sentences.push(`${listed(others)} still ${others.length === 1 ? 'uses' : 'use'} ${from}.`);
   const notes = notesPointer({ name: to, affected: report.parsed.affected });
+  if (notes) sentences.push(notes);
+  return sentences.join(' ');
+}
+
+/** What an older reading got wrong in a saved drawing (spec 0048). */
+export function misreadText({ name, faces, shapes }: MisreadDrawing): string {
+  const shown = shapes.length > 3 ? [...shapes.slice(0, 3), `${shapes.length - 3} more`] : shapes;
+  return `${name} on ${listed(faces.map((face) => face.label))} is not drawn as in the file: `
+    + `${listed(shown)} ${shapes.length === 1 ? 'is' : 'are'} wrong. It is kept as you saved it.`;
+}
+
+/** What Correct drawing did, on every face that holds the drawing. */
+export function correctedMessage(name: string, { drawings: done, took, kept, full, closest }: Corrected): string {
+  const reports = done.map(({ report }) => report);
+  const on = (items: Correction[]) => listed([...new Set(items.map(({ face }) => face.label))]);
+  const names = (pick: (report: Replacement) => string[]) => [...new Set(reports.flatMap(pick))];
+  const added = names((report) => report.added), gone = names((report) => report.gone);
+  const faces = new Set(done.map(({ face }) => face));
+  const groups = (items: PlacedGroup[]) => listed(items.map(({ face, group }) => (faces.size > 1 ? `${group.name} on ${face.label}` : group.name)));
+  const had = (items: PlacedGroup[]) => (items.length === 1 ? 'keeps the colour it had' : 'keep the colours they had');
+  const moved = done.filter(({ report }) => report.rule !== 'lined-up');
+  const sentences = [`${name} on ${on(done)} is now drawn as in the file.`];
+  if (added.length) sentences.push(`New groups: ${listed(added)}.`);
+  if (gone.length) sentences.push(`Gone: ${listed(gone)}.`);
+  if (moved.length) sentences.push(`On ${on(moved)} it was fitted in the old drawing’s box, because it would pass the edge of the face.`);
+  if (took.length) sentences.push(`${plural(took.length, 'group')} took the corrected colour: ${groups(took)}.`);
+  if (kept.length) sentences.push(`${plural(kept.length, 'group')} ${had(kept)}, not the corrected one${kept.length === 1 ? '' : 's'}: ${groups(kept)}.`);
+  if (full.length || closest.length) {
+    const limit = `All ${MAX_SLOTS} print slots are in use, so`;
+    if (full.length) sentences.push(`${limit} ${groups(full)} still ${full.length === 1 ? 'has' : 'have'} the wrong colour.`);
+    if (closest.length) sentences.push(`${limit} ${groups(closest)} will print in the closest slot colour.`);
+    sentences.push('Choose a colour a slot already has, or free a slot in Settings and choose Use artwork colour.');
+  }
+  if (reports.some((report) => report.separateLost)) sentences.push('A colour you had moved, turned or sized on its own is back with the rest.');
+  const notes = notesPointer({ name, affected: reports[0].parsed.affected });
   if (notes) sentences.push(notes);
   return sentences.join(' ');
 }

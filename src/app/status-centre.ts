@@ -2,12 +2,12 @@ import type { ModelNotice } from '../core/model-file';
 
 /** Canvas feedback: an item's lifetime is independent of whether it fits in the list. */
 /** `report` is an outcome too long to time out: it stays until dismissed or superseded. */
-type Kind = 'error' | 'model' | 'wall' | 'overlap' | 'outline' | 'floor' | 'other' | 'slots' | 'export' | 'report' | 'progress' | 'transient' | 'stale';
-const priority: Kind[] = ['error', 'model', 'wall', 'overlap', 'outline', 'floor', 'other', 'slots', 'export', 'report', 'progress', 'transient', 'stale'];
+type Kind = 'error' | 'model' | 'drawing' | 'wall' | 'overlap' | 'outline' | 'floor' | 'other' | 'slots' | 'export' | 'report' | 'progress' | 'transient' | 'stale';
+const priority: Kind[] = ['error', 'model', 'drawing', 'wall', 'overlap', 'outline', 'floor', 'other', 'slots', 'export', 'report', 'progress', 'transient', 'stale'];
 /** Notices that are never folded away, and that the collapsed button names. */
-const pinned: readonly Kind[] = ['model', 'overlap', 'outline'];
+const pinned: readonly Kind[] = ['model', 'drawing', 'overlap', 'outline'];
 const isPinned = (kind: Kind) => pinned.includes(kind);
-/** Pinned notices that come from Generate, so an edit makes them old. The model's does not. */
+/** Pinned notices that come from Generate, so an edit makes them old. Those about a file do not. */
 const fromGenerate = (kind: Kind) => kind === 'overlap' || kind === 'outline';
 /** A live per-group depth risk: a cut-through (spec 0016) or a thin floor (spec 0037). */
 export interface WallNotice { kind: 'wall' | 'floor'; text: string }
@@ -288,13 +288,14 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     }
     /**
      * The overlap warning and the outline reason keep their words on screen. What else is left
-     * gives way first: the stale notice, which the action bar repeats, then the model's, which the
-     * sidebar repeats. Then the outline reason is shortened, then the overlap warning. Only where
+     * gives way first: the stale notice, which the action bar repeats, then a drawing's and the
+     * model's, which the sidebar repeats. Then the outline reason is shortened, then the overlap warning. Only where
      * one line of each is too much does the outline reason leave the overlap warning the space,
      * and only an error leaves neither any.
      */
     function fitWarnings(space: number) {
       fold('stale');
+      fold('drawing');
       fold('model');
       shorten('outline');
       shorten('overlap');
@@ -520,6 +521,19 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
         put(`model:${i}`, 'model', text, face && (() => goToFace(face)), face && `Go to ${face.label}`);
       }
       if (found.length) render();
+    },
+    /** Saved drawings an older reading got wrong (spec 0048), each until it is corrected or gone. */
+    setDrawingNotices(found: readonly { drawing: string; text: string; correct: () => void }[]) {
+      const keys = new Set(found.map(({ drawing }) => `drawing:${drawing}`));
+      let changed = false;
+      for (const [key, { kind }] of notices) if (kind === 'drawing' && !keys.has(key)) changed = remove(key);
+      for (const { drawing, text, correct } of found) {
+        const key = `drawing:${drawing}`;
+        if (notices.get(key)?.text === text) continue;
+        put(key, 'drawing', text, correct, 'Correct drawing');
+        changed = true;
+      }
+      if (changed) render();
     },
     /** Update or clear the live slot-count risk. It ranks below every risk to the geometry. */
     setSlots(text: string | null, openSlots: () => void) {

@@ -7,6 +7,7 @@
  */
 
 import { Color } from 'three';
+import { replacedTag } from './svg-corrections.js';
 
 /**
  * In the order they are listed: left out, changed, not visible in the file.
@@ -33,6 +34,7 @@ export interface PathStyle {
   strokeWidth?: number;
   fillOpacity?: number;
   strokeOpacity?: number;
+  fillRule?: string;
 }
 
 interface Context {
@@ -42,9 +44,11 @@ interface Context {
   clipped: boolean;
   /** Inside a mask, clip path, pattern, marker or symbol nobody asked to draw. */
   definition: boolean;
+  /** The CSS `color` that `currentColor` stands for. */
+  color: string;
 }
 
-interface Shape { node: Element; hidden: boolean; clipped: boolean; definition: boolean }
+interface Shape { node: Element; hidden: boolean; clipped: boolean; definition: boolean; color: string }
 
 const SHAPES = new Set(['path', 'rect', 'circle', 'ellipse', 'polygon', 'polyline', 'line']);
 const DEFINITIONS = new Set(['mask', 'clipPath', 'pattern', 'marker', 'symbol']);
@@ -56,7 +60,7 @@ function describeElement(node: Element): string {
   for (let p = node.parentElement; p && p.localName !== 'svg'; p = p.parentElement) {
     if (p.id) return `#${p.id}`;
   }
-  return node.localName;
+  return replacedTag(node) ?? node.localName;
 }
 
 /**
@@ -105,7 +109,12 @@ export class ImportNotes {
         }
       }
     }
-    this.visit(root, { gone: false, visibility: 'visible', clipped: false, definition: false });
+    this.visit(root, { gone: false, visibility: 'visible', clipped: false, definition: false, color: '#000000' });
+  }
+
+  /** `paint` with `currentColor` replaced by what it stands for on the loader's `index`th path. */
+  resolved(index: number, paint: string | undefined): string | undefined {
+    return paint?.trim().toLowerCase() === 'currentcolor' ? this.shapes[index].color : paint;
   }
 
   get affected(): number {
@@ -182,25 +191,27 @@ export class ImportNotes {
   }
 
   private visit(node: Element, around: Context, used = false): void {
-    const tag = node.nodeName;
+    const tag = replacedTag(node) ?? node.nodeName;
     if (tag === 'defs') {
       // The loader skips definitions but looks through nested <defs>.
       for (const child of node.children) if (child.nodeName === 'defs') this.visit(child, around);
       return;
     }
     const applies = (name: string) => !['', 'none'].includes(this.property(node, name));
+    const color = this.property(node, 'color');
     const context: Context = {
       gone: around.gone || this.property(node, 'display') === 'none' || parseFloat(this.property(node, 'opacity')) === 0,
       visibility: this.property(node, 'visibility') || around.visibility,
       clipped: around.clipped || applies('clip-path') || applies('mask') || applies('mask-image'),
       definition: around.definition || (DEFINITIONS.has(tag) && !(used && tag === 'symbol')),
+      color: /^(inherit|unset|currentcolor)?$/i.test(color.trim()) ? around.color : color,
     };
     const hidden = context.gone || context.visibility === 'hidden' || context.visibility === 'collapse';
     const shown = !hidden && !context.definition;
     if (SHAPES.has(tag)) {
       // The loader makes no path of an empty one.
       if (tag !== 'path' || !['', 'none'].includes(node.getAttribute('d') ?? '')) {
-        this.shapes.push({ node, hidden, clipped: context.clipped, definition: context.definition });
+        this.shapes.push({ node, hidden, clipped: context.clipped, definition: context.definition, color: context.color });
       }
     } else if (tag === 'text' || tag === 'image') {
       if (shown) this.add(tag, node);
