@@ -1,7 +1,6 @@
 # 0055 — Choose a face with the keyboard
 
-**Status:** ready, approved with edits by the panel. Nothing is built. Build after
-[#150](https://github.com/lowside/inlayr/issues/150), which changes the same face code.
+**Status:** built. The two by-hand checks are still to do: VoiceOver (AC10) and the timings of AC8.
 **Issue:** [#124](https://github.com/lowside/inlayr/issues/124) ·
 **Uses:** [0007](0007-view-cube.md) (`setView`), [0011](0011-hover-and-selection.md) (hover tint) ·
 **Works with, does not need:** [0052](0052-round-faces.md) and spec 0053 on
@@ -28,8 +27,8 @@ I can add artwork to it.
 view to each face and tints it. Enter adds that face, or makes it active if it is already added.
 
 ```
-Choose a face from a list          (a text link)
-Faces on the model
+Choose a face from a list          (a text link, shown on keyboard focus)
+Faces
 ┌──────────────────────────────────────┐
 │ Top 1 · 75 × 35 mm                   │
 │ Top 2 · 20 × 8 mm · added as Face 1  │
@@ -41,8 +40,9 @@ Up and Down arrows move through the faces. Enter uses one. Esc cancels.
 
 ## Behaviour
 
-**Opening.** **Choose a face from a list** is a button styled as a text link (`link-button`), shown
-to everyone above the face rows and enabled when a model is loaded. The empty hint does not change.
+**Opening.** **Choose a face from a list** is a button styled as a text link (`link-button`), above
+the face rows and enabled when a model is loaded. It is drawn only while it has keyboard focus, so it
+adds nothing to the screen of a maker who uses a mouse. The empty hint does not change.
 Opening leaves the result view, focuses the list and selects the first entry, so Enter twice adds the
 first face on top. Once spec 0053 is built, opening also cancels choosing a zero.
 
@@ -130,7 +130,7 @@ send no pointer events after the model is loaded, except in AC9.
 | 1 | On a box, keys alone open the list and add the top face with the same triangles as a click, and **Add SVG** is then enabled | e2e |
 | 2 | A box lists six entries in the side order; sizes are right in mm and inches; sides, numbering, "tilted", "Body 2", the centre on equal sizes and ties (lower triangle first) follow the rules above | unit |
 | 3 | For every box entry, and for entries on a finely curved mesh with uneven triangles, the tinted triangles are exactly the ones then added; on the box the camera looks along the face's normal | e2e |
-| 4 | The list has the accessible name "Faces on the model", the hint describes it, and adding a face fills the status live region | e2e |
+| 4 | The list has the accessible name "Faces", the hint describes it, and adding a face fills the status live region | e2e |
 | 5 | Choosing an added face adds none and no undo step; on the active face the status says it is already active and the group selection stays | e2e |
 | 6 | Escape on the list and on each button, and **Cancel**, leave faces, undo, group selection, unsaved state and camera as before | e2e |
 | 7 | Focus is on the opening button after adding, activating, Escape, **Cancel** and undo; Tab away cancels and focus stays on the new control | e2e |
