@@ -1,7 +1,7 @@
 /** End-to-end: artwork that follows a round wall (spec 0047), from the click to the reopened project. */
 
 import { readFile } from 'node:fs/promises';
-import createManifold from 'manifold-3d';
+import createManifold, { type Manifold, type ManifoldToplevel } from 'manifold-3d';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { signedVolume } from '../../src/core/mesh';
 import { parse3mf } from '../../src/core/threemf';
@@ -16,15 +16,45 @@ const waitStatus = (text: string) => harness.page.locator('.sc-transient').filte
 const follow = () => harness.page.getByRole('checkbox', { name: 'Follow the surface' });
 const bounds = () => harness.page.evaluate(() => window.inlayr.previewBounds());
 
-/** A 24-sided tube, 20 mm in radius and 40 mm high with 3 mm of wall. One facet faces the front. */
-async function tubeStl(): Promise<Uint8Array> {
+async function stl(build: (m: ManifoldToplevel) => Manifold): Promise<Uint8Array> {
   const m = await createManifold(); m.setup();
-  const solid = m.Manifold.cylinder(40, 20, 20, 24).subtract(m.Manifold.cylinder(40, 17, 17, 24)).rotate([0, 0, 7.5]);
-  const { vertProperties: p, triVerts: t, numProp } = solid.getMesh();
+  const { vertProperties: p, triVerts: t, numProp } = build(m).getMesh();
   const view = new DataView(new ArrayBuffer(84 + t.length / 3 * 50));
   view.setUint32(80, t.length / 3, true);
   t.forEach((vertex, i) => [0, 1, 2].forEach((k) => view.setFloat32(84 + Math.floor(i / 3) * 50 + 12 + i % 3 * 12 + k * 4, p[vertex * numProp + k], true)));
   return new Uint8Array(view.buffer);
+}
+
+/** A 24-sided tube, 20 mm in radius and 40 mm high with 3 mm of wall. One facet faces the front. */
+const tubeStl = () => stl((m) => m.Manifold.cylinder(40, 20, 20, 24).subtract(m.Manifold.cylinder(40, 17, 17, 24)).rotate([0, 0, 7.5]));
+
+/**
+ * A 48-sided cup, 20 mm in radius and 60 mm high, with an 8 mm hole drilled after it was
+ * meshed, 15 mm up and 37 degrees round to the right. The wall found from the front leaves
+ * out a strip from the hole to the rim, where the cup is whole.
+ */
+const drilledCupStl = () => stl((m) => m.Manifold.cylinder(60, 20, 20, 48)
+  .subtract(m.Manifold.cylinder(60, 17, 17, 48).translate([0, 0, 3]))
+  .subtract(m.Manifold.cylinder(40, 4, 4, 48).rotate([90, 0, 37]).translate([0, 0, 15])));
+
+/** Puts a 27 mm plate called Logo on the front of the drilled cup, over the middle of its height, following the wall. */
+async function plateOnDrilledCup(x: number, y: number): Promise<void> {
+  const { page } = harness;
+  await harness.upload('#model', 'cup.stl', await drilledCupStl());
+  await waitStatus('Click a flat face');
+  await page.evaluate(() => window.inlayr.setView('front'));
+  await page.waitForTimeout(500);
+  const box = await page.evaluate(() => window.inlayr.modelScreenBox()!);
+  // An edge of the cup is at the very front; this is the middle of the facet to its left.
+  await page.mouse.click(box.x + box.width * (0.5 - 1.3 / 40), box.y + box.height / 2);
+  // The full size, although a strip is missing.
+  await waitStatus('on a round wall, 126 × 60 mm');
+  await harness.upload('#svg', 'logo.svg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12"><g id="Logo"><rect width="12" height="12" fill="#c00"/></g></svg>');
+  await waitStatus('onto Face 1');
+  await editNumber(page.locator('#x'), String(x));
+  await editNumber(page.locator('#y'), String(y));
+  await follow().check();
+  await waitStatus('following the surface');
 }
 
 /** Loads the tube and clicks the facet that faces the front. */
@@ -147,6 +177,57 @@ describe('following a round wall (spec 0047)', () => {
     expect(together[0]).toBeGreaterThan(apart[0]! / 2);
     expect(harness.failures).toEqual([]);
   }, 180_000);
+
+  it('warns before Generate that artwork lies over a part of the wall that was not found, until it is moved off', async () => {
+    const { page } = harness;
+    const trimming = page.locator('.sc-trimming');
+    const warning = 'Face 1: Logo reaches past the wall that was found, or into a hole, so that part will not be cut. Check the preview, then move or shrink it.';
+    // Its lower edge is 7 mm above the hole, so it lies over the strip alone.
+    await plateOnDrilledCup(10, 10);
+    await trimming.waitFor();
+    expect(await trimming.locator('.sc-text').innerText()).toBe(warning);
+    expect(await page.evaluate(() => window.inlayr.viewMode())).toBe('placement');
+
+    // On a phone a second warning folds both behind the button, which names this one.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await editNumber(page.locator('#depth'), '-3.5');
+    await page.locator('.sc-wall').waitFor({ state: 'attached' });
+    const toggle = page.locator('#statusToggle');
+    await expect.poll(() => toggle.innerText()).toBe('Check trimming · 2 notices — Show all');
+    expect(await trimming.isVisible()).toBe(false);
+    await toggle.click();
+    await trimming.scrollIntoViewIfNeeded();
+    const text = (await trimming.locator('.sc-text').boundingBox())!, list = (await page.locator('#statusList').boundingBox())!;
+    expect(text.x).toBeGreaterThanOrEqual(list.x);
+    expect(text.x + text.width).toBeLessThanOrEqual(list.x + list.width);
+    expect(text.height).toBeLessThan(list.height - (await toggle.boundingBox())!.height);
+    await toggle.click();
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await editNumber(page.locator('#depth'), '-0.5');
+
+    await editNumber(page.locator('#x'), '-10');
+    await trimming.waitFor({ state: 'detached' });
+    await editNumber(page.locator('#x'), '10');
+    await trimming.waitFor();
+    await page.click('#generate');
+    await waitStatus('Partly off the wall that was found, so trimmed: Face 1: Logo.');
+    expect(await page.locator('.sc-other').allInnerTexts()).toEqual(['Trimmed to the wall that was found: Face 1: Logo']);
+    expect(harness.failures).toEqual([]);
+  }, 180_000);
+
+  it('gives no such warning for artwork on clean wall of the same part', async () => {
+    const { page } = harness;
+    await plateOnDrilledCup(-10, 10);
+    // Another warning from the same check shows that it has run.
+    await editNumber(page.locator('#depth'), '-3.5');
+    await page.locator('.sc-wall').waitFor();
+    expect(await page.locator('.sc-trimming').count()).toBe(0);
+    await page.click('#generate');
+    await waitStatus('Generated 1 body');
+    expect(await page.locator('.sc-transient').innerText()).not.toContain('trimmed');
+    expect(await page.locator('.sc-trimming, .sc-other').count()).toBe(0);
+    expect(harness.failures).toEqual([]);
+  }, 120_000);
 
   it('says what the switch is doing before it does it', async () => {
     const { page } = harness;

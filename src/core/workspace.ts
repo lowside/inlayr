@@ -843,6 +843,8 @@ export interface Generated {
   straightened: string[];
   /** Bands with surviving geometry but some volume outside their owning body. */
   trimmed: string[];
+  /** The same for bands that follow a round wall and reach past the wall that was found. */
+  offWall: string[];
   /** Bands that produced no geometry on their face, by body name. */
   missing: string[];
   /** Hidden or zero-depth groups, by body name, which export skips. */
@@ -890,14 +892,14 @@ export function artworkOnWalls(source: MeshData, wrapped: WrappedFace[]): { wall
 export async function generateBodies(source: MeshData, faces: FaceWork[], slots?: readonly FilamentSlot[]): Promise<Generated> {
   await kernelReady;
   const m = manifoldKernel();
-  const result: Generated = { bodies: [], inserts: [], missing: [], trimmed: [], excluded: [], notes: [], wrapped: new Map(), overlaps: [], covered: [], straightened: [] };
+  const result: Generated = { bodies: [], inserts: [], missing: [], trimmed: [], offWall: [], excluded: [], notes: [], wrapped: new Map(), overlaps: [], covered: [], straightened: [] };
   const used = new Set<string>();
   /** Answers the name the body got, or would have had: nothing left of it puts that on the `lost` list. */
   const add = (face: FaceWork, art: ExportGroup, clipped: ClippedBand | null, rest: { body?: number; wrapped?: true }, lost = result.missing): string => {
     const label = bandName(face, art);
     if (!clipped) { lost.push(label); return label; }
     const name = unique(label, used);
-    if (clipped.trimmed) result.trimmed.push(name);
+    if (clipped.trimmed) (rest.wrapped ? result.offWall : result.trimmed).push(name);
     const color = slots ? slots[printSlot(art) - 1].color : art.color;
     result.bodies.push({ name, color, mesh: clipped.mesh });
     result.inserts.push({ art, mesh: clipped.mesh, ...rest });

@@ -54,7 +54,13 @@ Warnings, before the cut. None of them blocks it.
 |---|---|
 | A pocket is deeper than the part, measured at a right angle to the wall | "Face 1: Logo cuts through the part: 3.5 mm deep, 3.0 mm of material at its thinnest." (spec 0016's) |
 | A pocket comes out more than 0.05 mm shallower than set | "Face 1: Logo comes out up to 0.17 mm shallower than its 1.0 mm in places. Depth is measured from the fitted circle, and the facets of this wall do not line up with its axis." |
+| Artwork that follows the wall reaches past the wall that was found, at its edge, into a hole or over a part the search left out | "Face 1: Logo reaches past the wall that was found, or into a hole, so that part will not be cut. Check the preview, then move or shrink it." |
 | The surface runs on past the wall without an edge, as on a slight cone | "Face 1: Logo is on a wall that is not evenly round, so the wall may end partway across the part. Generate bodies and check that the artwork is not cut short." |
+
+The warning about artwork that reaches past the wall follows every edit and goes when the
+artwork is back on the wall. When it is folded away, the button says "Check trimming"
+([0041](0041-action-bar-status-centre.md)). Generate then says "Partly off the wall that was
+found, so trimmed" and names the artwork.
 
 ## What it does
 
@@ -139,7 +145,13 @@ reaches the axis, and a cut that removes the whole part.
 
 - Cylinders only: no cones, bores or raised artwork, and no projection.
 - A cone of less than about 1 degree still reads as a round wall, which covers
-  only part of it. The warning above is what says so.
+  only part of it. The "not evenly round" warning above is what says so.
+- The wall that is found can leave out a strip where the surface is whole, mostly on
+  parts that were cut after they were meshed, such as a cup with a drilled hole. The size in
+  the message can still be the full one, and artwork over the strip is not cut. The
+  warning about artwork that reaches past the wall is what says so.
+- That warning looks at the artwork, not at its outline (spec 0026). Where only the
+  outline reaches past the wall, Generate is the first to say so.
 - Each click on a new facet of a wall adds its own face, as before.
 - The warnings on a thin wall and on artwork past the edge use the wall as its own
   face measured it, also where it is cut as part of a larger one.
@@ -180,7 +192,10 @@ reaches the axis, and a cut that removes the whole part.
 - [x] The preview at rest is the body that is exported.
 - [x] A saved job reopens with the same wall and switch, and exports the same bytes.
       A wall that is no longer found opens cut straight, with its artwork and a notice.
-- [x] The three warnings name the face and the group.
+- [x] The four warnings name the face and the group.
+- [x] On a drilled cup, artwork over the strip between the hole and the rim is warned about
+      before Generate, and the warning goes when it is moved onto clean wall. Artwork on
+      clean wall gives none (`test/e2e/round-wall.test.ts`).
 - [x] Opening a project can be cancelled while its wall is measured, and the switch
       shows its message before it holds the page (`test/e2e/round-wall.test.ts`).
 - [x] The switch, a drag, undo, export, reopening and the keyboard list work in the

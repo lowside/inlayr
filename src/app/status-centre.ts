@@ -3,17 +3,20 @@ import type { ModelNotice } from '../core/model-file';
 /** Canvas feedback: an item's lifetime is independent of whether it fits in the list. */
 /** `report` is an outcome too long to time out: it stays until dismissed or superseded. */
 type Kind = 'error' | 'model' | 'drawing' | 'overlap' | 'outline' | DepthRisk | 'other' | 'slots' | 'export' | 'report' | 'progress' | 'transient' | 'stale';
-const priority: Kind[] = ['error', 'model', 'drawing', 'wall', 'overlap', 'outline', 'floor', 'taper', 'shallow', 'other', 'slots', 'export', 'report', 'progress', 'transient', 'stale'];
+const priority: Kind[] = ['error', 'model', 'drawing', 'wall', 'overlap', 'outline', 'trimming', 'floor', 'taper', 'shallow', 'other', 'slots', 'export', 'report', 'progress', 'transient', 'stale'];
 /** Notices that are never folded away, and that the collapsed button names. */
 const pinned: readonly Kind[] = ['model', 'drawing', 'overlap', 'outline'];
 const isPinned = (kind: Kind) => pinned.includes(kind);
+/** Notices the button names while they are out of view. Artwork that loses a part folds, but not without a word. */
+const named: readonly Kind[] = [...pinned, 'trimming'];
 /** Pinned notices that come from Generate, so an edit makes them old. Those about a file do not. */
 const fromGenerate = (kind: Kind) => kind === 'overlap' || kind === 'outline';
 /**
  * Live per-group risks: a cut-through (spec 0016), a thin floor (spec 0037), and on a
- * round wall one that may end early or a pocket that comes out shallow (spec 0047).
+ * round wall artwork that reaches past it, a wall that may end early or a pocket that
+ * comes out shallow (spec 0047).
  */
-const depthRisks = ['wall', 'floor', 'taper', 'shallow'] as const;
+const depthRisks = ['wall', 'trimming', 'floor', 'taper', 'shallow'] as const;
 type DepthRisk = typeof depthRisks[number];
 /** A group has one notice of a kind at most. */
 export interface WallNotice { group: string; kind: DepthRisk; text: string }
@@ -185,8 +188,8 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     const crowded = phone.matches && listHeight > height * 0.25 && !shows('error') && !warned();
     // Only the risk list collapses; a success stays in view.
     const compact = !expanded && (area.collision || crowded) && risks.childElementCount > 0;
-    // The collapsed button hides every risk, so it names an error and the pinned ones itself.
-    const label = compact ? checkLabel((['error', ...pinned] as const).filter(shows)) : summary;
+    // The collapsed button hides every risk, so it names an error and the ones that matter most itself.
+    const label = compact ? checkLabel((['error', ...named] as const).filter(shows)) : summary;
     if (toggle.textContent !== label) toggle.textContent = label;
     toggle.hidden = !compact && !summary;
     risks.hidden = compact;
@@ -230,8 +233,6 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     // an error or the next risk still gets one.
     const room = pinned.some(shows) ? 1 : 2;
     let count = 0, hidden = 0, shortened = false;
-    /** Pinned notices that found no room: the button names them. */
-    const unseen: Kind[] = [];
     const foldable: HTMLElement[] = [];
     for (const child of risks.children) {
       const item = child as HTMLElement;
@@ -254,7 +255,8 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     if (atRisk) parts.push(`${atRisk} risk${atRisk === 1 ? '' : 's'}`);
     function summarise() {
       const all = hidden ? [...parts, `${hidden} hidden`] : parts;
-      if (unseen.length) summary = checkLabel(pinned.filter(kind => unseen.includes(kind)));
+      const unseen = named.filter(kind => [...notices.values()].some(notice => notice.kind === kind && notice.element.hidden));
+      if (unseen.length) summary = checkLabel(unseen);
       else summary = expanded || hidden || shortened ? toggleLabel(expanded ? 'Show less' : 'Show all', `: ${all.join(' · ')}`) : '';
       toggle.hidden = !summary;
       toggle.textContent = summary;
@@ -316,7 +318,6 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
           notice.element.hidden = true;
           hidden++;
         }
-        if (isPinned(kind)) unseen.push(kind);
         summarise();
       }
       function shorten(kind: Kind) {

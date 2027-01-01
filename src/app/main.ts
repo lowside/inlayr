@@ -38,7 +38,7 @@ import type { Corrected, Replacement } from '../core/replace-artwork';
 import { sourceBodies, triangleNormal } from '../core/mesh';
 import { knownWall, onWall } from '../core/round-wall';
 import type { MeasuredWall } from '../core/round-wall';
-import { wrapRisk } from '../core/wall-risk';
+import { runsOffWall, wrapRisk } from '../core/wall-risk';
 import { wrapPreview } from '../core/cylinder-wrap';
 import { findWall, findWalls, stopFinding } from './wall-finder';
 import { assignSlots, MAX_SLOTS, paintColor, sourcePalette, printSlot } from '../core/filaments';
@@ -48,7 +48,7 @@ import * as THREE from 'three';
 import { Viewport } from './viewport';
 import { faceNames, listFaces, PER_SIDE, sizeText, wallName } from './face-candidates';
 import type { ListedFace } from './face-candidates';
-import { depthStatus, floorHint, focusGroupDepth, nameGroup, renderGroupRows, shallowHint, taperHint, transformSummary, wallWarning } from './group-rows';
+import { depthStatus, floorHint, focusGroupDepth, nameGroup, renderGroupRows, shallowHint, taperHint, transformSummary, trimmingHint, wallWarning } from './group-rows';
 import type { GroupRowContext } from './group-rows';
 import { renderSlotEditor, wireSlotEditor } from './slot-editor';
 import type { SlotEditorContext } from './slot-editor';
@@ -487,6 +487,7 @@ function wallWarnings(): WallNotice[] {
       if (risk) warnings.push(risk.floor === undefined
         ? { group: group.id, kind: 'wall', text: wallWarning(face.label, group, total, risk.wall) }
         : { group: group.id, kind: 'floor', text: floorHint(face.label, group, risk.floor) });
+      if (wall && runsOffWall(manifoldKernel(), wall, face.frame, placed.regions)) warnings.push({ group: group.id, kind: 'trimming', text: trimmingHint(face.label, group) });
       if (wall && wall.stopsShort) warnings.push({ group: group.id, kind: 'taper', text: taperHint(face.label, group) });
       if (bent && bent.shallower) warnings.push({ group: group.id, kind: 'shallow', text: shallowHint(face.label, group, total, bent.shallower) });
     }
@@ -3599,6 +3600,7 @@ get('generate').onclick = async () => {
     if (produced.missing.length) notes.push(`Not on the face, so left out: ${produced.missing.join(', ')}.`);
     if (produced.covered.length) notes.push(`Completely under other artwork, so left out: ${produced.covered.join(', ')}.`);
     if (produced.trimmed.length) notes.push(`Partly outside the owning body, so trimmed: ${produced.trimmed.join(', ')}.`);
+    if (produced.offWall.length) notes.push(`Partly off the wall that was found, so trimmed: ${produced.offWall.join(', ')}.`);
     if (produced.straightened.length) notes.push(`No longer recognised as a round wall, so cut straight in: ${produced.straightened.join(', ')}.`);
     if (state.slots.length === MAX_SLOTS) notes.push('Slot limit reached. Check the nearest-colour assignments.');
     const note = notes.length ? ` ${notes.join(' ')}` : '';
@@ -3625,6 +3627,7 @@ get('generate').onclick = async () => {
     const closed = open.length ? ` Not watertight: ${open.join(', ')}; a slicer may need to repair ${open.length === 1 ? 'it' : 'them'}.` : ' All watertight.';
     for (const [i, name] of open.entries()) generateRisks.set(`open:${i}`, `Not watertight: ${name}. Check repairs in your slicer.`);
     for (const [i, name] of produced.trimmed.entries()) generateRisks.set(`trim:${i}`, `Trimmed to owning body: ${name}`);
+    for (const [i, name] of produced.offWall.entries()) generateRisks.set(`off-wall:${i}`, `Trimmed to the wall that was found: ${name}`);
     sc.setGenerated(generateRisks, outline);
     refreshWallWarnings();
     const faces = state.faces.filter((face) => face.groups.some(exportsGroup)).length;
