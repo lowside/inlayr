@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { afterEach, describe, expect, it } from 'vitest';
 import { correctedName } from '../src/core/file-name';
-import { cutPockets } from '../src/core/geometry';
+import { cutPockets, kernelReady } from '../src/core/geometry';
 import { bounds, signedVolume } from '../src/core/mesh';
 import { openProject, readNewModel } from '../src/core/model-file';
 import { newFiles } from '../src/core/new-files';
@@ -18,6 +18,8 @@ import { boxStl, hollowBoxStl } from './e2e/fixtures';
 
 const DOMParser = new JSDOM('').window.DOMParser as unknown as typeof globalThis.DOMParser;
 const file = (name: string) => readFileSync(new URL(`./project-${name}.inlayr`, import.meta.url), 'utf8');
+
+await kernelReady;
 
 async function open(text: string): Promise<OpenedProject> {
   const parsed = await parse(text);
