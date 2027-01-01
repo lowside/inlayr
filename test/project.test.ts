@@ -27,7 +27,7 @@ const objects = [art('a'), art('b'), art('c')];
 const model = { name: 'scales.stl', bytes: new Uint8Array([1, 2, 3, 4, 5]) };
 
 const face = (groups: Group[], over: Partial<SerializeFace> = {}): SerializeFace => ({
-  id: 'face-7', label: 'Left', scope: 'owning-body', triangles: [42, 43],
+  id: 'face-7', label: 'Left', scope: 'owning-body', triangles: [42, 43], picker: 2,
   artworks: [{ name: 'ruby.svg', text: '<svg/>', strokeMode: 'fill', parser: 3 }],
   shared: placement({ scaleX: 1.2, scaleY: 1.2 }), objects, groups, texts: [], ...over,
 });
@@ -199,7 +199,7 @@ describe('project files', () => {
     expect(project.version).toBe(PROJECT_VERSION);
     expect(project.faces).toHaveLength(1);
     expect(project.faces[0]).toEqual({
-      id: 'face-1', label: 'Face 1', scope: 'whole-source', triangle: 42,
+      id: 'face-1', label: 'Face 1', scope: 'whole-source', triangle: 42, picker: 1,
       artworks: [{ name: 'ruby.svg', text: '<svg/>', strokeMode: 'stroke', parser: 1 }],
       shared: placement({ scaleX: 0.4, scaleY: 0.4 }), groups: [group], texts: [],
     });
@@ -446,8 +446,8 @@ describe('the SVG reading a project was saved with (spec 0039 AC14, AC15, B2, B4
 
     const saved = await save(opened);
     const file = JSON.parse(saved), before = JSON.parse(old);
-    expect(file.version).toBe(PROJECT_VERSION);
     before.version = PROJECT_VERSION;
+    before.faces[0].picker = 1;
     before.faces[0].artworks[0].parser = 1;
     expect(file).toEqual(before);
     const again = await open(saved);
@@ -466,6 +466,7 @@ describe('the SVG reading a project was saved with (spec 0039 AC14, AC15, B2, B4
     const saved = await save(opened);
     const pinned = JSON.parse(strokes);
     pinned.version = PROJECT_VERSION;
+    pinned.faces[0].picker = 1;
     pinned.faces[0].artworks[0].parser = 1;
     expect(JSON.parse(saved)).toEqual(pinned);
     const again = await open(saved);
@@ -504,6 +505,7 @@ describe('the SVG reading a project was saved with (spec 0039 AC14, AC15, B2, B4
 
     const saved = await save(opened);
     file.version = PROJECT_VERSION;
+    file.faces[0].picker = 1;
     file.faces[0].artworks[0].parser = 2;
     expect(JSON.parse(saved)).toEqual(file);
     const again = await open(saved);
@@ -557,7 +559,7 @@ describe('the SVG reading a project was saved with (spec 0039 AC14, AC15, B2, B4
     const workspace = await open(JSON.stringify(file));
     expect(workspace.faces[0].artworks[0].parser).toBe(3);
     const saved = await save(workspace);
-    expect(JSON.parse(saved)).toMatchObject({ version: 15, faces: [{ artworks: [{ parser: 3 }] }] });
+    expect(JSON.parse(saved)).toMatchObject({ version: PROJECT_VERSION, faces: [{ artworks: [{ parser: 3 }] }] });
     expect(await save(await open(saved))).toBe(saved);
   });
 

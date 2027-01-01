@@ -28,7 +28,7 @@ const options = { DOMParser: dom.window.DOMParser as unknown as typeof globalThi
 const measure = process.env.INLAYR_EXPORT_METRICS === '1';
 
 /** Synthetic drawings use one SVG unit per millimetre and the default flush depth. */
-function onBox(shapes: string, selection = { frame: FRAME, contours: FACE, triangles: [0] }, label = 'Top') {
+function onBox(shapes: string, selection = { frame: FRAME, contours: FACE, triangles: [0], picker: 2 }, label = 'Top') {
   const face = createFace(selection, label);
   importArtwork(face, `<svg xmlns="http://www.w3.org/2000/svg">${shapes}</svg>`, 'test.svg', 'fill', options);
   face.shared = defaultPlacement();
@@ -256,7 +256,7 @@ describe('exported 3MF solids', () => {
 
   it('keeps the counters of typed text open in the inserts and solid in the model', async () => {
     const font = loadFont(new Uint8Array(readFileSync(new URL('../src/assets/fonts/AtkinsonHyperlegible-Bold.ttf', import.meta.url))), BUNDLED_FONT_ID, false);
-    const face = createFace({ frame: FRAME, contours: FACE, triangles: [0] }, 'Top');
+    const face = createFace({ frame: FRAME, contours: FACE, triangles: [0], picker: 2 }, 'Top');
     const { group, dropped } = addText(face, font, { text: 'oB', fontId: BUNDLED_FONT_ID, size: 6, spacing: 0, align: 'center' });
     expect(dropped).toEqual([]);
     // Counters wind against their outline, so the signed areas sum to the inked area.

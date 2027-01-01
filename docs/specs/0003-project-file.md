@@ -16,12 +16,12 @@ never zipped**, which is what makes AC5's byte-identical second save possible
 compression dependency at all: `serialize()` returns
 `JSON.stringify(project, null, 2) + '\n'` and `parse()` is `JSON.parse`.
 
-The current writer emits **version 15** (`PROJECT_VERSION`, `src/core/project.ts`).
+The current writer emits **version 16** (`PROJECT_VERSION`, `src/core/project.ts`).
 This is a real `serialize()` output, elided only in the two base64 blobs:
 
 ```jsonc
 {
-  "version": 15,
+  "version": 16,
   "model": {
     "name": "scales.stl",
     "data": "…base64 of the model file…",
@@ -31,7 +31,8 @@ This is a real `serialize()` output, elided only in the two base64 blobs:
     {
       "id": "face-1",
       "label": "Face 1",
-      "triangle": 4021,               // the picked face's first triangle
+      "triangle": 4021,               // the face's first triangle
+      "picker": 2,                    // how its other triangles are found
       "scope": "owning-body",         // or "whole-source"
       "artworks": [{ "name": "ruby.svg", "text": "<svg …>", "strokeMode": "fill", "parser": 3 }],
       "shared": { "x": 0, "y": 0, "rotation": 0, "scaleX": 1.2, "scaleY": 1.2 },
@@ -163,6 +164,11 @@ omitted it, and a version 15 file without it is refused. A `parser` above the ne
 is refused as a project from a newer version. An optional `model.reading` says that the model was *not*
 corrected, because its text STL only works as v0.2.0 read it. `"v0.2.0"` is its only value, and any other
 is refused as from a newer version.
+
+**Version 16** ([0004](0004-multi-face.md)) adds `picker` to every face: the rule that finds the face's
+other triangles from `triangle`. Rule 2 selects the whole flat face. Rule 1 grew the face from the clicked
+triangle and could stop at a patch; migration writes it on every older face, so the area, zero point and
+artwork stay as saved. It is always written, and a value the app does not know is refused.
 
 ## Acceptance criteria
 

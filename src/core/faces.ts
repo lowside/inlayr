@@ -1,3 +1,4 @@
+import { flatFace, meshScale } from './flat-faces';
 import type { MeshData } from './mesh';
 import type { Frame, Vec3 } from './geometry';
 import type { Vec2 } from 'manifold-3d';
@@ -7,28 +8,35 @@ const cross = (a: Vec3,b: Vec3): Vec3 => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2
 const dot = (a: Vec3,b: Vec3) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
 const unit = (a: Vec3): Vec3 => { const l = Math.hypot(...a); if (!l) throw new Error('Degenerate face'); return [a[0]/l,a[1]/l,a[2]/l]; };
 
-export interface FaceSelection { triangles: number[]; frame: Frame; contours: Vec2[][] }
+/**
+ * How a face's triangles follow from the one a project stores.
+ * 1 grew them from the clicked triangle, which selected a patch when that was a
+ * sliver; projects saved with it keep it, so their artwork does not move.
+ * 2 is the whole flat face, wherever it was clicked.
+ */
+export const FACE_PICKER = 2;
 
-export function selectFace(mesh: MeshData, picked: number): FaceSelection {
-  const p = mesh.vertProperties, t = mesh.triVerts;
-  const point = (i: number): Vec3 => [p[i*3], p[i*3+1], p[i*3+2]];
-  const triangle = (i: number): [Vec3,Vec3,Vec3] => [point(t[i*3]),point(t[i*3+1]),point(t[i*3+2])];
-  if (picked < 0 || picked * 3 >= t.length) throw new Error('Invalid face index');
-  const [a,b,c] = triangle(picked);
+export interface FaceSelection { triangles: number[]; frame: Frame; contours: Vec2[][]; picker: number }
+
+const corners = ({ vertProperties: p, triVerts: t }: MeshData, i: number): [Vec3,Vec3,Vec3] => {
+  const point = (vertex: number): Vec3 => [p[vertex*3], p[vertex*3+1], p[vertex*3+2]];
+  return [point(t[i*3]),point(t[i*3+1]),point(t[i*3+2])];
+};
+
+/** Picker 1. Its triangles and their order must not change: saved faces are rebuilt with it. */
+function growFromClick(mesh: MeshData, picked: number): number[] {
+  const t = mesh.triVerts;
+  const [a,b,c] = corners(mesh,picked);
   const normal = unit(cross(sub(b,a),sub(c,a)));
-  const u = unit(cross(Math.abs(normal[2]) < 0.9 ? [0,0,1] : [0,1,0], normal));
-  const v = cross(normal,u);
   const adjacency = new Map<string, number[]>();
   for (let i=0;i<t.length/3;i++) for (let j=0;j<3;j++) {
     const x=t[i*3+j], y=t[i*3+(j+1)%3], key=x<y?`${x}:${y}`:`${y}:${x}`;
     const list=adjacency.get(key) ?? []; list.push(i); adjacency.set(key,list);
   }
-  let scale = 1;
-  for (const coordinate of p) scale = Math.max(scale, Math.abs(coordinate));
-  const tolerance = scale * 1e-5;
+  const tolerance = meshScale(mesh) * 1e-5;
   const seen = new Set<number>([picked]); const queue = [picked]; const selected: number[] = [];
   while (queue.length) {
-    const i=queue.pop()!; const [x,y,z]=triangle(i);
+    const i=queue.pop()!; const [x,y,z]=corners(mesh,i);
     const raw = cross(sub(y,x),sub(z,x)); const length=Math.hypot(...raw);
     if (!length || dot([raw[0]/length,raw[1]/length,raw[2]/length],normal) < 1-1e-6 || [x,y,z].some(q => Math.abs(dot(sub(q,a),normal)) > tolerance)) continue;
     selected.push(i);
@@ -37,10 +45,22 @@ export function selectFace(mesh: MeshData, picked: number): FaceSelection {
       for (const next of adjacency.get(key) ?? []) if (!seen.has(next)) { seen.add(next); queue.push(next); }
     }
   }
+  return selected;
+}
+
+/** The flat face at a triangle. Its frame faces the way of the first triangle and sits at the centre of area. */
+export function selectFace(mesh: MeshData, picked: number, picker = FACE_PICKER): FaceSelection {
+  if (picked < 0 || picked * 3 >= mesh.triVerts.length) throw new Error('Invalid face index');
+  const selected = picker === 1 ? growFromClick(mesh,picked) : [...flatFace(mesh,picked) ?? []];
+  if (!selected.length) throw new Error('Degenerate face');
+  const [a,b,c] = corners(mesh,selected[0]);
+  const normal = unit(cross(sub(b,a),sub(c,a)));
+  const u = unit(cross(Math.abs(normal[2]) < 0.9 ? [0,0,1] : [0,1,0], normal));
+  const v = cross(normal,u);
   const origin: Vec3 = [0,0,0];
   let area = 0;
-  for (const i of selected) { const [x,y,z]=triangle(i); const w=Math.hypot(...cross(sub(y,x),sub(z,x))); area+=w; for (let k=0;k<3;k++) origin[k]+=(x[k]+y[k]+z[k])*w/3; }
+  for (const i of selected) { const [x,y,z]=corners(mesh,i); const w=Math.hypot(...cross(sub(y,x),sub(z,x))); area+=w; for (let k=0;k<3;k++) origin[k]+=(x[k]+y[k]+z[k])*w/3; }
   for (let k=0;k<3;k++) origin[k]/=area;
-  const contours: Vec2[][] = selected.map(i => triangle(i).map(q => { const d=sub(q,origin); return [dot(d,u),dot(d,v)]; }));
-  return {triangles:selected,frame:{origin,u,v,normal},contours};
+  const contours: Vec2[][] = selected.map(i => corners(mesh,i).map(q => { const d=sub(q,origin); return [dot(d,u),dot(d,v)]; }));
+  return {triangles:selected,frame:{origin,u,v,normal},contours,picker};
 }

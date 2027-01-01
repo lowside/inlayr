@@ -10,7 +10,7 @@ import { cutPockets } from '../src/core/geometry';
 import { bounds, signedVolume } from '../src/core/mesh';
 import { newFiles, openProject, readNewModel } from '../src/core/model-file';
 import type { OpenedProject } from '../src/core/model-file';
-import { parse, serialize, sha256 } from '../src/core/project';
+import { parse, PROJECT_VERSION, serialize, sha256 } from '../src/core/project';
 import { loadFont } from '../src/core/text';
 import { generateBodies } from '../src/core/workspace';
 import { boxStl, hollowBoxStl } from './e2e/fixtures';
@@ -42,7 +42,7 @@ async function save(text: string, opened: OpenedProject): Promise<string> {
   return serialize({ ...opened.workspace, model: { name: project.model.name, bytes: modelBytes }, fonts });
 }
 
-/** `text`, as a version 15 project standing on another model. */
+/** `text`, as a project in the current version standing on another model. */
 async function onModel(text: string, name: string, bytes: Uint8Array): Promise<string> {
   const project = JSON.parse(await save(text, await open(text)));
   project.model = { name, data: Buffer.from(bytes).toString('base64'), sha256: await sha256(bytes) };
@@ -183,10 +183,10 @@ describe('a project saved before version 15', () => {
     expect(correctedName('x'.repeat(200)).length).toBeLessThanOrEqual(100);
   });
 
-  it.each(['v0.1.3-plate', 'v0.1.3-bodies', 'v0.1.3-mirrored', 'v0.2.0-turned'])('AC14: %s saves as version 15, then opens without that notice and saves the same bytes', async (name) => {
+  it.each(['v0.1.3-plate', 'v0.1.3-bodies', 'v0.1.3-mirrored', 'v0.2.0-turned'])('AC14: %s saves in the current version, then opens without that notice and saves the same bytes', async (name) => {
     const text = file(name);
     const saved = await save(text, await open(text));
-    expect(JSON.parse(saved).version).toBe(15);
+    expect(JSON.parse(saved).version).toBe(PROJECT_VERSION);
     for (const face of JSON.parse(saved).faces) for (const artwork of face.artworks) expect(artwork.parser).toBe(name.startsWith('v0.2.0') ? 2 : 1);
     const again = await open(saved);
     expect(again.notices).toEqual([]);
@@ -230,7 +230,7 @@ describe('a model with a fault of its own', () => {
     expect(load(hollowBoxStl(true))).toEqual([]);
   });
 
-  it('AC17: a version 15 project says so on every open', async () => {
+  it('AC17: a project in the current version says so on every open', async () => {
     const unit = file('v0.1.3-unit');
     const again = await save(unit, await open(unit));
     expect(texts(await open(again))).toEqual([expect.stringContaining('has a damaged number on line')]);
