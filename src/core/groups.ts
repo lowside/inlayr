@@ -729,15 +729,16 @@ export function artworkBounds(objects: Pick<Artwork, 'bounds'>[]): { min: Vec2; 
  * `reference` bounds decide the centre and default to all of `objects`. Pass the
  * visible subset so hidden, off-canvas duplicates do not pull the artwork aside.
  */
-export function centerArtwork(objects: Artwork[], reference: Artwork[] = objects): void {
+export function centerArtwork(objects: Artwork[], reference: Artwork[] = objects): Vec2 {
   const { min, max } = artworkBounds(reference);
-  if (!Number.isFinite(min[0])) return;
+  if (!Number.isFinite(min[0])) return [0, 0];
   const cx = (min[0] + max[0]) / 2, cy = (min[1] + max[1]) / 2;
   for (const object of objects) {
     for (const ring of object.contours) for (const point of ring) { point[0] -= cx; point[1] -= cy; }
     object.bounds.min[0] -= cx; object.bounds.min[1] -= cy;
     object.bounds.max[0] -= cx; object.bounds.max[1] -= cy;
   }
+  return [cx, cy];
 }
 
 /**
@@ -761,7 +762,7 @@ function windingNumber(contours: Vec2[][], u: number, v: number): number {
 }
 
 /** Even-odd crossing parity of `contours` at `(u, v)`. */
-function insideEvenOdd(contours: Vec2[][], u: number, v: number): boolean {
+export function insideEvenOdd(contours: Vec2[][], u: number, v: number): boolean {
   let inside = false;
   for (const contour of contours) {
     for (let i = 0, j = contour.length - 1; i < contour.length; j = i++) {
@@ -842,6 +843,16 @@ export function mirrorPlacement(p: Placement, axis: 'x' | 'y'): Placement {
 }
 
 /**
+ * A group's own placement for a face whose shared placement is mirrored.
+ *
+ * The shared layer flips the group's position and scales, but the two layers'
+ * angles add up, so the group's own angle has to be reversed here (spec 0014).
+ */
+export function placementUnderMirror(p: Placement): Placement {
+  return p.rotation ? { ...p, rotation: -p.rotation } : { ...p };
+}
+
+/**
  * Captures the authoring layout of a face as a clipboard-ready snapshot.
  *
  * Pure: no side-effects.
@@ -867,7 +878,8 @@ export function copyFaceLayout(face: { groups: Group[]; shared: Placement }): Fa
  *
  * - `target.shared` receives `layout.shared`, then mirrored when `mirror` is set.
  * - Each group in `target.groups` whose name appears in `layout.groups` receives
- *   that group's placement, depth, clearance, visible and fillRule.
+ *   that group's placement, depth, clearance, visible and fillRule. Its own angle
+ *   is reversed when `mirror` is set.
  * - Groups on the target with no name match keep their current placement unchanged.
  * - Groups in the layout not found on the target are silently ignored.
  *
@@ -884,7 +896,7 @@ export function pasteFaceLayout(
   for (const group of target.groups) {
     const source = match(group);
     if (!source) continue;
-    group.placement = { ...source.placement };
+    group.placement = mirror ? placementUnderMirror(source.placement) : { ...source.placement };
     group.depth = source.depth;
     group.depthForm = source.depthForm;
     group.layerHeight = source.layerHeight;

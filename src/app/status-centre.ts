@@ -1,10 +1,13 @@
+import type { ModelNotice } from '../core/model-file';
+
 /** Canvas feedback: an item's lifetime is independent of whether it fits in the list. */
-type Kind = 'error' | 'wall' | 'overlap' | 'floor' | 'other' | 'slots' | 'export' | 'progress' | 'transient' | 'stale';
-const priority: Kind[] = ['error', 'wall', 'overlap', 'floor', 'other', 'slots', 'export', 'progress', 'transient', 'stale'];
+/** `report` is an outcome too long to time out: it stays until dismissed or superseded. */
+type Kind = 'error' | 'model' | 'wall' | 'overlap' | 'floor' | 'other' | 'slots' | 'export' | 'report' | 'progress' | 'transient' | 'stale';
+const priority: Kind[] = ['error', 'model', 'wall', 'overlap', 'floor', 'other', 'slots', 'export', 'report', 'progress', 'transient', 'stale'];
 /** A live per-group depth risk: a cut-through (spec 0016) or a thin floor (spec 0037). */
 export interface WallNotice { kind: 'wall' | 'floor'; text: string }
-/** Success, progress and the latest export. Never folded: they sit outside the risk list. */
-const outcomes: ReadonlySet<Kind> = new Set(['export', 'progress', 'transient']);
+/** Success, progress, a standing report and the latest export. Never folded: they sit outside the risk list. */
+const outcomes: ReadonlySet<Kind> = new Set(['export', 'report', 'progress', 'transient']);
 const staleText = 'Artwork changed since the last generate — regenerate to export.';
 const lifetime = 6000;
 
@@ -123,9 +126,9 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
       if (action) {
         const button = document.createElement('button');
         button.type = 'button';
-        if (kind === 'error') {
+        if (kind === 'error' || kind === 'report') {
           button.className = 'sc-dismiss';
-          button.setAttribute('aria-label', 'Dismiss error');
+          button.setAttribute('aria-label', kind === 'error' ? 'Dismiss error' : 'Dismiss message');
           button.textContent = '✕';
         } else {
           button.className = 'sc-action';
@@ -156,8 +159,9 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     // Only the risk list collapses; a success stays in view.
     const compact = !expanded && area.collision && risks.childElementCount > 0;
     if (compact) area = placement(width, height, w, 28 + doneHeight, obstacles, bar, drawer);
-    // The collapsed button hides every risk, so it names the overlap itself.
-    const label = compact ? `${notices.has('overlap') ? 'Check overlap · ' : ''}${toggleLabel('Show all')}` : summary;
+    // The collapsed button hides every risk, so it names the model and the overlap itself.
+    const check = [notices.has('model:0') && 'model', notices.has('overlap') && 'overlap'].filter(Boolean).join(' and ');
+    const label = compact ? `${check && `Check ${check} · `}${toggleLabel('Show all')}` : summary;
     if (toggle.textContent !== label) toggle.textContent = label;
     toggle.hidden = !compact && !summary;
     risks.hidden = compact;
@@ -176,13 +180,14 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
   function render() {
     centre.hidden = !notices.size;
     if (centre.hidden) { expanded = false; persistentCount = 0; return; }
-    // The folded list shows two notices. Overlap is never the one folded away, so it holds a place.
-    const room = notices.has('overlap') ? 1 : 2;
+    // The folded list shows two notices. The model's and the overlap are never folded away, so they
+    // hold places; an error or the next risk still gets one.
+    const room = notices.has('overlap') || notices.has('model:0') ? 1 : 2;
     let count = 0, hidden = 0;
     for (const child of risks.children) {
       const item = child as HTMLElement;
       const kind = item.dataset.kind as Kind;
-      item.hidden = !expanded && kind !== 'stale' && kind !== 'overlap' && ++count > room;
+      item.hidden = !expanded && kind !== 'stale' && kind !== 'overlap' && kind !== 'model' && ++count > room;
       if (item.hidden) hidden++;
     }
     persistentCount = risks.childElementCount;
@@ -190,7 +195,7 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     let errors = 0, atRisk = 0;
     for (const { kind } of notices.values()) {
       if (kind === 'error') errors++;
-      if (kind === 'wall' || kind === 'overlap' || kind === 'floor' || kind === 'other' || kind === 'slots') atRisk++;
+      if (kind === 'model' || kind === 'wall' || kind === 'overlap' || kind === 'floor' || kind === 'other' || kind === 'slots') atRisk++;
     }
     if (errors) parts.push(`${errors} error${errors === 1 ? '' : 's'}`);
     if (notices.has('stale')) parts.push('1 stale');
@@ -289,6 +294,22 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
       stopTimer();
       if (remove('transient')) render();
     },
+    /** Show, replace or (with `null`) drop the standing report. */
+    setReport(text: string | null) {
+      if (text === null) {
+        if (remove('report')) render();
+        return;
+      }
+      stopTimer();
+      remove('transient');
+      put('report', 'report', text, () => {
+        remove('report');
+        render();
+        if (!centre.hidden) (toggle.hidden ? list : toggle).focus();
+        else view.querySelector<HTMLElement>('canvas')?.focus();
+      });
+      render();
+    },
     setError(operation: string, message: string) {
       put(`error:${operation}`, 'error', message, () => {
         clearError(operation);
@@ -346,6 +367,13 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
         changed = true;
       }
       if (changed) render();
+    },
+    /** What to check about the model (spec 0048). They stay until `clearAll` ends the job. */
+    setModelNotices(found: readonly ModelNotice[], goToFace: (face: NonNullable<ModelNotice['face']>) => void) {
+      for (const [i, { text, face }] of found.entries()) {
+        put(`model:${i}`, 'model', text, face && (() => goToFace(face)), face && `Go to ${face.label}`);
+      }
+      if (found.length) render();
     },
     /** Update or clear the live slot-count risk. It ranks below every risk to the geometry. */
     setSlots(text: string | null, openSlots: () => void) {

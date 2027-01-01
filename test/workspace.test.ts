@@ -5,7 +5,7 @@ import { JSDOM } from 'jsdom';
 import { selectFace } from '../src/core/faces';
 import { cutPockets, solidFromMesh } from '../src/core/geometry';
 import {
-  createGroup, defaultOutline, defaultPlacement, defaultUnderLayer, deleteGroup, effectivePlacement, groupsByColor, mergeGroups,
+  createGroup, defaultOutline, defaultPlacement, defaultUnderLayer, deleteGroup, effectivePlacement, flattenGroups, groupsByColor, mergeGroups,
   placedBounds,
 } from '../src/core/groups';
 import { artworkDimensions, centerGroups, fitGroups, groupsBox, sizeGroups, widthToScale } from '../src/core/dimensions';
@@ -393,8 +393,7 @@ describe('each SVG keeps its own scale (0034)', () => {
 
     // Loaded again, only what the file shows is measured and fitted.
     addArtwork(restored, backed, 'b.svg', 'fill', options);
-    expect(restored.artworks[2]).toMatchObject({ objectCount: 1 });
-    expect(restored.artworks[2]).not.toHaveProperty('parser');
+    expect(restored.artworks[2]).toMatchObject({ objectCount: 1, parser: 3 });
     expect(widths(restored).at(-1)).toBeCloseTo(fitted, 3);
   });
 
@@ -761,6 +760,24 @@ describe('apply artwork to another face (0033)', () => {
       expect(() => prepareArtworkCopy(workspace, id, 'x', options)).toThrow(/another face|no groups/);
       expect(workspace).toEqual(before);
     }
+  });
+
+  it('mirrors a group that has its own angle', () => {
+    const workspace = twoFaces();
+    const [target, source] = workspace.faces;
+    Object.assign(source.shared, { x: 1, y: 2, rotation: 25 });
+    Object.assign(source.groups[0].placement, { x: 3, rotation: 30 });
+    const outline = (face: typeof source) => flattenGroups(face.groups, face.shared)[0].contours.flat();
+    const before = outline(source);
+    for (const axis of ['x', 'y'] as const) {
+      const after = outline(prepareArtworkCopy(workspace, target.id, axis, options).replacement);
+      expect(after).toHaveLength(before.length);
+      after.forEach(([u, v], i) => {
+        expect(u).toBeCloseTo(axis === 'x' ? -before[i][0] : before[i][0], 6);
+        expect(v).toBeCloseTo(axis === 'y' ? -before[i][1] : before[i][1], 6);
+      });
+    }
+    expect(source.groups[0].placement.rotation).toBe(30);
   });
 
   it.each(['evenodd', 'nonzero'] as const)('round-trips signed scales and exports a through-hole under %s', async (rule) => {

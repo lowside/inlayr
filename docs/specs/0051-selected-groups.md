@@ -1,6 +1,6 @@
 # 0051 — Move and size selected groups together
 
-**Status:** approved by the panel. Nothing is built. ·
+**Status:** approved by the panel. PR 0, the existing faults, is built. Moving and sizing groups together is not. ·
 **Issue:** [#133](https://github.com/lowside/inlayr/issues/133) ·
 **Needs first:** [#128](https://github.com/lowside/inlayr/issues/128), fixed by PR #134 ·
 **Changes:** [0011](0011-hover-and-selection.md), [0036](0036-physical-placement.md),

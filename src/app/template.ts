@@ -27,11 +27,13 @@ export function pageTemplate(appVersion: string): string {
       <button type="button" class="source-action empty" id="replaceModelBtn" aria-label="Load model (STL or 3MF)">Load model</button>
       <input id="model" type="file" accept=".stl,.3mf" class="hidden-picker" tabindex="-1" aria-hidden="true">
     </div>
+    <p id="modelNote" class="inline-notice notice-warning" hidden></p>
     <div class="compact-source svg-source" id="svgSource">
       <span class="source-label" id="svgFaceCount" hidden></span>
       <span class="loaded reason inline-notice notice-warning" id="svgLoaded"></span>
       <button type="button" class="source-action" id="addSvgBtn" disabled>Add SVG</button>
       <input id="svg" type="file" accept=".svg" multiple disabled class="hidden-picker" tabindex="-1" aria-hidden="true">
+      <input id="replaceSvg" type="file" accept=".svg" class="hidden-picker" tabindex="-1" aria-hidden="true">
     </div>
     <details id="filesSection" class="sidebar-section" open>
       <summary>Files <span id="filesCount" class="section-count"></span></summary>
@@ -209,7 +211,7 @@ export function pageTemplate(appVersion: string): string {
       <ol>
         <li><strong>Load a model</strong> — click <strong>Load model</strong> at the top of the sidebar and pick an STL or 3MF, drop the file anywhere on the page, or try a bundled example: <button type="button" class="example-btn-inline" id="helpExample">▶ Logo inlay</button> or <button type="button" class="example-btn-inline" id="helpIntro">▶ Simple intro</button></li>
         <li><strong>Click a flat face</strong> on the 3D model to add it. Spin the view by dragging the background.</li>
-        <li><strong>Add artwork</strong> — click <strong>Add SVG</strong>, available once you have added a face, or drop the file on the page to add an SVG to the active face (additive; use the Remove button in the artwork list to remove one). Each SVG is sized to fit the face on its own. Select several SVGs to assign each to a different existing face; those assignments replace the first artwork on each face. You can also type text in the Add text section.</li>
+        <li><strong>Add artwork</strong> — click <strong>Add SVG</strong>, available once you have added a face, or drop the file on the page to add an SVG to the active face (additive; use the Remove button in the artwork list to remove one). Each SVG is sized to fit the face on its own. Select several SVGs to assign each to a different existing face; those assignments replace the first artwork on each face. To swap in a newer version of a drawing, open Files and click <strong>Replace</strong> beside it: group settings are kept by name. You can also type text in the Add text section.</li>
         <li><strong>Place and size</strong> the artwork using the handles on screen, the arrow keys, or the X/Y/Rotation/Scale/Depth fields. Drag inside the bounding box to move the artwork; corner and edge squares scale it, the centre dot moves it, and the ring rotates it. Depth (<span class="helpUnit">mm</span>) controls how deep the inlay cuts or how proud it stands: negative = inward pocket, positive = proud of surface.</li>
         <li><strong>Generate bodies</strong>, then <strong>Export 3MF</strong>. Each colour group becomes a separate body in the file. After generating, the viewport shows the generated bodies. A <strong>Generated result · Edit placement</strong> chip appears in the top-left corner of the view — click it (or press Enter/Space) to return to editing; any depth or placement edit returns automatically. Project files (Save project… / Open project…) and other options are in <strong>More</strong>.</li>
       </ol>
@@ -262,7 +264,7 @@ export function pageTemplate(appVersion: string): string {
     <section>
       <h3>Supported inputs</h3>
       <ul>
-        <li><strong>Models:</strong> STL (binary and ASCII, assumed millimetres), 3MF (uses the file's own unit). A text (ASCII) STL with negative exponents or damaged numbers is not loaded; export it as a binary STL.</li>
+        <li><strong>Models:</strong> STL (binary and ASCII, assumed millimetres), 3MF (uses the file's own unit). A text (ASCII) STL with a damaged number is not loaded; export it as a binary STL. If an earlier version read the model in your project wrongly, it opens corrected, and a notice says which faces to check.</li>
         <li><strong>Artwork:</strong> SVG (paths, shapes, nested groups). Text as SVG requires conversion to paths first, or use the built-in Add text section.</li>
         <li><strong>Fonts:</strong> Atkinson Hyperlegible Bold is bundled; you can also load a local <code>.ttf</code> or <code>.otf</code>.</li>
       </ul>

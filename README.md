@@ -23,7 +23,7 @@ Where the project is going: [product charter](docs/charter.md) and [roadmap](doc
 ## Features
 
 **Loading models**
-- Load STL (binary and ASCII) and 3MF models, including files saved by Bambu Studio or OrcaSlicer, with a full 3D viewport (orbit, zoom, pan). A text STL with negative exponents (`5.000000e-01`) or damaged numbers is not loaded, because it would read at the wrong size or shape: export it as a binary STL. Projects already saved with such a model open as before.
+- Load STL (binary and ASCII) and 3MF models, including files saved by Bambu Studio or OrcaSlicer, with a full 3D viewport (orbit, zoom, pan). A text STL with a damaged number is not loaded, because it could have the wrong size or shape: export it as a binary STL. A project whose model an earlier version read at the wrong size, or inside out, opens corrected, with a notice that says what to check.
 - Drop an STL, 3MF or SVG anywhere on the page to load it as **Load model** and **Add SVG** do.
 - Try either example from Welcome or Help. Both load a slab with the artwork already placed.
 
@@ -32,6 +32,7 @@ Where the project is going: [product charter](docs/charter.md) and [roadmap](doc
 - **Faces list**: editable label, number of objects, Edit/Delete; click a face already listed to activate it.
 - **Clip to owning body** is on for new faces. A face marked `Body 2 of 3` clips and pockets only the second connected shell. Uncheck it to let inward artwork span bodies. Older projects keep whole-source clipping until you opt in. Touching STL parts can weld into a single body. A sealed cavity belongs to the body around it, so a hollow model stays hollow.
 - Add one SVG at a time to build a list on the active face. Each fits the face at its own scale; position and rotation are shared. Change stroke mode or remove one SVG without losing the others or typed text.
+- **Swap a drawing**: **Replace** beside an SVG takes a new version of it. Groups keep their colour, depth and other settings by name. With the same page (`viewBox`), unchanged shapes stay where they were; otherwise the new drawing is fitted inside the old one's box. One undo step.
 - **Edit text** on a text's group card reopens the form with its words, font, size, spacing and alignment. Saving keeps position, rotation, colour, depth, clearance and outline; the aligned edge (or middle) and first baseline stay put. Text split across groups or merged with other artwork cannot be edited until its letters are back in their own group.
 - **Import notes**: when an SVG comes in differently from the drawing, an amber list under its name says what was left out, changed or added, and names the parts. It stays through Generate and edits. Strokes import with their real width, joins and caps. Projects saved before version 13 keep the outlines they were saved with; remove the SVG and add it again to get the corrected ones.
 - Select several SVGs together to **assign each to a different face**. Review or change the filename-ordered assignments before importing. This replaces the first SVG on each chosen face as one undoable edit.

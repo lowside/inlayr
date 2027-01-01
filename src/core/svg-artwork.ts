@@ -17,7 +17,8 @@ import { ImportNotes, paints } from './import-notes.js';
 import type { ImportNote, PathStyle } from './import-notes.js';
 import { strokeRegions } from './stroke-outline.js';
 import type { Point } from './stroke-outline.js';
-import { viewBoxTransform } from './svg-viewport.js';
+import { documentKey, viewBoxTransform } from './svg-viewport.js';
+import type { ViewBoxTransform } from './svg-viewport.js';
 
 /**
  * How an SVG is read. A project finds group members by object index, so a change
@@ -77,6 +78,8 @@ export interface ParsedArtwork {
   offCanvasGroups: string[];
   /** Mapped-space rectangle of the SVG viewport. */
   viewport: Rect;
+  /** How user units map to mapped space, and which page they are on (spec 0050). */
+  page: ViewBoxTransform & { key: string | null };
 }
 
 /**
@@ -421,5 +424,6 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
     strokeObjects,
     offCanvasGroups,
     viewport: viewportBox,
+    page: { ...viewport, key: documentKey(root.getAttribute('viewBox'), root.getAttribute('width'), root.getAttribute('height')) },
   };
 }
