@@ -13,24 +13,32 @@ import { Color, Vector2 } from 'three';
 import type { CubicBezierCurve, Curve, EllipseCurve, Path, QuadraticBezierCurve, ShapePath, Shape } from 'three';
 import type { StrokeStyle } from 'three/examples/jsm/loaders/SVGLoader.js';
 import type { Vec2 } from 'manifold-3d';
+import { manifoldKernel } from './geometry.js';
 import { ImportNotes, paints } from './import-notes.js';
 import type { ImportNote, PathStyle } from './import-notes.js';
-import { strokeRegions } from './stroke-outline.js';
+import { newFiles } from './new-files.js';
+import { strokeRegions, touches } from './stroke-outline.js';
 import type { Point } from './stroke-outline.js';
+import { correctSvg, replacedTag } from './svg-corrections.js';
 import { documentKey, viewBoxTransform } from './svg-viewport.js';
 import type { ViewBoxTransform } from './svg-viewport.js';
 
 /**
- * How an SVG is read. A project finds group members by object index, so a change
- * in which objects an SVG yields needs a new number, and older files keep theirs.
- * So does a change in their outlines, or a saved project would change when opened.
+ * The newest way inlayr knows to read an SVG. A project finds group members by object
+ * index, so a change in which objects an SVG yields needs a new number, and older files
+ * keep theirs. So does a change in their outlines, or a saved project would change when opened.
  *
- * 4: a curve gets only the points it needs (`curvePieces`), not always 24 pieces.
+ * 4: shapes come in as drawn: 0.187's misreadings are corrected and a path that
+ *    crosses itself keeps what its fill rule fills (spec 0048). A curve gets only the
+ *    points it needs (`curvePieces`), not always 24 pieces (spec 0056).
  * 3: shapes the file does not show are left out (spec 0039 Part 2).
  * 2: a stroke imports as the area it covers (spec 0039 Part 1).
  * 1: straight and single-elbow strokes were dropped, and most others malformed.
  */
 export const ARTWORK_PARSER = 4;
+
+/** The reading a drawing gets when it is loaded now. */
+export const newReading = (): number => (newFiles.svgAsDrawn ? ARTWORK_PARSER : 3);
 
 export interface Bounds2 { min: Vec2; max: Vec2 }
 
@@ -49,6 +57,8 @@ export interface Artwork {
   bounds: Bounds2;
   /** Outline width in SVG units when the object came from a stroke, not a fill. */
   strokeWidth?: number;
+  /** Which of the SVG's shapes this is, left-out ones counted: the same in every reading. */
+  shape?: number;
 }
 
 /** Mapped-space rectangle of the SVG viewport, so off-canvas content is detectable. */
@@ -101,8 +111,10 @@ export interface ParseOptions {
   DOMParser?: typeof globalThis.DOMParser;
   /** Stroke-only paths: fill their silhouette (default) or extrude the outline. */
   strokeMode?: StrokeMode;
-  /** Reading to use; defaults to `ARTWORK_PARSER`. Saved projects pin theirs. */
+  /** Reading to use; defaults to `newReading()`. Saved projects pin theirs. */
   parser?: number;
+  /** Cuts every curve into 24 pieces, as readings before 4 do, so that outlines of two readings can be compared. */
+  evenCurves?: boolean;
 }
 
 /** Tags SVGLoader can turn into filled shapes. */
@@ -111,7 +123,7 @@ const DRAWABLE = ['path', 'rect', 'circle', 'ellipse', 'polygon', 'polyline', 'l
 /** Tags a line without area can come from; a flat rect or circle is not drawn at all. */
 const LINES = ['path', 'line', 'polyline', 'polygon'];
 
-const tagOf = (node: Element): string => node.localName.toLowerCase();
+const tagOf = (node: Element): string => (replacedTag(node) ?? node.localName).toLowerCase();
 
 /**
  * Douglas-Peucker simplification of a polyline.
@@ -179,7 +191,7 @@ function curvePieces(curve: Curve<Vector2>, tolerance: number): number {
   return tolerance > 0 ? Math.min(CURVE_PIECES, Math.max(1, Math.ceil(Math.sqrt(bend / tolerance)))) : CURVE_PIECES;
 }
 
-/** The ring a filled path draws, within `tolerance` of its curves. */
+/** The ring a filled path draws, within `tolerance` of its curves, or with 24 pieces for each when that is 0. */
 function ringOf(path: Path, tolerance: number): Vector2[] {
   const ring: Vector2[] = [];
   for (const curve of path.curves) {
@@ -229,17 +241,37 @@ function walkedOutlines(path: ShapePath, style: StrokeStyle): Point[][] {
   return outlines;
 }
 
-/** False for a line's own path, whose fill encloses nothing beyond rounding. */
-function enclosesArea(contours: Vec2[][]): boolean {
+/** The rings that enclose something beyond rounding, at the size of the whole. */
+function ringsWithArea(contours: Vec2[][]): Vec2[][] {
   const { min, max } = contourBounds(contours);
   const extent = Math.max(max[0] - min[0], max[1] - min[1]);
-  return contours.some((ring) => {
+  return contours.filter((ring) => {
     let area = 0;
     for (let i = 1; i + 1 < ring.length; i++) {
       area += (ring[i][0] - ring[0][0]) * (ring[i + 1][1] - ring[0][1]) - (ring[i + 1][0] - ring[0][0]) * (ring[i][1] - ring[0][1]);
     }
     return Math.abs(area) > extent * extent * 1e-9;
   });
+}
+
+/**
+ * The outlines of what a path fills when its lines cross or touch, or null when none do.
+ * three reads each subpath as one plain ring, which empties the middle of a star and
+ * drops a bow tie whose halves cancel. Outlines that only nest are right as three has them.
+ */
+function crossedFill(path: ShapePath, evenOdd: boolean, tolerance: number): Vec2[][] | null {
+  const rings = path.subPaths.map((subPath) => {
+    const points = ringOf(subPath, tolerance);
+    return points.filter((point, i) => !point.equals(points[(i + 1) % points.length]));
+  }).filter((ring) => ring.length > 2);
+  // Damaged path data gives points that are no number; the kernel cannot hold those.
+  if (!rings.flat().every(({ x, y }) => Number.isFinite(x) && Number.isFinite(y)) || !touches(rings)) return null;
+  const { CrossSection } = manifoldKernel();
+  const contours = rings.map((ring) => ring.map(({ x, y }): Vec2 => [x, y]));
+  const section = evenOdd ? CrossSection.evenOdd(contours) : CrossSection.nonZero(contours);
+  const filled = ringsWithArea(section.toPolygons());
+  section.delete();
+  return filled;
 }
 
 /** Axis-aligned bounds of every point in a set of contours. */
@@ -270,10 +302,12 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
   if (!Parser) throw new Error('No DOMParser available to read SVG');
   // SVGLoader reaches for the global parser directly, so hand it ours in tests.
   if (!globalThis.DOMParser) globalThis.DOMParser = Parser;
+  const parser = options.parser ?? newReading();
   const xml = new Parser().parseFromString(text, 'image/svg+xml');
   if (xml.querySelector('parsererror')) throw new Error('Invalid SVG');
   const root = xml.documentElement;
   if (tagOf(root) !== 'svg') throw new Error('Not an SVG document');
+  if (parser >= 4) correctSvg(root);
 
   const viewport = viewBoxTransform(
     root.getAttribute('viewBox'),
@@ -313,6 +347,7 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
     for (const child of Array.from(node.children)) {
       const tag = tagOf(child);
       let inner = scope;
+      // An element only read as a `<g>` keeps its own tag here, so it makes no group.
       if (tag === 'g') {
         inner = { name: child.id || `Group ${++unnamed}`, elements: [], offCanvas: false };
         groups.push(inner);
@@ -335,18 +370,19 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
   };
 
   const strokeMode = options.strokeMode ?? 'fill';
-  const parser = options.parser ?? ARTWORK_PARSER;
   let strokeObjects = 0;
 
-  const loaded = new SVGLoader().parse(text);
+  const loaded = new SVGLoader().parse(parser >= 4 ? root.outerHTML : text);
   const notes = new ImportNotes(loaded.xml as unknown as Element, parser);
-  // The page limits it, so a stray shape far outside does not make the rest coarse.
+  // The page limits it, so a stray shape far outside does not make the rest coarse. Zero gives every curve 24 pieces.
   const page = viewBoxRect ? Math.max(viewBoxRect.max[0] - viewBoxRect.min[0], viewBoxRect.max[1] - viewBoxRect.min[1]) : Infinity;
-  const tolerance = CURVE_ERROR * Math.min(page, extentOf((loaded.paths as ShapePath[]).flatMap((path) => path.subPaths)));
+  const tolerance = parser < 4 || options.evenCurves ? 0 : CURVE_ERROR * Math.min(page, extentOf((loaded.paths as ShapePath[]).flatMap((path) => path.subPaths)));
   for (const [index, path] of (loaded.paths as ShapePath[]).entries()) {
     const node = path.userData?.node as Element | undefined;
     if (!node) continue;
-    const written = path.userData?.style as (PathStyle & Partial<StrokeStyle>) | undefined;
+    const found = path.userData?.style as (PathStyle & Partial<StrokeStyle>) | undefined;
+    const written = parser < 4 || !found ? found
+      : { ...found, fill: notes.resolved(index, found.fill), stroke: notes.resolved(index, found.stroke) };
     // From reading 3 a clear fill or stroke reads as `none`: the shape is built from what shows.
     const style = parser < 3 || !written ? written : {
       ...written,
@@ -362,7 +398,9 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
     // which turns a line drawing into a solid slab. Those always become outlines.
     const closed = path.subPaths.every((subPath) => isClosed(subPath.getPoints()));
     let outlines = !filled && stroked && (strokeMode === 'stroke' || !closed);
-    const drawnLine = stroked && style.strokeWidth !== 0 && LINES.includes(tagOf(node));
+    // By what it is read as: a polygon without points is an empty rectangle, never a line.
+    const line = stroked && LINES.includes(node.localName);
+    const drawnLine = line && style.strokeWidth !== 0;
     const regions: Vec2[][][] = [];
     const outline = () => {
       const strokeStyle: StrokeStyle = {
@@ -385,15 +423,16 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
     } else {
       // Region geometry. A stroke-only path yields its silhouette, which is what
       // an inlay needs; the stroke itself contributes no area.
-      for (const shape of path.toShapes() as Shape[]) {
-        const points = parser < 4 ? shape.extractPoints(CURVE_PIECES) : {
-          shape: ringOf(shape, tolerance), holes: shape.holes.map((hole) => ringOf(hole, tolerance)),
-        };
-        contours.push(points.shape.map(map));
-        for (const hole of points.holes) contours.push(hole.map(map));
+      const crossed = parser >= 4 ? crossedFill(path, style?.fillRule === 'evenodd', tolerance) : null;
+      if (crossed) {
+        contours.push(...crossed.map((ring) => ring.map(([x, y]) => map({ x, y }))));
+      } else {
+        for (const shape of path.toShapes() as Shape[]) {
+          for (const ring of [shape, ...shape.holes]) contours.push(ringOf(ring, tolerance).map(map));
+        }
       }
       // A line has nothing to fill, so what the drawing shows is its stroke.
-      if (parser >= 2 && drawnLine && !enclosesArea(contours)) {
+      if (parser >= 2 && drawnLine && !ringsWithArea(contours).length) {
         const rings = outline();
         if (rings.length) { contours.splice(0, Infinity, ...rings); outlines = true; }
       }
@@ -401,14 +440,15 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
     }
     if (!filled && stroked) strokeObjects++;
     if (!contours.length) {
-      notes.dropped(index, stroked && LINES.includes(tagOf(node)));
+      notes.dropped(index, line);
       continue;
     }
     const name = node.id || uniqueName(tagOf(node));
     // A stroke-only path has no fill colour; SVGLoader reports white. Use the
     // stroke's own colour so the outline keeps the artist's palette.
     const strokeColor = (!filled || outlines) && stroked && style.stroke ? colorOf(style.stroke) : null;
-    const color = strokeColor ?? `#${path.color.getHexString()}`;
+    const fillColor = found?.fill === written?.fill ? null : colorOf(written!.fill!);
+    const color = strokeColor ?? fillColor ?? `#${path.color.getHexString()}`;
     notes.imported(index, style ?? {}, outlines, color);
     const bounds = contourBounds(contours);
     // Innermost <g> ancestor of the drawable, matched by structural key.
@@ -421,6 +461,7 @@ export function parseArtwork(text: string, options: ParseOptions = {}): ParsedAr
       name,
       color,
       strokeWidth: outlines ? strokeWidth : undefined,
+      shape: index,
       contours,
       regions,
       fillRule: 'evenodd',

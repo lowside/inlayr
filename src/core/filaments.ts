@@ -102,16 +102,22 @@ function dropSlot(palette: Palette, from: number): void {
   visitPaints(palette.faces, (paint) => { paint.slot = renumber(paint.slot!); });
 }
 
+/** Every slot a body is on, the model's included; bodies in `moving` do not count. */
+export function heldSlots({ faces, sourceSlot }: Palette, moving?: ReadonlySet<Paint>): Set<number> {
+  const held = new Set([sourceSlot]);
+  visitPaints(faces, (paint) => { if (paint.slot && !moving?.has(paint)) held.add(paint.slot); });
+  return held;
+}
+
 /**
  * Removes the slots in `left` that a colour change emptied (spec 0009). A slot the maker
  * named, added or coloured stays.
  */
 export function dropEmptied(palette: Palette, left: Iterable<number | undefined>): void {
-  const used = new Set([palette.sourceSlot]);
-  visitPaints(palette.faces, (paint) => { used.add(paint.slot!); });
+  const used = heldSlots(palette);
   // Highest first, so the numbers still to go do not move.
   for (const slot of [...new Set(left)].sort((a, b) => b! - a!)) {
-    if (slot && !used.has(slot) && unnamed(palette.slots, slot) && !palette.slots[slot - 1].byMaker) dropSlot(palette, slot);
+    if (slot && !used.has(slot) && automatic(palette.slots, slot)) dropSlot(palette, slot);
   }
 }
 
@@ -154,6 +160,9 @@ export function useSlot({ slots, faces }: Palette, paints: Iterable<Paint>, slot
  */
 const unnamed = (slots: readonly FilamentSlot[], slot: number) => slots[slot - 1].name === defaultName(slot);
 
+/** A slot inlayr made for a colour, which the maker has not named, added or coloured. */
+const automatic = (slots: readonly FilamentSlot[], slot: number) => unnamed(slots, slot) && !slots[slot - 1].byMaker;
+
 /**
  * Prints `paints` in `color` without recolouring anything else: on a slot that already has
  * the colour, else on their own slot, else on a new one. Changing their own slot in place
@@ -162,10 +171,9 @@ const unnamed = (slots: readonly FilamentSlot[], slot: number) => slots[slot - 1
  * Returns false, before `checkpoint` and with nothing changed, when no slot can take it.
  */
 export function printIn(palette: Palette, paints: ReadonlySet<Paint>, color: string, checkpoint: () => void): boolean {
-  const { slots, sourceSlot, faces } = palette;
+  const { slots } = palette;
   const left = new Set([...paints].map((paint) => paint.slot!));
-  const kept = new Set([sourceSlot]);
-  visitPaints(faces, (paint) => { if (!paints.has(paint)) kept.add(paint.slot!); });
+  const kept = heldSlots(palette, paints);
   const own = [...left].filter((slot) => !kept.has(slot));
   const slot = slots.findIndex((entry) => entry.color.toLowerCase() === color) + 1
     || own.find((entry) => unnamed(slots, entry))
@@ -177,6 +185,47 @@ export function printIn(palette: Palette, paints: ReadonlySet<Paint>, color: str
   useSlot(palette, paints, slot);
   dropEmptied(palette, left);
   return true;
+}
+
+/**
+ * Prints each set of paints in its colour, as one edit: any of them can take a slot that
+ * others leave (spec 0048). `held` are the slots in use before the edit. Those it empties take
+ * a colour or go, except a slot the maker set up, which stays as it is.
+ *
+ * Returns the colours no slot can take. Their paints are unchanged.
+ */
+export function printEach(palette: Palette, edits: ReadonlyMap<string, Paint[]>, held: ReadonlySet<number>): Set<string> {
+  const { slots } = palette;
+  const colors = [...edits.keys()];
+  const slotOf = (color: string) => slots.findIndex((entry) => entry.color.toLowerCase() === color) + 1;
+  /** The emptied slots `going` can be printed on, or null when it needs more than the table has. */
+  const freedFor = (going: string[]): number[] | null => {
+    const taken = heldSlots(palette, new Set(going.flatMap((color) => edits.get(color)!)));
+    for (const color of going) taken.add(slotOf(color));
+    const freed = [...held].filter((slot) => !taken.has(slot) && automatic(slots, slot));
+    return going.filter((color) => !slotOf(color)).length <= freed.length + MAX_SLOTS - slots.length ? freed : null;
+  };
+  let going = colors, freed = freedFor(colors);
+  if (!freed) {
+    going = [];
+    for (let next: string | undefined; (next = colors.find((color) => !going.includes(color) && freedFor([...going, color])));) going.push(next);
+    freed = freedFor(going)!;
+  }
+  for (const color of going) {
+    const paints = edits.get(color)!;
+    let slot = slotOf(color);
+    if (!slot) {
+      // Its own slot where that is free, so the filament keeps its number.
+      const own = freed.findIndex((entry) => paints.some((paint) => paint.slot === entry));
+      [slot = slots.length + 1] = freed.splice(Math.max(own, 0), 1);
+      if (slot > slots.length) slots.push({ color, name: defaultName(slot) });
+      slots[slot - 1].color = color;
+    }
+    for (const paint of paints) paint.color = color;
+    useSlot(palette, paints, slot);
+  }
+  dropEmptied(palette, held);
+  return new Set(colors.filter((color) => !going.includes(color)));
 }
 
 export function validateSlots(project: Palette): void {

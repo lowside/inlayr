@@ -266,7 +266,8 @@ same objects.
 
 Decided as a separate change with its own project version bump; not a release gate.
 
-From `ARTWORK_PARSER` 3, new imports skip:
+This is reading 3. (New imports now use reading 4, which adds corrections to it:
+[0048](0048-correct-readers.md).) It skips:
 
 - any element hidden by `display:none`, `visibility:hidden` or zero opacity, own or inherited;
 - any element with neither fill nor stroke;
@@ -313,8 +314,9 @@ file" and "2 shapes in 1 group", because the background is neither imported nor 
 
 Import notes match three's `SVGLoader` paths by position, and saved projects find group members by
 object number. `SVGLoader` 0.188 reads some files differently, so upgrading three alone changes the
-geometry of saved projects and new imports. Decision: stay on 0.187 until the next project format
-change. Dependabot skips minor updates of `three` and `@types/three` until then.
+geometry of saved projects and new imports. Decision: the SVG loader stays on 0.187 for good, and
+[0048](0048-correct-readers.md) corrects what it gets wrong in reading 4. That spec also plans how the rest
+of three can move on. Dependabot skips minor updates of `three` and `@types/three` until then.
 
 We parsed 18 small SVGs with both versions, under jsdom, in readings 1, 2 and 3 and with strokes read
 as fills and as outlines. 76 of the 108 results differ. Each sample sits inside
@@ -345,12 +347,12 @@ says so; otherwise it holds for all three.
 In reading 3 the hidden and `<symbol>` samples lose the visible shape: 0.188 already skips the first
 one, so the notes drop the wrong path.
 
-Options for the next format change:
+These options were weighed here. 0048 chose neither: one loader, with corrections around it.
 
 - **A.** Upgrade three and keep the 0.187 SVG reader in this repository (MIT, about 2,000 lines or
-  more). Readings 1–4 should then stay the same. We maintain the file, new imports keep the 0.187
+  more). Readings 1–3 should then stay the same. We maintain the file, new imports keep the 0.187
   mistakes above, and `THIRD_PARTY_LICENSES.md` must say we carry a modified copy.
-- **B.** A, plus a reading 5 that uses the 0.188 reader for new imports. This fixes those mistakes and
+- **B.** A, plus a reading 4 that uses the 0.188 reader for new imports. This fixes those mistakes and
   needs a project version bump and a migration.
 
 Code around the 0.188 reader is not enough on its own: the old rectangles, transforms and reading 1

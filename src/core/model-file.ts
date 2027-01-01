@@ -8,6 +8,7 @@
 import { manifoldKernel, solidFromMesh } from './geometry.js';
 import { bounds, hasInsideOutBody, triangleNormal } from './mesh.js';
 import type { MeshData } from './mesh.js';
+import { newFiles } from './new-files.js';
 import type { ModelReading, ParsedProject, Project, ProjectFace } from './project.js';
 import { parseStl, readSavedStl, readStlAsV020 } from './stl.js';
 import type { SavedStl } from './stl.js';
@@ -16,9 +17,6 @@ import { mergeMeshes, read3mf } from './threemf.js';
 import type { LeftOutPart, TurnedObject } from './threemf.js';
 import { jobTarget, restoreWorkspace } from './workspace.js';
 import type { RestoreOptions, Workspace } from './workspace.js';
-
-/** Turn one off to refuse new files of that kind again. Saved projects open the same either way. */
-export const newFiles = { stlExponents: true, mirrored3mf: true };
 
 export interface ModelNotice {
   text: string;

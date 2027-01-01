@@ -91,7 +91,7 @@ shortcuts are ignored while you are typing in a field, except Save and Open.
 
 **Other**
 - **Save / open project** (`.inlayr`): embedded model, SVG, typed texts, groups, placements, depths, clearances.
-- **Undo / redo** up to 50 steps for all authoring edits. Undoing a face you clicked also puts the view back.
+- **Undo / redo** up to 50 steps for all authoring edits. Undo and redo of adding or removing the current face also put the view back; removing the last face does not move the view, so neither does its undo or redo.
 - Text onto a face: Atkinson Hyperlegible Bold (bundled, OFL 1.1) or any local `.ttf`/`.otf`.
 - Wall thickness warnings when a pocket is deeper than the remaining material, and a thin-floor hint when an inlay leaves less than 0.4 mm under it (adjustable in Settings; 0 turns it off).
 - **Watertightness report**: canvas feedback names any open body. After edits, old trim and watertightness reports say **Previous generate**; wall warnings follow the current placement.
@@ -182,8 +182,9 @@ The bundled font Atkinson Hyperlegible Bold is © Braille Institute under SIL OF
 
 ## Limitations
 
-- **SVG import differences** are listed under that SVG in the sidebar. Left out: `<text>` (convert to paths or use the Text section), pictures, links to anything outside the file, shapes with no area and the outline of a filled shape. Changed: a closed outline becomes solid unless you choose **Extrude outline**, gradients, patterns and unreadable colours turn white, clips and masks are ignored, and groups parked outside the artboard move onto it. Shapes the file does not show are not imported and not listed: hidden and unpainted shapes, and the contents of a mask, clip or pattern. Projects saved by an earlier version keep such shapes and list them until you load the SVG again.
-- **Not listed there:** partial opacity, filters, dash patterns, markers, percentage sizes, nested `<svg>` positions, `<foreignObject>`, and CSS rules other than a single class or id. An SVG without a list can still differ from the drawing.
+- **SVG import differences** are listed under that SVG in the sidebar. Left out: `<text>` (convert to paths or use the Text section), pictures, links to anything outside the file, shapes with no area and the outline of a filled shape. Changed: a closed outline becomes solid unless you choose **Extrude outline**, gradients, patterns and unreadable colours turn white, clips and masks are ignored, and groups parked outside the artboard move onto it. Shapes the file does not show are not imported and not listed: hidden and unpainted shapes, and the contents of a mask, clip or pattern. Projects saved by an earlier version keep such shapes and list them.
+- **Drawings an earlier version got wrong:** a saved project keeps its artwork as you saved it. If a drawing in it differs from its file, such as a star without its middle, a missing polygon or a wrong colour, a notice names the shapes. **Correct drawing** fixes it on every face that uses it, keeps your placement, depths and chosen colours, and can be undone.
+- **Not listed there:** partial opacity, filters, dash patterns, markers, percentage sizes, nested `<svg>` positions, `<foreignObject>`, lines that are skewed or stretched, and CSS rules other than a single class or id. An SVG without a list can still differ from the drawing.
 - **SVGs that are refused:** a `slice` root viewBox, or a percentage width or height on the root.
 - **Text:** one font per text block, horizontal left-to-right only (no RTL, vertical text, or text on a path). Size is cap height.
 - **One colour per group:** mixed fills print in the artwork colour that shows the most area, and the group card says so. **By fill colour** splits them. Moving objects preserves the destination colour; merging preserves the first selected colour. **Use artwork colour** restores that original fill. The SVG stays unchanged.

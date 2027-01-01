@@ -32,8 +32,9 @@ import {
   textRunsOffFace,
 } from '../core/workspace';
 import type { CopiedLayout, FaceArtwork, FaceWork, Generated, Workspace } from '../core/workspace';
-import { replaceArtwork } from '../core/replace-artwork';
-import type { Replacement } from '../core/replace-artwork';
+import { misreadDrawings } from '../core/old-drawings';
+import { correctDrawing, replaceArtwork } from '../core/replace-artwork';
+import type { Corrected, Replacement } from '../core/replace-artwork';
 import { sourceBodies } from '../core/mesh';
 import { assignSlots, MAX_SLOTS, paintColor, sourcePalette, printSlot } from '../core/filaments';
 import type { MeshData } from '../core/mesh';
@@ -66,7 +67,9 @@ import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
 import type { DragDelta, TransformHandles, ViewPose } from './viewport';
 import { createStatusCentre } from './status-centre';
 import type { WallNotice } from './status-centre';
-import { importError, leftOutSentence, notesPointer, plural, renderImportNotes, replacedMessage, UNSPLIT_TEXT } from './import-notes';
+import {
+  correctedMessage, importError, leftOutSentence, misreadText, notesPointer, plural, renderImportNotes, replacedMessage, UNSPLIT_TEXT,
+} from './import-notes';
 import { pageTemplate } from './template';
 import './style.css';
 
@@ -572,7 +575,9 @@ function syncGuidedSections(): void {
     get('sidebarContent').scrollTop = scroll;
   }
   // An import that differs from its file warns under its row, so Files stays open for it (spec 0039 AC11).
-  if (!manualSections.has('filesSection') && face?.artworks.some((artwork) => artwork.affected)) {
+  // So does a saved drawing that an older reading got wrong.
+  if (!manualSections.has('filesSection') && face
+    && (face.artworks.some((artwork) => artwork.affected) || misreadDrawings(state.faces).some(({ faces }) => faces.includes(face)))) {
     get<HTMLDetailsElement>('filesSection').open = true;
   }
 }
@@ -1787,6 +1792,8 @@ function renderFaces(): void {
       checkpoint();
       face.label = next;
       renderFaces();
+      syncDrawingNotices();
+      renderArtworkList();
       syncOpenState(); // update svgFaceCount with new face label
     };
     row.querySelector<HTMLButtonElement>('.activate')!.onclick = () => {
@@ -1802,8 +1809,12 @@ function renderFaces(): void {
     row.querySelector<HTMLButtonElement>('.delete')!.onclick = () => {
       closeFaceList();
       checkpoint();
+      const before = viewport.viewPose();
       removeFace(state, face.id);
       showActiveFace();
+      // With no face left to frame, the view stayed put, so this step has none to put back.
+      if (current()) viewsAroundRemove.set(face.id, { before, after: viewport.viewPose() });
+      else viewsAroundRemove.delete(face.id);
 
       status(`Deleted ${face.label}${face.groups.length ? ` and its ${face.groups.length} group${face.groups.length === 1 ? '' : 's'}` : ''}.`);
     };
@@ -1990,6 +2001,7 @@ function renderGroups(): void {
   assignSlots(state);
   colors.close();
   syncBulk();
+  syncDrawingNotices();
   const face = current();
   const count = face?.groups.length ?? 0;
   get('groupsCount').textContent = count > 0 ? `(${count})` : '';
@@ -2128,8 +2140,14 @@ get<HTMLInputElement>('model').addEventListener('change', (event) => {
   loadModelFile(file, () => { get<HTMLButtonElement>('replaceModelBtn').focus(); });
 });
 
-/** Where the camera was before each clicked face was added, so Undo can go back. */
-const viewBeforeFace = new Map<string, ViewPose>();
+/**
+ * Where the camera was on each side of adding and of removing a face, by face id,
+ * so Undo and Redo put the view back along with the face. Only steps that moved it
+ * are here: removing the last face does not.
+ */
+interface ViewStep { before: ViewPose; after: ViewPose }
+const viewsAroundAdd = new Map<string, ViewStep>();
+const viewsAroundRemove = new Map<string, ViewStep>();
 
 /**
  * A click on the model adds that face, or activates it when it is already listed.
@@ -2148,9 +2166,10 @@ function pickFace(triangle: number, claimed: boolean): boolean {
   try {
     const selection = selectFace(source, triangle);
     checkpoint();
+    const before = viewport.viewPose();
     const face = addFace(state, selection);
-    viewBeforeFace.set(face.id, viewport.viewPose());
     showActiveFace();
+    viewsAroundAdd.set(face.id, { before, after: viewport.viewPose() });
 
     success('face', `Added ${face.label} (${bodyLabel(face)}). Load an SVG or type text for it.`);
     return true;
@@ -2462,6 +2481,31 @@ function replaceArtworkOnFace(face: FaceWork, index: number, text: string, name:
   ));
 }
 
+/** Derived from the job each time, so a notice goes when its drawing does and Undo brings it back. */
+function syncDrawingNotices(): void {
+  sc.setDrawingNotices(misreadDrawings(state.faces).map((misread) => ({
+    drawing: `${misread.name}\n${misread.text}`, text: misreadText(misread), correct: () => correctMisread(misread),
+  })));
+}
+
+/** Reads a saved drawing again as new files are read, on every face that holds it (spec 0048). One undo step. */
+function correctMisread({ name, text }: { name: string; text: string }): void {
+  const before = snapshot(state);
+  let done: Corrected;
+  try {
+    done = correctDrawing(state, { name, text });
+  } catch (err) {
+    statusError('svg', importError(name, err, 'was not corrected'));
+    return;
+  }
+  history.record(() => before);
+  invalidate();
+  syncHistoryButtons();
+  showActiveFace({ frame: false });
+  sc.clearError('svg');
+  sc.setReport(correctedMessage(name, done));
+}
+
 /**
  * Reloads artwork at a slot with a new stroke mode. Recorded as one undo step.
  * Called from the per-artwork stroke-mode selector in the artwork list.
@@ -2492,6 +2536,7 @@ function renderArtworkList(): void {
   const face = current();
   if (!face || face.artworks.length === 0) { list.innerHTML = ''; return; }
   list.replaceChildren();
+  const misread = misreadDrawings(state.faces);
   for (const [index, artwork] of face.artworks.entries()) {
     const row = document.createElement('div');
     row.className = 'artwork-entry';
@@ -2512,6 +2557,18 @@ function renderArtworkList(): void {
     }
     const notes = renderImportNotes(artwork);
     if (notes) row.append(notes);
+    const wrong = misread.find((drawing) => drawing.name === artwork.name && drawing.text === artwork.text && drawing.faces.includes(face));
+    if (wrong) {
+      const note = document.createElement('div');
+      note.className = 'artwork-misread inline-notice notice-warning';
+      const correct = document.createElement('button');
+      correct.type = 'button';
+      correct.className = 'correct-artwork';
+      correct.textContent = 'Correct drawing';
+      correct.onclick = () => correctMisread(wrong);
+      note.append(misreadText(wrong), correct);
+      row.append(note);
+    }
     const replace = row.querySelector<HTMLButtonElement>('.replace-artwork')!;
     replace.setAttribute('aria-label', `Replace ${artwork.name}`);
     replace.onclick = () => {
@@ -2582,6 +2639,7 @@ async function loadExample(control: string): Promise<void> {
     if (!mesh.triVerts.length) throw new Error('Example model has no triangles');
     const workspace = newWorkspace();
     const face = addFace(workspace, selectFace(mesh, findTopFaceTri(mesh)));
+    await kernelReady;
     importArtwork(face, svgText, 'inlayr-lockup.svg', 'fill');
     fitExampleToFace(face);
     return {
@@ -2610,6 +2668,7 @@ async function loadIntro(control: string): Promise<void> {
     if (!mesh.triVerts.length) throw new Error('Example model has no triangles');
     const workspace = newWorkspace();
     const face = addFace(workspace, selectFace(mesh, findTopFaceTri(mesh)));
+    await kernelReady;
     importArtwork(face, svgText, 'intro.svg', 'fill');
     fitExampleToFace(face);
     return {
@@ -2983,11 +3042,28 @@ wireFeedbackForm(feedbackDialog, {
 
 /* ---------- undo / redo ---------- */
 
-/** Restores a snapshot; derived previews are rebuilt rather than undone. */
-function restore(next: Workspace | null): void {
+/**
+ * The view to go back to when a step that moved it adds or removes the face being
+ * edited; null for every other step, which leaves the view alone. A face that appears
+ * on Redo, or goes on Undo, was added by that step; the other two ways round it was
+ * removed.
+ */
+function viewForStep(from: Workspace, to: Workspace, direction: 'undo' | 'redo'): ViewPose | null {
+  const gone = from.faces.find((face) => face.id === from.activeFaceId && !to.faces.some(({ id }) => id === face.id));
+  const come = to.faces.find((face) => face.id === to.activeFaceId && !from.faces.some(({ id }) => id === face.id));
+  const face = gone ?? come;
+  if (!face) return null;
+  const undoing = direction === 'undo';
+  const step = (undoing === Boolean(gone) ? viewsAroundAdd : viewsAroundRemove).get(face.id);
+  return step?.[undoing ? 'before' : 'after'] ?? null;
+}
+
+/** Steps to a snapshot; derived previews are rebuilt rather than undone. */
+function stepHistory(direction: 'undo' | 'redo'): void {
+  const next = history[direction](state);
   if (!next) return;
   closeFaceList();
-  const shown = state.activeFaceId;
+  const pose = viewForStep(state, next, direction);
   state = next;
   // A confirmation or a report on screen may describe the edit this just took back.
   sc.clearTransient();
@@ -2995,14 +3071,12 @@ function restore(next: Workspace | null): void {
   invalidate();
   syncHistoryButtons();
   showActiveFace({ frame: false });
-  // Taking back a clicked face also takes back the zoom that came with it.
-  const pose = shown && !next.faces.some((face) => face.id === shown) ? viewBeforeFace.get(shown) : undefined;
   if (pose) viewport.setViewPose(pose);
   refreshWallWarnings();
 }
 
-get('undo').onclick = () => restore(history.undo(state));
-get('redo').onclick = () => restore(history.redo(state));
+get('undo').onclick = () => stepHistory('undo');
+get('redo').onclick = () => stepHistory('redo');
 
 /* ---------- placement shortcuts ---------- */
 
@@ -3194,7 +3268,7 @@ window.addEventListener('keydown', (event) => {
   // Ctrl+Z there must still undo the last edit rather than doing nothing.
   if ((event.metaKey || event.ctrlKey) && (key === 'z' || key === 'y') && !editable) {
     event.preventDefault();
-    restore(key === 'y' || event.shiftKey ? history.redo(state) : history.undo(state));
+    stepHistory(key === 'y' || event.shiftKey ? 'redo' : 'undo');
     return;
   }
   // Layout clipboard shortcuts (spec 0014): Ctrl/⌘+Shift+C/V/M on the active face.
@@ -3382,7 +3456,7 @@ wireExportButtons(get('export3mf'), {
   nextPaint,
   onError: message => statusError('export', message),
   onExportComplete: summary => {
-    const text = [summary, ...modelNotices.map((notice) => notice.text)].join(' ');
+    const text = [summary, ...modelNotices.map((notice) => notice.text), ...misreadDrawings(state.faces).map(misreadText)].join(' ');
     sc.setLatestExport(text);
     success('export', `Exported ${text} Open it in your slicer.`);
   },

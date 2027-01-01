@@ -58,7 +58,9 @@ before. Until now each curve became 24 pieces, however small, so a photo traced 
   and overlap.
 - A shape scaled up on its own shows its pieces sooner: one 1/100 of the drawing wide is off by up to 1/500 of its width.
 - A saved project keeps the reading it has, so its outlines do not change and it is not faster. Replacing its drawing
-  with the same file makes it so.
+  with the same file makes it so. So does **Correct drawing** (spec [0048](0048-correct-readers.md)), but fewer points alone
+  never offer it.
+- Reading 4 is the one of spec 0048. It had not been released, so this needs no number of its own.
 
 **Flat shading.** A group is shaded flat in the preview and in the generated bodies only when every shape in it was read
 with reading 4. With fewer points, the blended shading used before would show streaks on flat tops. See a close-up of a
@@ -207,12 +209,12 @@ unchanged.
   only when part of the limit went to the old one.
 
 - **AC15** — A newly loaded curve stays within 1/50,000 of the drawing's longer side with fewer points, and shapes that
-  share an edge get the same points on it. A saved project keeps its points.
+  share an edge get the same points on it. A saved project keeps its points, and gets no notice for having more of them.
 - **AC16** — A group is shaded flat only when every shape in it was read with reading 4, in the preview and in the
   generated bodies. A drawing from a saved project on an older reading is shaded as before until it is replaced, and
   again after undo.
 
-AC15 is in `test/svg-groups.test.ts`, and AC16 in `test/workspace.test.ts` and `test/e2e/preview-order.test.ts`. AC1 to AC4, AC6, AC7, AC9, AC12 and AC13 are in `test/fill-groups.test.ts`, AC8, AC9 and AC12 to AC14 for a replaced drawing in
+AC15 is in `test/svg-groups.test.ts` and `test/correct-drawing.test.ts`, and AC16 in `test/workspace.test.ts` and `test/e2e/preview-order.test.ts`. AC1 to AC4, AC6, AC7, AC9, AC12 and AC13 are in `test/fill-groups.test.ts`, AC8, AC9 and AC12 to AC14 for a replaced drawing in
 `test/replace-artwork.test.ts`, body order in `test/body-order.test.ts`, AC1 and AC5 in the app in
 `test/e2e/export-overlap.test.ts`, and AC10 to AC14 in `test/e2e/replace-artwork.test.ts`.
 

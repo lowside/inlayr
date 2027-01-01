@@ -113,7 +113,8 @@ interface Group {
   adds one slot at most, and none if it ends on a colour a slot already has.
 - **A colour change leaves no unused slot behind.** A slot the change empties is removed, and later
   ones renumber as for **Merge…** ([0038](0038-colour-consolidation.md)), in the same undo step.
-  **Use default** on an outline or a base stack does the same. A slot the maker named, added with
+  **Use default** on an outline or a base stack does the same, and so does **Correct drawing**
+  ([0048](0048-correct-readers.md)), which can also give an emptied slot the corrected colour. A slot the maker named, added with
   **Add slot** or gave a colour in Settings stays. Other edits that empty a slot (choosing another
   Print slot, turning an outline off, removing a layer or a group, replacing a drawing) leave it,
   with ✕ to remove it.
