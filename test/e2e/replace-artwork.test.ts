@@ -260,13 +260,13 @@ describe('swapping a drawing', () => {
     const { page } = harness;
     await page.setViewportSize({ width: 1280, height: 720 });
     await addFaceWithDrawing();
-    await replace('cup.svg', 'cut-out.svg', detailedSvg(40, 2000, false));
+    await replace('cup.svg', 'cut-out.svg', detailedSvg(80, 500, false));
     await waitStatus('Replaced cup.svg with cut-out.svg');
     await groupByFill(page);
-    await waitStatus('Grouped 81 objects into 2 fill colours.');
+    await waitStatus('Grouped 161 objects into 2 fill colours.');
     expect(await groups()).toEqual([['Red', 'Blue']]);
     expect(await page.locator('.sc-report').count()).toBe(0);
-    await replace('cut-out.svg', 'cut-out-v2.svg', detailedSvg(40, 2000, false));
+    await replace('cut-out.svg', 'cut-out-v2.svg', detailedSvg(80, 500, false));
     await waitStatus('Kept settings for Red and Blue.');
     expect(await page.locator('.sc-report').innerText()).not.toContain('too detailed');
     expect(harness.failures).toEqual([]);
