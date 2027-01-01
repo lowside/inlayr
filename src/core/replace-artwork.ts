@@ -36,6 +36,8 @@ export interface Replacement {
   recoloured: boolean;
   /** Why By fill colour kept one group per colour, so that shapes can be hidden (spec 0056). */
   unsplit: Unsplit | null;
+  /** Telling how the old drawing was grouped used up part of the limit, so By fill colour may still split the new one. */
+  retry: boolean;
   /** A colour moved, turned or sized on its own is back with the rest. */
   separateLost: boolean;
   parsed: ParsedArtwork;
@@ -130,6 +132,7 @@ export function replaceArtwork(
     gone: oldGroups.filter((group) => !matched.has(group)).map((group) => group.name),
     byHand: match.byHand,
     unsplit: match.unsplit,
+    retry: match.retry,
     recoloured: match.groups.some(([group, kept]) => {
       if (!kept) return false;
       const had = new Set([paintColor(options.slots, kept), ...kept.objects.map((object) => object.color)]);
@@ -179,6 +182,7 @@ function matchGroups(oldGroups: Group[], drawing: Set<Artwork>, next: ReadDrawin
   const byHand = !colour && byFile < 0;
   let groups = next.groups;
   let unsplit: Unsplit | null = null;
+  const spent = compared.points > 0;
   if (colour) {
     const hidden = next.groups.filter((group) => !group.visible).flatMap((group) => group.objects);
     const whole = inDrawingOrder(groupsByColor(next.parsed.objects, hidden), next.parsed.objects);
@@ -194,7 +198,7 @@ function matchGroups(oldGroups: Group[], drawing: Set<Artwork>, next: ReadDrawin
       : colour ? pairs.find(([earlier]) => earlier.name === group.name)?.[1] : undefined;
     pairs.push([group, kept]);
   }
-  return { byHand, unsplit, groups: pairs };
+  return { byHand, unsplit, retry: spent && unsplit === 'too-detailed', groups: pairs };
 }
 
 /** What a set of groups shows: its exporting groups, or all of them when none export. */

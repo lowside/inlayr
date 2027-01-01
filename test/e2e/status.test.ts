@@ -65,6 +65,18 @@ describe('feedback lifetimes', () => {
     expect(await loaded.isVisible()).toBe(false);
   });
 
+  it('times a passing message from when it is drawn, not from before the page was held up', async () => {
+    const { page } = harness;
+    await setUp();
+    await page.evaluate(() => {
+      document.querySelector<HTMLButtonElement>('#byObject')!.click();
+      // Stands in for drawing the preview of a very detailed drawing.
+      requestAnimationFrame(() => { for (const end = performance.now() + 7000; performance.now() < end;); });
+    });
+    await page.waitForTimeout(1000);
+    expect(await page.locator('.sc-transient').innerText()).toContain('one per object');
+  });
+
   it('renders actionable model and SVG failures; only the matching retry clears an error', async () => {
     const { page } = harness;
     await harness.upload('#model', 'invalid.stl', new Uint8Array(10));

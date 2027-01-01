@@ -63,7 +63,8 @@ A group that was deleted comes back as a new one if the file still has it.
 Which of the three rules placed the drawing; the new and old size in the chosen unit; the groups whose settings were kept, the new ones and the gone ones; that
 a matched group kept its colour when the file changed it; other faces still using the
 old file. If the swap is past a limit of [0056](0056-colours-as-drawn.md), the
-message starts by saying that some shapes will or may be hidden.
+message starts by saying that some shapes will or may be hidden, and whether **By fill
+colour** may still split the new drawing.
 
 ## Reset placement
 

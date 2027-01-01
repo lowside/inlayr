@@ -9,7 +9,7 @@ import { parse, serialize } from '../src/core/project';
 import {
   addArtwork, createFace, importArtwork, regroupObjects, restoreWorkspace, type FaceWork, type Workspace,
 } from '../src/core/workspace';
-import { boxSolid, FACE, FRAME, toMesh } from './fixtures';
+import { boxSolid, detailedSvg, FACE, FRAME, toMesh } from './fixtures';
 
 await kernelReady;
 const options = { DOMParser: new JSDOM().window.DOMParser as unknown as typeof globalThis.DOMParser };
@@ -91,6 +91,26 @@ describe('By fill colour', () => {
     // Used up by an earlier drawing of the same action: nothing more is compared.
     expect(names(MAX_COMPARED_POINTS)).toEqual(['too-detailed', 10]);
     expect(groups.map((group) => [group.name, group.objects.length])).toEqual([['Red', 3], ['Blue', 2]]);
+  });
+
+  it('keeps one group per colour however detailed the drawing is, when no colours overlap', () => {
+    const split = (text: string, from = 0) => {
+      const face = faceOf(text);
+      const groups = regroupObjects(face, groupsByColor);
+      const result = splitCovered(groups, face.objects, { points: from });
+      return result === groups ? 'as they were' : Array.isArray(result) ? result.map((group) => `${group.name} ${group.objects.length}`) : result;
+    };
+    // About 6.4 million points, were every pair compared.
+    const apart = detailedSvg(40, 2000, false);
+    expect(split(apart)).toBe('as they were');
+    expect(split(apart, MAX_COMPARED_POINTS)).toBe('as they were');
+    // Colours that run into each other by a rounding error, more in total than 1/1000 of the smallest shape.
+    const edges = Array.from({ length: 50 }, (_, i) => rect(`e${i}`, i % 2 ? BLUE : RED, i * 2, 0, 2.0005, 60)).join('');
+    expect(split(svg(edges + rect('dot', RED, 50, 90, 1, 1)), MAX_COMPARED_POINTS)).toBe('as they were');
+    // One mark at the end of the drawing, on a band of the other colour.
+    const marked = (text: string) => text.replace('</svg>', `${rect('mark', RED, 28, 40, 9, 9)}</svg>`);
+    expect(split(marked(detailedSvg(20, 1000, false)))).toEqual(['Red 21', 'Blue 20', 'Red 1']);
+    expect(split(marked(apart))).toBe('too-detailed');
   });
 
   it('sees shapes of two SVGs with different scales where they print', () => {

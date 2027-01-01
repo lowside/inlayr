@@ -294,11 +294,16 @@ it('counts the points of the old and the new drawing together, and keeps the set
   groupNamed(face, 'Blue').depth = -3;
   const swap = () => replaceArtwork(face, 0, text, 'v2.svg', options);
   const depths = () => face.groups.map((group) => [group.name, group.depth]);
-  expect(swap()).toMatchObject({ unsplit: 'too-detailed', byHand: false, kept: ['Red', 'Blue'], added: [] });
+  expect(swap()).toMatchObject({ unsplit: 'too-detailed', retry: true, byHand: false, kept: ['Red', 'Blue'], added: [] });
   expect(depths()).toEqual([['Red', -2], ['Blue', -3]]);
   // One group per colour needs no comparing to recognise, so now the new drawing has all of it.
-  expect(swap()).toMatchObject({ unsplit: null, byHand: false });
+  expect(swap()).toMatchObject({ unsplit: null, retry: false, byHand: false });
   expect(depths()).toEqual([['Red', -2], ['Blue', -3], ['Red', -2]]);
+  // No colours overlap in the new drawing, so it has nothing to split, whatever the old one used up.
+  expect(replaceArtwork(face, 0, detailedSvg(40, 2000, false), 'v3.svg', options)).toMatchObject({ unsplit: null, retry: false });
+  expect(face.groups.map((group) => group.name)).toEqual(['Red', 'Blue']);
+  // Too detailed on its own: By fill colour would stop at the same place.
+  expect(replaceArtwork(face, 0, detailedSvg(40, 2000), 'v4.svg', options)).toMatchObject({ unsplit: 'too-detailed', retry: false });
 });
 
 it('keeps place and size only after a hand merge, and leaves the text in the mixed group', () => {

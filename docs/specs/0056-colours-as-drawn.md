@@ -49,13 +49,20 @@ passed.
 - Issue [#163](https://github.com/lowside/inlayr/issues/163) is for a general fix that needs no extra groups.
 
 **Limit: 5 million compared points.** Shapes whose boxes overlap are compared by outline, and the points of both outlines
-are counted. Once that passes 5 million in one click, comparing stops and each colour gets one group.
+are counted. Once that passes 5 million in one click, comparing stops and each colour gets one group. A drawing in which
+no colours overlap never reaches the limit: it gets one group per colour and the ordinary status line.
 
-- Why: a photo traced with cut-out colours needs no extra groups, so the limit above never stops it. One of 1,599 shapes
-  took 107 s to group, and the page does not respond meanwhile. 5 million points take 2 to 3 s on an Apple laptop.
+- Why: a detailed drawing with a few overlaps needs few extra groups, so the limit above never stops it, and comparing
+  every pair can take minutes. 5 million points take 2 to 3 s on an Apple laptop.
+- How no overlap is told: a photo traced with cut-out colours has nothing to split, but comparing one of 1,599 shapes pair
+  by pair took 107 s. So once half a million points are compared and no shape was found to cover another, the
+  colours are laid over each other once. If no shape shares more than 1/1000 of its area with other colours, the work is
+  done. The same photo then takes 2 s.
+- Why not at the start: a stacked tracing has an overlap in its first few shapes, and the limits stop it after 3.4 s at most
+  in those tried. Laying the colours over each other first added 3 to 31 s to the largest four of them.
 - Why points: the number of shapes says little about the time. 1,599 shapes took 101 s and 2,289 took 14 s. And a count,
   unlike a time limit, gives a file the same groups on every computer.
-- It has its own message, as shapes may not be hidden at all: `Grouped 1599 objects on Face 1 into 4 fill colours. The
+- It has its own message, as it is not known how many shapes are hidden: `Grouped 1600 objects on Face 1 into 4 fill colours. The
   artwork is too detailed to split where colours overlap, so each colour has one group. Some shapes may print under others.
   Check the preview before you print.` It is shown and dismissed like the one above. See it on a
   [desktop](../screenshots/0056-too-detailed.png) and a [phone](../screenshots/0056-too-detailed-phone.png).
@@ -66,9 +73,12 @@ way again. Groups of one colour are matched in order, and if the new file needs 
 the settings of the first. If it needs fewer, the message names the colour and says that the settings of the extra
 groups are gone. The limit on groups counts the new drawing alone. The limit on points counts the whole swap: telling
 whether the old drawing was grouped **By fill colour** can need comparing too, when a colour has several groups. So a
-detailed drawing that **By fill colour** splits can have one group per colour after a swap, and pressing **By fill
-colour** splits it again. Past a limit, the message starts with the sentences about hidden shapes. While there is
-more of it to scroll to, its last line [glows](../screenshots/0056-more-to-read-phone.png).
+detailed drawing that **By fill colour** splits can have one group per colour after a swap. The message then adds `By fill
+colour may still split it, as it compares the new drawing alone.` It does not say so when the old drawing needed no
+comparing, as **By fill colour** would stop at the same place. Past a limit, the message starts with the sentences about
+hidden shapes. See it on a [desktop](../screenshots/0056-replace-too-detailed.png) and a
+[phone](../screenshots/0056-replace-too-detailed-phone.png). While there is more of it to scroll to, its last line
+[glows](../screenshots/0056-more-to-read-phone.png).
 
 **While it works.** Grouping and redrawing a very detailed drawing can take a minute, and the page does not respond until it is
 done. So **By fill colour** and **Replace** first show `Grouping by fill colour… A very detailed drawing can take a
@@ -104,18 +114,18 @@ group gives the colour by area.
 ## Known limits
 
 - **Past either limit, shapes can be hidden** ([#163](https://github.com/lowside/inlayr/issues/163)). Tracing with
-  cut-out colours avoids the first limit, but then every shape is compared, and many photos pass the second. Their colours
-  seldom overlap, so one group per colour mostly prints them as drawn, and the message still shows.
+  cut-out colours avoids both, unless something is drawn on top. A cut-out photo of 5,453 shapes still passes the second:
+  its tracing covers 2/1000 of one small shape.
 - **The second limit caps the comparing, not the whole wait.** Drawing the group list and the preview takes as long as it
   did before this spec. Seconds from the click, on an Apple laptop, in Chromium:
 
-  | Photo, traced with cut-out colours | Shapes | Points | Before this spec | With both limits |
+  | Photo, traced with cut-out colours | Shapes | Points | Before this spec | Now |
   |---|---|---|---|---|
-  | Dog, 700 × 577, 8 colours | 1,476 | 0.8 million | 7.1 | 9.4 |
-  | Forest, up to 1000 px, 4 colours | 1,599 | 1.0 million | 8.4 | 11.3 |
-  | Forest, up to 2000 px, 4 colours | 5,453 | 3.7 million | 75 | 79 |
+  | Dog, 700 × 577, 8 colours | 1,476 | 0.8 million | 7.1 | 8.3 |
+  | Forest, up to 1000 px, 4 colours | 1,599 | 1.0 million | 8.4 | 10.1 |
+  | Forest, up to 2000 px, 4 colours | 5,453 | 3.7 million | 75 | 84 |
 
-  Without the second limit the first two took 25 s and 115 s.
+  With every pair compared, the first two took 25 s and 115 s.
 - How many groups drawings need, and what the grouping alone takes:
 
   | Drawing | Shapes | One per colour | Needed to print as drawn | Result | Time without the limit | Time with it |
@@ -128,7 +138,7 @@ group gives the colour by area.
   | Three photos, traced in 4 colours, stacked | 1,057 to 1,511 | 4 | 41 to 49 | 4 | 11 to 20 s | 0.2 s |
   | Three photos, traced in 8 colours, stacked | 1,228 to 1,856 | 8 | 75 to 82 | 8 | 6 to 14 s | 0.1 to 0.2 s |
   | Three pictures, traced in 4 colours, and one in 8, cut out | 104 to 967 | 4 or 8 | 4 or 8 | 4 or 8 | 0.1 to 1.4 s | the same |
-  | Three photos, traced in 4 and 8 colours, and two pictures in 8, cut out | 259 to 4,839 | 4 or 8 | 4 or 8 in the three counted | 4 or 8 | 8 to 101 s in the three timed | 2.2 to 2.8 s, too detailed |
+  | Nine pictures, traced in 4, 8 or 16 colours, cut out | 259 to 6,160 | 4 to 16 | the same | the same | 8 to 101 s in the three timed | 0.4 to 3.4 s |
 - Merging two groups of one colour by hand puts them in one body again, which can hide the shapes on top.
 - Groups made from the SVG's own `<g>` elements can still interleave (spec 0009). This changes only **By fill
   colour**.
@@ -159,10 +169,14 @@ unchanged.
 - **AC12** — At most 5 million points are compared in one click, and **Replace** counts the old and the new drawing
   together. Past that, each colour gets one group and a message of its own says so. It can be read whole on a phone too, and
   dismissed.
+- **AC13** — A drawing in which no colours overlap gets one group per colour and no message, however detailed it is, and
+  also when it replaces a drawing that used up the limit.
+- **AC14** — After a swap past the limit on points, the message says that **By fill colour** may still split the drawing
+  only when part of the limit went to the old one.
 
-AC1 to AC4, AC6, AC7, AC9 and AC12 are in `test/fill-groups.test.ts`, AC8, AC9 and AC12 for a replaced drawing in
+AC1 to AC4, AC6, AC7, AC9, AC12 and AC13 are in `test/fill-groups.test.ts`, AC8, AC9 and AC12 to AC14 for a replaced drawing in
 `test/replace-artwork.test.ts`, body order in `test/body-order.test.ts`, AC1 and AC5 in the app in
-`test/e2e/export-overlap.test.ts`, and AC10 to AC12 in `test/e2e/replace-artwork.test.ts`.
+`test/e2e/export-overlap.test.ts`, and AC10 to AC14 in `test/e2e/replace-artwork.test.ts`.
 
 ## Sliced once by hand
 

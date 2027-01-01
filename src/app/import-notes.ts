@@ -71,6 +71,9 @@ export const UNSPLIT_TEXT: Record<Unsplit, string> = {
     'Some shapes may print under others. Check the preview before you print.',
 };
 
+/** After Replace, when both drawings together were too detailed and the new one alone may not be (spec 0056). */
+const RETRY_TEXT = 'By fill colour may still split it, as it compares the new drawing alone.';
+
 /** `a`, `a and b`, `a, b and c`; the tail of a long list is counted, not named. */
 function listed(names: string[]): string {
   if (!names.length) return 'none';
@@ -91,6 +94,7 @@ export function replacedMessage(
   const sentences = [
     // First, so that long names cannot push it out of the box.
     ...(report.unsplit ? [UNSPLIT_TEXT[report.unsplit]] : []),
+    ...(report.retry ? [RETRY_TEXT] : []),
     `Replaced ${from} with ${to} on ${face}.`,
     RULE_TEXT[report.rule],
     `Size ${size(report.size)} (was ${size(report.was)}).`,
