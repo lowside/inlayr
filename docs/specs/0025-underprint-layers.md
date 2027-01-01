@@ -147,7 +147,7 @@ Face 1: Stem                   next group, same pattern
   nearest-first. Same order the group card shows the stack in.
 - **Names**: `<Face label>: <group> base <n>`; `unique()` still suffixes a repeat.
 - **Colours**: each layer is its own body with its own hex, so `write3mf` emits
-  its own `<base>` and `pindex`. Nothing about a layer is a shade of the insert's
+  its own `<base>` and colour group. Nothing about a layer is a shade of the insert's
   colour.
 - **Both export modes include the layers.** `pocketed` cuts the union of all
   inward bodies out of the source; `raw` leaves the source whole, as today.
@@ -262,7 +262,7 @@ stored bytes, as a `null` outline preset is (spec 0026). Spec 0022's parse fills
   the insert's own maximum stays `0.5 mm`.
 - **AC8** — Every layer body carries its own colour: two layers of `#ffffff` and
   `#e8e8e8` on one group give two `<base>` entries in `write3mf` and the right
-  `pindex` per object.
+  colour per object.
 - **AC9** — Body names and order: for a two-group face, the export lists
   `Face 1: A`, `Face 1: A base 1`, `Face 1: A base 2`, `Face 1: B` in that
   order, and a repeat name still gets the ` (2)` suffix.

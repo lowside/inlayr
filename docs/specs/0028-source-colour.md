@@ -93,8 +93,8 @@ the one colour.
 
 **3MF implications.**
 
-- **No new mechanism.** The colour travels as the first `<base>` of the one
-  `<basematerials>` group and the Model object's `pindex="0"`. Nothing is added
+- **No new mechanism.** The colour travels like any other body's, as spec 0009
+  describes: a `<base>` and the Model object's colour group. Nothing is added
   to the archive and `Application` is unchanged (`inlayr`, ADR-0018).
 - **A shared colour is a shared material.** `write3mf` deduplicates by hex, so a
   source colour equal to any group, underprint-layer or outline colour makes

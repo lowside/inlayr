@@ -192,7 +192,9 @@ files open with no texts.
 
 Each used filament slot exports as one `<base>` in `<basematerials>`, named
 `Filament N · …` with the slot's colour, plus a legend in the standard
-`Description` metadata. inlayr does not write BambuStudio's private
+`Description` metadata. Each object points at a standard `<m:colorgroup>` with its
+slot's one colour, because OrcaSlicer ignores base materials and put every part on
+filament 1 (issue #158). inlayr does not write BambuStudio's private
 `Metadata/model_settings.config` by default, and never sets `Application` to a
 slicer's name to get its project metadata read.
 

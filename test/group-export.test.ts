@@ -5,7 +5,7 @@ import { edgeCounts, previewArtwork, solidFromMesh } from '../src/core/geometry'
 import type { Frame } from '../src/core/geometry';
 import { parseArtwork } from '../src/core/svg-artwork';
 import { centerArtwork, flattenGroups, groupsFromSvg } from '../src/core/groups';
-import { strFromU8, unzipSync } from 'fflate';
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { readFileSync } from 'node:fs';
 import { selectFace } from '../src/core/faces';
 import { assignSlots, mergeSlot, printSlot, sourcePalette } from '../src/core/filaments';
@@ -131,20 +131,24 @@ describe('explicit filament materials (spec 0009)', () => {
     const xml = strFromU8(files['3D/3dmodel.model']);
     const resources = findByLocalName(parseXml(xml), 'resources')!;
     const bases = children(child(resources, 'basematerials')!, 'base').map((base) => base.attrs);
-    return { files, xml, bases, objects: children(resources, 'object') };
+    const groups = children(resources, 'colorgroup').map((group) => [group.attrs.id, ...children(group, 'color').map((color) => color.attrs.color)]);
+    return { files, xml, bases, groups, objects: children(resources, 'object') };
   }
 
   it('indexes used slots, not artwork colours, and keeps the source first and inserts in the order given', () => {
     const { bytes, legend, warnings } = writeFilament3mf(bodies, slots);
-    const { bases, objects, xml, files } = inspect(bytes);
+    const { bases, groups, objects, xml, files } = inspect(bytes);
     expect(bases).toEqual([
       { name: 'Filament 2 · Red & gold', displaycolor: '#FF0000FF' },
       { name: 'Filament 3 · Blue', displaycolor: '#0000FFFF' },
       { name: 'Filament 4 · Grey', displaycolor: '#AAB5C4FF' },
     ]);
     expect(objects.map(({ attrs }) => [attrs.name, attrs.pid, attrs.pindex])).toEqual([
-      ['Model', '1', '2'], ['Border', '1', '1'], ['Left: <Skin>', '1', '0'], ['Right: Skin', '1', '0'],
+      ['Model', '9', '0'], ['Border', '8', '0'], ['Left: <Skin>', '7', '0'], ['Right: Skin', '7', '0'],
     ]);
+    // OrcaSlicer counts the groups, so unused slot 1 keeps its place, and reads only the `m:` prefix.
+    expect(groups).toEqual([['6', '#FF0000FF'], ['7', '#FF0000FF'], ['8', '#0000FFFF'], ['9', '#AAB5C4FF']]);
+    expect(xml.match(/<m:colorgroup id="\d+">\s*<m:color /g)).toHaveLength(4);
     // AC3: source body is "Model"; AC4: custom slot names still shown in parens.
     expect(legend).toBe('Filament 2 (Red & gold): Left: <Skin>, Right: Skin · #ff0000. Filament 3 (Blue): Border · #0000ff. Filament 4 (Grey): Model · #aab5c4.');
     expect(xml).toContain(`<metadata name="Description">${legend.replace('&', '&amp;').replace('<Skin>', '&lt;Skin&gt;')}</metadata>`);
@@ -155,6 +159,17 @@ describe('explicit filament materials (spec 0009)', () => {
       ['Model', '#aab5c4'], ['Border', '#0000ff'], ['Left: <Skin>', '#ff0000'], ['Right: Skin', '#ff0000'],
     ]);
     expect(writeFilament3mf(bodies, slots).bytes).toEqual(bytes);
+  });
+
+  it('reads the same bodies and colours from an export that has only base materials', () => {
+    const { bytes } = writeFilament3mf(bodies, slots);
+    const { files, xml } = inspect(bytes);
+    // Every release before this one wrote the index of the base material on the object.
+    const older = xml.replace(/ *<m:colorgroup[\s\S]*?<\/m:colorgroup>\n/g, '')
+      .replace(/pid="(\d+)" pindex="0"/g, (_, pid) => `pid="1" pindex="${Number(pid) - 7}"`);
+    expect(older).not.toContain('<m:');
+    const parsed = parse3mf(zipSync({ ...files, '3D/3dmodel.model': strToU8(older) }).buffer as ArrayBuffer);
+    expect(parsed).toEqual(parse3mf(bytes.buffer as ArrayBuffer));
   });
 
   it('omits (name) in the legend when the slot name is the default "Filament N" (AC4, spec 0045)', () => {
@@ -190,7 +205,7 @@ describe('explicit filament materials (spec 0009)', () => {
       const { bytes, warnings } = writeFilament3mf(bodies, slots.map((s, i) => i === 2 ? { ...s, color } : s));
       const { bases, objects } = inspect(bytes);
       expect(bases.map((b) => b.displaycolor)).toEqual(['#FF0000FF', `${color.toUpperCase()}FF`, '#AAB5C4FF']);
-      expect(objects.map((o) => o.attrs.pindex)).toEqual(['2', '1', '0', '0']);
+      expect(objects.map((o) => o.attrs.pid)).toEqual(['9', '8', '7', '7']);
       expect(warnings).toEqual(warn ? [expect.stringMatching(/Filament 2 and Filament 3/)] : []);
     },
   );
@@ -201,7 +216,7 @@ describe('explicit filament materials (spec 0009)', () => {
     for (const object of triangles.objects) {
       const faces = children(findByLocalName(object, 'triangles')!, 'triangle');
       expect(faces).toHaveLength(mesh.triVerts.length / 3);
-      for (const face of faces) expect(face.attrs).toMatchObject({ pid: '1', p1: object.attrs.pindex });
+      for (const face of faces) expect(face.attrs).toMatchObject({ pid: object.attrs.pid, p1: '0' });
     }
     const { files, xml } = inspect(writeFilament3mf(bodies, slots, 'extruders').bytes);
     expect(xml).toBe(inspect(writeFilament3mf(bodies, slots).bytes).xml);
@@ -258,7 +273,7 @@ it('changes only materials and order when a slot is merged away (spec 0038 AC2)'
     const resources = findByLocalName(parseXml(strFromU8(unzipSync(bytes)['3D/3dmodel.model'])), 'resources')!;
     const objects = children(resources, 'object').map((object) => ({
       name: object.attrs.name,
-      pindex: object.attrs.pindex,
+      pid: object.attrs.pid,
       geometry: ['vertex', 'triangle'].map((tag) => children(findByLocalName(object, tag === 'vertex' ? 'vertices' : 'triangles')!, tag).map((node) => node.attrs)),
     }));
     return { bases: children(child(resources, 'basematerials')!, 'base').length, objects };
@@ -272,6 +287,6 @@ it('changes only materials and order when a slot is merged away (spec 0038 AC2)'
   const byName = (objects: typeof before.objects) => Object.fromEntries(objects.map(({ name, geometry }) => [name, geometry]));
   expect(byName(after.objects)).toEqual(byName(before.objects));
   expect(after.bases).toBe(before.bases - 1);
-  const pindex = (name: string) => after.objects.find((object) => object.name.endsWith(name))!.pindex;
-  expect(pindex(seventh.name)).toBe(pindex(sixth.name));
+  const pid = (name: string) => after.objects.find((object) => object.name.endsWith(name))!.pid;
+  expect(pid(seventh.name)).toBe(pid(sixth.name));
 });

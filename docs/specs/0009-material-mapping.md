@@ -14,14 +14,24 @@ opening the file in BambuStudio does not start with re-assigning every body.
 
 Three tiers, kept apart because only the first is a standard.
 
-**A. Standard 3MF core: `<basematerials>`.** `writeFilament3mf` emits one
-`<basematerials id="1">` with one `<base name displaycolor>` per used slot,
-and every `<object>` points at it with `pid="1"
-pindex="n"`. The core spec gives a base material a free-text `name` and a
-`displaycolor`, and nothing else. **No standard 3MF element means "filament
-slot", "extruder" or "plate".** A slicer that maps materials to filaments does it
-by its own rule. The Materials and Properties extension adds colour groups,
-textures and composites. None of them is a slot either.
+**A. Standard 3MF: base materials and colour groups.** `writeFilament3mf` emits one
+`<basematerials id="1">` with one `<base name displaycolor>` per used slot. That
+is the only standard place for a filament's name. It also emits one
+`<m:colorgroup>` of the Materials and Properties extension per slot, holding that
+slot's colour, and every `<object>` points at its slot's group with
+`pid="<group>" pindex="0"`. **No standard 3MF element means "filament slot",
+"extruder" or "plate".** A slicer that maps colours to filaments does it by its
+own rule. These two do, by their source (Bambu Studio 02.09.02.65, OrcaSlicer 2.5.5):
+
+| | Bambu Studio | OrcaSlicer |
+|---|---|---|
+| Reads | Base materials and colour groups | Colour groups only, and only with the literal prefix `m:` |
+| An object's colour | `pid` and `pindex` | `pid`; a group keeps one colour, so `pindex` is ignored |
+| Filament number | Each new colour in the file, by resource id | Each new colour in the file, by group id |
+| Two slots of one colour | One filament | One filament |
+
+Until issue #158 the objects pointed at the base materials, so OrcaSlicer put every
+part on filament 1. One group per colour is the form both read the same way.
 
 **B. What BambuStudio does with tier A.** See the owner's limited observation below.
 - Bambu's wiki page "Standard 3MF File Color Parsing" (BambuStudio 2.5.0,
@@ -115,8 +125,14 @@ interface Group {
 
 - **Tier A, always.** `<basematerials>` gets one `<base>` per *used slot*, in
   slot order, `name="Filament N · {slot name}"`, `displaycolor` = slot colour.
-  Each object's `pindex` is its slot's entry. Two groups on one slot share one
-  `<base>` even if their artwork colours differ.
+  Two groups on one slot share one `<base>` even if their artwork colours differ.
+- **Colour groups, always.** One `<m:colorgroup>` with one colour per slot, in slot
+  order with rising ids, from slot 1 to the last used slot. Each object points at its
+  slot's group. OrcaSlicer counts the groups, so an unused slot in between keeps its
+  place and filament N there is slot N, unless two slots share a colour. Bambu Studio
+  sees the base materials first, so its numbering stays as it was: used slots only.
+- **OrcaSlicer takes the number, not the colour.** By its source, its window adds
+  filaments if it has too few, in colours of its own. No standard element changes that.
 - **Legend, always.** A standard `<metadata name="Description">` lists the
   mapping: `Filament 1 (PLA Grey): Model · #888888. Filament 2 (PLA Red): Left: Skin,
   Right: Skin · #ff0000.` **Latest export** in canvas feedback keeps this legend,
@@ -157,7 +173,7 @@ interface Group {
 
 - **AC1** — Two groups with different artwork colours assigned to slot 2: the
   exported model has exactly one `<base>` for slot 2 and both objects point at
-  it (same `pid`, same `pindex`).
+  slot 2's colour group (same `pid`, `pindex="0"`).
 - **AC2** — Every `<base>` is named `Filament N · …` with N its slot number, and
   its `displaycolor` equals that slot's colour (uppercase `#RRGGBBFF`).
 - **AC3** — With default assignment, the set of exported `displaycolor` values
@@ -179,7 +195,9 @@ interface Group {
   preview, as one undo step.
 - **AC9** — `parse3mf` of an exported file yields bodies whose colours are their
   slots' colours, so a round-trip through inlayr's own reader agrees with the
-  writer.
+  writer. An older export, with base materials only, still gives the same colours.
+- **AC12** — OrcaSlicer's command line gives each part of the untouched captures the
+  filament number of its slot. Without the colour groups it does not.
 - **AC10 (manual, owner's machine)** — Open a three-slot export in the owner's
   BambuStudio version. Record in ADR-0018 whether the colour-mapping dialog
   appears, whether it finds three colours, and whether, with AMS colours equal to
@@ -205,13 +223,14 @@ a new temporary directory. These are opt-in samples, not a change to the app's
 export or project format. All identify the application as `inlayr` (files made
 before the rename say `svg-to-3mf`, including the ones reported above).
 
-| Body (height) | Object ID | Filament | Colour | `pindex` |
+| Body (height) | Object ID | Filament | Colour | `pid` |
 |---|---|---|---|---|
-| Source (4 mm) | 2 | 3 Blue | `#0000ff` | 2 |
-| Tall red (12 mm) | 3 | 1 Red | `#ff0000` | 0 |
-| Medium green (8 mm) | 4 | 2 Green | `#00ff00` | 1 |
+| Source (4 mm) | 2 | 3 Blue | `#0000ff` | 7 |
+| Tall red (12 mm) | 3 | 1 Red | `#ff0000` | 5 |
+| Medium green (8 mm) | 4 | 2 Green | `#00ff00` | 6 |
 
-`01` uses object-level materials. `02` adds triangle properties. `03` differs
+The reports above are on samples from before the colour groups, whose objects pointed
+at the base materials. `01` uses object-level colours. `02` adds triangle properties. `03` differs
 from `01` by the private per-object extruders only. These samples distinguish
 objects by height, but matching colours alone cannot prove a binding to slot
 numbers. The recorded verdict is in ADR-0018. No further owner test requested.
@@ -223,7 +242,8 @@ AC1, AC2, AC4, AC5, AC6 and AC9 extend `test/group-export.test.ts`: parse
 drawing order is in `test/body-order.test.ts` and `test/e2e/export-overlap.test.ts`. AC3
 is a before/after colour-set comparison in the same file. AC7 extends
 `test/project.test.ts` (round-trip and migration). AC8 runs in Chromium in
-`test/e2e/units-colour.test.ts`. AC10 and AC11 are manual: their result is
+`test/e2e/units-colour.test.ts`. AC12 is in `scripts/slicer-gate.mjs`, which CI runs as an
+advisory check. AC10 and AC11 are manual: their result is
 written into ADR-0018, not asserted in CI.
 
 ## Non-goals
