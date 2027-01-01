@@ -18,7 +18,7 @@ import type { MeshData } from '../src/core/mesh';
 import { parse, serialize } from '../src/core/project';
 import {
   activeFace, addArtwork, addFace, captureLayout, faceAt, generateBodies, importArtwork, pasteLayout, prepareArtworkCopy, regroupObjects,
-  removeArtwork, removeFace, resetGroupPlacement, resetGroupPlacements, restoreWorkspace, snapshot,
+  removeArtwork, removeFace, resetGroupPlacement, resetGroupPlacements, restoreWorkspace, sharpGroups, snapshot,
 } from '../src/core/workspace';
 import type { Workspace } from '../src/core/workspace';
 import type { Artwork } from '../src/core/svg-artwork';
@@ -477,8 +477,24 @@ describe('each SVG keeps its own scale (0034)', () => {
 
     // Loaded again, only what the file shows is measured and fitted.
     addArtwork(restored, backed, 'b.svg', 'fill', options);
-    expect(restored.artworks[2]).toMatchObject({ objectCount: 1, parser: 3 });
+    expect(restored.artworks[2]).toMatchObject({ objectCount: 1, parser: 4 });
     expect(widths(restored).at(-1)).toBeCloseTo(fitted, 3);
+  });
+
+  it('shades flat only the groups made wholly from SVGs of reading 4 or later', () => {
+    const { face: target } = face();
+    const sharp = () => sharpGroups(target).map((group) => target.groups.indexOf(group));
+    addArtwork(target, blocks, 'old.svg', 'fill', { ...options, parser: 3 });
+    addArtwork(target, blocks, 'new.svg', 'fill', options);
+    target.groups.push(createGroup('Empty', [], '#000080'));
+    expect(target.groups.map((group) => group.objects.length)).toEqual([1, 1, 1, 1, 0]);
+    expect(sharp()).toEqual([2, 3]);
+
+    // Merged with an old shape, a new one is shaded as the old one was.
+    target.groups[2].objects.push(...target.groups[0].objects.splice(0));
+    expect(sharp()).toEqual([3]);
+    removeArtwork(target, 0);
+    expect(sharpGroups(target)).toEqual(target.groups.filter((group) => group.objects.length));
   });
 
   it('regroups by colour without resizing, splitting a fill used at two scales', () => {

@@ -48,12 +48,35 @@ passed.
   [phone](../screenshots/0056-hidden-shapes-phone.png).
 - Issue [#163](https://github.com/lowside/inlayr/issues/163) is for a general fix that needs no extra groups.
 
+**Points on curves.** A newly loaded SVG (reading 4) gets only as many points on a curve as it needs, and never more than
+before. Until now each curve became 24 pieces, however small, so a photo traced at 1500 × 2000 had 3.7 million points.
+
+- A filled outline stays within 1/50,000 of the drawing's longer side: 0.0005 mm on artwork 27 mm wide and 0.004 mm at
+  200 mm, where a nozzle is 0.4 mm. Only a curve that 24 pieces could not hold that close is further off, as before.
+  The page limits the longer side, so a stray shape far outside does not count.
+- It is one distance for the whole drawing. Measured per shape, two shapes would follow the edge they share differently,
+  and overlap.
+- A shape scaled up on its own shows its pieces sooner: one 1/100 of the drawing wide is off by up to 1/500 of its width.
+- A saved project keeps the reading it has, so its outlines do not change and it is not faster. Replacing its drawing
+  with the same file makes it so.
+
+**Flat shading.** A group is shaded flat in the preview and in the generated bodies only when every shape in it was read
+with reading 4. With fewer points, the blended shading used before would show streaks on flat tops. See a close-up of a
+traced dog with the [older reading](../screenshots/0056-flat-shading-before.png) and with
+[reading 4](../screenshots/0056-flat-shading-after.png).
+
+- Nothing else gets the new shading: not a group with a shape from an older reading, and not one with typed text. So a
+  saved project looks as it did.
+- The project format does not change. The reading is already saved with each drawing.
+- The ghost of a group is shaded as before.
+
 **Limit: 5 million compared points.** Shapes whose boxes overlap are compared by outline, and the points of both outlines
 are counted. Once that passes 5 million in one click, comparing stops and each colour gets one group. A drawing in which
 no colours overlap never reaches the limit: it gets one group per colour and the ordinary status line.
 
 - Why: a detailed drawing with a few overlaps needs few extra groups, so the limit above never stops it, and comparing
-  every pair can take minutes. 5 million points take 2 to 3 s on an Apple laptop.
+  every pair can take minutes. 5 million points take 3 to 4 s on an Apple laptop.
+- The times in the next three points were taken with 24 pieces per curve, as older projects still have.
 - How no overlap is told: a photo traced with cut-out colours has nothing to split, but comparing one of 1,599 shapes pair
   by pair took 107 s. So once half a million points are compared and no shape was found to cover another, the
   colours are laid over each other once. If no shape shares more than 1/1000 of its area with other colours, the work is
@@ -80,8 +103,8 @@ hidden shapes. See it on a [desktop](../screenshots/0056-replace-too-detailed.pn
 [phone](../screenshots/0056-replace-too-detailed-phone.png). While there is more of it to scroll to, its last line
 [glows](../screenshots/0056-more-to-read-phone.png).
 
-**While it works.** Grouping and redrawing a very detailed drawing can take a minute, and the page does not respond until it is
-done. So **By fill colour** and **Replace** first show `Grouping by fill colour… A very detailed drawing can take a
+**While it works.** Grouping and redrawing a very detailed drawing takes up to 17 s in those tried, and over a minute in a project
+saved with an older reading. The page does not respond until it is done. So **By fill colour** and **Replace** first show `Grouping by fill colour… A very detailed drawing can take a
 minute.` or `Replacing the drawing… A very detailed one can take a minute.`, and start once that is on screen. The
 message goes when the work ends, also when it fails. If **By fill colour** fails, the groups stay as they were and a
 message says so. See it on a [desktop](../screenshots/0056-grouping-progress.png) and a [phone](../screenshots/0056-grouping-progress-phone.png).
@@ -116,17 +139,26 @@ group gives the colour by area.
 - **Past either limit, shapes can be hidden** ([#163](https://github.com/lowside/inlayr/issues/163)). Tracing with
   cut-out colours avoids both, unless something is drawn on top. A cut-out photo of 5,453 shapes still passes the second:
   its tracing covers 2/1000 of one small shape.
-- **The second limit caps the comparing, not the whole wait.** Drawing the group list and the preview takes as long as it
-  did before this spec. Seconds from the click, on an Apple laptop, in Chromium:
+- **The second limit caps the comparing, not the whole wait.** Drawing the group list and the preview comes on top. The worst
+  case tried is a photo of a forest traced at 2000 px. Seconds from the click, in Chromium on a busy Apple laptop:
 
-  | Photo, traced with cut-out colours | Shapes | Points | Before this spec | Now |
-  |---|---|---|---|---|
-  | Dog, 700 × 577, 8 colours | 1,476 | 0.8 million | 7.1 | 8.3 |
-  | Forest, up to 1000 px, 4 colours | 1,599 | 1.0 million | 8.4 | 10.1 |
-  | Forest, up to 2000 px, 4 colours | 5,453 | 3.7 million | 75 | 84 |
+  | Forest, 2000 px, cut-out colours | **By fill colour** | **Replace** |
+  |---|---|---|
+  | 4 colours, 5,453 shapes | 12.3 to 13.8 | 15.6 to 16.9 |
+  | 8 colours, 21,867 shapes | 12.0 | 17.1 |
 
-  With every pair compared, the first two took 25 s and 115 s.
-- How many groups drawings need, and what the grouping alone takes:
+  **Replace** is slower because it reads two drawings before it groups: the new file, and the old drawing again so the two can
+  be lined up. In a profile of the 4-colour drawing, that was 4.2 s of 16.4 s. Comparing the shapes takes about 3.2 s in both.
+- **A project saved with an older reading is as slow as before**, as it keeps its points. Seconds from the click for **By fill
+  colour**, same laptop:
+
+  | Photo, traced with cut-out colours | Shapes | Points, older reading | Points, reading 4 | Older reading | Reading 4 |
+  |---|---|---|---|---|---|
+  | Zebra, 512 px, 4 colours | 248 | 199,234 | 51,071 | 1.9 | 0.6 |
+  | Dog, 700 × 577, 8 colours | 1,476 | 812,416 | 137,034 | 8.5 | 1.8 |
+  | Forest, up to 1000 px, 4 colours | 1,599 | 1,003,870 | 144,848 | 10.9 | 1.9 |
+  | Forest, up to 2000 px, 4 colours | 5,453 | 3,675,338 | 450,298 | 79.5 | 12.9 |
+- How many groups drawings need, and what the grouping alone takes. Timed with 24 pieces per curve:
 
   | Drawing | Shapes | One per colour | Needed to print as drawn | Result | Time without the limit | Time with it |
   |---|---|---|---|---|---|---|
@@ -174,7 +206,13 @@ unchanged.
 - **AC14** — After a swap past the limit on points, the message says that **By fill colour** may still split the drawing
   only when part of the limit went to the old one.
 
-AC1 to AC4, AC6, AC7, AC9, AC12 and AC13 are in `test/fill-groups.test.ts`, AC8, AC9 and AC12 to AC14 for a replaced drawing in
+- **AC15** — A newly loaded curve stays within 1/50,000 of the drawing's longer side with fewer points, and shapes that
+  share an edge get the same points on it. A saved project keeps its points.
+- **AC16** — A group is shaded flat only when every shape in it was read with reading 4, in the preview and in the
+  generated bodies. A drawing from a saved project on an older reading is shaded as before until it is replaced, and
+  again after undo.
+
+AC15 is in `test/svg-groups.test.ts`, and AC16 in `test/workspace.test.ts` and `test/e2e/preview-order.test.ts`. AC1 to AC4, AC6, AC7, AC9, AC12 and AC13 are in `test/fill-groups.test.ts`, AC8, AC9 and AC12 to AC14 for a replaced drawing in
 `test/replace-artwork.test.ts`, body order in `test/body-order.test.ts`, AC1 and AC5 in the app in
 `test/e2e/export-overlap.test.ts`, and AC10 to AC14 in `test/e2e/replace-artwork.test.ts`.
 

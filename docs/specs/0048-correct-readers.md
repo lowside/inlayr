@@ -227,10 +227,10 @@ turned: it is flipped today and will not be.
 **Inside-out bodies.** After reading, any body with a negative volume gives the notice. It is not
 repaired.
 
-**SVG, reading 4.** This table lists every change from 0.187 to 0.188 that can matter here, taken from
+**SVG, reading 5.** This table lists every change from 0.187 to 0.188 that can matter here, taken from
 the source diff, and what inlayr does about it:
 
-| Change in 0.188 | In reading 4 |
+| Change in 0.188 | In reading 5 |
 |---|---|
 | Styles are read on every element | **Corrected.** `<a>`, `<switch>`, used `<symbol>` and any other container are read as a `<g>`. They do not become groups of their own. |
 | All `<style>` blocks are read first | **Corrected.** They move to the front together and keep their order. |
@@ -266,7 +266,7 @@ compares with the reading new files get now, and only when the stored number is 
 
 ## The SVG loader stays at 0.187
 
-For good, not until the next upgrade. Readings 1 to 3 depend on it, and reading 4 is corrections to it.
+For good, not until the next upgrade. Readings 1 to 4 depend on it, and reading 5 is corrections to it.
 Later fixes in three are ported by hand, each as a new row and a new reading.
 
 A second loader (0039 option B) has a real advantage: three's own code is the reference, so no row can be
@@ -311,9 +311,9 @@ Instead turn off what is wrong, for **new files only**. There are three switches
 |---|---|---|
 | Text STL exponents | Refused again, with today's message | Open and export the same |
 | Mirrored 3MF | Refused, asking to apply the mirror and save again. Not loaded inside out as today. | Open and export the same |
-| SVG reading | Read with reading 3 | Drawings on 4 stay on 4 |
+| SVG reading | Read with reading 4 | Drawings on 5 stay on 5 |
 
-- The code for reading 4 stays in the build, so its drawings still open.
+- The code for reading 5 stays in the build, so its drawings still open.
 - With the SVG switch off, drawings on reading 3 lose their notice and their button, because there is
   nothing better to offer.
 - If a model reading itself proves wrong, it is fixed forward. The model file is in every project, so
@@ -347,18 +347,18 @@ fixture. The fixtures are:
 
 **SVG**
 
-- **AC6** — In reading 4 each row marked corrected gives the shape, position and colour a browser draws.
+- **AC6** — In reading 5 each row marked corrected gives the shape, position and colour a browser draws.
   This includes a symbol used with `color="blue"` and `color="red"`, a styled `<symbol>` and `<switch>`, two
   late `<style>` blocks whose order matters, `-20-10 20-10 0 20`, and an empty points list beside another
   shape.
 - **AC7** — A generated set from a fixed seed, at least 500 files mixing these constructs with `<use>`, is
   compared with Chromium, where a match is at most 60 of 10,000 pixels different. No file that reading 3
-  gets right is wrong in reading 4. Any other mismatch is a listed non-goal.
+  gets right is wrong in reading 5. Any other mismatch is a listed non-goal.
 - **AC8** — A file with a corrected shape beside a hidden shape, an unused `<symbol>` and a zero-size
   circle imports only the visible shapes, with a note only for the circle.
 - **AC9** — Every fixture in `test/import-fixtures.ts`, the bundled logo, and one real file each exported
-  from Inkscape, Illustrator and Figma give the same result in readings 3 and 4, or the difference is one
-  a browser confirms. Readings 1 to 3 of every 0039 sample, in both stroke modes, equal recorded results.
+  from Inkscape, Illustrator and Figma give the same result in readings 4 and 5, or the difference is one
+  a browser confirms. Readings 1 to 4 of every 0039 sample, in both stroke modes, equal recorded results.
 
 **Saved work**
 
@@ -401,7 +401,7 @@ fixture. The fixtures are:
 **Backing out**
 
 - **AC15** — With all three switches off, a version 15 project holding a mirrored 3MF or a text STL with
-  exponents, and drawings on readings 3 and 4, opens and exports the same bodies as with them on. No
+  exponents, and drawings on readings 3 to 5, opens and exports the same bodies as with them on. No
   notice appears because of the switches. New files behave as in the table above.
 
 **The three upgrade, in its own pull request**
@@ -415,7 +415,7 @@ fixture. The fixtures are:
 |---|---|---|
 | 1 | Recorded fixtures. `parser` always written. The two SVG constants. Format stays at 14 and nothing reads differently. | AC9 for readings 1 to 3 |
 | 2 | Models: one reading, version 15, the comparison, the notices, two switches. ADR-0043 supersedes ADR-0041. | AC1–AC5, AC10–AC12, AC14, AC15 for models, AC17–AC20 |
-| 3 | SVG reading 4, its notice and Correct drawing, its switch. After issue 132. | AC6–AC9, AC12–AC15 for SVGs |
+| 3 | SVG reading 5, its notice and Correct drawing, its switch. After issue 132. | AC6–AC9, AC12–AC15 for SVGs |
 | 4 | The three upgrade. Only when the 3D view needs it. | AC16 |
 
 Version 15 starts in PR 2, because that is where its meaning starts: a build that wrote 15 but still

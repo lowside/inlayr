@@ -3,6 +3,7 @@
  * result, whatever rebuilt the preview. Both views are read back from the canvas.
  */
 
+import { readFile } from 'node:fs/promises';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { boxStl } from './fixtures';
 import { groupByFill, openSection, startHarness, type Harness } from './harness';
@@ -188,3 +189,77 @@ it('keeps the order with two SVGs, typed text and a copied face', async () => {
   await expectSameOnTop('copied face', 'bottom');
   expect(harness.failures).toEqual([]);
 }, 240_000);
+
+/** Steps of 255 over one flat top: what the lamps' glint adds, and what blending over its corners does. */
+const FLAT = 4, BLENDED = 8;
+
+/** How much the brightness of the drawing varies over its top, in steps of 255. */
+async function topSpread(): Promise<number> {
+  const { page } = harness;
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.inlayr.setView('top'));
+  await page.mouse.move(400, 880);
+  await page.waitForFunction(() => !window.inlayr.cameraState().moving);
+  await page.waitForTimeout(250);
+  const png = (await page.screenshot()).toString('base64');
+  return page.evaluate(async (data) => {
+    const rect = window.inlayr.canvasRect();
+    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    const scale = image.width / window.innerWidth;
+    const reds: number[] = [];
+    for (let u = -9.875; u < 10; u += 0.25) {
+      for (let v = -9.875; v < 10; v += 0.25) {
+        // Inside the drawing and off the gizmo's axes.
+        if (Math.abs(u) < 1.5 || Math.abs(v) < 1.5) continue;
+        if ([[-0.4, 0], [0.4, 0], [0, -0.4], [0, 0.4]].some(([du, dv]) => !window.inlayr.groupsAtPoint(u + du!, v + dv!).length)) continue;
+        const point = window.inlayr.faceScreenPoint(null, u, v)!;
+        reds.push(context.getImageData(Math.round((rect.x + point.x) * scale), Math.round((rect.y + point.y) * scale), 1, 1).data[0]!);
+      }
+    }
+    if (reds.length < 50) throw new Error(`Only ${reds.length} points on the drawing`);
+    return Math.max(...reds) - Math.min(...reds);
+  }, png);
+}
+
+it('shades a newly loaded drawing flat in both views, and one from a saved project as before', async () => {
+  const { page } = harness;
+  const view = async (button: string, mode: 'result' | 'placement') => {
+    await page.click(button);
+    await page.waitForFunction((wanted) => window.inlayr.viewMode() === wanted, mode);
+  };
+  const both = async () => {
+    const placement = await topSpread();
+    await view('#generate', 'result');
+    const result = await topSpread();
+    await view('#viewResult', 'placement');
+    return [placement, result];
+  };
+  // Straight edges, so both readings give the same points and only the shading can differ.
+  const drawing = svg(square(20, '#ff0000'));
+  await load(drawing);
+  for (const spread of await both()) expect(spread).toBeLessThan(FLAT);
+
+  const [saved] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => window.inlayr.save())]);
+  const project = JSON.parse(await readFile((await saved.path())!, 'utf8'));
+  expect(project.faces[0].artworks[0].parser).toBe(4);
+  project.faces[0].artworks[0].parser = 3;
+  await page.reload();
+  await page.waitForSelector('#view canvas');
+  await harness.upload('#projectFile', 'old.inlayr', JSON.stringify(project));
+  await page.waitForFunction(() => window.inlayr.faces()[0]?.groups.length === 1);
+  for (const spread of await both()) expect(spread).toBeGreaterThan(BLENDED);
+
+  await openSection(page, 'filesSection');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Replace art.svg' }).click()]);
+  await chooser.setFiles({ name: 'art.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(drawing) });
+  await waitStatus('Replaced');
+  for (const spread of await both()) expect(spread).toBeLessThan(FLAT);
+  await page.click('#undo');
+  expect(await topSpread()).toBeGreaterThan(BLENDED);
+  await page.click('#redo');
+  expect(await topSpread()).toBeLessThan(FLAT);
+  expect(harness.failures).toEqual([]);
+});

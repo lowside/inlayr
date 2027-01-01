@@ -386,6 +386,21 @@ function drawingsOf(face: FaceWork): Drawing[] {
   ];
 }
 
+/**
+ * Groups made only of SVG shapes from reading 4 or later, which the 3D view shades flat.
+ * Their curves have points only where needed, and light blended between uneven points
+ * looks embossed. Older readings and typed text keep the blending they always had.
+ */
+export function sharpGroups(face: FaceWork): Group[] {
+  const sharp = new Set<Artwork>();
+  let end = 0;
+  for (const { parser, objectCount } of face.artworks) {
+    const objects = face.objects.slice(end, end += objectCount);
+    if (parser >= 4) for (const object of objects) sharp.add(object);
+  }
+  return face.groups.filter(({ objects }) => objects.length > 0 && objects.every((object) => sharp.has(object)));
+}
+
 /** Stores one own scale per drawing, in `drawingsOf` order. */
 function setOwnScales(face: FaceWork, scales: OwnScale[]): void {
   face.artworks = face.artworks.map((entry, i) => ({ ...entry, ownScale: scales[i] }));
