@@ -198,7 +198,7 @@ describe('a project whose model was read wrongly before', () => {
 
   it('shows the model, overlap and outline notices whole beside an export, and names them on a phone', async () => {
     const { page } = harness;
-    await page.setViewportSize({ width: 1280, height: 720 });
+    await page.setViewportSize({ width: 1280, height: 1000 });
     await put('#projectFile', 'keycap.inlayr', await project('v0.1.3-plate'));
     await waitStatus('Opened keycap.inlayr: 2 faces, 2 groups');
     await put('#svg', 'two.svg', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 10">
@@ -217,9 +217,16 @@ describe('a project whose model was read wrongly before', () => {
       const home = item.closest('#statusList, #statusDone')!.getBoundingClientRect();
       return box.height > 0 && box.top >= home.top - 1 && box.bottom <= home.bottom + 1;
     }).map((item) => item.dataset.kind));
-    await expect.poll(whole).toEqual(['model', 'overlap', 'outline', 'export', 'transient']);
-    // The slot count has no room left, so it is counted instead of lying unseen below the edge.
-    expect(await page.locator('#statusToggle').innerText()).toBe('4 notices: 4 risks · 1 hidden — Show all');
+    await expect.poll(whole).toEqual(expect.arrayContaining(['model', 'overlap', 'outline', 'export', 'transient']));
+    // With less room, each of the four risks is either whole or counted. How many fit depends on the font.
+    for (const height of [720, 560]) {
+      await page.setViewportSize({ width: 1280, height });
+      await expect.poll(async () => {
+        const seen = (await whole()).filter((kind) => kind !== 'export' && kind !== 'transient').length;
+        return await page.locator('#statusToggle').innerText() === `4 notices: 4 risks · ${4 - seen} hidden — Show all`;
+      }, { message: `${height} high` }).toBe(true);
+      expect(await whole()).toEqual(expect.arrayContaining(['export', 'transient']));
+    }
 
     await page.setViewportSize({ width: 390, height: 844 });
     await expect.poll(() => page.locator('#statusToggle').innerText()).toBe('Check model, overlap and outline · 4 notices — Show all');

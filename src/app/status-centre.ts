@@ -245,11 +245,25 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
       hidden++;
       summarise();
     }
-    listHeight = list.scrollHeight;
     const shown = [...risks.children].filter(item => !(item as HTMLElement).hidden);
-    // Pinned notices may take the cap higher, and it ends on a whole notice rather than mid-line.
-    const cap = Math.min(limit, Math.max(192, ...ends(shown.filter(item => isPinned((item as HTMLElement).dataset.kind as Kind)))));
-    if (listHeight > cap) listHeight = ends(shown).filter(end => end <= cap).at(-1) ?? cap;
+    /** Sets the list's height and returns how many shown notices lie wholly below it. */
+    function fit() {
+      listHeight = list.scrollHeight;
+      // Pinned notices may take the cap higher, and it ends on a whole notice rather than mid-line.
+      const cap = Math.min(limit, Math.max(192, ...ends(shown.filter(item => isPinned((item as HTMLElement).dataset.kind as Kind)))));
+      if (listHeight <= cap) return 0;
+      const all = ends(shown);
+      listHeight = all.filter(end => end <= cap).at(-1) ?? cap;
+      return all.slice(0, -1).filter(end => end >= listHeight).length;
+    }
+    const folded = hidden;
+    hidden += fit();
+    if (!expanded && hidden > folded) {
+      // The button may be new here and push one more below.
+      summarise();
+      hidden = folded + fit();
+      summarise();
+    }
     // Includes the 4 px between the two.
     // Rounded up: a fraction short here would be shaved off the last risk notice.
     doneHeight = done.childElementCount ? Math.ceil(done.getBoundingClientRect().height) + 4 : 0;
