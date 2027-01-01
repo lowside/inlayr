@@ -1,6 +1,6 @@
 # 0053 — Where X and Y are measured from
 
-**Status:** approved by the panel. Nothing is built. ·
+**Status:** PR 1, the middle, is built (`src/core/faces.ts`, ADR-0045). PR 2 and PR 3 are not. ·
 **Issue:** [#141](https://github.com/lowside/inlayr/issues/141) ·
 **Needs first:** [#133](https://github.com/lowside/inlayr/issues/133), spec
 [0051](0051-selected-groups.md) ·
@@ -281,7 +281,7 @@ the zero is the middle of the clicked facet, halfway up the wall. That stays.
 | Message, back to the middle | X and Y are now measured from the middle of the face. Nothing has moved. |
 | X and Y for a screen reader | Measured from the middle of the face / Measured from the zero you chose |
 | Label while dragging | X 20.0 mm · Y 0.0 mm |
-| Help, PR 1 | X and Y give the position of the middle of your drawing, measured from the middle of the face. Before version N they were measured from the balance point of the face, so older notes can differ on lopsided faces. |
+| Help, PR 1 | X and Y give the position of the middle of your drawing, measured from the middle of the face. In version 0.2.1 and earlier they were measured from the balance point of the face, so older notes can differ on lopsided faces. |
 | Help, added by PR 3 | To measure from a round hole, click in X or Y and press Measure from…. Your artwork stays where it is. Each face has its own zero. Centre still means the middle of the face, so X and Y may then not read 0. |
 
 ## Acceptance criteria
@@ -363,11 +363,11 @@ All three after spec 0051's PR 1, because they touch the same panel and the same
 
 | Criteria | Where |
 |---|---|
-| AC1, AC2 (numbers) | `test/faces.test.ts`, `test/dimensions.test.ts` |
-| AC3, AC4, AC15 | `test/project.test.ts` with a saved file of the version before; `test/workspace.test.ts` |
-| AC8, AC12 (copies) | `test/copy-paste.test.ts`, `test/workspace.test.ts` |
+| AC1, AC2 (numbers), AC3, AC4, AC8 | `test/faces.test.ts`, with a project saved by the version before (`test/project-v16-plates.inlayr`) |
+| AC15 | `test/project.test.ts` with a saved file of the version before; `test/workspace.test.ts` |
+| AC12 (copies) | `test/copy-paste.test.ts`, `test/workspace.test.ts` |
 | AC9, AC10 | new `test/face-points.test.ts`, on small STL files made for it |
-| AC1, AC2 (in the app), AC5–AC7 | `test/e2e/position.test.ts`, `test/e2e/placement-size.test.ts` |
+| AC1–AC3 (in the app), AC5–AC7 | `test/e2e/position.test.ts` |
 | AC11–AC14, AC16–AC20 | new `test/e2e/zero.test.ts`, at both sizes |
 
 A tapped button that takes no focus is tested by sending the press without moving the focus, and once by

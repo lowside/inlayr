@@ -166,7 +166,10 @@ export interface SerializeFace {
   scope: ClipScope;
   /** Ordered artwork entries; each carries its SVG text and stroke mode. */
   artworks: ProjectArtworkEntry[];
+  /** Measured from the middle of the face, as the app shows it. */
   shared: Placement;
+  /** The point the file measures `shared` from (ADR-0045). */
+  balance: [number, number];
   objects: Group['objects'];
   groups: Group[];
   texts: { params: TextParams }[];
@@ -207,7 +210,7 @@ export async function serialize(input: SerializeInput): Promise<string> {
       picker: face.picker,
       scope: face.scope,
       artworks: face.artworks.map(({ name, text, strokeMode, parser }) => ({ name, text, strokeMode, parser })),
-      shared: roundPlacement(face.shared),
+      shared: roundPlacement({ ...face.shared, x: face.shared.x - face.balance[0], y: face.shared.y - face.balance[1] }),
       groups: face.groups.map((group) => ({
         id: group.id,
         name: group.name,

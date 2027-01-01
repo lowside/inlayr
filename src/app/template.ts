@@ -263,6 +263,10 @@ export function pageTemplate(appVersion: string): string {
       <p class="hint">The same three ranks appear in the group list, so the model and the list never disagree. Cards are reachable with Tab; Enter selects a card and ⇧+Enter adds it to the selection.</p>
     </section>
     <section>
+      <h3>X and Y</h3>
+      <p>X and Y give the position of the middle of your drawing, measured from the middle of the face. In version 0.2.1 and earlier they were measured from the balance point of the face, so older notes can differ on lopsided faces.</p>
+    </section>
+    <section>
       <h3>Apply artwork to another face</h3>
       <p>Open <strong>Layout actions</strong> on the active face. Choose another face with at least one group, then apply as-is, mirrored left to right (X) or top to bottom (Y). This replaces its SVG list and grouping, keeping its own colours, print assignments and typed text; groups beyond its count keep the colour and print slot they had on the source face. The two faces stay independent. Undo restores the previous artwork.</p>
       <p>Use <strong>Copy layout</strong> and <strong>Paste layout</strong> instead to keep the other SVG and match groups by name. If several share a name, each takes the settings from the same SVG.</p>

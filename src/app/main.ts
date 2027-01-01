@@ -1340,7 +1340,7 @@ sizeControl = createPlacementSizeControl(readSizeState, {
       face.shared.x = next.x; face.shared.y = next.y;
     } else {
       const effective = effectivePlacement(group!.placement, face.shared);
-      if (effective.x === 0 && effective.y === 0) return;
+      if (Math.abs(effective.x) < 1e-6 && Math.abs(effective.y) < 1e-6) return;
       checkpoint('centre');
       const rel = relativePlacement(centerPlacement(effective), face.shared);
       group!.placement.x = rel.x; group!.placement.y = rel.y;

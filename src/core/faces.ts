@@ -1,4 +1,5 @@
 import { flatFace, meshScale } from './flat-faces';
+import { contoursBounds } from './groups';
 import type { MeshData } from './mesh';
 import type { Frame, Vec3 } from './geometry';
 import type { Vec2 } from 'manifold-3d';
@@ -16,7 +17,14 @@ const unit = (a: Vec3): Vec3 => { const l = Math.hypot(...a); if (!l) throw new 
  */
 export const FACE_PICKER = 2;
 
-export interface FaceSelection { triangles: number[]; frame: Frame; contours: Vec2[][]; picker: number }
+export interface FaceSelection {
+  triangles: number[];
+  frame: Frame;
+  contours: Vec2[][];
+  picker: number;
+  /** The face's centre of area, from the frame's origin. Project files measure positions from it (ADR-0045). */
+  balance: Vec2;
+}
 
 const corners = ({ vertProperties: p, triVerts: t }: MeshData, i: number): [Vec3,Vec3,Vec3] => {
   const point = (vertex: number): Vec3 => [p[vertex*3], p[vertex*3+1], p[vertex*3+2]];
@@ -54,7 +62,10 @@ export function faceAxes(normal: Vec3): { u: Vec3; v: Vec3 } {
   return { u, v: cross(normal,u) };
 }
 
-/** The flat face at a triangle. Its frame faces the way of the first triangle and sits at the centre of area. */
+/**
+ * The flat face at a triangle. Its frame faces the way of the first triangle and
+ * sits at the middle of the face's width and height (spec 0053).
+ */
 export function selectFace(mesh: MeshData, picked: number, picker = FACE_PICKER): FaceSelection {
   if (picked < 0 || picked * 3 >= mesh.triVerts.length) throw new Error('Invalid face index');
   const selected = picker === 1 ? growFromClick(mesh,picked) : [...flatFace(mesh,picked) ?? []];
@@ -62,10 +73,16 @@ export function selectFace(mesh: MeshData, picked: number, picker = FACE_PICKER)
   const [a,b,c] = corners(mesh,selected[0]);
   const normal = unit(cross(sub(b,a),sub(c,a)));
   const { u, v } = faceAxes(normal);
-  const origin: Vec3 = [0,0,0];
+  const centroid: Vec3 = [0,0,0];
   let area = 0;
-  for (const i of selected) { const [x,y,z]=corners(mesh,i); const w=Math.hypot(...cross(sub(y,x),sub(z,x))); area+=w; for (let k=0;k<3;k++) origin[k]+=(x[k]+y[k]+z[k])*w/3; }
-  for (let k=0;k<3;k++) origin[k]/=area;
-  const contours: Vec2[][] = selected.map(i => corners(mesh,i).map(q => { const d=sub(q,origin); return [dot(d,u),dot(d,v)]; }));
-  return {triangles:selected,frame:{origin,u,v,normal},contours,picker};
+  for (const i of selected) { const [x,y,z]=corners(mesh,i); const w=Math.hypot(...cross(sub(y,x),sub(z,x))); area+=w; for (let k=0;k<3;k++) centroid[k]+=(x[k]+y[k]+z[k])*w/3; }
+  for (let k=0;k<3;k++) centroid[k]/=area;
+  const contours: Vec2[][] = selected.map(i => corners(mesh,i).map(q => { const d=sub(q,centroid); return [dot(d,u),dot(d,v)]; }));
+  const { min, max } = contoursBounds(contours);
+  // Six decimals, as a project stores: a drawing saved in the middle reopens at exactly 0.
+  const [mu,mv] = [0,1].map(k => Math.round((min[k]+max[k])/2*1e6)/1e6);
+  for (const ring of contours) for (const point of ring) { point[0]-=mu; point[1]-=mv; }
+  const origin: Vec3 = [0,0,0];
+  for (let k=0;k<3;k++) origin[k] = centroid[k]+mu*u[k]+mv*v[k];
+  return {triangles:selected,frame:{origin,u,v,normal},contours,picker,balance:[0-mu,0-mv]};
 }

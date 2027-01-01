@@ -35,7 +35,7 @@ This is a real `serialize()` output, elided only in the two base64 blobs:
       "picker": 2,                    // how its other triangles are found
       "scope": "owning-body",         // or "whole-source"
       "artworks": [{ "name": "ruby.svg", "text": "<svg …>", "strokeMode": "fill", "parser": 3 }],
-      "shared": { "x": 0, "y": 0, "rotation": 0, "scaleX": 1.2, "scaleY": 1.2 },
+      "shared": { "x": 0, "y": 0, "rotation": 0, "scaleX": 1.2, "scaleY": 1.2 },  // x, y from the balance point
       "groups": [
         {
           "id": "group-1", "name": "Skin", "color": "#feb994",
@@ -169,6 +169,12 @@ is refused as from a newer version.
 other triangles from `triangle`. Rule 2 selects the whole flat face. Rule 1 grew the face from the clicked
 triangle and could stop at a patch; migration writes it on every older face, so the area, zero point and
 artwork stay as saved. It is always written, and a value the app does not know is refused.
+
+**Where positions are measured from.** In every version, `shared.x` and `shared.y` are millimetres from the
+balance point of the face: the centre of area of its triangles. The app shows positions from the middle of
+the face's width and height (spec [0053](0053-measure-from.md)), so it adds the distance between the two when
+a project opens and takes it off when it saves (ADR-0045). That distance is rounded to six decimals, like every
+stored number, so opening and saving changes nothing. Group placements sit inside `shared` and are not converted.
 
 ## Acceptance criteria
 
