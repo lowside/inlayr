@@ -1,6 +1,7 @@
 /**
- * Where artwork overlaps, the placement view must show the same shape on top as the generated
- * result, whatever rebuilt the preview. Both views are read back from the canvas.
+ * The placement view must show the shapes the generated result will have. Where artwork overlaps,
+ * the same shape is on top, whatever rebuilt the preview: both views are read back from the canvas.
+ * A shape moved between groups is drawn where it now belongs without a Generate.
  */
 
 import { readFile } from 'node:fs/promises';
@@ -122,6 +123,70 @@ it('keeps the order through New group, merge, undo and redo', async () => {
   await nameGroup('badge');
   await expect.poll(names).toEqual(['badge', 'front']);
   await expectSameOnTop('merge');
+  expect(harness.failures).toEqual([]);
+}, 240_000);
+
+/** World x extent of each drawn preview mesh, which tells the three squares apart. */
+const drawn = () => harness.page.evaluate(() => window.inlayr.previewBounds()
+  .map(({ min, max }) => [Math.round(min[0]! * 100) / 100, Math.round(max[0]! * 100) / 100]));
+
+async function unfolded(index: number) {
+  const card = rows().nth(index);
+  if (await card.locator('.fold').getAttribute('aria-expanded') !== 'true') await card.locator('.fold').click();
+  return card;
+}
+
+const hide = async (index: number) => (await unfolded(index)).locator('.visible').uncheck();
+
+/** Moves every shape of one group card into another group, through the card's own control. */
+const moveInto = async (from: number, to: string) => (await unfolded(from)).locator('.target').selectOption({ label: to });
+
+async function exported3mf(): Promise<Buffer> {
+  const { page } = harness;
+  await page.click('#generate');
+  await page.waitForFunction(() => window.inlayr.viewMode() === 'result');
+  const download = page.waitForEvent('download');
+  await page.click('#export3mf');
+  return readFile(await (await download).path());
+}
+
+it('draws a shape moved between hidden and visible groups in the draft preview', async () => {
+  const { page } = harness;
+  const apart = (x: number, fill: string) => `<rect x="${x}" y="40" width="20" height="20" fill="${fill}"/>`;
+  await load(svg(`<g id="left">${apart(0, '#ff0000')}</g><g id="middle">${apart(40, '#00ff00')}</g>`
+    + `<g id="right">${apart(80, '#0000ff')}</g>`));
+  await expect(page.locator('#draft').isChecked()).resolves.toBe(true);
+  await expect.poll(async () => (await drawn()).length).toBe(3);
+  const [left, middle, right] = await drawn();
+
+  await hide(2);
+  await expect.poll(drawn).toEqual([left, middle]);
+  // Hidden into visible: the card that receives it keeps its id, depth and colour.
+  await moveInto(2, 'left');
+  await expect.poll(drawn).toEqual([[left![0], right![1]], middle]);
+
+  // And back out of sight, into a hidden group.
+  await hide(1);
+  await expect.poll(drawn).toEqual([[left![0], right![1]]]);
+  await moveInto(0, 'middle');
+  await expect.poll(names).toEqual(['middle']);
+  await expect.poll(drawn).toEqual([]);
+  expect(await page.evaluate(() => window.inlayr.viewMode())).toBe('placement');
+  expect(harness.failures).toEqual([]);
+}, 240_000);
+
+it('exports the same bytes after a move with the draft preview off', async () => {
+  const { page } = harness;
+  await load(stack);
+  await hide(2);
+  await moveInto(2, 'back');
+  await expect.poll(names).toEqual(['back', 'middle']);
+  const draft = await exported3mf();
+
+  await page.click('#viewResult');
+  await openSection(page, 'settingsSection');
+  await page.uncheck('#draft');
+  expect((await exported3mf()).equals(draft)).toBe(true);
   expect(harness.failures).toEqual([]);
 }, 240_000);
 
