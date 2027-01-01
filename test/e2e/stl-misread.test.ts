@@ -196,6 +196,44 @@ describe('a project whose model was read wrongly before', () => {
     expect(harness.failures).toEqual([]);
   }, 180_000);
 
+  it('shows the model, overlap and outline notices whole beside an export, and names them on a phone', async () => {
+    const { page } = harness;
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await put('#projectFile', 'keycap.inlayr', await project('v0.1.3-plate'));
+    await waitStatus('Opened keycap.inlayr: 2 faces, 2 groups');
+    await put('#svg', 'two.svg', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 10">
+      <g id="low"><rect width="10" height="8" fill="#ff0000"/></g>
+      <g id="high"><rect x="6" y="2" width="10" height="8" fill="#00ff00"/></g></svg>`);
+    await waitStatus('two.svg');
+    await page.locator('#groups .outlineOn').first().evaluate((input: HTMLInputElement) => input.click());
+    await generate();
+    await page.locator('.sc-overlap').filter({ hasText: 'high prints over Left: low' }).waitFor();
+    await exportBodies();
+    await waitStatus('Exported keycap-pocketed.3mf');
+
+    /** Notices in full view; one scrolled past the list's edge is not. */
+    const whole = () => page.evaluate(() => [...document.querySelectorAll<HTMLElement>('.sc-item')].filter((item) => {
+      const box = item.getBoundingClientRect();
+      const home = item.closest('#statusList, #statusDone')!.getBoundingClientRect();
+      return box.height > 0 && box.top >= home.top - 1 && box.bottom <= home.bottom + 1;
+    }).map((item) => item.dataset.kind));
+    await expect.poll(whole).toEqual(['model', 'overlap', 'outline', 'export', 'transient']);
+    // The slot count has no room left, so it is counted instead of lying unseen below the edge.
+    expect(await page.locator('#statusToggle').innerText()).toBe('4 notices: 4 risks · 1 hidden — Show all');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => page.locator('#statusToggle').innerText()).toBe('Check model, overlap and outline · 4 notices — Show all');
+    expect(await whole()).toEqual(['export', 'transient']);
+    // Three names take two lines here, and neither is cut.
+    expect(await page.locator('#statusList').evaluate((list) => list.scrollHeight - list.clientHeight)).toBe(0);
+
+    // An edit makes the Generate notices old. The model's is about the file, so it stays as it was.
+    await page.click('#undo');
+    await page.locator('.sc-stale').waitFor({ state: 'attached' });
+    expect(await page.locator('.sc-outline .sc-text').textContent()).toMatch(/^Previous generate: Outline: /);
+    expect(await modelNotices().locator('.sc-text').textContent()).toMatch(/^box\.stl was read as/);
+  }, 180_000);
+
   it('AC18: the word vertex in a comment opens and exports without a notice', async () => {
     const saved = JSON.parse(await project('v0.1.3-unit'));
     const stl = Buffer.from(saved.model.data, 'base64').toString().replaceAll('5mm', '5').replace('\n', '\n# 36 vertex records follow\n');

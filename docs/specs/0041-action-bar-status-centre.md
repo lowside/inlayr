@@ -118,7 +118,8 @@ taking from it, so a success is visible without a click whatever risks are showi
    Collapsed shows the **two** highest-severity non-stale items — or one, beside the model, overlap
    or outline notices, which are never folded — and expanded shows **all** of them. A collapsed list
    that would pass its cap folds another item rather than scroll, down to the first, and ends on a
-   whole notice where one fits. When the list is too crowded for any item and collapses to its
+   whole notice where one fits. Where those three fill the cap, that first item folds and is counted
+   too, unless it is an error. When the list is too crowded for any item and collapses to its
    button, the button names those notices, as in "Check model, overlap and outline".
    Items that exceed the cap remain reachable by scrolling the container, with stale after them.
 

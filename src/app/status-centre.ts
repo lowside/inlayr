@@ -154,7 +154,7 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
   }
 
   // Measure the normal stack only when its contents change. Camera-only updates reuse it.
-  let listHeight = 0, doneHeight = 0;
+  let listHeight = 0, doneHeight = 0, toggleHeight = 0;
   let summary = '';
   function layout() {
     if (centre.hidden) return;
@@ -166,13 +166,21 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     const crowded = phone.matches && listHeight > height * 0.25 && !shows('error');
     // Only the risk list collapses; a success stays in view.
     const compact = !expanded && (area.collision || crowded) && risks.childElementCount > 0;
-    if (compact) area = placement(width, height, w, 28 + doneHeight, obstacles, bar, drawer);
     // The collapsed button hides every risk, so it names the pinned ones itself.
     const check = new Intl.ListFormat('en-GB').format(pinned.filter(shows));
     const label = compact ? `${check && `Check ${check} · `}${toggleLabel('Show all')}` : summary;
-    if (toggle.textContent !== label) toggle.textContent = label;
+    const renamed = toggle.textContent !== label;
+    if (renamed) toggle.textContent = label;
     toggle.hidden = !compact && !summary;
     risks.hidden = compact;
+    if (compact) {
+      // Three names wrap on a phone, so the button needs its real height, not one line's.
+      if (renamed) {
+        centre.style.width = `${w}px`;
+        toggleHeight = toggle.offsetHeight;
+      }
+      area = placement(width, height, w, toggleHeight + doneHeight, obstacles, bar, drawer);
+    }
     list.style.maxHeight = compact ? '' : `${listHeight}px`;
     centre.style.right = `${width - area.right}px`;
     centre.style.bottom = `${height - area.bottom}px`;
@@ -229,8 +237,10 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     centre.style.width = centre.style.maxHeight = list.style.maxHeight = '';
     const limit = view.clientHeight * 0.4;
     // The cap is the risk list's own: a success adds to it rather than squeezing a risk out.
-    // A list over it folds one more notice before it scrolls, down to the first.
-    while (!expanded && foldable.length > 1 && list.scrollHeight > Math.min(192, limit)) {
+    // A list over it folds one more notice before it scrolls, down to the first. Where the pinned
+    // ones fill the space, that folds too rather than sit below the edge uncounted; an error never does.
+    const kept = pinned.some(shows) && !shows('error') ? 0 : 1;
+    while (!expanded && foldable.length > kept && list.scrollHeight > (foldable.length > 1 ? Math.min(192, limit) : limit)) {
       foldable.pop()!.hidden = true;
       hidden++;
       summarise();
