@@ -8,6 +8,7 @@
 
 import { colorsNear } from '../core/color';
 import { MAX_SLOTS, mergeSlot, slotBodies, slotLabel, visitPaints } from '../core/filaments';
+import { printingSlots } from '../core/group-colors';
 import type { FilamentSlot } from '../core/groups';
 import type { Workspace } from '../core/workspace';
 
@@ -36,10 +37,10 @@ export function wireSlotEditor(editor: HTMLElement, context: SlotEditorContext):
     if (slots.length >= MAX_SLOTS) return;
     context.checkpoint();
     const n = slots.length + 1;
-    slots.push({ color: '#888888', name: `Filament ${n}` });
+    slots.push({ color: '#888888', name: `Filament ${n}`, byMaker: true });
     context.renderGroups();
     context.queuePreview();
-    context.status(`Added filament slot ${n}.${n > 4 ? ' More than four slots exceed a four-spool AMS.' : ''}`);
+    context.status(`Added filament slot ${n}.`);
   };
 }
 
@@ -89,13 +90,15 @@ export function renderSlotEditor(editor: HTMLElement, context: SlotEditorContext
   }
   const messages = [];
   if (nearPairs.length) messages.push(`Near-identical colours: ${nearPairs.join('; ')}. A colour-matching slicer may map both to one filament.`);
-  if (slots.length > 4) messages.push(`${slots.length} slots exceed a four-spool AMS.`);
+  // Only slots something prints from need a spool. Four or fewer in the table cannot exceed it.
+  const printing = slots.length > 4 ? printingSlots(workspace).size : slots.length;
+  const overAms = printing > 4 ? `${printing} slots exceed a four-spool AMS.` : null;
+  if (overAms) messages.push(overAms);
   if (slots.length === MAX_SLOTS) messages.push('Slot limit reached. New colours use the closest existing slot.');
   warning.textContent = messages.join(' ');
   warning.hidden = !messages.length;
-  // Live risk on the canvas: visible whenever the slot count exceeds the AMS limit,
-  // independent of Generate (finding 11). Null clears it when ≤ 4.
-  context.setSlotNotice(slots.length > 4 ? `${slots.length} slots exceed a four-spool AMS.` : null);
+  // Live risk on the canvas, independent of Generate (finding 11). Null clears it.
+  context.setSlotNotice(overAms);
 }
 
 /** One row of the table. `n` is the one-based slot number; handlers read the slot when they run. */
@@ -115,6 +118,7 @@ function buildSlotRow(n: number, context: SlotEditorContext): HTMLElement {
   colorInput.oninput = () => {
     context.checkpoint(`slotColor:${n}`);
     slot().color = colorInput.value;
+    slot().byMaker = true;
     if (n === context.workspace().sourceSlot) context.setSourceColor(slot().color);
     context.queuePreview();
   };

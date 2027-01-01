@@ -273,6 +273,31 @@ describe('merge a filament slot (spec 0038)', () => {
     expect(await stale()).toBe(0);
   }, 240_000);
 
+  it('counts only slots that print, and leaves none behind after a colour change (spec 0009)', async () => {
+    const { page } = harness;
+    await setup(fourColourSvg);
+    const notice = page.locator('.sc-slots');
+    const last = page.locator('#groups .group').nth(3);
+    await last.locator('.fold').click();
+    await last.locator('.visible').uncheck();
+    expect(await notice.count()).toBe(0);
+    expect(await rows().count()).toBe(5);
+    await last.locator('.visible').check();
+    expect(await notice.innerText()).toContain('5 slots exceed a four-spool AMS.');
+
+    const third = await page.locator('#groups .group').nth(2).locator('.color').inputValue();
+    await last.locator('.color').fill(third);
+    expect(await slotNames()).toEqual(['Filament 1', 'Filament 2', 'Filament 3', 'Filament 4']);
+    expect(await notice.count()).toBe(0);
+    await page.click('#undo');
+    expect(await rows().count()).toBe(5);
+
+    // An added slot prints nothing, so it is kept and does not raise the count.
+    await page.click('#settingsSection summary');
+    await page.click('#addSlot');
+    expect(await notice.innerText()).toContain('5 slots exceed a four-spool AMS.');
+  }, 240_000);
+
   it('opens the slot table from the notice without changing face, selection, values or history (AC9)', async () => {
     const { page } = harness;
     await setup(fourColourSvg);

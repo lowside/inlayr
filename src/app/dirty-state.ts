@@ -9,6 +9,10 @@ export function hasUnsavedChanges(current: Workspace, saved: Workspace): boolean
   return !sameContent(current, saved);
 }
 
+// Workspace state a project file does not carry. The active face is persisted, but the group
+// selection on each face is not.
+const unsaved: Record<string, true> = { selectedGroupIds: true, byMaker: true };
+
 // Snapshots share immutable face geometry, SVG objects and glyphs (ADR-0013).
 // Stop at those references rather than walking vertices or copying SVGs on drag.
 function sameContent(a: unknown, b: unknown, field?: string): boolean {
@@ -29,11 +33,10 @@ function sameContent(a: unknown, b: unknown, field?: string): boolean {
   }
   const left = a as Record<string, unknown>, right = b as Record<string, unknown>;
   for (const key in left) {
-    // The active face is persisted, but the group selection on each face is not.
-    if (key !== 'selectedGroupIds' && !sameContent(left[key], right[key], key)) return false;
+    if (!unsaved[key] && !sameContent(left[key], right[key], key)) return false;
   }
   for (const key in right) {
-    if (!(key in left) && right[key] !== undefined) return false;
+    if (!(key in left) && !unsaved[key] && right[key] !== undefined) return false;
   }
   return true;
 }
