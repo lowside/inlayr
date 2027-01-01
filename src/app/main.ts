@@ -28,7 +28,8 @@ import { createColorControls } from './color-controls';
 import { History } from '../core/history';
 import {
   activeFace, addArtwork, addFace, captureLayout, faceAt, faceTarget, generateBodies, importArtwork, jobTarget, pasteLayout,
-  prepareArtworkCopy, regroupObjects, removeArtwork, removeFace, resetGroupPlacement, resetGroupPlacements, snapshot, textRunsOffFace,
+  prepareArtworkCopy, regroupObjects, removeArtwork, removeFace, resetGroupPlacement, resetGroupPlacements, sharpGroups, snapshot,
+  textRunsOffFace,
 } from '../core/workspace';
 import type { CopiedLayout, FaceArtwork, FaceWork, Generated, Workspace } from '../core/workspace';
 import { replaceArtwork } from '../core/replace-artwork';
@@ -423,9 +424,13 @@ function enterResultView(): void {
   syncViewModeButton();
   viewport.setFace(null);
   viewport.setHandles(null);
-  const shapes = result.bodies.map((body, index) => ({
+  const sharp = new Set(state.faces.flatMap(sharpGroups));
+  // `inserts` has the bodies in the same order, with the group of each.
+  const { bodies, inserts } = result;
+  const shapes = bodies.map((body, index) => ({
     id: `result-${index}`,
     color: body.color,
+    flatShading: sharp.has(inserts[index].art.group),
     mesh: body.mesh,
     outside: { vertProperties: new Float32Array(0), triVerts: new Uint32Array(0) },
   }));
@@ -1103,6 +1108,7 @@ function renderPreview(exact: boolean): void {
   draftMeshes.clear();
   draftShape.clear();
   const target = faceTarget(source, face);
+  const sharp = new Set(sharpGroups(face));
   const shapes = planned.map((art) => {
     try {
       const shape = previewArtwork(manifoldKernel(), sourceSolid!, face.frame, target.contours, art, {
@@ -1113,7 +1119,7 @@ function renderPreview(exact: boolean): void {
         draftMeshes.set(art.id, effectivePlacement(art.group.placement, face.shared));
         draftShape.set(art.id, shapeKey(art));
       }
-      return { id: art.id, owner: art.group.id, color: state.slots[printSlot(art) - 1].color, mesh: shape.mesh, outside: shape.outside };
+      return { id: art.id, owner: art.group.id, color: state.slots[printSlot(art) - 1].color, flatShading: sharp.has(art.group), mesh: shape.mesh, outside: shape.outside };
     } catch (err) {
       errors.push(`${art.name}: ${String(err)}`);
       return null;

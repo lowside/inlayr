@@ -36,6 +36,8 @@ export interface PreviewShape {
    */
   owner?: string;
   color: string;
+  /** Lights each triangle by its own direction instead of blending across its corners. */
+  flatShading: boolean;
   /** Clipped part: drawn opaque. */
   mesh: MeshData;
   /** The part outside the face: drawn translucent so drags show what is lost. */
@@ -1260,6 +1262,12 @@ export class Viewport {
       entry.mesh.renderOrder = 2 + index / shapes.length;
       entry.materials[0].color.set(shape.color);
       entry.materials[1].color.set(shape.color);
+      // Replacing a drawing keeps the group and so this material, and three builds
+      // the shading into its program.
+      if (entry.materials[0].flatShading !== shape.flatShading) {
+        entry.materials[0].flatShading = shape.flatShading;
+        entry.materials[0].needsUpdate = true;
+      }
       // A previous draft frame may have left a placement matrix on this mesh;
       // freshly clipped geometry is already in world space.
       entry.mesh.matrixAutoUpdate = true;
