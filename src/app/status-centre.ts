@@ -2,8 +2,13 @@ import type { ModelNotice } from '../core/model-file';
 
 /** Canvas feedback: an item's lifetime is independent of whether it fits in the list. */
 /** `report` is an outcome too long to time out: it stays until dismissed or superseded. */
-type Kind = 'error' | 'model' | 'wall' | 'overlap' | 'floor' | 'other' | 'slots' | 'export' | 'report' | 'progress' | 'transient' | 'stale';
-const priority: Kind[] = ['error', 'model', 'wall', 'overlap', 'floor', 'other', 'slots', 'export', 'report', 'progress', 'transient', 'stale'];
+type Kind = 'error' | 'model' | 'wall' | 'overlap' | 'outline' | 'floor' | 'other' | 'slots' | 'export' | 'report' | 'progress' | 'transient' | 'stale';
+const priority: Kind[] = ['error', 'model', 'wall', 'overlap', 'outline', 'floor', 'other', 'slots', 'export', 'report', 'progress', 'transient', 'stale'];
+/** Notices that are never folded away, and that the collapsed button names. */
+const pinned: readonly Kind[] = ['model', 'overlap', 'outline'];
+const isPinned = (kind: Kind) => pinned.includes(kind);
+/** Pinned notices that come from Generate, so an edit makes them old. The model's does not. */
+const fromGenerate = (kind: Kind) => kind === 'overlap' || kind === 'outline';
 /** A live per-group depth risk: a cut-through (spec 0016) or a thin floor (spec 0037). */
 export interface WallNotice { kind: 'wall' | 'floor'; text: string }
 /** Success, progress, a standing report and the latest export. Never folded: they sit outside the risk list. */
@@ -89,6 +94,9 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
   let announcements: string[] = [];
   /** Count of non-transient, non-progress notices; updated by render(), used by layout(). */
   let persistentCount = 0;
+  const phone = window.matchMedia('(max-width:599px)');
+
+  const shows = (kind: Kind) => [...notices.values()].some((notice) => notice.kind === kind);
 
   function announce(text: string) {
     if (!announcements.length) queueMicrotask(() => {
@@ -111,8 +119,8 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     if (existing?.text === text) return existing.element;
     const element = existing?.element ?? document.createElement('div');
     if (!existing) {
-      // Overlap is a Generate result like any other, with its own rank.
-      element.className = kind === 'overlap' ? 'sc-item sc-other sc-overlap' : `sc-item sc-${kind}`;
+      // Overlap and a missing outline are Generate results like any other, with their own rank.
+      element.className = fromGenerate(kind) ? `sc-item sc-other sc-${kind}` : `sc-item sc-${kind}`;
       element.setAttribute('role', 'listitem');
       const home = outcomes.has(kind) ? done : risks;
       const next = [...home.children].find(child => priority.indexOf((child as HTMLElement).dataset.kind as Kind) > priority.indexOf(kind));
@@ -146,26 +154,34 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
   }
 
   // Measure the normal stack only when its contents change. Camera-only updates reuse it.
-  let listHeight = 0, doneHeight = 0;
+  let listHeight = 0, doneHeight = 0, toggleHeight = 0;
   let summary = '';
   function layout() {
     if (centre.hidden) return;
     const width = view.clientWidth, height = view.clientHeight;
     const w = Math.min(320, width - 16);
-    // The cap is the risk list's own: a success adds to it rather than squeezing a risk out.
-    const cap = Math.min(192, height * 0.4);
-    const h = Math.min(cap, listHeight) + doneHeight;
+    const h = listHeight + doneHeight;
     let area = placement(width, height, w, h, obstacles, bar, drawer);
+    // On a phone the model comes first: a tall stack waits behind its button. An error does not.
+    const crowded = phone.matches && listHeight > height * 0.25 && !shows('error');
     // Only the risk list collapses; a success stays in view.
-    const compact = !expanded && area.collision && risks.childElementCount > 0;
-    if (compact) area = placement(width, height, w, 28 + doneHeight, obstacles, bar, drawer);
-    // The collapsed button hides every risk, so it names the model and the overlap itself.
-    const check = [notices.has('model:0') && 'model', notices.has('overlap') && 'overlap'].filter(Boolean).join(' and ');
+    const compact = !expanded && (area.collision || crowded) && risks.childElementCount > 0;
+    // The collapsed button hides every risk, so it names the pinned ones itself.
+    const check = new Intl.ListFormat('en-GB').format(pinned.filter(shows));
     const label = compact ? `${check && `Check ${check} · `}${toggleLabel('Show all')}` : summary;
-    if (toggle.textContent !== label) toggle.textContent = label;
+    const renamed = toggle.textContent !== label;
+    if (renamed) toggle.textContent = label;
     toggle.hidden = !compact && !summary;
     risks.hidden = compact;
-    list.style.maxHeight = `${cap}px`;
+    if (compact) {
+      // Three names wrap on a phone, so the button needs its real height, not one line's.
+      if (renamed) {
+        centre.style.width = `${w}px`;
+        toggleHeight = toggle.offsetHeight;
+      }
+      area = placement(width, height, w, toggleHeight + doneHeight, obstacles, bar, drawer);
+    }
+    list.style.maxHeight = compact ? '' : `${listHeight}px`;
     centre.style.right = `${width - area.right}px`;
     centre.style.bottom = `${height - area.bottom}px`;
     centre.style.width = `${area.width}px`;
@@ -177,39 +193,80 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
     return persistentCount ? `${persistentCount} notice${persistentCount === 1 ? '' : 's'}${detail} — ${action}` : action;
   }
 
+  /** How far down the list each shown notice ends. */
+  function ends(items: readonly Element[]) {
+    const top = list.getBoundingClientRect().top - list.scrollTop;
+    return items.map(item => Math.ceil(item.getBoundingClientRect().bottom - top));
+  }
+
   function render() {
     centre.hidden = !notices.size;
     if (centre.hidden) { expanded = false; persistentCount = 0; return; }
-    // The folded list shows two notices. The model's and the overlap are never folded away, so they
-    // hold places; an error or the next risk still gets one.
-    const room = notices.has('overlap') || notices.has('model:0') ? 1 : 2;
+    // The folded list shows two notices. Pinned ones are never folded away, so they hold places;
+    // an error or the next risk still gets one.
+    const room = pinned.some(shows) ? 1 : 2;
     let count = 0, hidden = 0;
+    const foldable: HTMLElement[] = [];
     for (const child of risks.children) {
       const item = child as HTMLElement;
       const kind = item.dataset.kind as Kind;
-      item.hidden = !expanded && kind !== 'stale' && kind !== 'overlap' && kind !== 'model' && ++count > room;
+      const folds = kind !== 'stale' && !isPinned(kind);
+      item.hidden = !expanded && folds && ++count > room;
       if (item.hidden) hidden++;
+      else if (folds) foldable.push(item);
     }
     persistentCount = risks.childElementCount;
     const parts: string[] = [];
     let errors = 0, atRisk = 0;
     for (const { kind } of notices.values()) {
       if (kind === 'error') errors++;
-      if (kind === 'model' || kind === 'wall' || kind === 'overlap' || kind === 'floor' || kind === 'other' || kind === 'slots') atRisk++;
+      if (kind === 'wall' || isPinned(kind) || kind === 'floor' || kind === 'other' || kind === 'slots') atRisk++;
     }
     if (errors) parts.push(`${errors} error${errors === 1 ? '' : 's'}`);
     if (notices.has('stale')) parts.push('1 stale');
     if (atRisk) parts.push(`${atRisk} risk${atRisk === 1 ? '' : 's'}`);
-    if (hidden) parts.push(`${hidden} hidden`);
-    summary = expanded || hidden ? toggleLabel(expanded ? 'Show less' : 'Show all', `: ${parts.join(' · ')}`) : '';
+    function summarise() {
+      const all = hidden ? [...parts, `${hidden} hidden`] : parts;
+      summary = expanded || hidden ? toggleLabel(expanded ? 'Show less' : 'Show all', `: ${all.join(' · ')}`) : '';
+      toggle.hidden = !summary;
+      toggle.textContent = summary;
+    }
+    summarise();
     toggle.setAttribute('aria-expanded', String(expanded));
-    toggle.hidden = !summary;
-    toggle.textContent = summary;
     risks.hidden = false;
-    centre.style.width = centre.style.maxHeight = '';
-    listHeight = list.scrollHeight;
+    centre.style.width = centre.style.maxHeight = list.style.maxHeight = '';
+    const limit = view.clientHeight * 0.4;
+    // The cap is the risk list's own: a success adds to it rather than squeezing a risk out.
+    // A list over it folds one more notice before it scrolls, down to the first. Where the pinned
+    // ones fill the space, that folds too rather than sit below the edge uncounted; an error never does.
+    const kept = pinned.some(shows) && !shows('error') ? 0 : 1;
+    while (!expanded && foldable.length > kept && list.scrollHeight > (foldable.length > 1 ? Math.min(192, limit) : limit)) {
+      foldable.pop()!.hidden = true;
+      hidden++;
+      summarise();
+    }
+    const shown = [...risks.children].filter(item => !(item as HTMLElement).hidden);
+    /** Sets the list's height and returns how many shown notices lie wholly below it. */
+    function fit() {
+      listHeight = list.scrollHeight;
+      // Pinned notices may take the cap higher, and it ends on a whole notice rather than mid-line.
+      const cap = Math.min(limit, Math.max(192, ...ends(shown.filter(item => isPinned((item as HTMLElement).dataset.kind as Kind)))));
+      if (listHeight <= cap) return 0;
+      const all = ends(shown);
+      listHeight = all.filter(end => end <= cap).at(-1) ?? cap;
+      return all.slice(0, -1).filter(end => end >= listHeight).length;
+    }
+    const folded = hidden;
+    hidden += fit();
+    if (!expanded && hidden > folded) {
+      // The button may be new here and push one more below.
+      summarise();
+      hidden = folded + fit();
+      summarise();
+    }
     // Includes the 4 px between the two.
-    doneHeight = done.childElementCount ? done.scrollHeight + 4 : 0;
+    // Rounded up: a fraction short here would be shaved off the last risk notice.
+    doneHeight = done.childElementCount ? Math.ceil(done.getBoundingClientRect().height) + 4 : 0;
     layout();
   }
 
@@ -336,15 +393,18 @@ export function createStatusCentre(view: HTMLElement, actions: HTMLElement, more
       remove('transient');
       put('stale', 'stale', staleText);
       for (const [key, notice] of notices) {
-        if (notice.kind === 'other' || notice.kind === 'overlap') put(key, notice.kind, `Previous generate: ${notice.text}`);
+        if (notice.kind === 'other' || fromGenerate(notice.kind)) put(key, notice.kind, `Previous generate: ${notice.text}`);
       }
       render();
     },
-    setGenerated(found: Map<string, string>) {
+    /** `outline` says why a band Generate was asked for is missing; empty when none is. */
+    setGenerated(found: Map<string, string>, outline: string) {
       remove('stale');
       remove('overlap');
+      remove('outline');
       for (const [key, notice] of notices) if (notice.kind === 'other' && !found.has(key)) remove(key);
       for (const [key, text] of found) put(key, 'other', text);
+      if (outline) put('outline', 'outline', outline);
       render();
     },
     /** Follows `setGenerated` once the check ends; empty when no artwork bodies share material. */

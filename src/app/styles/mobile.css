@@ -14,6 +14,10 @@
   aside{flex:1;min-height:0;overflow:hidden}
   #sidebarContent{overflow:auto;min-height:0}
   #sidebarToggle{display:none}
+  /* The small-screen banner takes its own row rather than lying over the logo. */
+  body:has(#viewport-notice){display:flex;flex-direction:column;height:100vh}
+  #viewport-notice{position:static}
+  body:has(#viewport-notice) #app{flex:1;min-height:0;height:auto}
   /* Drawer height bounded inside 42 vh pane: leave room for the action bar (≈89 px). */
   #moreDrawer{max-height:calc(42vh - 94px)}
   /* Phone tap targets: at least 44 px high to match the design spec (finding 16, 0041 E). */

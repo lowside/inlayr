@@ -199,9 +199,12 @@ function toggleMergeForm(row: HTMLElement, n: number, context: SlotEditorContext
     <p class="hint slotMergeSummary" role="status"></p>
     <div class="slotMergeButtons"><button type="submit">Merge</button><button class="slotMergeCancel" type="button">Cancel</button></div>`;
   const select = form.querySelector('select')!;
+  const buttons = form.querySelector('.slotMergeButtons')!;
   select.onchange = () => {
     form.to = context.workspace().slots[Number(select.value) - 1];
     refreshMergeForm(form, context);
+    // The summary pushes Merge down, past what a phone's short sidebar shows.
+    buttons.scrollIntoView({ block: 'nearest' });
   };
   form.querySelector<HTMLButtonElement>('.slotMergeCancel')!.onclick = () => closeMergeForm(form);
   form.onsubmit = (event) => {
@@ -212,6 +215,7 @@ function toggleMergeForm(row: HTMLElement, n: number, context: SlotEditorContext
   setExpanded(row, true);
   refreshMergeForm(form, context);
   select.focus();
+  buttons.scrollIntoView({ block: 'nearest' });
 }
 
 /** Lists the other slots and, once one is chosen, says what the merge would move. */

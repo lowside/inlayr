@@ -112,6 +112,12 @@ export class ImportNotes {
     return new Set([...this.found.values()].flatMap((nodes) => [...nodes])).size;
   }
 
+  /** Definitions are not drawn in the first place, so they do not count either way. */
+  get allHidden(): boolean {
+    const drawn = this.shapes.filter((shape) => !shape.definition);
+    return drawn.length > 0 && drawn.every((shape) => shape.hidden);
+  }
+
   list(): ImportNote[] {
     return NOTE_CODES.flatMap((code) => {
       const nodes = this.found.get(code);

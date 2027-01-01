@@ -56,7 +56,7 @@ import { artworkDimensions, centerGroups, centerPlacement, fitAndCenter, fitGrou
 import { createPlacementSizeControl } from './placement-size';
 import type { PlacementSizeControl, PlacementSizeState } from './placement-size';
 import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
-import type { TransformHandles } from './viewport';
+import type { TransformHandles, ViewPose } from './viewport';
 import { createStatusCentre } from './status-centre';
 import type { WallNotice } from './status-centre';
 import { importError, leftOutSentence, notesPointer, plural, renderImportNotes, replacedMessage } from './import-notes';
@@ -1985,6 +1985,9 @@ get<HTMLInputElement>('model').addEventListener('change', (event) => {
   loadModelFile(file, () => { get<HTMLButtonElement>('replaceModelBtn').focus(); });
 });
 
+/** Where the camera was before each clicked face was added, so Undo can go back. */
+const viewBeforeFace = new Map<string, ViewPose>();
+
 /** A click on the model adds that face, or activates it when it is already listed. */
 function pickFace(triangle: number, claimed: boolean): void {
   if (!source) return;
@@ -2000,6 +2003,7 @@ function pickFace(triangle: number, claimed: boolean): void {
     const selection = selectFace(source, triangle);
     checkpoint();
     const face = addFace(state, selection);
+    viewBeforeFace.set(face.id, viewport.viewPose());
     showActiveFace();
 
     success('face', `Added ${face.label} (${bodyLabel(face)}). Load an SVG or type text for it.`);
@@ -2747,6 +2751,7 @@ wireFeedbackForm(feedbackDialog, {
 /** Restores a snapshot; derived previews are rebuilt rather than undone. */
 function restore(next: Workspace | null): void {
   if (!next) return;
+  const shown = state.activeFaceId;
   state = next;
   // A confirmation or a report on screen may describe the edit this just took back.
   sc.clearTransient();
@@ -2754,6 +2759,9 @@ function restore(next: Workspace | null): void {
   invalidate();
   syncHistoryButtons();
   showActiveFace({ frame: false });
+  // Taking back a clicked face also takes back the zoom that came with it.
+  const pose = shown && !next.faces.some((face) => face.id === shown) ? viewBeforeFace.get(shown) : undefined;
+  if (pose) viewport.setViewPose(pose);
   refreshWallWarnings();
 }
 
@@ -3027,16 +3035,17 @@ get('generate').onclick = async () => {
     if (produced.excluded.length) notes.push(`Left out: ${produced.excluded.map((entry) => `${entry.name} (${entry.group.visible ? 'excluded' : 'hidden'})`).join(', ')}.`);
     if (produced.missing.length) notes.push(`Not on the face, so left out: ${produced.missing.join(', ')}.`);
     if (produced.trimmed.length) notes.push(`Partly outside the owning body, so trimmed: ${produced.trimmed.join(', ')}.`);
-    // Outline bands that could not be built are reported, never silently dropped:
-    // the file would otherwise carry an unbordered mark the user asked to border.
-    if (produced.notes.length) notes.push(`Outline: ${produced.notes.join('; ')}.`);
     if (state.slots.length === MAX_SLOTS) notes.push('Slot limit reached. Check the nearest-colour assignments.');
     const note = notes.length ? ` ${notes.join(' ')}` : '';
+    // Outline bands that could not be built are reported, never silently dropped:
+    // the file would otherwise carry an unbordered mark the user asked to border.
+    // Its own notice, so the two-line success never cuts the reason off.
+    const outline = produced.notes.length ? `Outline: ${produced.notes.join('; ')}.` : '';
     if (!produced.bodies.length) {
       // Nothing to export: keeping `generated` true enabled the export buttons for
       // a file with no artwork body in it.
       invalidate();
-      statusError('generate', `Generated no bodies: nothing is visible with a non-zero depth on a face.${note}`);
+      statusError('generate', `Generated no bodies: nothing is visible with a non-zero depth on a face.${note}${outline && ` ${outline}`}`);
       return;
     }
     result = produced;
@@ -3051,7 +3060,7 @@ get('generate').onclick = async () => {
     const closed = open.length ? ` Not watertight: ${open.join(', ')}; a slicer may need to repair ${open.length === 1 ? 'it' : 'them'}.` : ' All watertight.';
     for (const [i, name] of open.entries()) generateRisks.set(`open:${i}`, `Not watertight: ${name}. Check repairs in your slicer.`);
     for (const [i, name] of produced.trimmed.entries()) generateRisks.set(`trim:${i}`, `Trimmed to owning body: ${name}`);
-    sc.setGenerated(generateRisks);
+    sc.setGenerated(generateRisks, outline);
     refreshWallWarnings();
     const faces = state.faces.filter((face) => face.groups.some(exportsGroup)).length;
     finish();

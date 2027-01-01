@@ -155,7 +155,8 @@ describe('group colour editing', () => {
         await page.click('#undo');
         expect(await values('.outlineColor')).toEqual(['#008000', '#ffffff']);
       } else {
-        expect(await generate()).toContain('left has outline colour #008000 but right has #ffffff');
+        await generate();
+        expect(await harness.text('.sc-outline')).toContain('left has outline colour #008000 but right has #ffffff');
       }
     }
   });

@@ -88,10 +88,10 @@ the canvas**, inside `#view`, not inside the sidebar or action bar.
 | **Dismissible error** | Exact actionable `statusError` text from model/SVG/font/project/generate/export failures | Stays until dismissed, successful retry of the same operation, or job change; failure never becomes success tone (B3) | `role="alert"` once on arrival, named ✕, retry text preserved verbatim |
 | **Persistent stale** | The notice in Part A | Survives edits and failed Generate; clears only on success or job change | Polite once on transition, not on each edit |
 | **Model notice** | What an earlier version misread in this project's model, a face left out for it, a damaged number or an inside-out body ([0048](0048-correct-readers.md)), with a button to the first face named | Stays until another job loads; Generate does not clear it; repeated in the export message; counted, and named in the compact label | Polite; in the persistent list |
-| **Live risk** | Wall-depth, artwork overlap at Generate and thin-floor (spec 0037, listed in that order; overlap is never folded), non-watertight, trimmed-to-body, overlap/export-split notices and slot-count/legend information with current actionable text | Recomputed from current state after every relevant edit/generate/export; each key updates or resolves independently | Persistent list; severity/order never inferred from colour alone |
+| **Live risk** | Wall-depth, artwork overlap at Generate, outline refusals at Generate (spec 0026) and thin-floor (spec 0037), listed in that order (overlap and outline are never folded), non-watertight, trimmed-to-body, overlap/export-split notices and slot-count/legend information with current actionable text | Recomputed from current state after every relevant edit/generate/export; each key updates or resolves independently | Persistent list; severity/order never inferred from colour alone |
 
 **Risk is not cleared wholesale on artwork change.** Wall risks are recomputed against current
-geometry and face scope. Generate-derived overlap/non-watertight/trimmed results are labelled
+geometry and face scope. Generate-derived overlap/outline/non-watertight/trimmed results are labelled
 **“Previous generate: …”** once stale and are replaced on success; an export overlap, pocket
 split and filament-slot legend remains available in a **Latest export** disclosure **inside the
 status centre** until the next export or job change. The legend keeps body names, slot
@@ -115,10 +115,13 @@ taking from it, so a success is visible without a click whatever risks are showi
    text counts every notice in the list by class, accurately — e.g. **“4 notices: 1 error · 1 stale ·
    2 risks · 1 hidden — Show all”**. A single risk is counted as one risk.
 3. Below it, errors then **risks (wall-depth first)**, in severity order, then the results.
-   Collapsed shows the **two** highest-severity non-stale items; expanded shows **all** of them.
-   An artwork overlap warning holds one of the two places, so only the highest other item shows
-   beside it. When the list is too crowded for any item and collapses to its button, the button
-   reads "Check overlap".
+   Collapsed shows the **two** highest-severity non-stale items — or one, beside the model, overlap
+   or outline notices, which are never folded — and expanded shows **all** of them. A collapsed list
+   that would pass its cap folds another item rather than scroll, down to the first, and ends on a
+   whole notice where one fits. Where those three fill the cap, that first item folds and is counted
+   too, unless it is an error. A notice left below the cap is counted as hidden as well. When the
+   list is too crowded for any item and collapses to its
+   button, the button names those notices, as in "Check model, overlap and outline".
    Items that exceed the cap remain reachable by scrolling the container, with stale after them.
 
 The toggle is a `<button aria-expanded aria-controls>`; click, tap, Enter or Space toggles it and
@@ -130,7 +133,10 @@ handle/control intersection check below. Empty container areas have no pointer e
 ## C. Occlusion, keyboard and lifecycle
 
 - Status centre width is `min(320px, calc(100% - 16px))`; collapsed height is at most **min(192px,
-  40% of canvas height)**. Expanded height has the same 40% cap and scrolls internally. At a
+  40% of canvas height)**, except that it may pass 192 px (never 40%) to hold the model,
+  overlap and outline notices whole. At ≤599 px wide, a risk list taller than a quarter of the
+  canvas collapses to the summary button, which names those three, unless an error is showing.
+  Expanded height has the same 40% cap and scrolls internally. At a
   240 px-high canvas this is 96 px, not an uncapped stack.
 - The bottom-right centre never overlaps the top-left toggle/chip or top-right view cube. Before
   placement and after every camera/handle update, its rectangle is checked against transformed
