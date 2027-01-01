@@ -79,7 +79,7 @@ A box that is inside out **without** a mirror gives the same empty inlay, also w
 `<switch>` or `<symbol>`, a `<style>` placed after the shapes it styles, and rectangles with a negative
 size. A polygon can go from nothing to a triangle, which moves every later shape number.
 
-It also gets four more wrong, which 0.188 does too ([issue 121](https://github.com/lowside/inlayr/issues/121)): smooth
+It also gets three more wrong, which 0.188 does too ([issue 121](https://github.com/lowside/inlayr/issues/121)): smooth
 curves (`S`, `T`) that follow another kind of command, arcs in a path that is mirrored, skewed or stretched, and lengths
 in mm, cm, in, pt and pc, which it takes at 90 pixels to the inch where SVG has 96.
 
@@ -403,9 +403,11 @@ fixture. The fixtures are:
 
 - **AC21** — New files with a 40 × 10 rounded bar, in plain numbers and in mm, bars with arcs for ends, tilted arcs, paths
   that end in a curve, and `S` and `T` after other commands are compared with Chromium under 15 transforms: moved, turned,
-  mirrored, stretched and skewed. At most 40 of 160,000 pixels differ by more than half in each. A project recorded on reading 4 from
+  mirrored, stretched and skewed. At most 40 of 160,000 pixels differ by more than half in each, and every point of each outline lies within 0.075 pixel of
+  Chromium's edge, so a shape 0.1 pixel too large on each side fails. A project recorded on reading 4 from
   `1bc43b6`, with a mirrored arc, a `T` after a `C` and a rectangle in mm, opens with the same bodies and a notice that
-  names those three. It saves to the same bytes, and Correct drawing leaves its other shapes in place.
+  names those three. Saving it changes only the version and the fields newer versions add: opened again, it has the same
+  outlines and the same notice. So does a version 15 project on reading 3. Correct drawing leaves its other shapes in place.
 
 **Saved work**
 

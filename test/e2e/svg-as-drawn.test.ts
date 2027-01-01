@@ -75,6 +75,42 @@ describe('drawn beside the browser', () => {
     return results;
   }, { texts: files, side, step });
 
+  /**
+   * How many points of each file's outline lie more than `reach` pixels from the edge of the shape in
+   * Chromium. The files hold one shape each. This shows what the pixel count cannot: a shape 0.1 pixel
+   * too large on every side changes no pixel by half. Only points are measured, because they are meant
+   * to lie on the drawn curve, while the straight pieces between them cut inside it.
+   */
+  const pointsOff = (files: string[], reach: number): Promise<number[]> => harness.page.evaluate(async ({ texts, reach }) => {
+    const { kernelReady, parseArtwork } = (window as unknown as ReaderWindow).reader;
+    await kernelReady;
+    const holder = document.createElement('div');
+    document.body.append(holder);
+    // Chromium's own answer is off by up to a tenth of a pixel, so it is asked about a larger drawing.
+    const zoom = 25;
+    const counts = texts.map((text) => {
+      holder.innerHTML = text;
+      const root = holder.querySelector('svg')!;
+      for (const side of ['width', 'height']) root.setAttribute(side, String(Number(root.getAttribute(side)) * zoom));
+      // Chromium does not give the outline of a copy, so it stands as the group SVG defines it to be.
+      for (const use of root.querySelectorAll('use')) {
+        const group = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+        group.setAttribute('transform', `translate(${use.getAttribute('x')} ${use.getAttribute('y')})`);
+        group.append(root.querySelector(use.getAttribute('href')!)!.cloneNode(true));
+        use.replaceWith(group);
+      }
+      root.querySelector('defs')?.remove();
+      const shape = root.querySelector<SVGGeometryElement>('rect, ellipse, path')!;
+      // A line along the edge that reaches as far to each side, in pixels whatever the transform.
+      shape.style.cssText = `stroke:#000;stroke-width:${2 * reach * zoom}px;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke`;
+      const toShape = shape.getCTM()!.inverse();
+      return parseArtwork(text).objects.flatMap(({ contours }) => contours.flat())
+        .filter(([x, y]) => !shape.isPointInStroke(new DOMPoint(x * zoom, -y * zoom).matrixTransform(toShape))).length;
+    });
+    holder.remove();
+    return counts;
+  }, { texts: files, reach });
+
   it('AC6, 137: each corrected construct is drawn as Chromium draws it', async () => {
     const constructs: Record<string, string> = {
       'one-path star': `<path d="${starPath}"/>`,
@@ -136,9 +172,14 @@ describe('drawn beside the browser', () => {
     const cases = Object.entries(shapes).flatMap(([name, body]) => transforms.map((transform) => ({ name: `${name}, ${transform}`, body: `<g transform="${transform}">${body}</g>` })));
     // Four pixels to a unit, and half a pixel counts: an eighth of a unit. The 24 pieces a curve gets
     // at most leave the longest one here 0.05 off, a fifth of a pixel.
-    const results = await differing(cases.map(({ body }) => svg(body, 400)), 400, 128);
+    const files = cases.map(({ body }) => svg(body, 400));
+    const results = await differing(files, 400, 128);
     const wrong = (reading: 'four' | 'now') => cases.flatMap(({ name }, i) => (results[i][reading] > 40 ? [`${name}: ${results[i][reading]}`] : []));
     expect(wrong('now')).toEqual([]);
+    // So that count misses a size or place a tenth of a pixel off; this does not. The farthest points, 0.07
+    // off, are where two curves cross: there the straight pieces meet, not the curves.
+    const off = await pointsOff(files, 0.075);
+    expect(cases.flatMap(({ name }, i) => (off[i] ? [`${name}: ${off[i]} points`] : []))).toEqual([]);
     expect(results.every(({ ink }) => ink > 1000)).toBe(true);
     // Worth having only while it holds shapes that needed correcting.
     expect(wrong('four').length).toBeGreaterThan(60);
