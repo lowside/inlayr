@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { afterEach, describe, expect, it } from 'vitest';
 import { correctedName } from '../src/core/file-name';
-import { cutPockets } from '../src/core/geometry';
+import { cutPockets, kernelReady } from '../src/core/geometry';
 import { bounds, signedVolume } from '../src/core/mesh';
 import { openProject, readNewModel } from '../src/core/model-file';
 import { newFiles } from '../src/core/new-files';
@@ -15,6 +15,9 @@ import { parse, PROJECT_VERSION, serialize, sha256 } from '../src/core/project';
 import { loadFont } from '../src/core/text';
 import { generateBodies } from '../src/core/workspace';
 import { boxStl, hollowBoxStl } from './e2e/fixtures';
+
+// openProject is synchronous and needs the kernel for a project saved before version 15.
+await kernelReady;
 
 const DOMParser = new JSDOM('').window.DOMParser as unknown as typeof globalThis.DOMParser;
 const file = (name: string) => readFileSync(new URL(`./project-${name}.inlayr`, import.meta.url), 'utf8');

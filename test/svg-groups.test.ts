@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import createManifold from 'manifold-3d';
 import { JSDOM } from 'jsdom';
+import { kernelReady } from '../src/core/geometry';
 import { parseArtwork } from '../src/core/svg-artwork';
 import type { ParsedArtwork } from '../src/core/svg-artwork';
 import {
@@ -14,6 +15,9 @@ import { colorsNear } from '../src/core/color';
 import baseline from './import-baseline.json';
 import { mixedSvg, oneGroupSvg, twoGroupsSvg } from './e2e/fixtures';
 import { noteFixtures, strokeFixtures, svg } from './import-fixtures';
+
+// parseArtwork is synchronous and needs the kernel to outline strokes.
+await kernelReady;
 
 const dom = new JSDOM('<!doctype html><html></html>');
 const options = { DOMParser: dom.window.DOMParser as unknown as typeof globalThis.DOMParser };
