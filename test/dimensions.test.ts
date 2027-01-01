@@ -493,7 +493,7 @@ describe('project round-trip', () => {
     const faceInput: SerializeFace = {
       id: 'face-1', label: 'Test face', triangles: [0, 1], picker: 2, scope: 'owning-body',
       artworks: [{ name: 'test.svg', text: '<svg/>', strokeMode: 'fill', parser: 3 }],
-      shared: defaultPlacement(), groups: [group], objects, texts: [],
+      shared: defaultPlacement(), balance: [0, 0], groups: [group], objects, texts: [],
     };
     const slots = [{ name: 'Ink', color: '#ff0000' }, { name: 'Model', color: '#333333' }];
     const serialized = await serialize({ model, faces: [faceInput], activeFaceId: 'face-1', slots, sourceSlot: 2 });
@@ -519,7 +519,7 @@ describe('project round-trip', () => {
     const faceInput: SerializeFace = {
       id: 'face-1', label: 'Test face', triangles: [0, 1], picker: 2, scope: 'owning-body',
       artworks: [{ name: 'test.svg', text: '<svg/>', strokeMode: 'fill', parser: 3 }],
-      shared: defaultPlacement(), groups: [group], objects, texts: [],
+      shared: defaultPlacement(), balance: [0, 0], groups: [group], objects, texts: [],
     };
     const serialized = await serialize({ model, faces: [faceInput], activeFaceId: 'face-1' });
     const { project } = await parse(serialized);

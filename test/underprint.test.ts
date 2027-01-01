@@ -197,7 +197,7 @@ describe('AC5 — a stack deeper than the material', () => {
     const mesh = toMesh(box);
     const selection = selectFace(mesh, topTriangle(mesh));
     const only: FaceWork = {
-      id: 'face-1', label: 'Face 1', scope: 'owning-body' as const, picker: 2, triangles: selection.triangles, frame: selection.frame, contours: selection.contours,
+      id: 'face-1', label: 'Face 1', scope: 'owning-body' as const, picker: 2, triangles: selection.triangles, frame: selection.frame, contours: selection.contours, balance: selection.balance,
       objects: [], groups: [], shared: defaultPlacement(), artworks: [],
       texts: [], selectedGroupIds: [],
     };
@@ -315,7 +315,7 @@ describe('AC9 — body names and order', () => {
   function workspace(svgText = svg): Workspace {
     const mesh = toMesh(box);
     const face = selectFace(mesh, 0);
-    const only: FaceWork = { id: 'face-1', label: 'Face 1', scope: 'owning-body' as const, picker: 2, triangles: face.triangles, frame: face.frame, contours: face.contours, objects: [], groups: [], shared: defaultPlacement(), artworks: [], texts: [], selectedGroupIds: [] };
+    const only: FaceWork = { id: 'face-1', label: 'Face 1', scope: 'owning-body' as const, picker: 2, triangles: face.triangles, frame: face.frame, contours: face.contours, balance: face.balance, objects: [], groups: [], shared: defaultPlacement(), artworks: [], texts: [], selectedGroupIds: [] };
     importArtwork(only, svgText, 'a.svg', 'fill', { DOMParser: dom.window.DOMParser as unknown as typeof globalThis.DOMParser });
     return { faces: [only], activeFaceId: only.id, slots: [], sourceSlot: 1 };
   }
@@ -517,7 +517,7 @@ describe('AC12 — the underprint preset on the card', () => {
       faces: [{
         id: 'face-1', label: 'Left', scope: 'owning-body' as const, picker: 2, triangles: [0],
         artworks: [{ name: 'a.svg', text: '<svg/>', strokeMode: 'fill' as const, parser: 3 }],
-        shared: defaultPlacement(), objects: [], groups: [layered(-0.5)], texts: [],
+        shared: defaultPlacement(), balance: [0, 0], objects: [], groups: [layered(-0.5)], texts: [],
       }],
       activeFaceId: 'face-1',
     });
@@ -540,7 +540,7 @@ describe('AC11 — project files', () => {
     faces: [{
       id: 'face-1', label: 'Left', scope: 'owning-body' as const, picker: 2, triangles: [0],
       artworks: [{ name: 'a.svg', text: '<svg/>', strokeMode: 'fill' as const, parser: 3 }],
-      shared: defaultPlacement(), objects: [], groups, texts: [],
+      shared: defaultPlacement(), balance: [0, 0] as [number, number], objects: [], groups, texts: [],
     }],
     activeFaceId: 'face-1',
   });

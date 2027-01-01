@@ -41,6 +41,24 @@ export function boxStl(width = 20, depth = 20, height = 10, offset: [number, num
 }
 
 /**
+ * An L-shaped bracket, 60 x 45 x 6 mm with arms 15 mm wide, its top on z = `offset[2]` and its outer
+ * corner at `offset`. The middle of the top is (30, 22.5) from that corner and lies off the material;
+ * the balance point is (22.5, 15).
+ */
+export function lShapeStl([x, y, z] = BOX_OFFSET): Uint8Array {
+  const outline = [[0, 0], [60, 0], [60, 15], [15, 15], [15, 45], [0, 45]];
+  const at = (i: number, height: number) => [outline[i % 6][0] + x, outline[i % 6][1] + y, height + z];
+  const triangles = [
+    ...[1, 2, 3, 4].flatMap((i) => [[at(0, 0), at(i, 0), at(i + 1, 0)], [at(0, -6), at(i + 1, -6), at(i, -6)]]),
+    ...outline.flatMap((_, i) => [[at(i, -6), at(i + 1, -6), at(i + 1, 0)], [at(i, -6), at(i + 1, 0), at(i, 0)]]),
+  ];
+  const stl = new Uint8Array(84 + triangles.length * 50), view = new DataView(stl.buffer);
+  view.setUint32(80, triangles.length, true);
+  triangles.forEach((triangle, i) => triangle.flat().forEach((value, k) => view.setFloat32(84 + i * 50 + 12 + k * 4, value, true)));
+  return stl;
+}
+
+/**
  * A 100x100x10 box, corner at the origin, whose top is flat but split across the middle by two triangles
  * 0.12 µm high. One corner is rounded up 0.01 µm, which turns the second one by degrees.
  */

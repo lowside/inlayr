@@ -46,6 +46,7 @@ Where the project is going: [product charter](docs/charter.md) and [roadmap](doc
 - **Include in export** off or zero distance excludes a group. Include restores its saved depth, form and layer height; if none was saved, enter a nonzero value. **Visible** is independent. All groups depth edits skip hidden and excluded groups.
 - Corner/edge squares scale, the centre dot moves, the rotation ring rotates. Scope: **All groups** (default) or **Active group**.
 - X/Y/Rotation/Scale/Depth fields update live during a drag.
+- X and Y are measured from the middle of the face's width and height. **Fit to face** and **Centre** use the same point.
 - Type the width or height before rotation and clipping, in millimetres or inches. Unlock the aspect ratio to stretch one axis, or fit and centre the artwork on demand.
 - **Draft preview** (default on) skips clipping for fast placement of large SVGs. Uncheck for exact clipped result.
 - Merge groups, regroup by fill colour or one per object; drag a row to move objects between groups. A regroup gives each artwork colour its own print slot, as an import does.

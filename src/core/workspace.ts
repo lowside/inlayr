@@ -87,6 +87,8 @@ export interface FaceWork {
   picker: number;
   frame: Frame;
   contours: Vec2[][];
+  /** Where a project file measures positions from, in this frame; see `FaceSelection`. */
+  balance: Vec2;
   objects: Artwork[];
   groups: Group[];
   /** Placement composed over every group on this face; fitting one face never moves another. */
@@ -121,6 +123,7 @@ export function createFace(selection: FaceSelection, label: string, savedId?: st
   return {
     id: `face-${number}`, label, scope: 'owning-body',
     triangles: selection.triangles, picker: selection.picker, frame: selection.frame, contours: selection.contours,
+    balance: selection.balance,
     objects: [], groups: [], shared: defaultPlacement(),
     artworks: [], texts: [], selectedGroupIds: [],
   };
@@ -697,7 +700,7 @@ export function restoreWorkspace(project: Project, mesh: MeshData, options: Rest
     face.scope = saved.scope;
     ids.set(saved.id, face.id);
     for (const artwork of saved.artworks) addArtwork(face, artwork.text, artwork.name, artwork.strokeMode, { ...options, parser: artwork.parser });
-    face.shared = { ...saved.shared };
+    face.shared = { ...saved.shared, x: saved.shared.x + face.balance[0], y: saved.shared.y + face.balance[1] };
     for (const text of saved.texts) {
       const font = options.fonts?.(text.fontId);
       if (!font) throw new Error(`${saved.label}: the font needed for text "${textName(text.text)}" is unavailable. Load the font and reopen the project.`);
