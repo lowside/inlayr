@@ -1,7 +1,7 @@
 # 0050 — Swap a drawing and keep its settings
 
 **Status:** implemented · **Issue:** [#132](https://github.com/lowside/inlayr/issues/132) ·
-**Amends:** spec [0034](0034-multi-artwork.md) (the artwork list gains **Replace**) ·
+**Amends:** spec [0034](0034-multi-svg-workflow.md) (the artwork list gains **Replace**) ·
 **No project format change.**
 
 ## Problem

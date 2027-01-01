@@ -1,15 +1,20 @@
 # Slicer compatibility evidence
 
-**Status: command-line observations only; no GUI result for the current files.**
-Nothing here establishes alignment, colour mapping, repair behaviour or
-printability in any slicer window. The owner opened the earlier `coupon.3mf` in both
-windows on 2026-12-31: places and names were right in both, filaments only in Bambu
-Studio (#158). The fix for that changes every export, and
-[its evidence](#filaments-in-orcaslicer-after-the-fix-for-158) is from the command line. Spec
-[0009](specs/0009-material-mapping.md) AC10 and AC11 are untested on these
-files. An older Bambu Studio 2.9.2.65 observation recorded in that spec belongs
-to different exports and is not evidence for these hashes. The
-[hand check](#hand-check-about-ten-minutes) is the next step.
+**Status: the owner checked import in both windows once; the rest is command-line observation.**
+On 2027-01-01, after the fix for #158, the owner checked Bambu Studio and OrcaSlicer:
+parts were in place and named in both, on the right filaments in both, and Bambu
+Studio's colours were right. OrcaSlicer shows its own palette, which the owner
+accepted ([spec 0054](specs/0054-one-object-export.md#after-the-fix-for-158)).
+Limits: carrying the file's colours into OrcaSlicer would need a slicer project export,
+which is not done
+(report: `/Users/lloyd/.orca/bots/thor/memory/reports/inlayr-orcaslicer-colours-2027-01-01.md`,
+on the owner's machine, not in this repository), and the local slicer gate compares
+against OrcaSlicer 2.5.4.
+Slicer versions and file hashes were not recorded, so the check is not tied to the
+captures below. It does not establish repair behaviour, slice preview or
+printability, and the full [hand check](#hand-check-about-ten-minutes) has not been
+recorded. Spec [0009](specs/0009-material-mapping.md) AC11 is untested, and an older
+Bambu Studio 2.9.2.65 observation recorded there belongs to different exports.
 
 ## Capture: isolated, reproducible app workflow
 
@@ -240,7 +245,8 @@ From reading slicer source (`looks_like_multipart_object`, not observed), the
 windows can merge our separate objects where the command line does not: Bambu
 Studio 02.09.02.65 without asking, OrcaSlicer 2.5.4 only on a Yes.
 
-All window behaviour remains **untested** until the hand check is filled in.
+The owner's later window check, above, covers place, names, filaments and colours of the
+multi-part export; other window behaviour remains **untested** until the hand check is filled in.
 
 ### Filaments in OrcaSlicer after the fix for #158
 

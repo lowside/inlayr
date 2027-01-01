@@ -1,6 +1,8 @@
 # 0053 — Where X and Y are measured from
 
-**Status:** PR 1, the middle, is built (`src/core/faces.ts`, ADR-0045). PR 2 and PR 3 are not. ·
+**Status:** step 1 (PR 1, zero at the middle of the face) is **done** (`src/core/faces.ts`, ADR-0045;
+[PR 171](https://github.com/lowside/inlayr/pull/171)). Steps 2 (PR 2, the marker and drag label) and 3
+(PR 3, choosing a zero) are **open**. ·
 **Issue:** [#141](https://github.com/lowside/inlayr/issues/141) ·
 **Needs first:** [#133](https://github.com/lowside/inlayr/issues/133), spec
 [0051](0051-selected-groups.md) ·
@@ -263,7 +265,7 @@ the zero is the middle of the clicked facet, halfway up the wall. That stays.
   values.
 - **Project version:** PR 3 takes the next free number at the time it is built.
 - **Replacing the model** starts fresh, as today: faces, artwork placement and any chosen zero are gone.
-- **Swapping the drawing** (spec 0050, draft) leaves the zero alone. It belongs to the face.
+- **Swapping the drawing** (spec 0050) leaves the zero alone. It belongs to the face.
 
 ## Wording
 

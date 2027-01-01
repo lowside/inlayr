@@ -1,7 +1,7 @@
 # 0048 — Read files correctly, and say what changed
 
 **Status:** models implemented (`src/core/model-file.ts`: AC1–AC5, AC10–AC12, AC14, AC15 and AC17
-for models). The SVG reading (AC6–AC9, AC13) waits for issue 132. ·
+for models). The SVG reading (AC6–AC9, AC13) is not built; issue 132, which it waited for, is built (spec 0050). ·
 **Extends:** [0003](0003-project-file.md), [0017](0017-3mf-model-import.md),
 [0039](0039-svg-diagnostics.md) · **Touches:** [0040](0040-local-recovery.md),
 [0041](0041-action-bar-status-centre.md) · **Decision:** [ADR-0043](../decisions.md), which supersedes ADR-0041

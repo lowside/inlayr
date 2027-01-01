@@ -1,6 +1,7 @@
 # 0054 — One object with several parts, or separate objects
 
-**Status:** decided 2026-12-31: exports stay separate objects. The sentence after export is not built. ·
+**Status:** decided 2026-12-31: exports stay separate objects. The sentence after export is not built.
+Both slicer windows were checked again on 2027-01-01, after the OrcaSlicer filament fix. ·
 **Issue:** [#118](https://github.com/lowside/inlayr/issues/118) ·
 **Changes if approved:** [slicer-compatibility.md](../slicer-compatibility.md) and one sentence in the app.
 Only if the hand check fails: [0002](0002-pocket-export.md), [0009](0009-material-mapping.md),
@@ -42,9 +43,27 @@ when asked about one object with multiple parts.
 | Every part named correctly | Yes | Yes |
 | Every part on the right filament | Yes | **No** |
 
-The wrong filaments in OrcaSlicer are a separate bug, [#158](https://github.com/lowside/inlayr/issues/158): joining
+The wrong filaments in OrcaSlicer were a separate bug, [#158](https://github.com/lowside/inlayr/issues/158): joining
 the parts would not fix them, since one object also puts every part on filament 1 there (below). Slicer versions were
 not noted, and the other three files [listed below](#what-only-a-person-can-confirm) were not reported.
+
+### After the fix for #158
+
+The owner checked both slicer windows again on 2027-01-01:
+
+| | Bambu Studio | OrcaSlicer |
+|---|---|---|
+| Every part in place | Yes | Yes |
+| Every part named correctly | Yes | Yes |
+| Every part on the right filament | Yes | Yes |
+| Colours | Right | OrcaSlicer's own palette: accepted |
+
+The owner closed #158 with that: separate parts with numbered filaments are enough. To get matching colours in
+OrcaSlicer, load the filaments there in slot order. A plain model 3MF has no filament colour list that OrcaSlicer
+uses. The tried way to add one, `Metadata/project_settings.config`, makes the file a slicer project, which by
+both slicers' source drops the parts to the bed. The measurements and source reading are in
+`/Users/lloyd/.orca/bots/thor/memory/reports/inlayr-orcaslicer-colours-2027-01-01.md` (on the owner's machine,
+not in this repository).
 
 ## What was tested
 

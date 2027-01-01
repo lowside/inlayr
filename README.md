@@ -173,7 +173,7 @@ the pre-commit gate.
 |---|---|---|---|
 | three | 0.187.0 | MIT | 3D viewport, raycasting, geometry |
 | manifold-3d | 4.0.0 | Apache-2.0 | Mesh booleans and clipping (WebAssembly) |
-| opentype.js | 2.0.1 | MIT | Font parsing and glyph outline extraction |
+| opentype.js | 2.0.2 | MIT | Font parsing and glyph outline extraction |
 | fflate | 0.8.4 | MIT | ZIP compression for 3MF export |
 
 License texts are served at [/licenses/](/licenses/) and listed in [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
