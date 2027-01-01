@@ -34,30 +34,34 @@ jobs:
 
   e2e-shard:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      pull-requests: read
     strategy:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
     steps:
-      # A documentation-only PR still reports the required `e2e` check but runs no
-      # browser. A push, any other file, or an empty or failed listing runs it.
-      - id: docs
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR: ${{ github.event.pull_request.number }}
-        run: |
-          if [ -n "$PR" ] &&
-             files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --jq '.[] | .filename, .previous_filename // empty') &&
-             [ -n "$files" ] &&
-             ! grep -qvE '\.md$|^docs/.*\.(png|jpe?g|gif|webp|svg)$' <<<"$files"
-          then echo only=true >> "$GITHUB_OUTPUT"; fi
       - uses: actions/checkout@v4
-        if: steps.docs.outputs.only != 'true'
         with:
+          # The merge commit's parents, for the file list below.
+          fetch-depth: 2
           persist-credentials: false
+      # A documentation-only PR still reports the required `e2e` check but runs no
+      # browser. On a PR, HEAD is the merge under test and HEAD^1 its base, so the
+      # diff is exactly what this run tests. A push, a failed or empty listing, or
+      # any other file (either name of a rename) runs the suite.
+      - id: docs
+        if: github.event_name == 'pull_request'
+        run: |
+          list="$RUNNER_TEMP/changed"
+          git rev-parse -q --verify HEAD^2 >/dev/null &&
+            git diff --name-only --no-renames -z HEAD^1 HEAD > "$list" || exit 0
+          only=
+          while IFS= read -r -d '' file; do
+            case $file in
+              *.md | docs/*.png | docs/*.jpg | docs/*.jpeg | docs/*.gif | docs/*.webp | docs/*.svg) only=true ;;
+              *) exit 0 ;;
+            esac
+          done < "$list"
+          echo "only=$only" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
         if: steps.docs.outputs.only != 'true'
         with:
