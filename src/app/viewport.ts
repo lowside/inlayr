@@ -414,6 +414,13 @@ export class Viewport {
   /** The planar face under the pointer that a click would add or activate. */
   private readonly hoverFace: THREE.Mesh;
   private hoverRegion: readonly number[] | null = null;
+  /**
+   * The face the keyboard list is on (spec 0055): the hover tint where it shows,
+   * and a weaker one where the model hides it, so an inner floor does not look
+   * like the face in front of it. The two meshes share one geometry.
+   */
+  private readonly listedFaces: readonly THREE.Mesh[];
+  private listed: readonly number[] | null = null;
   private readonly previewGroup = new THREE.Group();
   private readonly gizmo = new THREE.Group();
   private readonly shapeMeshes = new Map<string, { mesh: THREE.Mesh; materials: THREE.MeshStandardMaterial[]; owner: string }>();
@@ -531,6 +538,15 @@ export class Viewport {
     }));
     this.hoverFace.visible = false;
     this.hoverFace.renderOrder = 1;
+    this.listedFaces = [{ opacity: 0.22, depthFunc: THREE.LessEqualDepth }, { opacity: 0.08, depthFunc: THREE.GreaterDepth }].map((tint) => {
+      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({
+        color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, ...tint,
+      }));
+      mesh.visible = false;
+      mesh.renderOrder = 1;
+      return mesh;
+    });
 
     this.handleGroup.matrixAutoUpdate = false;
     this.handleGroup.visible = false;
@@ -567,7 +583,7 @@ export class Viewport {
     // squares stay on top of every overlay.
     this.hoverOutline.addTo(this.scene);
     this.activeOutline.addTo(this.scene);
-    this.scene.add(this.previewGroup, this.gizmo, this.handleGroup, this.hoverFace);
+    this.scene.add(this.previewGroup, this.gizmo, this.handleGroup, this.hoverFace, ...this.listedFaces);
 
     const resize = new ResizeObserver(() => this.resize());
     resize.observe(host);
@@ -1954,7 +1970,7 @@ export class Viewport {
     let region: readonly number[] | null = null;
     if (cubeHit) {
       cursor = cubeHit.kind === 'ring' ? 'grab' : 'pointer';
-    } else if (at && this.model) {
+    } else if (at && this.model && !this.listed) {
       const clientX = rect.left + at.x, clientY = rect.top + at.y;
       const point = this.face ? this.planePoint({ clientX, clientY } as PointerEvent) : null;
       const target = point ? this.hitHandle(at.x, at.y, point) : null;
@@ -1998,20 +2014,45 @@ export class Viewport {
     this.hoverRegion = region;
     this.hoverFace.visible = region !== null && this.model !== null;
     if (region && this.model) {
-      const source = this.model.geometry;
-      const index = source.getIndex()!;
-      const triangles = new Uint32Array(region.length * 3);
-      region.forEach((triangle, i) => {
-        triangles[i * 3] = index.getX(triangle * 3);
-        triangles[i * 3 + 1] = index.getX(triangle * 3 + 1);
-        triangles[i * 3 + 2] = index.getX(triangle * 3 + 2);
-      });
       this.hoverFace.geometry.dispose();
-      this.hoverFace.geometry = new THREE.BufferGeometry();
-      this.hoverFace.geometry.setAttribute('position', source.getAttribute('position'));
-      this.hoverFace.geometry.setIndex(new THREE.BufferAttribute(triangles, 1));
+      this.hoverFace.geometry = this.regionGeometry(region);
     }
     this.dirty = true;
+  }
+
+  /** Some of the model's triangles, on its own vertices. */
+  private regionGeometry(region: readonly number[]): THREE.BufferGeometry {
+    const source = this.model!.geometry;
+    const index = source.getIndex()!;
+    const triangles = new Uint32Array(region.length * 3);
+    region.forEach((triangle, i) => {
+      triangles[i * 3] = index.getX(triangle * 3);
+      triangles[i * 3 + 1] = index.getX(triangle * 3 + 1);
+      triangles[i * 3 + 2] = index.getX(triangle * 3 + 2);
+    });
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', source.getAttribute('position'));
+    geometry.setIndex(new THREE.BufferAttribute(triangles, 1));
+    return geometry;
+  }
+
+  /** Tints the face the keyboard list is on, or none; pointer hover waits meanwhile. */
+  setListedFace(region: readonly number[] | null): void {
+    this.listed = region;
+    this.setHoverRegion(null);
+    if (region && this.model) {
+      this.listedFaces[0]!.geometry.dispose();
+      const geometry = this.regionGeometry(region);
+      for (const mesh of this.listedFaces) mesh.geometry = geometry;
+    }
+    for (const mesh of this.listedFaces) mesh.visible = region !== null && this.model !== null;
+    this.hoverPending = true;
+    this.dirty = true;
+  }
+
+  /** The triangles the keyboard list has tinted. */
+  listedRegion(): readonly number[] | null {
+    return this.listed;
   }
 
   private onWheel = (event: WheelEvent): void => {

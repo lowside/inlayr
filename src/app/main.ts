@@ -37,6 +37,8 @@ import type { MeshData } from '../core/mesh';
 import type { Manifold as Solid, Vec2 } from 'manifold-3d';
 import * as THREE from 'three';
 import { Viewport } from './viewport';
+import { faceNames, listFaces, PER_SIDE } from './face-candidates';
+import type { ListedFace } from './face-candidates';
 import { depthStatus, floorHint, focusGroupDepth, nameGroup, renderGroupRows, transformSummary, wallWarning } from './group-rows';
 import type { GroupRowContext } from './group-rows';
 import { renderSlotEditor, wireSlotEditor } from './slot-editor';
@@ -535,6 +537,7 @@ function syncGuidedSections(): void {
   const face = current();
   const step: GuidedStep = !source ? 'empty' : face?.groups.length ? 'artwork' : face ? 'face' : 'model';
   get('facesHint').textContent = source ? '' : 'Available after a model is loaded';
+  get<HTMLButtonElement>('chooseFace').disabled = !source;
   get('textHint').textContent = face ? '' : 'Pick a face first';
   get('placementUnlockHint').textContent = face?.groups.length ? '' : 'Add artwork first';
   get('groupsHint').textContent = face?.groups.length ? '' : 'Add artwork first';
@@ -1659,6 +1662,7 @@ function renderFaces(): void {
     row.querySelector<HTMLButtonElement>('.paste-mirror')!.onclick = () => applyLayout(face.id, 'x');
     row.querySelector<HTMLButtonElement>('.paste-mirror-y')!.onclick = () => applyLayout(face.id, 'y');
     row.querySelector<HTMLButtonElement>('.delete')!.onclick = () => {
+      closeFaceList();
       checkpoint();
       removeFace(state, face.id);
       showActiveFace();
@@ -1920,6 +1924,7 @@ async function replaceJob(control: string, loading: string, action: string, prep
       return;
     }
 
+    closeFaceList();
     // A previous job's faces index a different mesh. Its history, generated
     // output and pending saves must not cross the swap.
     saveSerial++;
@@ -1988,16 +1993,19 @@ get<HTMLInputElement>('model').addEventListener('change', (event) => {
 /** Where the camera was before each clicked face was added, so Undo can go back. */
 const viewBeforeFace = new Map<string, ViewPose>();
 
-/** A click on the model adds that face, or activates it when it is already listed. */
-function pickFace(triangle: number, claimed: boolean): void {
-  if (!source) return;
+/**
+ * A click on the model adds that face, or activates it when it is already listed.
+ * False when no face could be added.
+ */
+function pickFace(triangle: number, claimed: boolean): boolean {
+  if (!source) return false;
   const existing = faceAt(state, triangle);
   if (existing) {
     // Clicking the already-active face outside artwork clears the group selection;
     // activateFace shows a "already active" status which is noise here.
-    if (existing.id === state.activeFaceId) { if (!claimed) clearSelection(); return; }
+    if (existing.id === state.activeFaceId) { if (!claimed) clearSelection(); return true; }
     activateFace(existing.id);
-    return;
+    return true;
   }
   try {
     const selection = selectFace(source, triangle);
@@ -2007,10 +2015,99 @@ function pickFace(triangle: number, claimed: boolean): void {
     showActiveFace();
 
     success('face', `Added ${face.label} (${bodyLabel(face)}). Load an SVG or type text for it.`);
+    return true;
   } catch (err) {
     statusError('face', String(err));
+    return false;
   }
 }
+
+/* ---------- choosing a face from a list (spec 0055) ---------- */
+
+/** The open list, and the view to go back to on cancelling; null while closed. */
+let faceList: { faces: ListedFace[]; pose: ViewPose } | null = null;
+const faceSelect = get<HTMLSelectElement>('faceSelect');
+
+/** Turns the view to the selected entry and tints it. */
+function showListedFace(): void {
+  const face = faceList?.faces[faceSelect.selectedIndex];
+  if (!face) return;
+  viewport.setView(face.normal);
+  viewport.setListedFace(face.region);
+}
+
+function openFaceList(): void {
+  if (!source) return;
+  picker.close();
+  if (viewMode === 'result') showActiveFace({ frame: false });
+  const { faces, total } = listFaces(source);
+  const names = faceNames(faces, getPreferences().units, (triangle) => faceAt(state, triangle)?.label);
+  faceSelect.replaceChildren(...names.map((name) => new Option(name)));
+  faceSelect.selectedIndex = 0;
+  const count = get('faceListCount');
+  count.hidden = faces.length === total;
+  count.textContent = `Showing ${faces.length.toLocaleString('en-GB')} of ${total.toLocaleString('en-GB')} faces: the ${PER_SIDE} largest on each side.`;
+  faceList = { faces, pose: faceList?.pose ?? viewport.viewPose() };
+  get('faceList').hidden = false;
+  faceSelect.focus();
+  showListedFace();
+}
+
+/** `restore` puts the view back where it was when the list opened. */
+function closeFaceList({ restore = true }: { restore?: boolean } = {}): void {
+  if (!faceList) return;
+  const { pose } = faceList;
+  // Cleared first: moving focus below must not close the list a second time.
+  faceList = null;
+  if (get('faceList').contains(document.activeElement)) get('chooseFace').focus({ preventScroll: true });
+  get('faceList').hidden = true;
+  viewport.setListedFace(null);
+  if (restore) viewport.setViewPose(pose);
+}
+
+/** Adds the selected face, or activates it when it is already added. */
+function useListedFace(): void {
+  const face = faceList?.faces[faceSelect.selectedIndex];
+  if (!face) return;
+  // From the view before the list, so Undo goes back there.
+  viewport.setViewPose(faceList!.pose);
+  const added = faceAt(state, face.triangle);
+  // Never `pickFace` for an added face: on the active one it clears the group selection.
+  if (added) {
+    closeFaceList({ restore: false });
+    activateFace(added.id);
+    return;
+  }
+  if (!pickFace(face.triangle, false)) { showListedFace(); return; }
+  closeFaceList({ restore: false });
+}
+
+get('chooseFace').onclick = openFaceList;
+get('useFace').onclick = useListedFace;
+get('cancelFace').onclick = () => closeFaceList();
+faceSelect.onchange = showListedFace;
+get('faceList').addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') {
+    // Consumed, so the global handler does not also clear the group selection.
+    event.preventDefault();
+    event.stopPropagation();
+    closeFaceList();
+  } else if (event.key === 'Enter' && event.target === faceSelect) {
+    event.preventDefault();
+    // A held Enter that opened the list must not also choose from it.
+    if (!event.repeat) useListedFace();
+  }
+});
+// Moving to another control cancels. Switching windows has no `relatedTarget` and does not.
+get('faceList').addEventListener('focusout', (event) => {
+  const next = event.relatedTarget;
+  // A press on the view keeps the view shown; the pointer handler below closes.
+  if (next instanceof Node && !get('faceList').contains(next) && next !== viewport.renderer.domElement) closeFaceList();
+});
+// On the window, ahead of the viewport's own handler, so the click lands where it was aimed.
+window.addEventListener('pointerdown', (event) => {
+  if (event.target === viewport.renderer.domElement) closeFaceList({ restore: false });
+}, true);
 
 let artworkIntent = 0;
 let assignmentDialog: HTMLDialogElement | null = null;
@@ -2751,6 +2848,7 @@ wireFeedbackForm(feedbackDialog, {
 /** Restores a snapshot; derived previews are rebuilt rather than undone. */
 function restore(next: Workspace | null): void {
   if (!next) return;
+  closeFaceList();
   const shown = state.activeFaceId;
   state = next;
   // A confirmation or a report on screen may describe the edit this just took back.
@@ -3282,6 +3380,9 @@ declare global {
       faceScreenPoint(faceId: string | null, u: number, v: number): { x: number; y: number } | null;
       faces(): { id: string; label: string; triangles: number; groups: string[] }[];
       activeFaceId(): string | null;
+      faceTriangles(faceId: string): number[];
+      /** The triangles the keyboard face list has tinted (spec 0055). */
+      listedTriangles(): readonly number[] | null;
       canvasRect(): { x: number; y: number; width: number; height: number };
       /** Returns to a 3/4 view where several faces are pickable. */
       frameModel(): void;
@@ -3359,6 +3460,8 @@ window.inlayr = {
     groups: face.groups.map((group) => group.name),
   })),
   activeFaceId: () => state.activeFaceId,
+  faceTriangles: (faceId) => state.faces.find((face) => face.id === faceId)?.triangles ?? [],
+  listedTriangles: () => viewport.listedRegion(),
   canvasRect: () => {
     const rect = get('view').querySelector('canvas')!.getBoundingClientRect();
     return { x: rect.x, y: rect.y, width: rect.width, height: rect.height };

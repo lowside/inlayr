@@ -56,6 +56,12 @@ function growFromClick(mesh: MeshData, picked: number): number[] {
   return selected;
 }
 
+/** A face's own X and Y on its plane. */
+export function faceAxes(normal: Vec3): { u: Vec3; v: Vec3 } {
+  const u = unit(cross(Math.abs(normal[2]) < 0.9 ? [0,0,1] : [0,1,0], normal));
+  return { u, v: cross(normal,u) };
+}
+
 /**
  * The flat face at a triangle. Its frame faces the way of the first triangle and
  * sits at the middle of the face's width and height (spec 0053).
@@ -66,8 +72,7 @@ export function selectFace(mesh: MeshData, picked: number, picker = FACE_PICKER)
   if (!selected.length) throw new Error('Degenerate face');
   const [a,b,c] = corners(mesh,selected[0]);
   const normal = unit(cross(sub(b,a),sub(c,a)));
-  const u = unit(cross(Math.abs(normal[2]) < 0.9 ? [0,0,1] : [0,1,0], normal));
-  const v = cross(normal,u);
+  const { u, v } = faceAxes(normal);
   const centroid: Vec3 = [0,0,0];
   let area = 0;
   for (const i of selected) { const [x,y,z]=corners(mesh,i); const w=Math.hypot(...cross(sub(y,x),sub(z,x))); area+=w; for (let k=0;k<3;k++) centroid[k]+=(x[k]+y[k]+z[k])*w/3; }

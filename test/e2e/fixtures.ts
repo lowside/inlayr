@@ -182,3 +182,30 @@ export function slicer3mf(parts: SlicerPart[]): Uint8Array {
     '<Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>');
   return zipSync(files);
 }
+
+/**
+ * A 20 mm block whose top curves gently at the middle and steeply at the rim, in strips of uneven
+ * width: flat faces with many triangles, and regions that differ with the triangle they start from.
+ */
+export function domeStl(): Uint8Array {
+  const xs = [0];
+  for (let i = 1; xs[i - 1]! < 20; i++) xs.push(Math.min(20, xs[i - 1]! + (i % 7 === 0 ? 1.5 : 0.04 * (1 + i % 5))));
+  const z = (x: number) => 10 - 6 * ((x - 10) / 10) ** 4;
+  const quads: number[][][] = [];
+  // Corners run counter-clockwise seen from outside.
+  quads.push([[0, 0, 0], [0, 0, z(0)], [0, 20, z(0)], [0, 20, 0]]);
+  quads.push([[20, 0, 0], [20, 20, 0], [20, 20, z(20)], [20, 0, z(20)]]);
+  xs.slice(1).forEach((b, i) => {
+    const a = xs[i]!;
+    quads.push([[a, 0, z(a)], [b, 0, z(b)], [b, 20, z(b)], [a, 20, z(a)]]);
+    quads.push([[a, 0, 0], [a, 20, 0], [b, 20, 0], [b, 0, 0]]);
+    quads.push([[a, 0, 0], [b, 0, 0], [b, 0, z(b)], [a, 0, z(a)]]);
+    quads.push([[a, 20, 0], [a, 20, z(a)], [b, 20, z(b)], [b, 20, 0]]);
+  });
+  const triangles = quads.flatMap(([a, b, c, d]) => [[a!, b!, c!], [a!, c!, d!]]);
+  const stl = new Uint8Array(84 + triangles.length * 50), view = new DataView(stl.buffer);
+  view.setUint32(80, triangles.length, true);
+  triangles.forEach((triangle, i) => triangle.forEach((vertex, corner) => vertex.forEach((value, axis) =>
+    view.setFloat32(84 + i * 50 + 12 + (corner * 3 + axis) * 4, value, true))));
+  return stl;
+}

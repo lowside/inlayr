@@ -29,6 +29,7 @@ Where the project is going: [product charter](docs/charter.md) and [roadmap](doc
 
 **Faces and artwork**
 - Click any connected coplanar region to add it as a face. Each face holds its own SVG list, text, groups and shared placement.
+- **Without a mouse**: Tab to **Choose a face from a list** in the Faces section (the link shows when it has focus). Up and Down arrows move through the model's flat faces, turning the view and tinting each; Enter uses one and Esc cancels. Each name says which way the face points.
 - **Faces list**: editable label, number of objects, Edit/Delete; click a face already listed to activate it.
 - **Clip to owning body** is on for new faces. A face marked `Body 2 of 3` clips and pockets only the second connected shell. Uncheck it to let inward artwork span bodies. Older projects keep whole-source clipping until you opt in. Touching STL parts can weld into a single body. A sealed cavity belongs to the body around it, so a hollow model stays hollow.
 - Add one SVG at a time to build a list on the active face. Each fits the face at its own scale; position and rotation are shared. Change stroke mode or remove one SVG without losing the others or typed text.
@@ -100,7 +101,7 @@ shortcuts are ignored while you are typing in a field, except Save and Open.
 ## Usage
 
 1. Choose **Simple intro** or **Logo inlay** in Welcome or Help, or choose an STL / 3MF file.
-2. Click a flat face on the 3D model to add it. Spin the view by dragging the background.
+2. Click a flat face on the 3D model to add it. Spin the view by dragging the background. Without a mouse, Tab to **Choose a face from a list** in the Faces section.
 3. Load an SVG for the active face, or type text in the **Add text** section.
 4. Set the **Depth** (mm) for each group: negative = pocket, positive = proud of surface.
 5. Click **Generate bodies**, then **Export 3MF**. The viewport switches to the generated bodies; the button in the Export section now reads **← Edit placement** to go back, and any edit returns to editing automatically.
