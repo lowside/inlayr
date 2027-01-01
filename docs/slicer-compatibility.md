@@ -247,7 +247,7 @@ All window behaviour remains **untested** until the hand check is filled in.
 2026-12-31, OrcaSlicer 2.5.5 command line on macOS 27 arm64, `test/slicer-gate/` profile,
 temporary `HOME` and `--datadir`. Files as exported, not wrapped. *Before* is the
 files in the table above and two more jobs exported from `next` at `96c0739`; *after* is the
-same jobs exported with one colour group per slot. The number is the `extruder` of each part in
+same jobs exported with one colour group per slot and a base material on every triangle. The number is the `extruder` of each part in
 OrcaSlicer's own `--export-3mf`.
 
 | File | Before | After |
@@ -265,16 +265,21 @@ OrcaSlicer's own `--export-3mf`.
   moved from filament 1 alone to every used filament: the coupon went from 16092 mm³ on
   filament 1 to 15828, 135, 108 and 21 mm³ on filaments 1 to 4.
 - Bambu Studio was **not run**. Applying the rule in its source (02.09.02.65) to both
-  sets of files gives the same number and colour for every part before and after.
+  sets of files gives the same number and colour for every part before and after. It reads a
+  triangle's own material first; where all triangles of a part agree, the part takes one
+  filament and no painting.
+- Readers that know only base materials keep them. Blender's 3MF add-on (Ghostkeeper,
+  `master`), its parsing code run outside Blender, finds a material for every part before and
+  after, 32 of 32 in these seven files. With the colour groups on the objects alone it found none.
 - OrcaSlicer's command line does not put the file's colours into its project, and by its source
   the window does not either. It adds missing filaments in colours of its own.
 
 | New capture | SHA-256 | Bytes |
 |---|---|---:|
-| example.3mf | `f92e38f107871e2247cdd0e1152a5e305bc95f40f2ff8e96e718c499d6baa115` | 91120 |
-| example-4-slots.3mf | `293c48812836d5912e8fbd8c2d49c366b05a959153a9cef57b2fd229e52df3cb` | 91008 |
-| coupon.3mf | `9968af3c0eff896fcfeb775e0d1b7b7dfecb92b2f75f6380defb5eba72379818` | 7894 |
-| hollow.3mf | `e1b48c10c12555a82f003fb2373d0643ba6d0d9c38b5de06ed1831ffaf7a602b` | 3464 |
+| example.3mf | `531032bf8f70e91c056f233bd8d9bfc780fb73d39598bbd5874f77c18696678e` | 93447 |
+| example-4-slots.3mf | `5357ed535164c8f888127ff4c5a1228cd97cd349d784d6aeedcd9aeacbfdaf98` | 93281 |
+| coupon.3mf | `bb20cc0c14ee2193dd59760986883c7680f0ac065dbb78aca2676761d4b4f988` | 8154 |
+| hollow.3mf | `6243dba729f7cfed9c0f53b7082d92ea77a1ab8bfe4ac8d6ecc6d81f49642f49` | 3665 |
 
 ### Slicer-authored input
 

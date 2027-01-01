@@ -13,6 +13,7 @@ import { addFace, generateBodies, importArtwork } from '../src/core/workspace';
 import type { Workspace } from '../src/core/workspace';
 import { write3mf, writeFilament3mf, parse3mf } from '../src/core/threemf';
 import { child, children, findByLocalName, parseXml } from '../src/core/xml';
+import type { XNode } from '../src/core/xml';
 import { signedVolume } from '../src/core/mesh';
 import type { MeshData } from '../src/core/mesh';
 
@@ -135,6 +136,13 @@ describe('explicit filament materials (spec 0009)', () => {
     return { files, xml, bases, groups, objects: children(resources, 'object') };
   }
 
+  /** Per object, the distinct material references of its triangles. */
+  const triangleMaterials = (objects: XNode[]) => objects.map((object) => {
+    const faces = children(findByLocalName(object, 'triangles')!, 'triangle');
+    expect(faces).toHaveLength(mesh.triVerts.length / 3);
+    return [...new Set(faces.map(({ attrs }) => `${attrs.pid}/${attrs.p1}`))];
+  });
+
   it('indexes used slots, not artwork colours, and keeps the source first and inserts in the order given', () => {
     const { bytes, legend, warnings } = writeFilament3mf(bodies, slots);
     const { bases, groups, objects, xml, files } = inspect(bytes);
@@ -154,7 +162,8 @@ describe('explicit filament materials (spec 0009)', () => {
     expect(xml).toContain(`<metadata name="Description">${legend.replace('&', '&amp;').replace('<Skin>', '&lt;Skin&gt;')}</metadata>`);
     expect(warnings).toEqual([]);
     expect(files['Metadata/model_settings.config']).toBeUndefined();
-    expect(xml).not.toContain(' p1=');
+    // Readers without the colour group extension find the base material on the triangles.
+    expect(triangleMaterials(objects)).toEqual([['1/2'], ['1/1'], ['1/0'], ['1/0']]);
     expect(parse3mf(bytes.buffer as ArrayBuffer).map(({ name, color }) => [name, color])).toEqual([
       ['Model', '#aab5c4'], ['Border', '#0000ff'], ['Left: <Skin>', '#ff0000'], ['Right: Skin', '#ff0000'],
     ]);
@@ -166,8 +175,9 @@ describe('explicit filament materials (spec 0009)', () => {
     const { files, xml } = inspect(bytes);
     // Every release before this one wrote the index of the base material on the object.
     const older = xml.replace(/ *<m:colorgroup[\s\S]*?<\/m:colorgroup>\n/g, '')
+      .replace(/ pid="1" p1="\d+"/g, '')
       .replace(/pid="(\d+)" pindex="0"/g, (_, pid) => `pid="1" pindex="${Number(pid) - 7}"`);
-    expect(older).not.toContain('<m:');
+    expect(older).not.toMatch(/<m:| p1=/);
     const parsed = parse3mf(zipSync({ ...files, '3D/3dmodel.model': strToU8(older) }).buffer as ArrayBuffer);
     expect(parsed).toEqual(parse3mf(bytes.buffer as ArrayBuffer));
   });
@@ -198,6 +208,7 @@ describe('explicit filament materials (spec 0009)', () => {
     expect(assigned.bases.map((b) => b.displaycolor)).toEqual(legacy.bases.map((b) => b.displaycolor));
     expect(legacy.bases.map((b) => b.name)).toEqual(['color_0', 'color_1']);
     expect(legacy.xml).not.toContain('Description');
+    for (const { objects } of [legacy, assigned]) expect(triangleMaterials(objects)).toEqual([['1/0'], ['1/1'], ['1/1']]);
   });
 
   it.each([['#ff0000', true], ['#ff001f', true], ['#ff0020', false], ['#ff1818', false]] as const)(
@@ -210,14 +221,7 @@ describe('explicit filament materials (spec 0009)', () => {
     },
   );
 
-  it('isolates triangle properties and private one-based extruders in separate probes', () => {
-    const triangles = inspect(writeFilament3mf(bodies, slots, 'triangles').bytes);
-    expect(triangles.files['Metadata/model_settings.config']).toBeUndefined();
-    for (const object of triangles.objects) {
-      const faces = children(findByLocalName(object, 'triangles')!, 'triangle');
-      expect(faces).toHaveLength(mesh.triVerts.length / 3);
-      for (const face of faces) expect(face.attrs).toMatchObject({ pid: object.attrs.pid, p1: '0' });
-    }
+  it('isolates private one-based extruders in a separate probe', () => {
     const { files, xml } = inspect(writeFilament3mf(bodies, slots, 'extruders').bytes);
     expect(xml).toBe(inspect(writeFilament3mf(bodies, slots).bytes).xml);
     expect(xml).toContain('<metadata name="Title">inlayr</metadata>');
@@ -274,7 +278,10 @@ it('changes only materials and order when a slot is merged away (spec 0038 AC2)'
     const objects = children(resources, 'object').map((object) => ({
       name: object.attrs.name,
       pid: object.attrs.pid,
-      geometry: ['vertex', 'triangle'].map((tag) => children(findByLocalName(object, tag === 'vertex' ? 'vertices' : 'triangles')!, tag).map((node) => node.attrs)),
+      geometry: [
+        children(findByLocalName(object, 'vertices')!, 'vertex').map(({ attrs }) => attrs),
+        children(findByLocalName(object, 'triangles')!, 'triangle').map(({ attrs: { v1, v2, v3 } }) => [v1, v2, v3]),
+      ],
     }));
     return { bases: children(child(resources, 'basematerials')!, 'base').length, objects };
   };

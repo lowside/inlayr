@@ -18,20 +18,25 @@ Three tiers, kept apart because only the first is a standard.
 `<basematerials id="1">` with one `<base name displaycolor>` per used slot. That
 is the only standard place for a filament's name. It also emits one
 `<m:colorgroup>` of the Materials and Properties extension per slot, holding that
-slot's colour, and every `<object>` points at its slot's group with
-`pid="<group>" pindex="0"`. **No standard 3MF element means "filament slot",
+slot's colour. Every `<object>` points at its slot's group with
+`pid="<group>" pindex="0"`, and every `<triangle>` at its slot's base material with
+`pid="1" p1="<index>"`. **No standard 3MF element means "filament slot",
 "extruder" or "plate".** A slicer that maps colours to filaments does it by its
 own rule. These two do, by their source (Bambu Studio 02.09.02.65, OrcaSlicer 2.5.5):
 
 | | Bambu Studio | OrcaSlicer |
 |---|---|---|
 | Reads | Base materials and colour groups | Colour groups only, and only with the literal prefix `m:` |
-| An object's colour | `pid` and `pindex` | `pid`; a group keeps one colour, so `pindex` is ignored |
+| A part's colour | Its triangles' `pid` and `p1`, else the object's `pid` and `pindex` | The object's `pid`; a group keeps one colour, so `pindex` is ignored, and so are triangle properties |
 | Filament number | Each new colour in the file, by resource id | Each new colour in the file, by group id |
 | Two slots of one colour | One filament | One filament |
 
 Until issue #158 the objects pointed at the base materials, so OrcaSlicer put every
 part on filament 1. One group per colour is the form both read the same way.
+
+Colour groups are an extension, and a reader may know only core 3MF. Blender's 3MF
+add-on is one: with objects alone pointing at the groups it found no material. The
+triangles keep the base materials in reach, and both references give the same colour.
 
 **B. What BambuStudio does with tier A.** See the owner's limited observation below.
 - Bambu's wiki page "Standard 3MF File Color Parsing" (BambuStudio 2.5.0,
@@ -40,9 +45,11 @@ part on filament 1. One group per colour is the form both read the same way.
   matches each cluster to the loaded filament with the smallest colour
   difference, or appends new filaments. So the mapping is **by colour**, not by
   slot. Two slots with the same or similar colours cannot be told apart.
-- That page does not say whether an object-level `pid`/`pindex`, which is what
-  inlayr writes, counts as "face colouring", or whether only per-triangle
-  `pid`/`p1` does. The owner observed a dialog with object-level properties.
+- That page does not say whether an object-level `pid`/`pindex` counts as "face
+  colouring", or whether only per-triangle `pid`/`p1` does. inlayr writes both. The
+  owner observed a dialog with object-level properties alone. By the source of
+  02.09.02.65, a part whose triangles all have one colour takes that filament as a
+  whole and is not painted, the same as with object-level properties.
 - Older BambuStudio versions show "The 3mf is not from Bambu Lab, load geometry
   data only" for third-party files and drop colour. Third-party write-ups report
   a 2.5+ variant that reads "geometry data and color data only". Not verified.
@@ -128,7 +135,8 @@ interface Group {
   Two groups on one slot share one `<base>` even if their artwork colours differ.
 - **Colour groups, always.** One `<m:colorgroup>` with one colour per slot, in slot
   order with rising ids, from slot 1 to the last used slot. Each object points at its
-  slot's group. OrcaSlicer counts the groups, so an unused slot in between keeps its
+  slot's group, and each triangle at its slot's `<base>` for readers without the
+  extension. OrcaSlicer counts the groups, so an unused slot in between keeps its
   place and filament N there is slot N, unless two slots share a colour. Bambu Studio
   sees the base materials first, so its numbering stays as it was: used slots only.
 - **OrcaSlicer takes the number, not the colour.** By its source, its window adds
@@ -172,8 +180,9 @@ interface Group {
 ## Acceptance criteria
 
 - **AC1** — Two groups with different artwork colours assigned to slot 2: the
-  exported model has exactly one `<base>` for slot 2 and both objects point at
-  slot 2's colour group (same `pid`, `pindex="0"`).
+  exported model has exactly one `<base>` for slot 2, both objects point at
+  slot 2's colour group (same `pid`, `pindex="0"`) and all their triangles at that
+  `<base>` (same `p1`, `pid="1"`).
 - **AC2** — Every `<base>` is named `Filament N · …` with N its slot number, and
   its `displaycolor` equals that slot's colour (uppercase `#RRGGBBFF`).
 - **AC3** — With default assignment, the set of exported `displaycolor` values
@@ -198,12 +207,13 @@ interface Group {
   writer. An older export, with base materials only, still gives the same colours.
 - **AC12** — OrcaSlicer's command line gives each part of the untouched captures the
   filament number of its slot. Without the colour groups it does not.
+- **AC13** — A reader that knows only base materials finds the slot's material, by name
+  and colour, for every body: every triangle names it, and no triangle names another.
 - **AC10 (manual, owner's machine)** — Open a three-slot export in the owner's
   BambuStudio version. Record in ADR-0018 whether the colour-mapping dialog
   appears, whether it finds three colours, and whether, with AMS colours equal to
   the slot colours, it maps each body to the matching filament without manual
-  changes. If it shows no colour with object-level `pindex`, fall back to also
-  writing per-triangle `pid`/`p1` and repeat.
+  changes.
 - **AC11 (spike, manual)** — For the tier C developer probe, does
   BambuStudio apply `extruder` from `model_settings.config` when `Application` is
   `inlayr`? Exact slot behaviour is unverified; do not ship this metadata.
@@ -215,10 +225,10 @@ This does not confirm a three-colour count or automatic matching without edits.
 Review the mapping in the slicer. The owner also reported that
 `03-extruders.3mf` in Bambu Studio v2.9.2.65 showed three black objects, all
 the same colour. This failed colour result does not identify the cause or
-establish whether the slot numbers were honoured. `02-triangles.3mf` was not
-reported tested. App exports use the standard `01` form only.
+establish whether the slot numbers were honoured. App exports use the standard
+`01` form only.
 
-Run `node scripts/filament-probe.mjs` after `npm ci`. It prints three paths in
+Run `node scripts/filament-probe.mjs` after `npm ci`. It prints two paths in
 a new temporary directory. These are opt-in samples, not a change to the app's
 export or project format. All identify the application as `inlayr` (files made
 before the rename say `svg-to-3mf`, including the ones reported above).
@@ -230,14 +240,15 @@ before the rename say `svg-to-3mf`, including the ones reported above).
 | Medium green (8 mm) | 4 | 2 Green | `#00ff00` | 6 |
 
 The reports above are on samples from before the colour groups, whose objects pointed
-at the base materials. `01` uses object-level colours. `02` adds triangle properties. `03` differs
+at the base materials and whose triangles had no properties. A third sample, `02-triangles.3mf`,
+added them; it was never reported tested and is gone, because every export has them now. `03` differs
 from `01` by the private per-object extruders only. These samples distinguish
 objects by height, but matching colours alone cannot prove a binding to slot
 numbers. The recorded verdict is in ADR-0018. No further owner test requested.
 
 ## Test mapping
 
-AC1, AC2, AC4, AC5, AC6 and AC9 extend `test/group-export.test.ts`: parse
+AC1, AC2, AC4, AC5, AC6, AC9 and AC13 extend `test/group-export.test.ts`: parse
 `3D/3dmodel.model` from `writeFilament3mf` with the existing `xml.ts` helpers. AC5's
 drawing order is in `test/body-order.test.ts` and `test/e2e/export-overlap.test.ts`. AC3
 is a before/after colour-set comparison in the same file. AC7 extends

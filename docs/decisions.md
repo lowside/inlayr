@@ -194,7 +194,9 @@ Each used filament slot exports as one `<base>` in `<basematerials>`, named
 `Filament N · …` with the slot's colour, plus a legend in the standard
 `Description` metadata. Each object points at a standard `<m:colorgroup>` with its
 slot's one colour, because OrcaSlicer ignores base materials and put every part on
-filament 1 (issue #158). inlayr does not write BambuStudio's private
+filament 1 (issue #158). Each triangle points at its slot's `<base>`, because a
+reader without the extension, such as Blender's 3MF add-on, otherwise finds no
+material. inlayr does not write BambuStudio's private
 `Metadata/model_settings.config` by default, and never sets `Application` to a
 slicer's name to get its project metadata read.
 
@@ -208,12 +210,12 @@ developer probe (spec 0009 AC11), not an app export option.
 
 **Owner observation:** `01-objects.3mf` in Bambu Studio v2.9.2.65:
 “mapping dialog shows up, objects appear to be correct.” Keep standard
-object-level materials and a reviewable legend. AC10 remains partial: neither
+materials and a reviewable legend. AC10 remains partial: neither
 the number of colours nor automatic three-colour matching without edits was
 confirmed. On the same version `03-extruders.3mf` showed three black objects,
 all the same colour. That colour result failed; it establishes neither why
-colour was lost nor whether slot numbers were honoured (AC11). No test of
-`02-triangles.3mf` was reported. Keep private metadata out of app exports.
+colour was lost nor whether slot numbers were honoured (AC11). Keep private
+metadata out of app exports.
 
 ## ADR-0019 — A V profile is defined by distance to the edge and built from erosion slabs · proposed (spec 0010)
 
