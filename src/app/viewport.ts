@@ -1494,7 +1494,8 @@ export class Viewport {
   previewBounds(): { id: string; min: number[]; max: number[]; color: string }[] {
     return this.previewGroup.children.map((child) => {
       child.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(child);
+      // Precise: by default a turned mesh gets the box round its turned box, which is too large.
+      const box = new THREE.Box3().setFromObject(child, true);
       const color = `#${this.shapeMeshes.get(child.name)!.materials[0].color.getHexString()}`;
       return { id: child.name, min: box.min.toArray(), max: box.max.toArray(), color };
     });

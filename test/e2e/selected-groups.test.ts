@@ -5,7 +5,7 @@
  * left alone. Places are read as points of each group on the face, in millimetres.
  */
 
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import type { Locator } from 'playwright';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { effectivePlacement, placeContour, type Placement } from '../../src/core/groups';
@@ -360,6 +360,87 @@ describe('the fields edit a selection', () => {
     expect((await sizeState()).dimensions.width).toBeCloseTo(Number(width.toFixed(2)), 6);
     expect((await places())[0]).not.toEqual(last[0]);
     expect((await places())[3]).toEqual(last[3]);
+  }, 240_000);
+});
+
+describe('after Generate, an edit redraws the artwork (spec 0013 AC8, #196)', () => {
+  const COLOURS = ['#ff0000', '#00ff00', '#0000ff', '#ffff00'];
+  type Box = { min: number[]; max: number[] };
+
+  /** The box of each group's coloured body as drawn, in model millimetres. */
+  const drawn = async (): Promise<Box[]> => {
+    const bounds = await harness.page.evaluate(async () => {
+      for (let i = 0; i < 2; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
+      return window.inlayr.previewBounds();
+    });
+    return COLOURS.map((colour) => {
+      const { min, max } = bounds.find(({ color }) => color === colour)!;
+      return { min, max };
+    });
+  };
+  const off = (a: Box, b: Box) => Math.max(...[...a.min, ...a.max].map((at, i) => Math.abs(at - [...b.min, ...b.max][i])));
+
+  const generate = async () => {
+    await harness.page.click('#generate');
+    await harness.page.waitForFunction(() => window.inlayr.viewMode() === 'result', undefined, { timeout: 60_000 });
+  };
+
+  /** Set to a folder to save the pictures a PR needs. */
+  const shoot = async (name: string) => {
+    const folder = process.env.INLAYR_SHOTS;
+    if (!folder) return;
+    await mkdir(folder, { recursive: true });
+    await harness.page.screenshot({ path: `${folder}/${name}.png` });
+  };
+
+  const cases: { name: string; select: string[]; moves: number[]; steps: [string, string][] }[] = [
+    {
+      name: 'one group', select: ['A'], moves: [0],
+      steps: [['#x', '7.5'], ['#y', '-4'], ['#rotation', '30'], ['#scaleX', '150'], ['#scaleY', '70'], ['.widthInput', '9'], ['.heightInput', '5'], ['#depth', '-1.5'], ['#reset', '']],
+    },
+    {
+      name: 'every selected group', select: ['A', 'B'], moves: [0, 1],
+      steps: [['#x', '7.5'], ['#y', '-4'], ['#rotation', '30'], ['.widthInput', '15'], ['.heightInput', '8'], ['#reset', '']],
+    },
+  ];
+
+  it.each(cases)('$name, from each Placement control', async ({ name, select: names, moves, steps }) => {
+    await setUp(names);
+    const { page } = harness;
+    for (const [selector, value] of steps) {
+      await generate();
+      const before = await drawn();
+      if (selector === '#x') await shoot(`0013-edit-after-generate-${name.replaceAll(' ', '-')}-1`);
+      if (value) await type(selector, value);
+      else await page.click(selector);
+      const after = await drawn();
+      if (selector === '#x') await shoot(`0013-edit-after-generate-${name.replaceAll(' ', '-')}-2`);
+      for (const [group, box] of after.entries()) {
+        const change = off(box, before[group]);
+        if (moves.includes(group)) expect(change, `${selector} redraws ${NAMES[group]}`).toBeGreaterThan(0.2);
+        else expect(change, `${selector} leaves ${NAMES[group]}`).toBeLessThan(0.05);
+      }
+
+      // Switching Draft preview off and on draws everything afresh, so it says where the artwork belongs.
+      for (let i = 0; i < 2; i++) {
+        await page.locator('#draft').evaluate((box) => (box as HTMLInputElement).click());
+        await drawn();
+      }
+      const fresh = await drawn();
+      for (const [group, box] of after.entries()) expect(off(box, fresh[group]), `${selector} places ${NAMES[group]}`).toBeLessThan(0.001);
+    }
+  }, 240_000);
+
+  it('rebuilds the draft once, then only moves it', async () => {
+    await setUp(['A', 'B']);
+    await generate();
+    await type('#x', '3');
+    const start = await drawn();
+    const builds = await harness.page.evaluate(() => window.inlayr.previewBuilds());
+    await type('#x', '5');
+    const moved = await drawn();
+    for (const group of [0, 1]) expect(moved[group].min[0] - start[group].min[0]).toBeCloseTo(2, 3);
+    expect(await harness.page.evaluate(() => window.inlayr.previewBuilds())).toBe(builds);
   }, 240_000);
 });
 

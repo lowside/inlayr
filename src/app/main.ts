@@ -443,6 +443,8 @@ function enterResultView(): void {
     outside: NO_MESH,
   }));
   viewport.setPreview(shapes, null);
+  // The bodies replaced the preview meshes, so the next edit has nothing to move: it must rebuild.
+  forgetPreviewMeshes();
   viewport.setHighlightVisible(false);
 }
 
@@ -1113,6 +1115,17 @@ const shapeKey = (art: ExportGroup): string =>
 /** The same key from a group's own band, so a draft frame needs no flattening pass. */
 const bandKey = (group: Group, band: Band): string =>
   `${band.length}:${group.clearance}:${band.offset}:${directionOf(group.depth)}:${state.slots[(band.layer ? group.underprint[band.layer - 1] : group).slot! - 1].color}`;
+
+/**
+ * Empties both preview caches. Each entry stands for a mesh in the viewport, so this
+ * runs whenever those meshes are replaced or no longer fit; an entry that outlives its
+ * mesh makes a cheap frame move nothing and report success (#196).
+ */
+function forgetPreviewMeshes(): void {
+  draftMeshes.clear();
+  draftShape.clear();
+  previewPlacement.clear();
+}
 
 const NO_MESH: MeshData = { vertProperties: new Float32Array(0), triVerts: new Uint32Array(0) };
 
@@ -2040,8 +2053,7 @@ function showActiveFace({ frame = true }: { frame?: boolean } = {}): void {
     sourceSolid = mesh && kernelModuleReady() ? solidFromMesh(manifoldKernel(), mesh) : null;
     previewSource = mesh;
   }
-  draftMeshes.clear(); draftShape.clear();
-  previewPlacement.clear();
+  forgetPreviewMeshes();
   viewport.setFace(face, source ?? undefined);
   syncHoverGroups();
   // With a face, the next preview frame replaces the shapes; without one nothing would.
@@ -3302,8 +3314,7 @@ get<HTMLInputElement>('draft').onchange = () => {
 /** Switches between draft (untrimmed extrusions) and the exact trimmed preview. */
 function setDraft(next: boolean): void {
   draft = next;
-  draftMeshes.clear(); draftShape.clear();
-  previewPlacement.clear();
+  forgetPreviewMeshes();
   get<HTMLInputElement>('draft').checked = draft;
   document.body.classList.toggle('draft', draft);
   viewport.setHandles(handlesFor(activeGroup()));
