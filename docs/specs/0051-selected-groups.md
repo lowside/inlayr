@@ -357,7 +357,8 @@ Help and README. PR 2 may follow later; it is not dropped.
 - Changing where one group turns, or the wheel and typed sizes of one group.
 - Fit for turned artwork. Fit measures the box along its own axes, so a turned selection can hang over
   the face, as one group and All groups can today ([#112](https://github.com/lowside/inlayr/issues/112) is related).
-- Reset making artwork too large in All groups ([#113](https://github.com/lowside/inlayr/issues/113)).
+- Reset in All groups. What it does is in [0034](0034-multi-svg-workflow.md#size-of-each-svg)
+  ([#113](https://github.com/lowside/inlayr/issues/113)).
 - Selecting by dragging a box, align buttons, or saving selections in the project.
 
 ## Risks

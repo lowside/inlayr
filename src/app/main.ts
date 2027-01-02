@@ -28,7 +28,7 @@ import { createColorControls } from './color-controls';
 import { History } from '../core/history';
 import {
   activeFace, addArtwork, addFace, artworkOnWalls, captureLayout, faceAt, faceTarget, generateBodies, importArtwork, jobTarget, pasteLayout,
-  prepareArtworkCopy, regroupObjects, removeArtwork, removeFace, resetGroupPlacement, resetGroupPlacements, sharpGroups, snapshot,
+  prepareArtworkCopy, regroupObjects, removeArtwork, removeFace, resetAllPlacement, resetGroupPlacement, resetGroupPlacements, sharpGroups, snapshot,
   textRunsOffFace,
 } from '../core/workspace';
 import type { CopiedLayout, FaceArtwork, FaceWork, Generated, Workspace } from '../core/workspace';
@@ -3336,7 +3336,8 @@ function resetPlacement(): void {
   if (several) placeGroups(null, several, resetGroupPlacements(current()!, several));
   else {
     checkpoint();
-    Object.assign(placement, groupScope === 'all' ? defaultPlacement() : resetGroupPlacement(current()!, activeGroup()!));
+    if (groupScope === 'all') resetAllPlacement(current()!);
+    else Object.assign(placement, resetGroupPlacement(current()!, activeGroup()!));
   }
   showPlacement();
   status(several ? `${several.length} groups are back where they were added.` : groupScope === 'all' ? 'Placement reset for all groups.' : `Placement reset for ${activeGroup()!.name}.`);

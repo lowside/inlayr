@@ -97,8 +97,20 @@ drawing units never carry over from one file to another.
   Resizing or fitting **All groups** and switching the stroke mode leave it as is.
 - **Reset placement** on a group returns it to the shared position and rotation
   at its artwork's own scale, so it never resizes or mirrors an untouched group. A
-  group without one own scale (artwork of different sizes) keeps its scale. On
-  **All groups** it clears the shared placement; the groups' own scales stay.
+  group without one own scale (artwork of different sizes) keeps its scale.
+- **Reset placement** on **All groups** centres the shared placement and every
+  group, unturned and unmirrored, and returns every SVG to the size **Add SVG**
+  gives it on this face and typed text to the size it was typed. Nothing is fitted
+  to the face or to the box around the groups.
+  - **Invariant:** after it, every group's outline is the one it had when its SVG
+    or text was first added to the face, whatever moved, turned, mirrored or
+    resized it since, on All groups or on the group. Pressing it again changes
+    nothing, and it gives the same result after a reopen.
+  - Switching the stroke mode changes what the artwork covers, so Reset then gives
+    the size **Add SVG** gives it in that mode.
+  - The exception is a group merged from drawings of different added sizes: it
+    has no one added size, so it keeps the size it has and is only centred and
+    straightened.
 - An object whose group was deleted comes back at its own scale with **By fill
   colour** or **One per object**; typed text comes back at the size it was typed.
 - **Paste layout** never applies one SVG's scale to another: see
@@ -108,9 +120,9 @@ drawing units never carry over from one file to another.
   scale without moving or resizing anything.
 - The project file does not record own scales. After a reopen, the first SVG's is
   1 and any other's is the scale its groups share. If they differ, a group still
-  at the scale the SVG would be added at decides; otherwise Reset keeps each
-  group's scale. So a later SVG whose groups were all resized before saving resets
-  to that saved size.
+  at the scale the SVG would be added at decides; otherwise Reset on a group keeps
+  its scale. So a later SVG whose groups were all resized before saving resets to
+  that saved size on a group, and to its added size on **All groups**.
 
 **AC7** — A small and a large SVG added to one face, in either order, each fit
 the face; a saved project reopens with the scales it was saved with.

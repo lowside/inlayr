@@ -71,6 +71,8 @@ export interface FaceArtwork {
   /** The SVG reading its objects came from; a project saves it. */
   parser: number;
   ownScale: OwnScale;
+  /** Millimetres per drawing unit Add SVG gives it on this face; recomputed on every parse, never saved. */
+  fit: number;
   /** How the import differs from the drawing; recomputed on every parse, never saved. */
   notes: ImportNote[];
   /** Distinct elements `notes` covers. */
@@ -207,7 +209,7 @@ export function importArtwork(face: FaceWork, text: string, name: string, stroke
   const scale = fitScale(fittedRef, faceExtent(face.contours));
   const entry: FaceArtwork = {
     name, text, strokeMode, objectCount: parsed.objects.length, strokeObjects, parser: options.parser ?? newReading(),
-    notes, affected, ownScale: { scaleX: 1, scaleY: 1 },
+    notes, affected, ownScale: { scaleX: 1, scaleY: 1 }, fit: scale,
   };
   const objects = [...face.objects.slice(0, start), ...parsed.objects, ...face.objects.slice(end)];
 
@@ -384,14 +386,16 @@ interface Drawing {
   key: string;
   ownScale: OwnScale;
   objects: Artwork[];
+  /** Millimetres per unit when it was added: an SVG's `fit`; typed text is in millimetres. */
+  fit: number;
 }
 
 /** Every SVG on the face in list order, then every text. */
 function drawingsOf(face: FaceWork): Drawing[] {
   let end = 0;
   return [
-    ...face.artworks.map(({ text, ownScale, objectCount }) => ({ key: text, ownScale, objects: face.objects.slice(end, end += objectCount) })),
-    ...face.texts.map(({ params, ownScale, objects }) => ({ key: JSON.stringify(params), ownScale, objects })),
+    ...face.artworks.map(({ text, ownScale, objectCount, fit }) => ({ key: text, ownScale, fit, objects: face.objects.slice(end, end += objectCount) })),
+    ...face.texts.map(({ params, ownScale, objects }) => ({ key: JSON.stringify(params), ownScale, fit: 1, objects })),
   ];
 }
 
@@ -478,6 +482,30 @@ export function resetGroupPlacements(face: FaceWork, groups: Group[]): Placement
     }
     return { ...defaultPlacement(), scaleX: scale.scaleX, scaleY: scale.scaleY };
   });
+}
+
+/**
+ * Reset placement for All groups (spec 0034): the shared placement and every group go
+ * back to the centre, unturned and unmirrored, each drawing at the size it is added
+ * at, whatever moved or resized it since. Nothing is fitted to the face or to the
+ * groups' box. A group merged from drawings added at different sizes has no such size
+ * and keeps the one it has.
+ */
+export function resetAllPlacement(face: FaceWork): void {
+  const drawings = drawingsOf(face);
+  // The shared scale is in the first SVG's units.
+  const base = face.artworks[0]?.fit ?? 1;
+  const sizes = new Map(drawings.flatMap(({ objects, fit }) => objects.map((object) => [object, { scaleX: fit / base, scaleY: fit / base }])));
+  for (const group of face.groups) {
+    const own = sizes.get(group.objects[0])!;
+    const size = group.objects.every((object) => scaleKey(sizes.get(object)!) === scaleKey(own)) ? own : {
+      scaleX: Math.abs(group.placement.scaleX * face.shared.scaleX) / base,
+      scaleY: Math.abs(group.placement.scaleY * face.shared.scaleY) / base,
+    };
+    Object.assign(group.placement, defaultPlacement(), size);
+  }
+  setOwnScales(face, drawings.map(({ fit }) => ({ scaleX: fit / base, scaleY: fit / base })));
+  face.shared = { ...defaultPlacement(), scaleX: base, scaleY: base };
 }
 
 /**
