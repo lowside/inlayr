@@ -2,16 +2,16 @@
  * The curated site text served in the Markdown variant of `/`.
  *
  * The rendered app is client-side, so the served HTML carries no product copy
- * — it lives in `src/app/main.ts` (the Welcome, Help and Privacy
+ * — it lives in `src/app/template.ts` (the Welcome, Help and Privacy
  * dialogs). This module is the agent-facing rendering of that same copy: the
  * paragraphs below are drawn from those user-facing strings, and
  * `test/markdown-negotiation.test.ts` pins each substantive sentence against
- * `main.ts` so the two cannot drift apart silently — the same contract
+ * `template.ts` so the two cannot drift apart silently — the same contract
  * `.agents/play-probes.sh` enforces for README phrases.
  *
  * What deliberately does not belong here: developer documentation, internal
  * specs, or anything a visitor cannot see in the app. If a dialog changes in
- * `main.ts`, update the matching line here in the same PR.
+ * `template.ts`, update the matching line here in the same PR.
  */
 
 /** One section of the site text: a Markdown heading plus its body lines. */
@@ -29,6 +29,7 @@ const QUICK_START = [
 ];
 const CONCEPTS = [
   '**Faces** — a flat region of your model that you click to add. Each face holds its own artwork, groups, and placement.',
+  '**Follow the surface** — shown when you click the outside of a round wall, such as the side of a mug. On takes inward artwork around the wall at an even depth; off cuts it straight in. It is off to start with.',
   '**Clip to owning body** — new faces clip artwork and cut pockets only on the connected body you clicked. Uncheck this on a face to let inward artwork span bodies. Older projects open with it off. Touching STL parts can weld into one body. Pocketed 3MF files list each source body separately; raw export keeps one untouched source.',
   '**Artwork** — add SVGs one at a time on one face, or select several to assign to different faces. Use Layout actions to copy the artwork list to another face as-is, mirrored left to right or top to bottom.',
   '**Colour groups** — regions from your SVG grouped by <g> elements (or by fill colour). Each group exports as one body with one colour.',
@@ -47,7 +48,7 @@ const INPUTS = [
 const LIMITS = [
   'SVG import leaves out text, pictures, links to other files and the outline of a filled shape, turns gradients and patterns white, and ignores clips and masks; the app lists these under the SVG. It does not report partial opacity, filters, dash patterns or markers. Strokes import as outlines; a closed stroke imports as a solid unless you choose Extrude outline.',
   'Text layout is horizontal left-to-right only; one font per text block.',
-  'One colour per group — mixed fills use the group\'s dominant fill unless you change it.',
+  'One colour per group — mixed fills use the fill that shows the most area unless you change it.',
   'In raw export mode inward bodies overlap the model; designate them as negative parts in the slicer.',
 ];
 const PRIVACY = [
@@ -61,7 +62,7 @@ const PROJECT = [
 
 /**
  * The site-text sections appended after the document metadata in the Markdown
- * variant. Keep in sync with the dialogs in `src/app/main.ts`; the sync test
+ * variant. Keep in sync with the dialogs in `src/app/template.ts`; the sync test
  * fails when a pinned phrase disappears there.
  */
 export const SITE_SECTIONS: ReadonlyArray<SiteSection> = [

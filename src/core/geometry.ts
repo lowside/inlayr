@@ -75,7 +75,7 @@ export function edgeCounts(mesh: MeshData): { free: number; nonManifold: number 
  * so an absolute value here is a no-op for app callers. It keeps a directly
  * constructed artwork with a negative depth extruding instead of throwing.
  */
-function depthMagnitude(art: Artwork): number {
+export function depthMagnitude(art: Artwork): number {
   const depth = Math.abs(art.depth);
   if (!(depth > 0) || !Number.isFinite(depth)) throw new Error('Depth must be a positive number');
   return depth;
@@ -137,7 +137,7 @@ function extrudeSection(
   return prism;
 }
 
-function toMesh(result: { vertProperties: Float32Array; triVerts: Uint32Array }): MeshData {
+export function toMesh(result: { vertProperties: Float32Array; triVerts: Uint32Array }): MeshData {
   return { vertProperties: new Float32Array(result.vertProperties), triVerts: new Uint32Array(result.triVerts) };
 }
 
@@ -202,6 +202,18 @@ function supportSection(m: ManifoldToplevel, faceContours: Vec2[][]): CrossSecti
   const section = m.CrossSection.evenOdd(faceContours);
   supports.set(faceContours, section);
   return section;
+}
+
+/** True when any of the placed regions reaches past the face or into a hole in it. */
+export function runsOffFace(faceContours: Vec2[][], regions: Vec2[][][]): boolean {
+  const m = manifoldKernel();
+  const sections = regions.map((contours) => m.CrossSection.nonZero(contours));
+  const section = m.CrossSection.union(sections);
+  const outside = section.subtract(supportSection(m, faceContours));
+  // Slivers where a letter touches the edge exactly are not an overhang.
+  const off = outside.area() > 0.01;
+  for (const value of [...sections, section, outside]) value.delete();
+  return off;
 }
 
 /** True when a placed group box cannot touch the face box; skips all boolean work. */
@@ -310,8 +322,14 @@ interface PocketInsert {
   body?: number;
 }
 
-/** One union and subtraction per source body across all faces, with no seat allowance. */
-export async function cutPockets(source: MeshData, artworks: PocketInsert[]): Promise<PocketResult[]> {
+/**
+ * One union and subtraction per source body across all faces, with no seat allowance.
+ *
+ * `wrapped` holds the bodies that wrapped artwork was already cut from, by body.
+ * A wrapped insert must not come through `artworks`: it stops at the skin, and
+ * subtracting it again leaves a film over the artwork.
+ */
+export async function cutPockets(source: MeshData, artworks: PocketInsert[], wrapped: ReadonlyMap<number, PocketResult> = new Map()): Promise<PocketResult[]> {
   const m = await kernel;
   const { meshes } = sourceBodies(source);
   const cuts = meshes.map(() => [] as Solid[]);
@@ -328,9 +346,9 @@ export async function cutPockets(source: MeshData, artworks: PocketInsert[]): Pr
       }
     }
     return meshes.map((mesh, id) => {
-      const cut = cuts[id];
-      if (!cut.length) return { mesh, pieces: 1 };
-      const solid = solidFromMesh(m, mesh);
+      const cut = cuts[id], start = wrapped.get(id) ?? { mesh, pieces: 1 };
+      if (!cut.length) return start;
+      const solid = solidFromMesh(m, start.mesh);
       const pockets = m.Manifold.union(cut);
       const result = solid.subtract(pockets);
       try {
@@ -430,7 +448,7 @@ export interface OutlinePlan {
 const TOUCH_TOLERANCE = 1e-4;
 
 /** The group's section with its clearance applied — the edge a band is measured from. */
-function sectionWithClearance(m: ManifoldToplevel, art: Artwork): CrossSection {
+export function sectionWithClearance(m: ManifoldToplevel, art: Artwork): CrossSection {
   return applyClearance(sectionOf(m, art), art);
 }
 
@@ -712,26 +730,7 @@ function planCluster(m: ManifoldToplevel, cluster: ExportGroup[], notes: string[
 // --- Synchronous wall-thickness helpers (no Manifold kernel) ---
 
 type V3 = [number, number, number];
-const v3sub = (a: V3, b: V3): V3 => [a[0]-b[0], a[1]-b[1], a[2]-b[2]];
 const v3dot = (a: V3, b: V3): number => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
-const v3cross = (a: V3, b: V3): V3 => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
-
-/** Möller–Trumbore double-sided ray-triangle test. Returns t along ray, or -1 on miss. */
-function rayTri(o: V3, d: V3, a: V3, b: V3, c: V3): number {
-  const EPS = 1e-10;
-  const e1 = v3sub(b, a), e2 = v3sub(c, a);
-  const h = v3cross(d, e2);
-  const det = v3dot(e1, h);
-  if (Math.abs(det) < EPS) return -1;
-  const inv = 1 / det;
-  const s = v3sub(o, a);
-  const u = v3dot(s, h) * inv;
-  if (u < 0 || u > 1) return -1;
-  const q = v3cross(s, e1);
-  const v = v3dot(d, q) * inv;
-  if (v < 0 || u + v > 1) return -1;
-  return v3dot(e2, q) * inv;
-}
 
 /** Measure the footprint after clearance. A collapsed offset has no wall
  * samples; the clipper reports the clearance error at generate time. */
@@ -746,19 +745,33 @@ export function wallFootprint(art: Artwork): Vec2[][] {
   return contours;
 }
 
-/** All ray-mesh intersection t values where t ≥ 0, sorted ascending. */
-function castRay(mesh: MeshData, o: V3, d: V3): number[] {
+/**
+ * All ray-mesh intersection t values where t ≥ 0, sorted ascending: a double-sided
+ * Möller–Trumbore test of every triangle. Plain numbers throughout, because a
+ * warning casts hundreds of rays at meshes of a million triangles.
+ */
+function castRay(mesh: MeshData, [ox, oy, oz]: V3, [dx, dy, dz]: V3): number[] {
   const p = mesh.vertProperties, t = mesh.triVerts;
   const hits: number[] = [];
   for (let i = 0; i < t.length; i += 3) {
-    const ai = t[i]*3, bi = t[i+1]*3, ci = t[i+2]*3;
-    const hit = rayTri(o, d,
-      [p[ai], p[ai+1], p[ai+2]] as V3,
-      [p[bi], p[bi+1], p[bi+2]] as V3,
-      [p[ci], p[ci+1], p[ci+2]] as V3);
+    const a = t[i]*3, b = t[i+1]*3, c = t[i+2]*3;
+    const ax = p[a], ay = p[a+1], az = p[a+2];
+    const e1x = p[b]-ax, e1y = p[b+1]-ay, e1z = p[b+2]-az;
+    const e2x = p[c]-ax, e2y = p[c+1]-ay, e2z = p[c+2]-az;
+    const hx = dy*e2z-dz*e2y, hy = dz*e2x-dx*e2z, hz = dx*e2y-dy*e2x;
+    const det = e1x*hx+e1y*hy+e1z*hz;
+    if (Math.abs(det) < 1e-10) continue;
+    const inv = 1 / det;
+    const sx = ox-ax, sy = oy-ay, sz = oz-az;
+    const u = (sx*hx+sy*hy+sz*hz) * inv;
+    if (u < 0 || u > 1) continue;
+    const qx = sy*e1z-sz*e1y, qy = sz*e1x-sx*e1z, qz = sx*e1y-sy*e1x;
+    const v = (dx*qx+dy*qy+dz*qz) * inv;
+    if (v < 0 || u + v > 1) continue;
+    const hit = (e2x*qx+e2y*qy+e2z*qz) * inv;
     if (hit >= 0) hits.push(hit);
   }
-  return hits.sort((a, b) => a - b);
+  return hits.sort((x, y) => x - y);
 }
 
 /**
@@ -809,6 +822,13 @@ function overRegion(region: Vec2[][], px: number, py: number): boolean {
 /** 1 µm. Mesh coordinates are float32, so distances this close to the same surface are equal. */
 const SURFACE_TOLERANCE = 1e-3;
 
+/** From outside the part: the distance at which a ray enters it, and at which it first leaves again. */
+export function throughPart(mesh: MeshData, from: Vec3, direction: Vec3): { enters: number; leaves: number } | null {
+  const hits = castRay(mesh, from, direction);
+  if (!hits.length) return null;
+  return { enters: hits[0], leaves: hits.find((t) => t > hits[0] + SURFACE_TOLERANCE) ?? Infinity };
+}
+
 /** Distance from the face plane to the far side of the mesh under a 2-D artwork point. */
 function wallThicknessAt(mesh: MeshData, frame: Frame, uv: Vec2): number {
   const [fu, fv] = uv;
@@ -828,20 +848,7 @@ function wallThicknessAt(mesh: MeshData, frame: Frame, uv: Vec2): number {
  * Contours must be in the face-local 2-D coordinate system of `frame`.
  */
 export function minWallUnderArt(mesh: MeshData, frame: Frame, contours: Vec2[][]): number {
-  const samples: Vec2[] = [];
-  for (const ring of contours) {
-    const stride = Math.max(1, Math.floor(ring.length / 8));
-    let sx = 0, sy = 0;
-    for (let i = 0; i < ring.length; i++) {
-      sx += ring[i][0]; sy += ring[i][1];
-      if (i % stride === 0) samples.push(ring[i]);
-    }
-    if (ring.length) samples.push([sx / ring.length, sy / ring.length] as Vec2);
-  }
-  if (!samples.length) return Infinity;
-  let sx = 0, sy = 0;
-  for (const p of samples) { sx += p[0]; sy += p[1]; }
-  samples.push([sx / samples.length, sy / samples.length] as Vec2);
+  const samples = wallSamples(contours);
   // Only points over the flat face have meaningful material directly beneath them;
   // artwork overhanging the face edge is clamped by the 3D boolean, not measured.
   const region = facePlaneRegion(mesh, frame);
@@ -854,9 +861,30 @@ export function minWallUnderArt(mesh: MeshData, frame: Frame, contours: Vec2[][]
   return minWall;
 }
 
+/** Where to measure the material under artwork: points along every outline, and their middles. */
+export function wallSamples(contours: Vec2[][]): Vec2[] {
+  const samples: Vec2[] = [];
+  for (const ring of contours) {
+    const stride = Math.max(1, Math.floor(ring.length / 8));
+    let sx = 0, sy = 0;
+    for (let i = 0; i < ring.length; i++) {
+      sx += ring[i][0]; sy += ring[i][1];
+      if (i % stride === 0) samples.push(ring[i]);
+    }
+    if (ring.length) samples.push([sx / ring.length, sy / ring.length] as Vec2);
+  }
+  if (!samples.length) return samples;
+  let sx = 0, sy = 0;
+  for (const p of samples) { sx += p[0]; sy += p[1]; }
+  samples.push([sx / samples.length, sy / samples.length] as Vec2);
+  return samples;
+}
+
 /**
  * Returns `{ wall }` when an inward group at `depth` reaches or exceeds the material
- * thickness beneath its contour footprint, or `null` when safe or for outward artwork.
+ * thickness beneath its contour footprint, `{ wall, floor }` when it leaves only
+ * `floor` millimetres, under `minFloor` (spec 0037 Part A), and `null` otherwise
+ * or for outward artwork.
  * `contours` must already be in the face-local 2-D coordinate system.
  */
 export function groupRisk(
@@ -865,8 +893,14 @@ export function groupRisk(
   contours: Vec2[][],
   depth: number,
   direction: 'inward' | 'outward',
-): { wall: number } | null {
-  if (direction !== 'inward') return null;
-  const wall = minWallUnderArt(source, frame, contours);
-  return Math.abs(depth) >= wall - SURFACE_TOLERANCE ? { wall } : null;
+  minFloor = 0,
+): { wall: number; floor?: number } | null {
+  return direction === 'inward' ? depthRisk(minWallUnderArt(source, frame, contours), depth, minFloor) : null;
+}
+
+/** What a pocket `depth` deep does to material `wall` thick, as `groupRisk` reports it. */
+export function depthRisk(wall: number, depth: number, minFloor = 0): { wall: number; floor?: number } | null {
+  if (Math.abs(depth) >= wall - SURFACE_TOLERANCE) return { wall };
+  const floor = wall - Math.abs(depth);
+  return floor < minFloor - SURFACE_TOLERANCE ? { wall, floor } : null;
 }

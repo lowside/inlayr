@@ -9,6 +9,7 @@ import type { Vec2 } from 'manifold-3d';
 import type { Artwork, Bounds2 } from './svg-artwork.js';
 import type { DepthForm } from './depth-form.js';
 import { colorDistance } from './color.js';
+import { visibleAreas } from './visible-area.js';
 
 /**
  * One base-colour band stacked past a group's own extrusion depth (spec 0025).
@@ -75,12 +76,15 @@ export const defaultOutline = (): Outline => ({ width: 0.4, color: '#ffffff', ed
 export interface FilamentSlot {
   color: string;  // '#rrggbb'
   name: string;   // e.g. 'PLA Black'; default `Filament N`
+  /** The maker added or coloured it, so a colour change never takes it away. Not saved. */
+  byMaker?: true;
 }
 
 export interface Group {
   id: string;
   name: string;
   color: string;
+  /** Replaced, never mutated, once the group is drawn: the viewport's outline cache keys on the array. */
   objects: Artwork[];
   /**
    * Millimetres along the face normal, signed: positive extrudes outward from the
@@ -116,6 +120,11 @@ export interface Group {
    * band: geometry is then byte-identical to a build with no outline at all.
    */
   outline: Outline | null;
+  /**
+   * Follow the surface (spec 0047): on a face that is part of a round wall, inward
+   * artwork goes around the wall instead of straight in. Off means the straight cut.
+   */
+  wrap: boolean;
   /** Assigned when attached to a project's one-based filament table. */
   slot?: number;
   /**
@@ -163,15 +172,18 @@ export function createGroup(name: string, objects: Artwork[], color: string, sav
   return {
     id: `group-${number}`, name, color, objects, depth: -0.5, direction: 'inward',
     visible: true, fillRule: 'evenodd', placement: defaultPlacement(), clearance: 0, underprint: [],
-    outline: null,
+    outline: null, wrap: false,
   };
 }
 
+/** The colour that shows the most area when the objects are drawn in order; the first drawn on a tie. */
 export function dominantColor(objects: Artwork[]): string {
-  const counts = new Map<string, number>();
-  for (const object of objects) counts.set(object.color, (counts.get(object.color) ?? 0) + 1);
-  let best = '#ffffff', bestCount = 0;
-  for (const [color, count] of counts) if (count > bestCount) { best = color; bestCount = count; }
+  let best = objects[0]?.color ?? '#ffffff', bestArea = 0;
+  if (objects.every((object) => object.color === best)) return best;
+  const shown = new Map<string, number>();
+  visibleAreas(objects).forEach((area, i) => shown.set(objects[i].color, (shown.get(objects[i].color) ?? 0) + area));
+  // The margin keeps rounding from deciding between equal areas.
+  for (const [color, area] of shown) if (area > bestArea * (1 + 1e-6)) { best = color; bestArea = area; }
   return best;
 }
 
@@ -453,6 +465,11 @@ export function deleteGroup(groups: Group[], id: string): Group[] {
   return groups.filter((group) => group.id !== id);
 }
 
+/** True when a group is asked to follow a round wall; raised artwork cannot. */
+export function wraps(group: Group): boolean {
+  return group.wrap && directionOf(group.depth) === 'inward';
+}
+
 /** True when a group contributes a body: visible and a depth that is not zero. */
 export function exportsGroup(group: Group): boolean {
   return group.visible && Number.isFinite(group.depth) && group.depth !== 0;
@@ -728,15 +745,16 @@ export function artworkBounds(objects: Pick<Artwork, 'bounds'>[]): { min: Vec2; 
  * `reference` bounds decide the centre and default to all of `objects`. Pass the
  * visible subset so hidden, off-canvas duplicates do not pull the artwork aside.
  */
-export function centerArtwork(objects: Artwork[], reference: Artwork[] = objects): void {
+export function centerArtwork(objects: Artwork[], reference: Artwork[] = objects): Vec2 {
   const { min, max } = artworkBounds(reference);
-  if (!Number.isFinite(min[0])) return;
+  if (!Number.isFinite(min[0])) return [0, 0];
   const cx = (min[0] + max[0]) / 2, cy = (min[1] + max[1]) / 2;
   for (const object of objects) {
     for (const ring of object.contours) for (const point of ring) { point[0] -= cx; point[1] -= cy; }
     object.bounds.min[0] -= cx; object.bounds.min[1] -= cy;
     object.bounds.max[0] -= cx; object.bounds.max[1] -= cy;
   }
+  return [cx, cy];
 }
 
 /**
@@ -760,7 +778,7 @@ function windingNumber(contours: Vec2[][], u: number, v: number): number {
 }
 
 /** Even-odd crossing parity of `contours` at `(u, v)`. */
-function insideEvenOdd(contours: Vec2[][], u: number, v: number): boolean {
+export function insideEvenOdd(contours: Vec2[][], u: number, v: number): boolean {
   let inside = false;
   for (const contour of contours) {
     for (let i = 0, j = contour.length - 1; i < contour.length; j = i++) {

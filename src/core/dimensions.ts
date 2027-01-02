@@ -114,7 +114,7 @@ export function heightToScale(
 
 /**
  * Returns a new placement that fits objects inside `faceBox` with `margin`
- * and centres the artwork at the face plane origin (x=0, y=0).
+ * and centres the artwork at the middle of the face (x=0, y=0).
  *
  * Uses the same `fitScaleInBox` logic as the demo loader (`fitExampleToFace`),
  * which limits each axis independently against the face rectangle. This gives
@@ -212,7 +212,7 @@ export function fitGroups(
 
 /**
  * Centre for All groups: the shared x/y that put the middle of what the placed
- * groups cover on the face plane origin. Scale and rotation are unchanged.
+ * groups cover on the middle of the face. Scale and rotation are unchanged.
  */
 export function centerGroups(shared: Placement, groups: Group[]): Placement {
   const [box] = groupsBox(groups, shared);
@@ -228,7 +228,7 @@ export function centerGroups(shared: Placement, groups: Group[]): Placement {
 }
 
 /**
- * Returns a new placement with x=0, y=0, centred on the face plane origin.
+ * Returns a new placement with x=0, y=0, centred on the middle of the face.
  * Scale and rotation are unchanged.
  */
 export function centerPlacement(placement: Placement): Placement {

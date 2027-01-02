@@ -1,0 +1,96 @@
+{
+  "version": 7,
+  "model": {
+    "name": "box.stl",
+    "data": "c29saWQgcGxhdGUKICBmYWNldCBub3JtYWwgMCAwIDAKICAgIG91dGVyIGxvb3AKICAgICAgdmVydGV4IDAgMCAwCiAgICAgIHZlcnRleCA0MCAzMCAwCiAgICAgIHZlcnRleCA0MCAwIDAKICAgIGVuZGxvb3AKICBlbmRmYWNldAogIGZhY2V0IG5vcm1hbCAwIDAgMAogICAgb3V0ZXIgbG9vcAogICAgICB2ZXJ0ZXggMCAwIDAKICAgICAgdmVydGV4IDAgMzAgMAogICAgICB2ZXJ0ZXggNDAgMzAgMAogICAgZW5kbG9vcAogIGVuZGZhY2V0CiAgZmFjZXQgbm9ybWFsIDAgMCAwCiAgICBvdXRlciBsb29wCiAgICAgIHZlcnRleCAwIDAgOC4wMDAwMDBlLTAxCiAgICAgIHZlcnRleCA0MCAwIDguMDAwMDAwZS0wMQogICAgICB2ZXJ0ZXggNDAgMzAgOC4wMDAwMDBlLTAxCiAgICBlbmRsb29wCiAgZW5kZmFjZXQKICBmYWNldCBub3JtYWwgMCAwIDAKICAgIG91dGVyIGxvb3AKICAgICAgdmVydGV4IDAgMCA4LjAwMDAwMGUtMDEKICAgICAgdmVydGV4IDQwIDMwIDguMDAwMDAwZS0wMQogICAgICB2ZXJ0ZXggMCAzMCA4LjAwMDAwMGUtMDEKICAgIGVuZGxvb3AKICBlbmRmYWNldAogIGZhY2V0IG5vcm1hbCAwIDAgMAogICAgb3V0ZXIgbG9vcAogICAgICB2ZXJ0ZXggMCAwIDAKICAgICAgdmVydGV4IDQwIDAgMAogICAgICB2ZXJ0ZXggNDAgMCA4LjAwMDAwMGUtMDEKICAgIGVuZGxvb3AKICBlbmRmYWNldAogIGZhY2V0IG5vcm1hbCAwIDAgMAogICAgb3V0ZXIgbG9vcAogICAgICB2ZXJ0ZXggMCAwIDAKICAgICAgdmVydGV4IDQwIDAgOC4wMDAwMDBlLTAxCiAgICAgIHZlcnRleCAwIDAgOC4wMDAwMDBlLTAxCiAgICBlbmRsb29wCiAgZW5kZmFjZXQKICBmYWNldCBub3JtYWwgMCAwIDAKICAgIG91dGVyIGxvb3AKICAgICAgdmVydGV4IDQwIDAgMAogICAgICB2ZXJ0ZXggNDAgMzAgMAogICAgICB2ZXJ0ZXggNDAgMzAgOC4wMDAwMDBlLTAxCiAgICBlbmRsb29wCiAgZW5kZmFjZXQKICBmYWNldCBub3JtYWwgMCAwIDAKICAgIG91dGVyIGxvb3AKICAgICAgdmVydGV4IDQwIDAgMAogICAgICB2ZXJ0ZXggNDAgMzAgOC4wMDAwMDBlLTAxCiAgICAgIHZlcnRleCA0MCAwIDguMDAwMDAwZS0wMQogICAgZW5kbG9vcAogIGVuZGZhY2V0CiAgZmFjZXQgbm9ybWFsIDAgMCAwCiAgICBvdXRlciBsb29wCiAgICAgIHZlcnRleCA0MCAzMCAwCiAgICAgIHZlcnRleCAwIDMwIDAKICAgICAgdmVydGV4IDAgMzAgOC4wMDAwMDBlLTAxCiAgICBlbmRsb29wCiAgZW5kZmFjZXQKICBmYWNldCBub3JtYWwgMCAwIDAKICAgIG91dGVyIGxvb3AKICAgICAgdmVydGV4IDQwIDMwIDAKICAgICAgdmVydGV4IDAgMzAgOC4wMDAwMDBlLTAxCiAgICAgIHZlcnRleCA0MCAzMCA4LjAwMDAwMGUtMDEKICAgIGVuZGxvb3AKICBlbmRmYWNldAogIGZhY2V0IG5vcm1hbCAwIDAgMAogICAgb3V0ZXIgbG9vcAogICAgICB2ZXJ0ZXggMCAzMCAwCiAgICAgIHZlcnRleCAwIDAgMAogICAgICB2ZXJ0ZXggMCAwIDguMDAwMDAwZS0wMQogICAgZW5kbG9vcAogIGVuZGZhY2V0CiAgZmFjZXQgbm9ybWFsIDAgMCAwCiAgICBvdXRlciBsb29wCiAgICAgIHZlcnRleCAwIDMwIDAKICAgICAgdmVydGV4IDAgMCA4LjAwMDAwMGUtMDEKICAgICAgdmVydGV4IDAgMzAgOC4wMDAwMDBlLTAxCiAgICBlbmRsb29wCiAgZW5kZmFjZXQKZW5kc29saWQgcGxhdGUK",
+    "sha256": "c984e425d23f958b22be0f390bb55587aa2c63b31c2fa7eec77db96fc128d334"
+  },
+  "faces": [
+    {
+      "id": "face-1",
+      "label": "Top",
+      "triangle": 2,
+      "artwork": {
+        "name": "logo.svg",
+        "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-3 -3 6 6\"><g id=\"logo\"><rect x=\"-3\" y=\"-3\" width=\"6\" height=\"6\" fill=\"#c02020\"/></g></svg>\n"
+      },
+      "strokeMode": "fill",
+      "shared": {
+        "x": 5,
+        "y": 3,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1
+      },
+      "groups": [
+        {
+          "id": "group-1",
+          "name": "logo",
+          "color": "#c02020",
+          "depth": -0.4,
+          "direction": "inward",
+          "visible": true,
+          "fillRule": "evenodd",
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "objectIndexes": [
+            0
+          ],
+          "clearance": 0,
+          "underprint": [],
+          "outline": null
+        }
+      ],
+      "texts": []
+    },
+    {
+      "id": "face-2",
+      "label": "Left",
+      "triangle": 10,
+      "artwork": {
+        "name": "logo.svg",
+        "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-3 -3 6 6\"><g id=\"logo\"><rect x=\"-3\" y=\"-3\" width=\"6\" height=\"6\" fill=\"#c02020\"/></g></svg>\n"
+      },
+      "strokeMode": "fill",
+      "shared": {
+        "x": 0,
+        "y": 0,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1
+      },
+      "groups": [
+        {
+          "id": "group-2",
+          "name": "logo",
+          "color": "#c02020",
+          "depth": -0.4,
+          "direction": "inward",
+          "visible": true,
+          "fillRule": "evenodd",
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "objectIndexes": [
+            0
+          ],
+          "clearance": 0,
+          "underprint": [],
+          "outline": null
+        }
+      ],
+      "texts": []
+    }
+  ],
+  "activeFaceId": "face-2",
+  "fonts": []
+}

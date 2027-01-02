@@ -117,7 +117,9 @@ leaves an open question.
    **Answered:** explicitly choose plain copy, Mirror X or Mirror Y on each
    application. No auto-detection. See ADR-0040 and spec
    [0033](specs/0033-apply-artwork-to-face.md).
-27. **Does the pocket piece-count warning change to per-body wording?**
-   Wording unresolved. Spec [0032](specs/0032-object-scoped-inlay.md) AC6 counts
-   pieces per original body and reports only actual splits, so a multi-body
-   source with one pocket no longer triggers a false split warning.
+27. ~~**Does the pocket piece-count warning change to per-body wording?**~~
+   **Answered:** keep the shipped wording "The pockets split Body 2 into 3
+   pieces." (a single-body model reads "The pockets split the model into N
+   pieces."). Spec [0032](specs/0032-object-scoped-inlay.md) AC6 counts pieces
+   per original body and reports only actual splits, so a multi-body source with
+   one pocket no longer triggers a false split warning. See `src/app/export.ts`.

@@ -8,16 +8,20 @@
  * There are two readings. The plain one looks only at the root model part. A
  * file it rejects is read again the way Bambu Studio and OrcaSlicer write them
  * (see `read3mf`). Saved projects hold the model file and name faces by
- * triangle index, so a file the plain reading loads must keep loading exactly
- * as it does: put new behaviour behind `slicer`.
+ * triangle index, so a file the plain reading loads must keep its triangles and
+ * their order: put new behaviour behind `slicer`. Both turn a mirrored object
+ * the right way out (ADR-0043).
  *
- * Writing: one <object> per body, all materials in a single basematerials
- * group, keyed by colour or, for explicit filament assignments, by slot.
+ * Writing: one <object> per body. A single basematerials group lists the
+ * filaments in use by name and colour, and each triangle points at its entry.
+ * Each object points at a colour group of the same colour: OrcaSlicer reads
+ * only those, one colour per group, and other readers may know only base
+ * materials, which are core 3MF (spec 0009, tier A).
  */
 
 import { unzipSync, zipSync, strToU8, strFromU8 } from 'fflate';
 import type { MeshData } from './mesh.js';
-import { emptyMesh } from './mesh.js';
+import { emptyMesh, signedVolume } from './mesh.js';
 import { parseXml, localName, child, children, findByLocalName, escapeXml } from './xml.js';
 import type { XNode } from './xml.js';
 import { colorsNear, normalizeColor } from './color.js';
@@ -34,9 +38,19 @@ export interface LeftOutPart {
   name: string;
 }
 
+/** Triangles `from` up to `to` of the merged model, read the other way round before version 15. */
+export interface TurnedObject {
+  name: string;
+  from: number;
+  to: number;
+}
+
 export interface Read3mf {
   bodies: ImportedBody[];
   leftOut: LeftOutPart[];
+  /** True when a transform mirrors an object; two mirrors cancel. */
+  mirrored: boolean;
+  turned: TurnedObject[];
 }
 
 interface MaterialTable {
@@ -91,14 +105,23 @@ function collectMaterials(model: XNode): MaterialTable {
   return table;
 }
 
-function transformMesh(
-  mesh: MeshData,
-  transform: string | undefined,
-  slicer: boolean,
-): MeshData {
-  if (!transform) return mesh;
+/** Consecutive triangles that went through the same transforms. */
+interface Run {
+  triangles: number;
+  mirrored: boolean;
+  /** Its winding is the reverse of the file's. */
+  reversed: boolean;
+}
+
+interface Placed {
+  mesh: MeshData;
+  runs: Run[];
+}
+
+function transformMesh({ mesh, runs }: Placed, transform: string | undefined): Placed {
+  if (!transform) return { mesh, runs };
   const parts = transform.trim().split(/\s+/).map(Number);
-  if (parts.length !== 12 || parts.some((v) => !Number.isFinite(v))) return mesh;
+  if (parts.length !== 12 || parts.some((v) => !Number.isFinite(v))) return { mesh, runs };
   // 3MF stores a row-major 3x4 affine: m00 m01 m02 m10 m11 m12 m20 m21 m22 m30 m31 m32
   // i.e. three rows of the 4x3 matrix, translation in the last row.
   const [m00, m01, m02, m10, m11, m12, m20, m21, m22, m30, m31, m32] = parts;
@@ -111,15 +134,22 @@ function transformMesh(
     out[i + 2] = m02 * x + m12 * y + m22 * z + m32;
   }
   const triVerts = Uint32Array.from(mesh.triVerts);
-  // A negative determinant mirrors the solid; reverse the winding so it stays outward.
-  if (slicer && m00 * (m11 * m22 - m12 * m21) - m01 * (m10 * m22 - m12 * m20) + m02 * (m10 * m21 - m11 * m20) < 0) {
+  const moved = { vertProperties: out, triVerts };
+  if (m00 * (m11 * m22 - m12 * m21) - m01 * (m10 * m22 - m12 * m20) + m02 * (m10 * m21 - m11 * m20) >= 0) return { mesh: moved, runs };
+  // A mirror turns a solid inside out, unless the program that wrote it had
+  // already reversed its triangles.
+  const reverse = signedVolume(moved) < 0;
+  if (reverse) {
     for (let i = 0; i < triVerts.length; i += 3) {
       const second = triVerts[i + 1];
       triVerts[i + 1] = triVerts[i + 2];
       triVerts[i + 2] = second;
     }
   }
-  return { vertProperties: out, triVerts };
+  return {
+    mesh: moved,
+    runs: runs.map((run) => ({ ...run, mirrored: !run.mirrored, reversed: run.reversed !== reverse })),
+  };
 }
 
 const UNIT_MM: Record<string, number> = { micron: 0.001, millimeter: 1, centimeter: 10, inch: 25.4, foot: 304.8, meter: 1000 };
@@ -186,8 +216,8 @@ export function parse3mf(buffer: ArrayBuffer): ImportedBody[] {
 
 /**
  * Reads a package plainly; if that fails or finds no triangles, reads it again
- * as a slicer project: meshes in other model parts (`p:path`), mirrored objects
- * turned the right way out, and modifier and support parts left out.
+ * as a slicer project: meshes in other model parts (`p:path`), and modifier and
+ * support parts left out.
  */
 export function read3mf(buffer: ArrayBuffer): Read3mf {
   let files: Record<string, Uint8Array>;
@@ -271,16 +301,19 @@ function readModel(files: Record<string, Uint8Array>, slicer: boolean): Read3mf 
     return '#ffffff';
   };
   /** An object flattened in the units of the part that holds it. */
-  const resolveObject = (part: ModelPart, id: string, ancestors: Set<string>): { mesh: MeshData; color: string } => {
+  const resolveObject = (part: ModelPart, id: string, ancestors: Set<string>): Placed & { color: string } => {
     const where = part === root ? '' : ` in ${part.path}`;
     const obj = part.objects.get(id);
     if (!obj) throw new Error(`3MF references missing object ${id}${where}`);
     const key = `${part.path}#${id}`;
     if (ancestors.has(key)) throw new Error(`3MF component cycle at object ${id}${where}`);
     const components = child(obj, 'components');
-    if (!components) return { mesh: readObjectMesh(obj), color: colorFor(part, obj) };
+    if (!components) {
+      const mesh = readObjectMesh(obj);
+      return { mesh, runs: [{ triangles: mesh.triVerts.length / 3, mirrored: false, reversed: false }], color: colorFor(part, obj) };
+    }
     ancestors.add(key);
-    const meshes: MeshData[] = [];
+    const placed: Placed[] = [];
     let color = colorFor(part, obj);
     const records = part === root ? settings?.get(id) : undefined;
     const seen = new Map<string, number>();
@@ -301,12 +334,12 @@ function readModel(files: Record<string, Uint8Array>, slicer: boolean): Read3mf 
       }
       const from = partFor(part, component);
       const resolved = resolveObject(from, target, ancestors);
-      const mesh = scaleMesh(resolved.mesh, from.factor / part.factor);
-      meshes.push(transformMesh(mesh, component.attrs.transform, slicer));
+      scaleMesh(resolved.mesh, from.factor / part.factor);
+      placed.push(transformMesh(resolved, component.attrs.transform));
       if (color === '#ffffff') color = resolved.color;
     }
     ancestors.delete(key);
-    return { mesh: mergeMeshes(meshes), color };
+    return { mesh: mergeMeshes(placed.map(({ mesh }) => mesh)), runs: placed.flatMap(({ runs }) => runs), color };
   };
 
   const out: ImportedBody[] = [];
@@ -316,22 +349,33 @@ function readModel(files: Record<string, Uint8Array>, slicer: boolean): Read3mf 
       const mesh = readObjectMesh(obj);
       if (mesh.triVerts.length > 0) out.push({ name: obj.attrs.name ?? `object ${id}`, color: colorFor(root, obj), mesh: scaleMesh(mesh, root.factor) });
     }
-    return { bodies: out, leftOut: [] };
+    return { bodies: out, leftOut: [], mirrored: false, turned: [] };
   }
+
+  const turned: TurnedObject[] = [];
+  let mirrored = false;
+  let from = 0;
 
   for (const [i, item] of items.entries()) {
     const id = item.attrs.objectid;
-    const from = partFor(root, item);
-    const obj = id ? from.objects.get(id) : undefined;
+    const part = partFor(root, item);
+    const obj = id ? part.objects.get(id) : undefined;
     // The plain reading skips a dangling item; a slicer file that has one is refused.
     if (!obj && !slicer) continue;
-    const resolved = resolveObject(from, id, new Set());
-    const mesh = scaleMesh(resolved.mesh, from.factor / root.factor);
-    const merged = transformMesh(mesh, item.attrs.transform, slicer);
-    if (merged.triVerts.length === 0) continue;
-    out.push({ name: obj?.attrs.name ?? `object ${id ?? i}`, color: resolved.color, mesh: scaleMesh(merged, root.factor) });
+    const resolved = resolveObject(part, id, new Set());
+    scaleMesh(resolved.mesh, part.factor / root.factor);
+    const { mesh, runs } = transformMesh(resolved, item.attrs.transform);
+    if (mesh.triVerts.length === 0) continue;
+    out.push({ name: obj?.attrs.name ?? `object ${id ?? i}`, color: resolved.color, mesh: scaleMesh(mesh, root.factor) });
+    for (const run of runs) {
+      const to = from + run.triangles;
+      if (run.mirrored) mirrored = true;
+      // Before version 15 the plain reading reversed nothing, and the slicer reading every mirror.
+      if (run.reversed !== (slicer && run.mirrored)) turned.push({ name: obj?.attrs.name || `Object ${id}`, from, to });
+      from = to;
+    }
   }
-  return { bodies: out, leftOut: [...leftOut.values()] };
+  return { bodies: out, leftOut: [...leftOut.values()], mirrored, turned };
 }
 
 export function mergeMeshes(meshes: MeshData[]): MeshData {
@@ -365,36 +409,36 @@ export interface ExportBody {
 }
 
 /** Serialises bodies into a 3MF package with one object per body and one material per colour. */
-export function write3mf(bodies: ExportBody[], title = 'svg-to-3mf'): Uint8Array {
+export function write3mf(bodies: ExportBody[]): Uint8Array {
   const solid = bodies.filter((b) => b.mesh.triVerts.length > 0);
 
-  // Deduplicate colours into a basematerials group; each object points at its index.
+  // One material per distinct colour, in first-seen order.
   const colorIndex = new Map<string, number>();
   const palette: Material[] = [];
   const objects = solid.map((body) => {
     const color = normalizeColor(body.color);
-    let pindex = colorIndex.get(color);
-    if (pindex === undefined) {
-      pindex = palette.length;
-      colorIndex.set(color, pindex);
-      palette.push({ name: `color_${pindex}`, color });
+    let material = colorIndex.get(color);
+    if (material === undefined) {
+      material = palette.length;
+      colorIndex.set(color, material);
+      palette.push({ name: `color_${material}`, color });
     }
-    return { body, pindex };
+    return { body, material, group: material };
   });
-  return serialize3mf(objects, palette, title);
+  return serialize3mf(objects, palette, palette.map(({ color }) => color));
 }
 
 interface Material { name: string; color: string }
 export interface AssignedBody extends ExportBody { slot: number; source?: boolean }
-type Probe = 'triangles' | 'extruders';
 
 /** The source objects come first, then inserts in the order given: slicers print the
- * later of two bodies that overlap (spec 0009). Slot numbers are one-based;
- * only the used slots receive dense, zero-based 3MF property indices. */
+ * later of two bodies that overlap (spec 0009). Slot numbers are one-based.
+ * Only the used slots are listed as materials, but every slot up to the last
+ * used one gets a colour group: OrcaSlicer numbers filaments by counting them. */
 export function writeFilament3mf(
   bodies: readonly AssignedBody[],
   slots: readonly Material[],
-  probe?: Probe,
+  probe?: 'extruders',
 ) {
   const grouped = new Map<number, AssignedBody[]>();
   for (const body of bodies) {
@@ -422,28 +466,28 @@ export function writeFilament3mf(
       }
     }
   }
-  const objects: { body: AssignedBody; pindex: number }[] = [];
+  const objects: { body: AssignedBody; material: number; group: number }[] = [];
   let sourceCount = 0;
   for (const body of bodies) {
     if (!body.mesh.triVerts.length) continue;
-    const object = { body, pindex: used.indexOf(body.slot) };
+    const object = { body, material: used.indexOf(body.slot), group: body.slot - 1 };
     if (body.source ?? body === bodies[0]) objects.splice(sourceCount++, 0, object);
     else objects.push(object);
   }
   const legend = sentences.join(' ');
-  // Only the Node probe and tests may request experimental files. Vite strips
-  // these branches, including the private archive part, from the browser build.
+  const colors = slots.slice(0, Math.max(0, ...used)).map(({ color }) => normalizeColor(color));
+  // Only the Node probe and tests may request the experimental file. Vite strips
+  // this branch, including the private archive part, from the browser build.
   const extruders = import.meta.env.SSR && probe === 'extruders' ? objects.map(({ body }) => body.slot) : undefined;
-  const bytes = serialize3mf(objects, palette, 'svg-to-3mf', legend, import.meta.env.SSR && probe === 'triangles', extruders);
+  const bytes = serialize3mf(objects, palette, colors, legend, extruders);
   return { bytes, legend, warnings };
 }
 
 function serialize3mf(
-  objects: { body: ExportBody; pindex: number }[],
+  objects: { body: ExportBody; material: number; group: number }[],
   palette: Material[],
-  title: string,
+  colors: string[],
   legend = '',
-  triangles = false,
   extruders?: number[],
 ): Uint8Array {
 
@@ -456,8 +500,14 @@ function serialize3mf(
   }
 
   const firstId = 2;
+  // OrcaSlicer matches the literal `m:` prefix, keeps one colour per group and
+  // numbers filaments by ascending group id.
+  const firstGroup = firstId + objects.length;
+  colors.forEach((color, i) => resources.push(
+    `  <m:colorgroup id="${firstGroup + i}">\n   <m:color color="${color.toUpperCase()}FF"/>\n  </m:colorgroup>`,
+  ));
   const buildItems: string[] = [];
-  objects.forEach(({ body, pindex }, index) => {
+  objects.forEach(({ body, material, group }, index) => {
     const id = firstId + index;
     const { vertProperties, triVerts } = body.mesh;
     const vLines: string[] = [];
@@ -467,12 +517,11 @@ function serialize3mf(
       );
     }
     const tLines: string[] = [];
-    const property = triangles ? ` pid="1" p1="${pindex}"` : '';
     for (let i = 0; i < triVerts.length; i += 3) {
-      tLines.push(`     <triangle v1="${triVerts[i]}" v2="${triVerts[i + 1]}" v3="${triVerts[i + 2]}"${property}/>`);
+      tLines.push(`     <triangle v1="${triVerts[i]}" v2="${triVerts[i + 1]}" v3="${triVerts[i + 2]}" pid="1" p1="${material}"/>`);
     }
     resources.push(
-      `  <object id="${id}" type="model" name="${escapeXml(body.name)}" pid="1" pindex="${pindex}">\n` +
+      `  <object id="${id}" type="model" name="${escapeXml(body.name)}" pid="${firstGroup + group}" pindex="0">\n` +
         `   <mesh>\n    <vertices>\n${vLines.join('\n')}\n    </vertices>\n    <triangles>\n${tLines.join('\n')}\n    </triangles>\n   </mesh>\n` +
         `  </object>`,
     );
@@ -481,9 +530,9 @@ function serialize3mf(
 
   const model =
     '<?xml version="1.0" encoding="UTF-8"?>\n' +
-    '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">\n' +
-    ` <metadata name="Title">${escapeXml(title)}</metadata>\n` +
-    ' <metadata name="Application">svg-to-3mf</metadata>\n' +
+    '<model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02">\n' +
+    ' <metadata name="Title">inlayr</metadata>\n' +
+    ' <metadata name="Application">inlayr</metadata>\n' +
     (legend ? ` <metadata name="Description">${escapeXml(legend)}</metadata>\n` : '') +
     ' <resources>\n' +
     resources.join('\n') +

@@ -1,26 +1,28 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import createManifold from 'manifold-3d';
 import { JSDOM } from 'jsdom';
 import { selectFace } from '../src/core/faces';
 import { cutPockets, solidFromMesh } from '../src/core/geometry';
 import {
-  createGroup, defaultOutline, defaultPlacement, defaultUnderLayer, deleteGroup, effectivePlacement, flattenGroups, groupsByColor, mergeGroups,
+  createGroup, defaultOutline, defaultUnderLayer, deleteGroup, effectivePlacement, flattenGroups, groupsByColor, mergeGroups,
   placedBounds,
 } from '../src/core/groups';
 import { artworkDimensions, centerGroups, fitGroups, groupsBox, sizeGroups, widthToScale } from '../src/core/dimensions';
 import { applyColor, paletteOf, replaceColor } from '../src/core/group-colors';
-import { assignSlots, removeSlot, sourcePalette, useSlot } from '../src/core/filaments';
-import { write3mf } from '../src/core/threemf';
+import { assignSlots, mergeSlot, printSlot, removeSlot, slotBodies, sourcePalette, useSlot } from '../src/core/filaments';
+import { parse3mf, write3mf, writeFilament3mf } from '../src/core/threemf';
 import { History } from '../src/core/history';
 import { signedVolume } from '../src/core/mesh';
 import type { MeshData } from '../src/core/mesh';
 import { parse, serialize } from '../src/core/project';
 import {
   activeFace, addArtwork, addFace, captureLayout, faceAt, generateBodies, importArtwork, pasteLayout, prepareArtworkCopy, regroupObjects,
-  removeArtwork, removeFace, resetGroupPlacement, restoreWorkspace, snapshot,
+  removeArtwork, removeFace, resetAllPlacement, resetGroupPlacement, resetGroupPlacements, restoreWorkspace, sharpGroups, snapshot,
 } from '../src/core/workspace';
 import type { Workspace } from '../src/core/workspace';
 import type { Artwork } from '../src/core/svg-artwork';
+import { ARTWORK_PARSER } from '../src/core/svg-artwork';
 
 const wasm = await createManifold();
 wasm.setup();
@@ -183,8 +185,56 @@ describe('0009 — a chosen colour is what prints', () => {
   it('uses the slot that already has the colour, on any face', () => {
     const { workspace, red, save } = slotted();
     applyColor(workspace, [red], 'fill', '#808080', save);
-    expect(red.slot).toBe(4);
-    expect(workspace.slots).toHaveLength(4);
+    // Red's own slot emptied and went, so grey moved up to 3.
+    expect(red.slot).toBe(3);
+    expect(workspace.slots.map((slot) => slot.color)).toEqual(['#aab5c4', '#00ff00', '#808080']);
+  });
+
+  it('takes away the slots changes empty, renumbers the rest and exports only what is left', async () => {
+    const { workspace, red, green, wolf, history, save } = slotted();
+    const before = snapshot(workspace);
+    replaceColor(workspace, '#ff0000', '#00ff00', save);
+    applyColor(workspace, [wolf], 'fill', '#00ff00', save);
+    expect(workspace.slots).toEqual([before.slots[0], { color: '#00ff00', name: 'Filament 2' }]);
+    expect([red.slot, green.slot, wolf.slot]).toEqual([2, 2, 2]);
+    const { bodies, inserts } = await generateBodies(box, workspace.faces, workspace.slots);
+    const assigned = bodies.map((body, i) => ({ ...body, slot: printSlot(inserts[i].art) }));
+    const { bytes, legend } = writeFilament3mf(assigned, workspace.slots);
+    // Two filaments: the model's and the one every body now shares.
+    expect(legend).toContain('Filament 2: Face 1: red');
+    expect(legend).not.toContain('Filament 3');
+    expect([...new Set(parse3mf(bytes.buffer as ArrayBuffer).map((body) => body.color))]).toEqual(['#00ff00']);
+    expect(history.undo(history.undo(workspace)!)).toEqual(before);
+  });
+
+  it('leaves no slot behind when a drag passes over other slots\u2019 colours', () => {
+    const { workspace, red, green, wolf, save } = slotted();
+    for (const step of ['#111111', '#00ff00', '#222222', '#808080', '#333333']) applyColor(workspace, [red], 'fill', step, save);
+    expect(workspace.slots.slice(1)).toEqual([
+      { color: '#00ff00', name: 'Filament 2' }, { color: '#808080', name: 'Filament 3' },
+      { color: '#333333', name: 'Filament 4' },
+    ]);
+    expect([green.slot, wolf.slot, red.slot]).toEqual([2, 3, 4]);
+  });
+
+  it('keeps the maker\u2019s slots when emptied, before and after reopening', async () => {
+    const { workspace, red, green, save } = slotted();
+    // An added slot with red on it, and a spool colour given to green's slot.
+    workspace.slots.push({ color: '#888888', name: 'Filament 5', byMaker: true });
+    useSlot(workspace, [red], 5);
+    workspace.slots[2] = { color: '#228822', name: 'Filament 3', byMaker: true };
+    // Picking that colour puts a body storing it beside one that does not.
+    green.underprint = [{ ...defaultUnderLayer(), color: '#228822', slot: 3 }];
+    const model = { name: 'box.stl', bytes: new Uint8Array([1]) };
+    const { project } = await parse(await serialize({ model, ...workspace }));
+    const reopened = restoreWorkspace(project, box, options);
+    for (const job of [workspace, reopened]) {
+      const groups = job.faces.flatMap((face) => face.groups);
+      applyColor(job, groups, 'fill', '#aab5c4', save);
+      applyColor(job, groups, 'base1', '#aab5c4', save);
+      // Red's first slot was already empty, so no change emptied it; grey's was automatic.
+      expect(job.slots.map((slot) => slot.color)).toEqual(['#aab5c4', '#ff0000', '#228822', '#888888']);
+    }
   });
 
   it('adds no slot per step of a drag, and drops the one a drag leaves behind', () => {
@@ -228,7 +278,8 @@ describe('0009 — a chosen colour is what prints', () => {
     workspace.slots[3].name = 'Filament 3';
     const model = { name: 'box.stl', bytes: new Uint8Array([1]) };
     const restored = restoreWorkspace((await parse(await serialize({ model, ...workspace }))).project, box, options);
-    expect(restored.slots).toEqual(workspace.slots);
+    // Opening also marks slots as the maker's, which the file does not hold.
+    expect(restored.slots).toMatchObject(workspace.slots);
   });
 
   it('removes a slot: its bodies go to the source, default names follow their numbers and typed ones stay', () => {
@@ -407,6 +458,46 @@ describe('each SVG keeps its own scale (0034)', () => {
     }
   });
 
+  it('keeps version 13 sizes when the current reading would fit the same SVG differently (0039 Part 2)', async () => {
+    // Reading 2 imports and measures the unpainted 600 unit background; reading 3 leaves it out.
+    const backed = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 600"><rect width="600" height="600" fill="none"/><rect x="200" y="200" width="200" height="200" fill="#ff0000"/></svg>';
+    const old = face();
+    addArtwork(old.face, sized(20), 'a.svg', 'fill', { ...options, parser: 2 });
+    addArtwork(old.face, backed, 'b.svg', 'fill', { ...options, parser: 2 });
+    const file = JSON.parse(await serialize({ model: { name: 'box.stl', bytes: new Uint8Array([1]) }, ...old.workspace }));
+    file.version = 13;
+    for (const artwork of file.faces[0].artworks) delete artwork.parser;
+
+    const [restored] = restoreWorkspace((await parse(JSON.stringify(file))).project, box, options).faces;
+    expect(restored.artworks.map(({ parser, objectCount }) => [parser, objectCount])).toEqual([[2, 1], [2, 2]]);
+    for (const width of widths(restored)) expect(width).toBeCloseTo(fitted, 3);
+    // Reset and a stroke-mode switch stay with the pinned reading's own scale.
+    importArtwork(restored, backed, 'b.svg', 'stroke', { ...options, parser: 2 }, 1);
+    for (const group of restored.groups) group.placement = resetGroupPlacement(restored, group);
+    for (const width of widths(restored)) expect(width).toBeCloseTo(fitted, 3);
+
+    // Loaded again, only what the file shows is measured and fitted.
+    addArtwork(restored, backed, 'b.svg', 'fill', options);
+    expect(restored.artworks[2]).toMatchObject({ objectCount: 1, parser: ARTWORK_PARSER });
+    expect(widths(restored).at(-1)).toBeCloseTo(fitted, 3);
+  });
+
+  it('shades flat only the groups made wholly from SVGs of reading 4 or later', () => {
+    const { face: target } = face();
+    const sharp = () => sharpGroups(target).map((group) => target.groups.indexOf(group));
+    addArtwork(target, blocks, 'old.svg', 'fill', { ...options, parser: 3 });
+    addArtwork(target, blocks, 'new.svg', 'fill', options);
+    target.groups.push(createGroup('Empty', [], '#000080'));
+    expect(target.groups.map((group) => group.objects.length)).toEqual([1, 1, 1, 1, 0]);
+    expect(sharp()).toEqual([2, 3]);
+
+    // Merged with an old shape, a new one is shaded as the old one was.
+    target.groups[2].objects.push(...target.groups[0].objects.splice(0));
+    expect(sharp()).toEqual([3]);
+    removeArtwork(target, 0);
+    expect(sharpGroups(target)).toEqual(target.groups.filter((group) => group.objects.length));
+  });
+
   it('regroups by colour without resizing, splitting a fill used at two scales', () => {
     const { face: target } = face();
     addArtwork(target, sized(20), 'a.svg', 'fill', options);
@@ -463,10 +554,9 @@ describe('each SVG keeps its own scale (0034)', () => {
     }
     for (const width of widths(target)) expect(width).toBeCloseTo(fitted);
 
-    // All groups: the shared placement is cleared, the ratio between the SVGs holds.
-    target.shared = defaultPlacement();
-    const [a, b] = widths(target);
-    expect(b).toBeCloseTo(a);
+    // All groups: both stay at the size they were added.
+    resetAllPlacement(target);
+    for (const width of widths(target)) expect(width).toBeCloseTo(fitted);
   });
 
   it('Reset placement still finds the own size after the first SVG is removed or replaced', () => {
@@ -514,6 +604,14 @@ describe('each SVG keeps its own scale (0034)', () => {
     const before = widths(target);
     widths({ ...target, groups: target.groups.map((group) => ({ ...group, placement: resetGroupPlacement(target, group) })) })
       .forEach((width, i) => expect(width).toBeCloseTo(before[i], 6));
+  };
+  const expectResetKeepsSize = (target: Face) => {
+    for (const group of target.groups) {
+      const before = effectivePlacement(group.placement, target.shared);
+      const after = effectivePlacement(resetGroupPlacement(target, group), target.shared);
+      expect(after.scaleX).toBeCloseTo(before.scaleX, 9);
+      expect(after.scaleY).toBeCloseTo(before.scaleY, 9);
+    }
   };
   /** Resets every group and expects none of them to change on the face. */
   const expectResetKeeps = (target: Face) => {
@@ -668,6 +766,79 @@ describe('each SVG keeps its own scale (0034)', () => {
     expect(resetGroupPlacement(restored, restored.groups[3]).scaleX).toBe(restored.groups[3].placement.scaleX);
   });
 
+  it('Reset placement for several is what each gets alone, and keeps a drawing of unknown size whole (0051 AC11)', async () => {
+    const { workspace, face: target } = pair(20, 600);
+    addArtwork(target, twoPart(4000), 'c.svg', 'fill', options);
+    const moved = { x: 4, y: -3, rotation: 25 };
+    for (const [i, group] of target.groups.entries()) {
+      Object.assign(group.placement, moved, { scaleX: group.placement.scaleX * (i + 2), scaleY: group.placement.scaleY * (i + 2) });
+    }
+    // Every size is known in the session it was added in.
+    expect(resetGroupPlacements(target, target.groups)).toEqual(target.groups.map((group) => resetGroupPlacement(target, group)));
+
+    // After a reopen nothing says what size c.svg was added at: its first listed group leads.
+    const [restored] = (await reopen(workspace)).faces;
+    const [first, , left, right] = restored.groups;
+    const alone = [left, right].map((group) => resetGroupPlacement(restored, group));
+    expect(alone[0].scaleX).not.toBeCloseTo(alone[1].scaleX, 6);
+    expect(resetGroupPlacements(restored, [first, left, right])).toEqual([resetGroupPlacement(restored, first), alone[0], alone[0]]);
+    expect(alone[0]).toMatchObject({ x: 0, y: 0, rotation: 0 });
+  });
+
+  it.each<[string, string[]]>([
+    ['one group', [sized(4000)]],
+    ['several colours', [twoPart(4000)]],
+    ['several SVGs', [twoPart(12), sized(600)]],
+  ])('All groups Reset returns the outlines of %s to those first loaded (#113)', async (_, files) => {
+    const outlines = (from: Face) => flattenGroups(from.groups, from.shared).map((group) => group.contours.flat(2));
+    const clean = face().face;
+    for (const [i, file] of files.entries()) addArtwork(clean, file, `${i}.svg`, 'fill', options);
+    const loaded = outlines(clean).map((points) => points.map((value) => expect.closeTo(value, 9)));
+
+    const { workspace, face: target } = face();
+    for (const [i, file] of files.entries()) {
+      addArtwork(target, file, `${i}.svg`, 'fill', options);
+      // A later SVG arrives on a face that All groups has already resized, mirrored, turned and moved.
+      Object.assign(target.shared, { scaleX: target.shared.scaleX * 3, scaleY: -target.shared.scaleY * 2, rotation: 30, x: 4 });
+    }
+    const resetsToLoaded = (from: Face) => {
+      resetAllPlacement(from);
+      expect(outlines(from)).toEqual(loaded);
+    };
+    const disturb = (from: Face) => {
+      Object.assign(from.groups[0].placement, { x: 3, y: -2, rotation: 35, scaleX: from.groups[0].placement.scaleX * 5 });
+    };
+    disturb(target);
+    resetsToLoaded(target);
+    // Again changes nothing.
+    resetsToLoaded(target);
+    target.shared.rotation = 90;
+    resetsToLoaded(target);
+    disturb(target);
+    resetsToLoaded(target);
+
+    disturb(target);
+    target.shared.rotation = -45;
+    const [restored] = (await reopen(workspace)).faces;
+    resetsToLoaded(restored);
+    // A group Reset afterwards resizes nothing.
+    expectResetKeepsSize(restored);
+  });
+
+  it('All groups Reset keeps the size of a group merged from drawings added at different sizes', () => {
+    const { face: target } = pair(20, 600);
+    const [small, big] = target.groups;
+    target.groups = [{ ...small, objects: [...small.objects, ...big.objects] }];
+    target.shared = { ...target.shared, scaleX: target.shared.scaleX * 2, scaleY: target.shared.scaleY * 2, rotation: 30 };
+    Object.assign(target.groups[0].placement, { x: 3, rotation: 20 });
+    const before = effectivePlacement(target.groups[0].placement, target.shared).scaleX;
+    for (let press = 0; press < 2; press++) {
+      resetAllPlacement(target);
+      expect(effectivePlacement(target.groups[0].placement, target.shared))
+        .toMatchObject({ x: 0, y: 0, rotation: 0, scaleX: expect.closeTo(before, 9) });
+    }
+  });
+
   it('an unlocked All groups width or height reaches the typed value with a rotated group', () => {
     const { face: target } = pair(20, 600);
     Object.assign(target.groups[1].placement, { rotation: 35, x: 4 });
@@ -754,7 +925,8 @@ describe('apply artwork to another face (0033)', () => {
     source.groups[1].color = '#0000ff';
     const spare = target.groups[0].color;
     const { replacement, recoloured } = prepareArtworkCopy(workspace, target.id, undefined, options);
-    expect(replacement.groups.map((group) => group.color)).toEqual([spare, source.groups[1].objects[0].color]);
+    // The extra group has no target colour to take, so it keeps the one chosen on the source.
+    expect(replacement.groups.map((group) => group.color)).toEqual([spare, '#0000ff']);
     expect(recoloured).toEqual(['Badge']);
 
     source.groups[0].color = spare;
@@ -867,5 +1039,148 @@ describe('undo and redo', () => {
     expect(history.canRedo).toBe(true);
     history.record(() => 2);
     expect(history.canRedo).toBe(false);
+  });
+});
+
+describe('merge a filament slot (0038)', () => {
+  /** The bundled Logo inlay: one group per fill, on slots 2–7. */
+  function logo(): Workspace {
+    const workspace: Workspace = { faces: [], activeFaceId: null, ...sourcePalette() };
+    importArtwork(addFace(workspace, selectFace(box, top[0])), readFileSync('public/examples/inlayr-lockup.svg', 'utf8'), 'inlayr-lockup.svg', 'fill', options);
+    assignSlots(workspace);
+    return workspace;
+  }
+  const assigned = (workspace: Workspace) => workspace.faces[0].groups.map((group) => group.slot);
+
+  it('AC1 moves the assignments and renumbers only later slots on the Logo inlay', () => {
+    const workspace = logo();
+    expect(assigned(workspace)).toEqual([2, 3, 4, 5, 6, 7]);
+    const before = workspace.slots.map((slot) => ({ ...slot }));
+    mergeSlot(workspace, 7, 6);
+    expect(assigned(workspace)).toEqual([2, 3, 4, 5, 6, 6]);
+    expect(workspace.slots).toEqual(before.slice(0, 6));
+
+    const other = logo();
+    mergeSlot(other, 3, 2);
+    expect(assigned(other)).toEqual([2, 2, 3, 4, 5, 6]);
+    expect(other.slots).toEqual([...before.slice(0, 2), ...before.slice(3).map(({ color }, i) => ({ color, name: `Filament ${i + 3}` }))]);
+  });
+
+  it('keeps typed names, renumbers default ones and returns the target\'s new number', () => {
+    const workspace = logo();
+    workspace.slots[4].name = 'Ocean';
+    expect(mergeSlot(workspace, 2, 5)).toBe(4);
+    expect(workspace.slots.map((slot) => slot.name)).toEqual(['Filament 1', 'Filament 2', 'Filament 3', 'Ocean', 'Filament 5', 'Filament 6']);
+  });
+
+  it('never changes a typed Filament N, on project open or when its number moves', async () => {
+    const workspace = logo();
+    workspace.slots[1].name = 'Filament 3';
+    workspace.slots[4].name = 'Filament 3';
+    const names = workspace.slots.map((slot) => slot.name);
+    const model = { name: 'box.stl', bytes: new Uint8Array([1]) };
+    const restored = restoreWorkspace((await parse(await serialize({ model, ...workspace }))).project, box, options);
+    expect(restored.slots.map((slot) => slot.name)).toEqual(names);
+    expect(assigned(restored)).toEqual(assigned(workspace));
+    mergeSlot(restored, 3, 4);
+    expect(restored.slots.map((slot) => slot.name)).toEqual(['Filament 1', 'Filament 3', 'Filament 3', 'Filament 3', 'Filament 5', 'Filament 6']);
+  });
+
+  it('names the slots By fill colour creates for their numbers, through merge and Undo, and leaves typed names', () => {
+    const workspace: Workspace = { faces: [], activeFaceId: null, ...sourcePalette() };
+    const face = addFace(workspace, selectFace(box, top[0]));
+    importArtwork(face, `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 2"><g id="mark">
+      <rect width="4" height="2" fill="#ff0000"/><rect x="4" width="2" height="2" fill="#00ff00"/><rect x="6" width="2" height="2" fill="#0000ff"/>
+    </g></svg>`, 'mark.svg', 'fill', options);
+    assignSlots(workspace);
+    // A later slot's default name, typed.
+    workspace.slots[1].name = 'Filament 4';
+    face.groups = regroupObjects(face, groupsByColor);
+    assignSlots(workspace);
+    const names = () => workspace.slots.map((slot) => slot.name);
+    const split = ['Filament 1', 'Filament 4', 'Filament 3', 'Filament 4'];
+    expect(face.groups.map((group) => group.slot)).toEqual([2, 3, 4]);
+    expect(names()).toEqual(split);
+
+    const history = new History<Workspace>();
+    history.record(() => snapshot(workspace));
+    expect(mergeSlot(workspace, 3, 2)).toBe(2);
+    expect(names()).toEqual(['Filament 1', 'Filament 4', 'Filament 3']);
+    expect(workspace.slots[2].color).toBe('#0000ff');
+    const restored = history.undo(workspace)!;
+    expect(restored.slots.map((slot) => slot.name)).toEqual(split);
+    expect(restored.faces[0].groups.map((group) => group.slot)).toEqual([2, 3, 4]);
+
+    // A new colour does not take over the typed spool, though nothing else uses it.
+    const [red] = face.groups = regroupObjects(face, groupsByColor);
+    assignSlots(workspace);
+    red.slot = 2;
+    applyColor(workspace, [red], 'fill', '#123456', () => {});
+    expect(workspace.slots[1]).toEqual({ color: '#ff0000', name: 'Filament 4' });
+    expect(workspace.slots[red.slot! - 1].color).toBe('#123456');
+    // Nor is the last slot dropped when a choice strands it, while its name is typed.
+    const last = red.slot!;
+    workspace.slots[last - 1].name = 'Filament 2';
+    applyColor(workspace, [red], 'fill', '#ff0000', () => {});
+    expect(red.slot).toBe(2);
+    expect(workspace.slots[last - 1]).toEqual({ color: '#123456', name: 'Filament 2' });
+  });
+
+  it('AC3 names and moves fills, base layers, outlines, hidden and excluded groups on every face', () => {
+    const workspace = twoFaces();
+    const [first, second] = workspace.faces;
+    const [yellow, frame] = first.groups;
+    const [star] = second.groups;
+    const moon = createGroup('moon', [], '#000080');
+    second.groups.push(moon);
+    Object.assign(yellow, { name: 'Yellow', slot: 3, underprint: [{ ...defaultUnderLayer(), slot: 3 }] });
+    Object.assign(frame, { name: 'Frame', slot: 2, outline: { ...defaultOutline(), slot: 3 } });
+    Object.assign(star, { name: 'Star', slot: 3, visible: false });
+    Object.assign(moon, { slot: 3, depth: 0 });
+    workspace.slots = sourcePalette().slots.concat(['#111111', '#222222', '#333333'].map((color, i) => ({ color, name: `Filament ${i + 2}` })));
+
+    expect(slotBodies(workspace.faces, 3)).toEqual([
+      'Face 1: Yellow', 'Face 1: Yellow base 1', 'Face 1: Frame outline', 'Face 2: Star (hidden)', 'Face 2: moon (excluded)',
+    ]);
+    const stays = workspace.slots[frame.slot! - 1];
+    mergeSlot(workspace, 3, 4);
+    expect([yellow.slot, yellow.underprint[0].slot, frame.outline!.slot, star.slot, moon.slot]).toEqual(Array(5).fill(3));
+    expect(workspace.slots[frame.slot! - 1]).toBe(stays);
+    expect(workspace.slots.map((slot) => slot.color).slice(1)).toEqual(['#111111', '#333333']);
+    expect(slotBodies(workspace.faces, 3)).toHaveLength(5);
+  });
+
+  it('AC5/AC6 keeps the source on its filament, and one Undo and Redo restore the whole state', () => {
+    const workspace = logo();
+    workspace.sourceSlot = 4;
+    workspace.slots[1] = { color: '#113355', name: 'Ocean' };
+    workspace.faces[0].groups[0].outline = { ...defaultOutline(), slot: 7 };
+    const source = workspace.slots[3];
+    const original = snapshot(workspace);
+    const history = new History<Workspace>();
+    history.record(() => snapshot(workspace));
+    mergeSlot(workspace, 2, 5);
+    expect(workspace.sourceSlot).toBe(3);
+    expect(workspace.slots[workspace.sourceSlot - 1]).toBe(source);
+    const merged = snapshot(workspace);
+    const undone = history.undo(workspace)!;
+    expect(undone).toEqual(original);
+    expect(history.redo(undone)).toEqual(merged);
+  });
+
+  it('AC10 leaves artwork colours alone and exports the target slot colour', async () => {
+    const workspace = twoFaces();
+    const [red, green] = workspace.faces[0].groups;
+    red.underprint = [defaultUnderLayer()];
+    green.outline = defaultOutline();
+    assignSlots(workspace);
+    const colours = () => [red.color, green.color, red.underprint[0].color, green.outline!.color];
+    const before = colours();
+    mergeSlot(workspace, green.slot!, red.slot!);
+    expect(colours()).toEqual(before);
+    const { bodies } = await generateBodies(box, workspace.faces, workspace.slots);
+    const color = (name: string) => bodies.find((body) => body.name === name)!.color;
+    expect(color('Face 1: green')).toBe(color('Face 1: red'));
+    expect(color('Face 1: green')).toBe(workspace.slots[red.slot! - 1].color);
   });
 });

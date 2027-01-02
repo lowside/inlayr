@@ -8,7 +8,7 @@ import { readFile } from 'node:fs/promises';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { effectivePlacement, type Placement } from '../../src/core/groups';
 import { editNumber, openSection, startHarness, type Harness } from './harness';
-import { boxStl, twoGroupsSvg } from './fixtures';
+import { boxStl, lShapeStl, twoGroupsSvg } from './fixtures';
 
 let harness: Harness;
 beforeEach(async () => { harness = await startHarness(); }, 180_000);
@@ -69,6 +69,88 @@ async function expectAt(group: string, x: number, y: number, inches = false): Pr
   await expect.poll(() => harness.page.locator('#groups .summaryText').allInnerTexts())
     .toContainEqual(expect.stringContaining(`x ${short(x)} · y ${short(y)}`));
 }
+
+describe('the zero of a lopsided face (spec 0053)', () => {
+  /** The top of `lShapeStl`, and the middle of its width and height, in world millimetres. */
+  const PART = { min: [40, 25], max: [100, 70] }, MIDDLE = [70, 47.5];
+
+  const drawn = () => harness.page.evaluate(() => {
+    const boxes = window.inlayr.previewBounds();
+    return {
+      min: [0, 1].map((k) => Math.min(...boxes.map((box) => box.min[k]))),
+      max: [0, 1].map((k) => Math.max(...boxes.map((box) => box.max[k]))),
+    };
+  });
+  const expectDrawnAt = async (x: number, y: number) => {
+    await expect.poll(async () => {
+      const { min, max } = await drawn();
+      return [0, 1].map((k) => ((min[k] + max[k]) / 2).toFixed(3));
+    }).toEqual([x.toFixed(3), y.toFixed(3)]);
+  };
+  const undoDepth = () => harness.page.evaluate(() => window.inlayr.undoDepth());
+
+  it('is the middle for new artwork, Fit, Centre and typed X and Y, and after reopening', async () => {
+    const { page } = harness;
+    await harness.upload('#model', 'bracket.stl', lShapeStl());
+    await waitStatus('Click a flat face');
+    await page.evaluate(() => window.inlayr.setView('top'));
+    await page.waitForTimeout(500);
+    const model = (await page.evaluate(() => window.inlayr.modelScreenBox()))!;
+    await page.mouse.click(model.x + model.width * 0.1, model.y + model.height / 2);
+    await waitStatus('Added Face 1');
+    await harness.upload('#svg', 'two.svg', twoGroupsSvg);
+    await waitStatus('onto Face 1');
+    expect(await fields()).toEqual(['0.00', '0.00']);
+    await expectDrawnAt(MIDDLE[0], MIDDLE[1]);
+
+    await page.click('.fitBtn');
+    expect(await fields()).toEqual(['0.00', '0.00']);
+    await expectDrawnAt(MIDDLE[0], MIDDLE[1]);
+    const { min, max } = await drawn();
+    for (const k of [0, 1]) {
+      expect(min[k]).toBeGreaterThanOrEqual(PART.min[k]);
+      expect(max[k]).toBeLessThanOrEqual(PART.max[k]);
+    }
+    let steps = await undoDepth();
+    await page.click('.centreBtn');
+    expect(await undoDepth()).toBe(steps);
+
+    await type('x', '10');
+    await type('y', '-5');
+    await expectDrawnAt(MIDDLE[0] + 10, MIDDLE[1] - 5);
+
+    const [file] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => window.inlayr.save())]);
+    const text = await readFile((await file.path())!, 'utf8');
+    // The file measures from the balance point, 7.5 mm down and left of the middle.
+    expect(JSON.parse(text).faces[0].shared).toMatchObject({ x: 17.5, y: 2.5 });
+    await harness.upload('#projectFile', 'job.inlayr', text);
+    await waitStatus('Opened');
+    expect(await fields()).toEqual(['10.00', '-5.00']);
+    await expectDrawnAt(MIDDLE[0] + 10, MIDDLE[1] - 5);
+
+    await scope('group');
+    await page.click('.centreBtn');
+    await expectAt('red', 0, 0);
+    steps = await undoDepth();
+    await page.click('.centreBtn');
+    expect(await undoDepth()).toBe(steps);
+  }, 240_000);
+
+  it('opens an older project with its artwork in place, read from the middle', async () => {
+    const { page } = harness;
+    await harness.upload('#projectFile', 'plates.inlayr', await readFile(new URL('../project-v16-plates.inlayr', import.meta.url), 'utf8'));
+    await waitStatus('Opened');
+    await page.evaluate(() => {
+      const row = [...document.querySelectorAll<HTMLElement>('#faces .face')]
+        .find((entry) => entry.querySelector<HTMLInputElement>('.label')!.value === 'L')!;
+      row.querySelector<HTMLButtonElement>('.activate')!.click();
+    });
+    expect(await fields()).toEqual(['-7.50', '-7.50']);
+    const shared = await page.evaluate(() => window.inlayr.faceShared(window.inlayr.activeFaceId()!)!);
+    expect(shared.x).toBeCloseTo(-7.5, 5);
+    expect(shared.y).toBeCloseTo(-7.5, 5);
+  }, 240_000);
+});
 
 describe('typed position in Active group scope', () => {
   it('moves a group on a scaled and turned face exactly, through undo and reopen', async () => {

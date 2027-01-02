@@ -1,0 +1,54 @@
+{
+  "version": 7,
+  "model": {
+    "name": "box.stl",
+    "data": "c29saWQgdW5pdAogIGZhY2V0IG5vcm1hbCAwIDAgMAogICAgb3V0ZXIgbG9vcAogICAgICB2ZXJ0ZXggMCAwIDAKICAgICAgdmVydGV4IDIwIDIwIDAKICAgICAgdmVydGV4IDIwIDAgMAogICAgZW5kbG9vcAogIGVuZGZhY2V0CiAgZmFjZXQgbm9ybWFsIDAgMCAwCiAgICBvdXRlciBsb29wCiAgICAgIHZlcnRleCAwIDAgMAogICAgICB2ZXJ0ZXggMCAyMCAwCiAgICAgIHZlcnRleCAyMCAyMCAwCiAgICBlbmRsb29wCiAgZW5kZmFjZXQKICBmYWNldCBub3JtYWwgMCAwIDAKICAgIG91dGVyIGxvb3AKICAgICAgdmVydGV4IDAgMCA1bW0KICAgICAgdmVydGV4IDIwIDAgNW1tCiAgICAgIHZlcnRleCAyMCAyMCA1bW0KICAgIGVuZGxvb3AKICBlbmRmYWNldAogIGZhY2V0IG5vcm1hbCAwIDAgMAogICAgb3V0ZXIgbG9vcAogICAgICB2ZXJ0ZXggMCAwIDVtbQogICAgICB2ZXJ0ZXggMjAgMjAgNW1tCiAgICAgIHZlcnRleCAwIDIwIDVtbQogICAgZW5kbG9vcAogIGVuZGZhY2V0CiAgZmFjZXQgbm9ybWFsIDAgMCAwCiAgICBvdXRlciBsb29wCiAgICAgIHZlcnRleCAwIDAgMAogICAgICB2ZXJ0ZXggMjAgMCAwCiAgICAgIHZlcnRleCAyMCAwIDVtbQogICAgZW5kbG9vcAogIGVuZGZhY2V0CiAgZmFjZXQgbm9ybWFsIDAgMCAwCiAgICBvdXRlciBsb29wCiAgICAgIHZlcnRleCAwIDAgMAogICAgICB2ZXJ0ZXggMjAgMCA1bW0KICAgICAgdmVydGV4IDAgMCA1bW0KICAgIGVuZGxvb3AKICBlbmRmYWNldAogIGZhY2V0IG5vcm1hbCAwIDAgMAogICAgb3V0ZXIgbG9vcAogICAgICB2ZXJ0ZXggMjAgMCAwCiAgICAgIHZlcnRleCAyMCAyMCAwCiAgICAgIHZlcnRleCAyMCAyMCA1bW0KICAgIGVuZGxvb3AKICBlbmRmYWNldAogIGZhY2V0IG5vcm1hbCAwIDAgMAogICAgb3V0ZXIgbG9vcAogICAgICB2ZXJ0ZXggMjAgMCAwCiAgICAgIHZlcnRleCAyMCAyMCA1bW0KICAgICAgdmVydGV4IDIwIDAgNW1tCiAgICBlbmRsb29wCiAgZW5kZmFjZXQKICBmYWNldCBub3JtYWwgMCAwIDAKICAgIG91dGVyIGxvb3AKICAgICAgdmVydGV4IDIwIDIwIDAKICAgICAgdmVydGV4IDAgMjAgMAogICAgICB2ZXJ0ZXggMCAyMCA1bW0KICAgIGVuZGxvb3AKICBlbmRmYWNldAogIGZhY2V0IG5vcm1hbCAwIDAgMAogICAgb3V0ZXIgbG9vcAogICAgICB2ZXJ0ZXggMjAgMjAgMAogICAgICB2ZXJ0ZXggMCAyMCA1bW0KICAgICAgdmVydGV4IDIwIDIwIDVtbQogICAgZW5kbG9vcAogIGVuZGZhY2V0CiAgZmFjZXQgbm9ybWFsIDAgMCAwCiAgICBvdXRlciBsb29wCiAgICAgIHZlcnRleCAwIDIwIDAKICAgICAgdmVydGV4IDAgMCAwCiAgICAgIHZlcnRleCAwIDAgNW1tCiAgICBlbmRsb29wCiAgZW5kZmFjZXQKICBmYWNldCBub3JtYWwgMCAwIDAKICAgIG91dGVyIGxvb3AKICAgICAgdmVydGV4IDAgMjAgMAogICAgICB2ZXJ0ZXggMCAwIDVtbQogICAgICB2ZXJ0ZXggMCAyMCA1bW0KICAgIGVuZGxvb3AKICBlbmRmYWNldAplbmRzb2xpZCB1bml0Cg==",
+    "sha256": "c5e7bad3ea8622df0905ccae85b8bf1afe3a2c9815e45b2ab70c409235fb3051"
+  },
+  "faces": [
+    {
+      "id": "face-5",
+      "label": "Top",
+      "triangle": 2,
+      "artwork": {
+        "name": "logo.svg",
+        "text": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-3 -3 6 6\"><g id=\"logo\"><rect x=\"-3\" y=\"-3\" width=\"6\" height=\"6\" fill=\"#c02020\"/></g></svg>\n"
+      },
+      "strokeMode": "fill",
+      "shared": {
+        "x": 5,
+        "y": 3,
+        "rotation": 0,
+        "scaleX": 1,
+        "scaleY": 1
+      },
+      "groups": [
+        {
+          "id": "group-5",
+          "name": "logo",
+          "color": "#c02020",
+          "depth": -0.4,
+          "direction": "inward",
+          "visible": true,
+          "fillRule": "evenodd",
+          "placement": {
+            "x": 0,
+            "y": 0,
+            "rotation": 0,
+            "scaleX": 1,
+            "scaleY": 1
+          },
+          "objectIndexes": [
+            0
+          ],
+          "clearance": 0,
+          "underprint": [],
+          "outline": null
+        }
+      ],
+      "texts": []
+    }
+  ],
+  "activeFaceId": "face-5",
+  "fonts": []
+}

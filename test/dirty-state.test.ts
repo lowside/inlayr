@@ -10,7 +10,7 @@ function job(): Workspace {
   const state: Workspace = { faces: [], activeFaceId: null, ...sourcePalette() };
   for (const triangle of [0, 2]) {
     const face = addFace(state, {
-      triangles: [triangle], contours: [],
+      triangles: [triangle], contours: [], picker: 2, balance: [0, 0],
       frame: { origin: [0, 0, 0], u: [1, 0, 0], v: [0, 1, 0], normal: [0, 0, 1] },
     });
     const group = createGroup('Mark', [], '#ff0000');

@@ -18,10 +18,8 @@ Deploy command and serves the production custom domain. Every other branch
 (including `staging`) builds a Preview instead.
 
 - **`main`** — production. By policy the only thing that merges into it is a
-  `staging` release PR. GitHub protection on `main` requires the `test` and
-  `e2e` checks and an up-to-date branch; it does **not** require a pull request
-  or a review, so a direct push by anyone with write access deploys to
-  production unchecked (see "Main branch protection"). Set `main` as the
+  `staging` release PR. GitHub requires the `test`, `e2e` and `release-order`
+  checks on `main` (see "Main branch protection"). Set `main` as the
   Worker's Builds → Production branch setting.
 - **`staging`** — the integration branch every feature PR targets. Pushing to it
   (or opening a PR against it) produces a Preview, which the custom-domain
@@ -33,7 +31,11 @@ the release workflow bumps the version on `staging`, tags it, and opens the
 production. The merge commit is not cosmetic — it is what keeps `staging` an
 ancestor of `main`, so the next release PR carries only its own bump commit
 instead of replaying every earlier release. CI runs on pushes to both branches
-and on pull requests against **any** branch.
+and `next`, and on pull requests against **any** branch.
+
+[`next`](../CONTRIBUTING.md#the-next-branch) is a second integration branch that
+reaches production only through `staging`. It needs the settings under
+[`next` branch protection](#next-branch-protection).
 
 ## Main branch protection
 
@@ -43,12 +45,37 @@ As configured today (`branches/main/protection`):
   up to date** on.
 - **No pull-request requirement and no review requirement.**
 
-That is the entire gate for a production deploy, which is also the whole safety
-argument for `auto_merge` below: auto-merge is not a review step, so whatever
-`main` requires is all that stands between an unreviewed branch state and
-production. Enabling **Require a pull request before merging** on `main` closes
-the direct-push path and makes the policy above the only route; until then the
-merge-only rule is a convention every writer has to keep.
+A separate ruleset, "main requires release order", also requires
+`release-order` from GitHub Actions, with no bypass. CI issues that check only
+on pull requests into `main`, and it passes only when the head is this
+repository's `staging` branch (`scripts/stack-order.mjs`). Required checks
+apply to direct pushes too, so a commit that has not passed them is rejected.
+
+Those three checks are the entire gate for a production deploy, which is also
+the whole safety argument for `auto_merge` below: auto-merge is not a review
+step. Merging with a merge commit remains a convention: none of these checks
+enforces it.
+
+## `next` branch protection
+
+A repository admin applies these once; CI does not. In order:
+
+1. Land the workflow on `staging`, then create `next` from `staging`.
+2. In Settings → Rules → Rulesets, add an active branch ruleset for exactly
+   `refs/heads/next`, with no bypass actors:
+   - **Restrict deletions**. The repository deletes head branches on merge, so
+     the first batch PR would otherwise delete `next`.
+   - **Block force pushes**.
+   - **Require a pull request**, zero approvals (author and reviewer agents may
+     share one GitHub identity), merge methods **merge** and **squash**.
+   - **Require status checks**: `test`, `e2e` and `next-order`, each from GitHub
+     Actions (app 15368), with **branches must be up to date** off (CI runs on
+     `next` after each merge). `next-order` can be selected once one PR into
+     `next` has run it.
+
+Leave the `staging` and `main` rules as they are, and do not add `next-order`
+to them. Because author and reviewer agents can share credentials, GitHub does
+not enforce who merges: that is the rule in [`AGENTS.md`](../AGENTS.md).
 
 ## Stack merge protection
 
@@ -59,7 +86,8 @@ green `test` and `e2e` from a feature base can survive a retarget. Each destinat
 has a separate required context that waits for both jobs in the same PR run.
 The order check reads live PR state and all previous feature bases, including
 parents' own histories. Each must identify exactly one same-repo PR merged
-into `staging`, whose **merge result** is present in the staging snapshot tested.
+into `staging` or `next`, whose **merge result** is present in the base snapshot
+tested.
 Missing, reused or ambiguous refs, incomplete history and API errors fail closed.
 
 GitHub [native stacks](https://docs.github.com/en/pull-requests/reference/stacked-pull-requests)
@@ -171,9 +199,9 @@ reconstructing intent from editable PR text. A full promotion queue (100
 pending runs) also needs a cancelled run retried. Promotion does not prove
 that Cloudflare deployed successfully.
 
-`auto_merge` is only safe while `main` requires the `test` and `e2e` checks and
-requires branches to be up to date: auto-merge is not a review step, so whatever
-`main` requires is the entire gate. Remove those requirements and a release run
+`auto_merge` is only safe while `main` requires the `test`, `e2e` and
+`release-order` checks and requires branches to be up to date: auto-merge is not
+a review step, so whatever `main` requires is the entire gate. Remove those requirements and a release run
 with `auto_merge` merges `staging` into production unchecked.
 
 The merge must be a **merge commit, not a squash or a rebase**. The workflow
@@ -227,11 +255,13 @@ is not created either.
      `{"actor_type": "Integration", "actor_id": <numeric App ID>}`: the
      numeric App ID, not the Client ID used in step 4.
    - Rules: **Require status checks to pass** with `test` and `e2e` (the
-     `ci.yml` job names). That is the only rule the live ruleset (id 29453792,
-     "staging requires CI") carries today; its bypass list is the release app,
-     always-allow, matching the step above. **Block force pushes** and
-     **Restrict deletions** are recommended and not yet enabled: without them
-     `staging` can be force-pushed or deleted by anyone with write access, which
+     `ci.yml` job names), and `stack-order` once the activation steps in the
+     "Activation and rollback" section are done. The live ruleset (id 29453792,
+     "staging requires CI") carries `test`, `e2e` and `stack-order` as its
+     status checks; its bypass list is the release app, always-allow, matching
+     the step above. **Block force pushes** and **Restrict deletions** are
+     recommended and not yet enabled: without them `staging` can be force-pushed
+     or deleted by anyone with write access, which
      matters because a released tag lives only on that branch. Add **Require a
      pull request before merging** if feature work should reach `staging` only
      through PRs; the app bypasses it either way.
@@ -363,8 +393,10 @@ extension:
   `ClaudeBot` and `Google-Extended` are `Disallow: /`.
 - `/sitemap.xml` (`public/sitemap.xml`) — Sitemaps 0.9 `urlset` with the
   canonical app URL; the app is a single page, so that is its only entry
-  today. `robots.txt` gains its `Sitemap:` line only when a second URL joins,
-  and the pair carries mirror comments so the two edits happen together.
+  today. `robots.txt` already carries its `Sitemap:` line for that URL (spec
+  0030: a sitemap is referenced whenever one exists), and the pair carries
+  mirror comments so a new public page gets its `<url>` entry in
+  `sitemap.xml`.
 
 Before these files existed, both paths fell through
 `not_found_handling: "single-page-application"` and answered `index.html` as
@@ -431,7 +463,7 @@ The in-app feedback form posts to `/api/feedback`, handled by
 
    `TURNSTILE_ACTION` is optional and defaults to `feedback`; it must equal the
    `action` the client passes to `window.turnstile.render` in
-   `src/app/main.ts`. A token's action is baked in at render time, so changing
+   `src/app/feedback-form.ts`. A token's action is baked in at render time, so changing
    one side without the other rejects every submission with `403`.
 
    Server-side validation is not success-only, and any failure is treated as a

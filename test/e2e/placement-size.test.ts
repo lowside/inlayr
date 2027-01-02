@@ -16,7 +16,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { unzipSync, strFromU8 } from 'fflate';
 import { readFile } from 'node:fs/promises';
-import { startHarness, type Harness } from './harness';
+import { groupByFill, startHarness, type Harness } from './harness';
 import { boxStl, oneGroupSvg, twoGroupsSvg } from './fixtures';
 
 let harness: Harness;
@@ -51,7 +51,7 @@ const blurField = (selector: string) =>
   }, selector);
 
 /** Loads the box model and SVG artwork onto the top face. */
-async function setUp(): Promise<void> {
+async function setUp(svg = oneGroupSvg): Promise<void> {
   await harness.page.setInputFiles('#model', {
     name: 'box.stl',
     mimeType: 'application/octet-stream',
@@ -63,7 +63,7 @@ async function setUp(): Promise<void> {
   await harness.page.setInputFiles('#svg', {
     name: 'art.svg',
     mimeType: 'image/svg+xml',
-    buffer: Buffer.from(oneGroupSvg),
+    buffer: Buffer.from(svg),
   });
   await waitStatus(/onto Face 1/);
   // Wait until the size control has real dimensions (artwork parsed and scaleX set).
@@ -287,10 +287,10 @@ describe('a second SVG', () => {
     await expect.poll(() => harness.text('#scaleXScope')).toBe('Moved');
     expect(await width()).toBeCloseTo(added, 6);
 
-    for (const regroup of ['#byColor', '#byObject']) {
+    for (const regroup of [() => groupByFill(harness.page), () => harness.page.click('#byObject')]) {
       await unfold();
       await card.locator('.delete').click();
-      await harness.page.click(regroup);
+      await regroup();
       await card.press('Enter');
       expect(await width()).toBeCloseTo(added, 6);
     }
@@ -318,6 +318,35 @@ describe('a second SVG', () => {
       expect((await size())[key]).toBeCloseTo(16, 4);
     }
   }, 240_000);
+});
+
+describe('Reset placement with All groups', () => {
+  it.each([['one group', oneGroupSvg], ['several colours', twoGroupsSvg]])(
+    'returns %s to the size it was added at, also after a reopen', async (_, svg) => {
+      await setUp(svg);
+      const size = () => harness.page.evaluate(() => window.inlayr.placementSizeState().dimensions);
+      const added = await size();
+      const expectAdded = async () => {
+        await harness.page.click('#reset');
+        const { width, height } = await size();
+        expect(width).toBeCloseTo(added.width, 4);
+        expect(height).toBeCloseTo(added.height, 4);
+      };
+      await typeField('.widthInput', '7');
+      await blurField('.widthInput');
+      await expectAdded();
+
+      await typeField('.widthInput', '7');
+      await blurField('.widthInput');
+      const downloading = harness.page.waitForEvent('download');
+      await harness.page.evaluate(() => window.inlayr.save());
+      const saved = await (await downloading).path();
+      await harness.page.setInputFiles('#projectFile', {
+        name: 'art.inlayr', mimeType: 'application/zip', buffer: await readFile(saved),
+      });
+      await waitStatus(/Opened art\.inlayr/);
+      await expectAdded();
+    }, 240_000);
 });
 
 // ── Fit to face ───────────────────────────────────────────────────────────────

@@ -4,13 +4,13 @@ import createManifold from 'manifold-3d';
 import { JSDOM } from 'jsdom';
 import { Font, Glyph, Path } from 'opentype.js/dist/opentype.mjs';
 import { selectFace } from '../src/core/faces';
-import { createGroup, effectivePlacement } from '../src/core/groups';
+import { createGroup, effectivePlacement, flattenGroups } from '../src/core/groups';
 import { signedVolume } from '../src/core/mesh';
 import type { MeshData } from '../src/core/mesh';
 import { parse, serialize } from '../src/core/project';
 import { BUNDLED_FONT_ID, fontIdOf, loadFont, renderText, signedArea } from '../src/core/text';
 import type { TextFont, TextParams } from '../src/core/text';
-import { addArtwork, addFace, addText, generateBodies, importArtwork, prepareArtworkCopy, regroupObjects, removeArtwork, resetGroupPlacement, restoreWorkspace, snapshot } from '../src/core/workspace';
+import { addArtwork, addFace, addText, generateBodies, importArtwork, prepareArtworkCopy, regroupObjects, removeArtwork, resetAllPlacement, resetGroupPlacement, restoreWorkspace, snapshot } from '../src/core/workspace';
 import { sourcePalette } from '../src/core/filaments';
 import type { FaceWork, Workspace } from '../src/core/workspace';
 import type { Vec2 } from 'manifold-3d';
@@ -45,6 +45,18 @@ it('Reset placement returns moved text to the centre at the size it has', () => 
   Object.assign(group.placement, { x: 3, rotation: 20 });
   const reset = effectivePlacement(resetGroupPlacement(face, group), face.shared);
   expect(reset).toEqual({ x: 0, y: 0, rotation: 0, scaleX: expect.closeTo(1), scaleY: expect.closeTo(1) });
+});
+
+it('All groups Reset returns typed text and artwork to the outlines first loaded (#113)', () => {
+  const face = addFace({ faces: [], activeFaceId: null, ...sourcePalette() }, selectFace(box, topTriangle));
+  importArtwork(face, '<svg xmlns="http://www.w3.org/2000/svg"><rect width="500" height="600"/></svg>', 'shape.svg', 'fill', options);
+  const { group } = addText(face, bundled, params('A'));
+  const outlines = () => flattenGroups(face.groups, face.shared).map(({ contours }) => contours.flat(2));
+  const loaded = outlines().map((points) => points.map((value) => expect.closeTo(value, 9)));
+  Object.assign(face.shared, { x: 2, rotation: 40, scaleX: face.shared.scaleX * 3, scaleY: face.shared.scaleY * 3 });
+  Object.assign(group.placement, { x: 30, rotation: 20, scaleX: -group.placement.scaleX });
+  resetAllPlacement(face);
+  expect(outlines()).toEqual(loaded);
 });
 
 it('brings a deleted text back at its own size on regroup and Reset, also after a reopen', async () => {

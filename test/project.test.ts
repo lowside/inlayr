@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { parse, serialize, PROJECT_VERSION } from '../src/core/project';
 import type { SerializeFace } from '../src/core/project';
 import { createGroup } from '../src/core/groups';
+import { mergeSlot } from '../src/core/filaments';
 import { applyColor } from '../src/core/group-colors';
 import type { Group, Placement } from '../src/core/groups';
 import { ARTWORK_PARSER } from '../src/core/svg-artwork';
@@ -26,12 +27,20 @@ const objects = [art('a'), art('b'), art('c')];
 const model = { name: 'scales.stl', bytes: new Uint8Array([1, 2, 3, 4, 5]) };
 
 const face = (groups: Group[], over: Partial<SerializeFace> = {}): SerializeFace => ({
-  id: 'face-7', label: 'Left', scope: 'owning-body', triangles: [42, 43],
-  artworks: [{ name: 'ruby.svg', text: '<svg/>', strokeMode: 'fill' }],
-  shared: placement({ scaleX: 1.2, scaleY: 1.2 }), objects, groups, texts: [], ...over,
+  id: 'face-7', label: 'Left', scope: 'owning-body', triangles: [42, 43], picker: 2, wall: { triangle: 42, picker: 1 },
+  artworks: [{ name: 'ruby.svg', text: '<svg/>', strokeMode: 'fill', parser: 3 }],
+  shared: placement({ scaleX: 1.2, scaleY: 1.2 }), balance: [0, 0], objects, groups, texts: [], ...over,
 });
 
 const input = (groups: Group[]) => ({ model, faces: [face(groups)], activeFaceId: 'face-7' });
+
+/** What version 17 adds to an older file: the wall goes by the saved triangle, and nothing follows it (spec 0047). */
+function addWalls(file: { faces: { triangle: number; wall?: object; groups: { wrap?: boolean }[] }[] }): void {
+  for (const entry of file.faces) {
+    entry.wall = { triangle: entry.triangle, picker: 1 };
+    for (const group of entry.groups) group.wrap = false;
+  }
+}
 
 async function sha256(bytes: Uint8Array): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', bytes as unknown as ArrayBuffer);
@@ -39,6 +48,26 @@ async function sha256(bytes: Uint8Array): Promise<string> {
 }
 
 describe('project files', () => {
+  it('saves and reopens a merged slot table at the same project version (spec 0038 AC10)', async () => {
+    const group = createGroup('Navy', [objects[0]], '#000080');
+    group.slot = 4;
+    group.underprint = [{ color: '#ffffff', thickness: 0.4, slot: 2 }];
+    group.outline = { width: 0.5, color: '#abcdef', edges: 'outer', slot: 3 };
+    const slots = ['#111111', '#222222', '#333333', '#444444'].map((color, i) => ({ color, name: `Spool ${i + 1}` }));
+    const job = { ...input([group]), slots, sourceSlot: 3 };
+    const version = JSON.parse(await serialize(job)).version;
+    mergeSlot({ slots, sourceSlot: 3, faces: job.faces }, 2, 4);
+    job.sourceSlot = 2;
+    const saved = await serialize(job);
+    expect(JSON.parse(saved).version).toBe(version);
+    expect(version).toBe(PROJECT_VERSION);
+    const { project } = await parse(saved);
+    const reopened = project.faces[0].groups[0];
+    expect([reopened.slot, reopened.underprint![0].slot, reopened.outline!.slot, project.sourceSlot]).toEqual([3, 3, 2, 2]);
+    expect(reopened.color).toBe('#000080');
+    expect(project.slots).toEqual([slots[0], slots[1], slots[2]]);
+  });
+
   it('keeps the original SVG and slot numbers through colour edits on a migrated group', async () => {
     const group = createGroup('Navy', [objects[0]], '#000080');
     group.underprint = [{ color: '#ffffff', thickness: 0.4 }];
@@ -94,7 +123,7 @@ describe('project files', () => {
     expect(saved).toMatchObject({ id: 'face-7', label: 'Left', triangle: 42 });
     expect(saved.shared.scaleX).toBe(1.2);
     expect(saved.shared.scaleY).toBe(1.2);
-    expect(saved.artworks).toEqual([{ name: 'ruby.svg', text: '<svg/>', strokeMode: 'fill' }]);
+    expect(saved.artworks).toEqual([{ name: 'ruby.svg', text: '<svg/>', strokeMode: 'fill', parser: 3 }]);
     expect(saved.groups[0]).toMatchObject({ name: 'Skin', color: '#feb994', depth: -0.55, direction: 'inward', visible: false, fillRule: 'nonzero' });
     expect(saved.groups[0].placement).toEqual({ x: 1.25, y: -2.5, rotation: 30, scaleX: 0.75, scaleY: 0.6 });
     // Objects are stored as indexes, not copies.
@@ -147,7 +176,7 @@ describe('project files', () => {
   });
 
   it('keeps every face with its own artworks list, and a face that has none yet', async () => {
-    const right = face([createGroup('Wolf', [objects[1]], '#00ff00')], { id: 'face-8', label: 'Right', triangles: [9], artworks: [{ name: 'wolf.svg', text: '<svg id="w"/>', strokeMode: 'stroke' }] });
+    const right = face([createGroup('Wolf', [objects[1]], '#00ff00')], { id: 'face-8', label: 'Right', triangles: [9], artworks: [{ name: 'wolf.svg', text: '<svg id="w"/>', strokeMode: 'stroke', parser: 3 }] });
     const empty = face([], { id: 'face-9', label: 'Spine', triangles: [3], artworks: [] });
     const { project } = await parse(await serialize({ model, faces: [face([]), right, empty], activeFaceId: 'face-8' }));
     expect(project.faces.map((saved) => [saved.label, saved.triangle, saved.artworks[0]?.name ?? null, saved.artworks[0]?.strokeMode ?? null])).toEqual([
@@ -164,7 +193,7 @@ describe('project files', () => {
     const stored = { id: 'group-3', name: 'Skin', color: '#feb994', depth: 0.5, direction: 'inward', visible: true, fillRule: 'evenodd', placement: { x: 2, y: 0, rotation: 0, scale: 1 }, objectIndexes: [0, 1], clearance: 0 };
     // Version 7 fills `underprint` and `outline`: a pre-0025 file opens with no
     // layers and no outline.
-    const group = { ...stored, depth: -0.5, placement: { x: 2, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, underprint: [], outline: null, slot: 2 };
+    const group = { ...stored, depth: -0.5, placement: { x: 2, y: 0, rotation: 0, scaleX: 1, scaleY: 1 }, underprint: [], outline: null, wrap: false, slot: 2 };
     const v1 = {
       version: 1,
       model: { name: model.name, data: btoa(String.fromCharCode(...model.bytes)), sha256: await sha256(model.bytes) },
@@ -178,7 +207,7 @@ describe('project files', () => {
     expect(project.version).toBe(PROJECT_VERSION);
     expect(project.faces).toHaveLength(1);
     expect(project.faces[0]).toEqual({
-      id: 'face-1', label: 'Face 1', scope: 'whole-source', triangle: 42,
+      id: 'face-1', label: 'Face 1', scope: 'whole-source', triangle: 42, picker: 1, wall: { triangle: 42, picker: 1 },
       artworks: [{ name: 'ruby.svg', text: '<svg/>', strokeMode: 'stroke', parser: 1 }],
       shared: placement({ scaleX: 0.4, scaleY: 0.4 }), groups: [group], texts: [],
     });
@@ -403,7 +432,7 @@ describe('depth formulation and restoration (spec 0042 §3, AC8)', () => {
   });
 });
 
-describe('the SVG reading a project was saved with (spec 0039 AC14, AC15)', () => {
+describe('the SVG reading a project was saved with (spec 0039 AC14, AC15, B2, B4)', () => {
   const options = { DOMParser: new JSDOM('').window.DOMParser as unknown as typeof globalThis.DOMParser };
   const bytes = boxStl();
   const box = parseStl(bytes.buffer as ArrayBuffer);
@@ -415,7 +444,6 @@ describe('the SVG reading a project was saved with (spec 0039 AC14, AC15)', () =
   const members = (workspace: Workspace) => workspace.faces.map((entry) => entry.groups.map((group) => [group.name, group.objects.map((object) => object.name)]));
 
   it('AC14: reopens a version 12 project as saved, reports the lost line, and pins that reading', async () => {
-    expect(PROJECT_VERSION).toBe(13);
     expect(JSON.parse(old).version).toBe(12);
     const opened = await open(old);
     expect(members(opened)).toEqual([[['left', ['a']], ['right', ['b']]]]);
@@ -426,9 +454,10 @@ describe('the SVG reading a project was saved with (spec 0039 AC14, AC15)', () =
 
     const saved = await save(opened);
     const file = JSON.parse(saved), before = JSON.parse(old);
-    expect(file.version).toBe(13);
-    before.version = 13;
+    before.version = PROJECT_VERSION;
+    before.faces[0].picker = 1;
     before.faces[0].artworks[0].parser = 1;
+    addWalls(before);
     expect(file).toEqual(before);
     const again = await open(saved);
     expect(members(again)).toEqual(members(opened));
@@ -445,8 +474,10 @@ describe('the SVG reading a project was saved with (spec 0039 AC14, AC15)', () =
     expect(rings(opened)).toBe(JSON.stringify(baseline.project));
     const saved = await save(opened);
     const pinned = JSON.parse(strokes);
-    pinned.version = 13;
+    pinned.version = PROJECT_VERSION;
+    pinned.faces[0].picker = 1;
     pinned.faces[0].artworks[0].parser = 1;
+    addWalls(pinned);
     expect(JSON.parse(saved)).toEqual(pinned);
     const again = await open(saved);
     expect(rings(again)).toBe(rings(opened));
@@ -460,6 +491,51 @@ describe('the SVG reading a project was saved with (spec 0039 AC14, AC15)', () =
     expect(rings(fresh)).not.toBe(rings(opened));
   });
 
+  it('B2, B4: reopens a version 13 project with every body and flag it was saved with, and pins reading 2', async () => {
+    // Written by 95fc004, whose own reopened rings are the baseline. Its hidden groups
+    // came in visible; the maker then turned `memo` off.
+    const invisible = readFileSync(new URL('./project-v13.inlayr', import.meta.url), 'utf8');
+    const file = JSON.parse(invisible);
+    expect(file.version).toBe(13);
+    expect(file.faces[0].artworks[0]).not.toHaveProperty('parser');
+    const opened = await open(invisible);
+    const [front] = opened.faces;
+    expect(front.groups.map((group) => [group.name, group.visible, group.objects.map((object) => object.name)])).toEqual([
+      ['art', true, ['background', 'square', 'rule']], ['guides', true, ['guide']], ['memo', false, ['scribble']], ['Ungrouped', true, ['fogged']],
+    ]);
+    expect(JSON.stringify(front.objects.map(({ name, color, contours }) => ({ name, color, contours })))).toBe(JSON.stringify(baseline.project13));
+    expect(front.artworks[0]).toMatchObject({
+      parser: 2, affected: 5, notes: [
+        { code: 'image', count: 1, names: ['#photo'] },
+        { code: 'hidden', count: 2, names: ['#guide', '#scribble'] },
+        { code: 'unpainted', count: 1, names: ['#background'] },
+        { code: 'definition', count: 1, names: ['#fogged'] },
+      ],
+    });
+
+    const saved = await save(opened);
+    file.version = PROJECT_VERSION;
+    file.faces[0].picker = 1;
+    file.faces[0].artworks[0].parser = 2;
+    addWalls(file);
+    expect(JSON.parse(saved)).toEqual(file);
+    const again = await open(saved);
+    expect(members(again)).toEqual(members(opened));
+    expect(await save(again)).toBe(saved);
+
+    // Loading the same SVG again is what drops them.
+    const { text, name } = file.faces[0].artworks[0];
+    importArtwork(front, text, name, 'fill', options);
+    expect(members(opened)).toEqual([[['art', ['square', 'rule']]]]);
+    expect(front.artworks[0].parser).toBe(ARTWORK_PARSER);
+  });
+
+  it('keeps reading 1 when a version 13 file already pinned it', async () => {
+    const file = JSON.parse(await save(await open(old)));
+    file.version = 13;
+    expect((await parse(JSON.stringify(file))).project.faces[0].artworks[0].parser).toBe(1);
+  });
+
   it('AC14: keeps the pin through a stroke mode change and a copy to another face', async () => {
     const workspace = await open(old);
     const [front] = workspace.faces;
@@ -468,25 +544,37 @@ describe('the SVG reading a project was saved with (spec 0039 AC14, AC15)', () =
     expect(front.artworks[0]).toMatchObject({ strokeMode: 'stroke', parser: 1, objectCount: 2 });
     const back = addFace(workspace, selectFace(box, 0));
     importArtwork(back, svg('<circle r="5"/>'), 'dot.svg', 'fill', options);
-    expect(back.artworks[0]).not.toHaveProperty('parser');
+    expect(back.artworks[0].parser).toBe(ARTWORK_PARSER);
     workspace.activeFaceId = front.id;
     const { replacement } = prepareArtworkCopy(workspace, back.id, undefined, options);
     expect(replacement.artworks[0]).toMatchObject({ parser: 1, notes: front.artworks[0].notes });
     expect(replacement.groups.map((group) => group.objects.map((object) => object.name))).toEqual([['a'], ['b']]);
   });
 
-  it('AC14, AC15: a new project stores no parser, keeps the line and round-trips byte for byte', async () => {
+  it('AC14, AC15: a new project stores its parser, keeps the line and round-trips byte for byte', async () => {
     const text = JSON.parse(old).faces[0].artworks[0].text;
     const workspace: Workspace = { faces: [], activeFaceId: null, slots: [], sourceSlot: 1 };
     importArtwork(addFace(workspace, selectFace(box, 2)), text, 'ruled.svg', 'fill', options);
     const saved = await save(workspace);
-    expect(JSON.parse(saved).faces[0].artworks).toEqual([{ name: 'ruled.svg', text, strokeMode: 'fill' }]);
+    expect(JSON.parse(saved).faces[0].artworks).toEqual([{ name: 'ruled.svg', text, strokeMode: 'fill', parser: ARTWORK_PARSER }]);
     const reopened = await open(saved);
     expect(reopened.faces[0].objects.map((object) => object.name)).toEqual(['a', 'rule', 'b']);
     expect(await save(reopened)).toBe(saved);
   });
 
-  it.each([0, 1.5, '1', ARTWORK_PARSER + 1])('refuses an unknown reading %j instead of guessing', async (parser) => {
+  it('spec 0048 AC14: a version 14 file that left the reading out keeps the one it had', async () => {
+    const file = JSON.parse(await save(await open(old)));
+    file.version = 14;
+    delete file.faces[0].artworks[0].parser;
+    file.faces[0].groups = [];
+    const workspace = await open(JSON.stringify(file));
+    expect(workspace.faces[0].artworks[0].parser).toBe(3);
+    const saved = await save(workspace);
+    expect(JSON.parse(saved)).toMatchObject({ version: PROJECT_VERSION, faces: [{ artworks: [{ parser: 3 }] }] });
+    expect(await save(await open(saved))).toBe(saved);
+  });
+
+  it.each([undefined, null, 0, 1.5, '1', ARTWORK_PARSER + 1])('refuses an unknown reading %j instead of guessing', async (parser) => {
     const file = JSON.parse(await save(await open(old)));
     file.faces[0].artworks[0].parser = parser;
     await expect(parse(JSON.stringify(file))).rejects.toThrow('ruled.svg');

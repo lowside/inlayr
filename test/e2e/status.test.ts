@@ -1,16 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { editNumber, startHarness, type Harness } from './harness';
+import { readFile } from 'node:fs/promises';
+import { editNumber, openSection, startHarness, type Harness } from './harness';
 import { boxStl, twoGroupsSvg, oneGroupSvg } from './fixtures';
 
 let harness: Harness;
 beforeEach(async () => { harness = await startHarness(); }, 180_000);
 afterEach(async () => { await harness?.close(); }, 60_000);
 
-async function setUp(svg = twoGroupsSvg) {
+async function setUp(svg = twoGroupsSvg, [x, y] = [900, 450]) {
   const { page } = harness;
   await harness.upload('#model', 'box.stl', boxStl());
   await page.locator('.sc-transient').filter({ hasText: 'Click a flat face' }).waitFor();
-  await page.mouse.click(900, 450);
+  await page.mouse.click(x, y);
   await page.locator('.sc-transient').filter({ hasText: 'Added Face 1' }).waitFor();
   expect(await harness.text('#textLoaded')).toBe('onto Face 1');
   await harness.upload('#svg', 'blocks.svg', svg);
@@ -62,6 +63,18 @@ describe('feedback lifetimes', () => {
     await page.locator('#generate').focus();
     await page.clock.fastForward(6100);
     expect(await loaded.isVisible()).toBe(false);
+  });
+
+  it('times a passing message from when it is drawn, not from before the page was held up', async () => {
+    const { page } = harness;
+    await setUp();
+    await page.evaluate(() => {
+      document.querySelector<HTMLButtonElement>('#byObject')!.click();
+      // Stands in for drawing the preview of a very detailed drawing.
+      requestAnimationFrame(() => { for (const end = performance.now() + 7000; performance.now() < end;); });
+    });
+    await page.waitForTimeout(1000);
+    expect(await page.locator('.sc-transient').innerText()).toContain('one per object');
   });
 
   it('renders actionable model and SVG failures; only the matching retry clears an error', async () => {
@@ -208,21 +221,25 @@ it('preserves concurrent notices, keyboard focus and hit targets across size and
   await fillDepth('-11');
   await harness.upload('#svg', 'broken.svg', 'not SVG');
   await page.locator('.sc-error').waitFor();
-  expect(await toggle.innerText()).toContain('4 notices: 1 error · 1 stale · 2 risks · 1 hidden — Show all');
+  // The long error leaves no whole line for a wall, so both fold rather than cut. A wide font
+  // leaves none for the stale notice either, and then it is counted too.
+  const staleBelow = await page.locator('.sc-stale').evaluate((stale) =>
+    stale.getBoundingClientRect().top >= document.getElementById('statusList')!.getBoundingClientRect().bottom);
+  expect(await toggle.innerText()).toContain(`4 notices: 1 error · 1 stale · 2 risks · ${staleBelow ? 3 : 2} hidden — Show all`);
   const visible = page.locator('.sc-item:visible');
   const kinds = () => visible.evaluateAll(nodes => nodes.map(el => el.getAttribute('data-kind')));
-  expect(await kinds()).toEqual(['error', 'wall', 'stale']);
+  expect(await kinds()).toEqual(['error', 'stale']);
   const error = await page.locator('.sc-error').elementHandle();
   const initial = await visible.allInnerTexts();
   for (const key of ['Enter', 'Space']) {
     await toggle.press(key);
     expect(await kinds()).toEqual(['error', 'wall', 'wall', 'stale']);
-    expect(await visible.allInnerTexts()).toEqual([initial[0], initial[1], expect.stringContaining('green'), initial[2]]);
+    expect(await visible.allInnerTexts()).toEqual([initial[0], expect.stringContaining('red'), expect.stringContaining('green'), initial[1]]);
     expect(await page.evaluate(el => el!.isConnected, error)).toBe(true);
     expect(await page.isVisible('#statusToggle:focus')).toBe(true);
     await page.keyboard.press('Escape');
     expect(await page.isVisible('#statusToggle:focus')).toBe(true);
-    expect(await kinds()).toEqual(['error', 'wall', 'stale']);
+    expect(await kinds()).toEqual(['error', 'stale']);
   }
   await toggle.click();
   for (const [width, height] of [[600, 844], [601, 844], [768, 844], [640, 240], [390, 844], [599, 844], [1280, 720]]) {
@@ -265,6 +282,65 @@ it('preserves concurrent notices, keyboard focus and hit targets across size and
   await page.keyboard.press('Escape');
   expect(await toggle.getAttribute('aria-expanded')).toBe('false');
 });
+
+describe('short screens', () => {
+  /** Visible notices that the list's lower edge cuts through. */
+  const cut = () => harness.page.evaluate(() => {
+    const bottom = document.getElementById('statusList')!.getBoundingClientRect().bottom;
+    return [...document.querySelectorAll('.sc-item')].map(el => el.getBoundingClientRect())
+      .filter(box => box.height > 0 && box.top < bottom - 1 && box.bottom > bottom + 1).length;
+  });
+
+  it('folds a further warning rather than cutting the stale notice in half at 1280×720 (#125)', async () => {
+    const { page } = harness;
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await setUp(twoGroupsSvg, [820, 360]);
+    await fillDepth('-11');
+    await generate();
+    await page.keyboard.press('ArrowRight');
+    await page.locator('.sc-stale').waitFor();
+    await settle();
+    expect(await page.locator('.sc-item:visible').evaluateAll(items => items.map(el => el.getAttribute('data-kind'))))
+      .toEqual(['wall', 'stale']);
+    expect(await cut()).toBe(0);
+  });
+
+  it('keeps the logo, the model and Merge in view on a 390×844 phone (#123)', async () => {
+    const { page } = harness;
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await page.locator('#viewport-notice').waitFor();
+    const box = (selector: string) => page.locator(selector).first().boundingBox().then(rect => rect!);
+    const banner = await box('#viewport-notice');
+    expect((await box('.app-logo')).y).toBeGreaterThanOrEqual(banner.y + banner.height);
+
+    await harness.upload('#model', 'box.stl', boxStl());
+    await page.locator('.sc-transient').filter({ hasText: 'Click a flat face' }).waitFor();
+    await page.mouse.click(190, 660);
+    await page.locator('.sc-transient').filter({ hasText: 'Added Face 1' }).waitFor();
+    const colours = ['#ff0000', '#00ff00', '#0000ff', '#ffff00', '#ff00ff'];
+    await harness.upload('#svg', 'five.svg', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 50 10">${
+      colours.map((fill, i) => `<g id="g${i}"><rect x="${i * 10}" width="8" height="8" fill="${fill}"/></g>`).join('')}</svg>`);
+    await page.locator('.sc-transient').filter({ hasText: 'onto Face 1' }).waitFor();
+    await fillDepth('-11');
+    await generate();
+
+    // Five walls would stack over the model; they wait behind the one button.
+    await expect.poll(() => page.locator('#statusToggle').innerText()).toMatch(/^\d+ notices — Show all$/);
+    expect(await page.locator('#statusRisks .sc-item:visible').count()).toBe(0);
+    const view = await box('#view');
+    expect((await box('#statusCentre')).y).toBeGreaterThan(view.y + view.height * .7);
+
+    await showAll();
+    await page.getByRole('button', { name: 'Open filament slots' }).click();
+    await page.locator('.slotMergeBtn').first().click();
+    await page.selectOption('.slotMerge select', '3');
+    const submit = await box('.slotMerge button[type=submit]');
+    const sidebar = await box('#sidebarContent');
+    expect(submit.y + submit.height).toBeLessThanOrEqual(sidebar.y + sidebar.height + 1);
+  });
+});
+
 describe('live wall risks', () => {
   it('tracks a single panel target across scope, additive artwork, depth and undo', async () => {
     const { page } = harness;
@@ -344,6 +420,140 @@ describe('live wall risks', () => {
     })).toBe(true);
   });
 
+});
+
+describe('thin floor (spec 0037 Part A)', () => {
+  const hint = (name: string, left = '0.30 mm') => `Face 1: ${name} leaves ${left} of material under it.`;
+  const floors = () => harness.page.locator('.sc-floor .sc-text');
+  const rows = () => harness.page.locator('#groups fieldset.group');
+
+  async function setRowDepth(index: number, value: string): Promise<void> {
+    const row = rows().nth(index);
+    if (await row.locator('.fold').getAttribute('aria-expanded') === 'false') await row.locator('.fold').click();
+    await editNumber(row.locator('.depthControl .depth'), value);
+  }
+
+  async function setMinimum(value: string): Promise<void> {
+    await openSection(harness.page, 'settingsSection');
+    await editNumber(harness.page.locator('#minFloor'), value);
+    await settle();
+  }
+
+  it('A4, A9 — on by default at 0.40 mm, follows the depth without Generate and never blocks Export', async () => {
+    const { page } = harness;
+    await setUp(oneGroupSvg);
+    expect(await page.inputValue('#minFloor')).toBe('0.40');
+    await fillDepth('-9.7');
+    await expect.poll(() => floors().allTextContents()).toEqual([hint('wolf')]);
+    await fillDepth('-5');
+    await expect.poll(() => floors().count()).toBe(0);
+    await fillDepth('-9.7');
+    await generate();
+    expect(await page.isEnabled('#export3mf')).toBe(true);
+    await page.keyboard.press('ArrowRight');
+    await page.locator('.sc-stale').waitFor();
+    expect(await floors().allTextContents()).toEqual([hint('wolf')]);
+    await generate();
+    expect(await page.isEnabled('#export3mf')).toBe(true);
+    expect(await floors().allTextContents()).toEqual([hint('wolf')]);
+  });
+
+  it('A5 — a later cut-through sorts first, and both count as risks beside an error', async () => {
+    const { page } = harness;
+    await setUp();
+    await setRowDepth(0, '-9.7');
+    await expect.poll(() => floors().allTextContents()).toEqual([hint('red')]);
+    await setRowDepth(1, '-11');
+    await page.locator('.sc-wall').waitFor();
+    await harness.upload('#svg', 'broken.svg', 'not SVG');
+    await page.locator('.sc-error').waitFor();
+    expect(await page.locator('#statusToggle').innerText()).toContain('1 error · 2 risks');
+    const kinds = await page.locator('.sc-item').evaluateAll(items => items.map(item => item.getAttribute('data-kind')));
+    expect(kinds.filter(kind => kind !== 'transient')).toEqual(['error', 'wall', 'floor']);
+    // The same group moving from hint to cut-through gets one warning, never both.
+    await setRowDepth(0, '-10');
+    await expect.poll(() => page.locator('.sc-wall').count()).toBe(2);
+    expect(await floors().count()).toBe(0);
+  });
+
+  it('A6 — the minimum is a remembered device setting that no project carries', async () => {
+    const { page } = harness;
+    await setUp(oneGroupSvg);
+    await fillDepth('-9.7');
+    await page.locator('.sc-floor').waitFor();
+    await setMinimum('0');
+    expect(await floors().count()).toBe(0);
+    await setMinimum('0.4');
+    expect(await floors().count()).toBe(1);
+    await setMinimum('0.2');
+    expect(await floors().count()).toBe(0);
+    for (const bad of ['-1', '', 'e']) {
+      await setMinimum(bad);
+      expect(await page.inputValue('#minFloor')).toBe('0.20');
+    }
+    const [saved] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => window.inlayr.save())]);
+    expect(await readFile((await saved.path())!, 'utf8')).not.toContain('minFloor');
+    await page.reload();
+    await page.waitForSelector('#view canvas');
+    expect(await page.inputValue('#minFloor')).toBe('0.20');
+    // A9: with the stored preferences gone, the default comes back.
+    await page.evaluate(() => localStorage.clear());
+    await page.reload();
+    await page.waitForSelector('#view canvas');
+    expect(await page.inputValue('#minFloor')).toBe('0.40');
+  });
+
+  it('A11, A12 — a minimum that reads 0.00 is off, and the setting says what 0 does', async () => {
+    const { page } = harness;
+    await setUp(oneGroupSvg);
+    await fillDepth('-9.998');
+    await expect.poll(() => floors().allTextContents()).toEqual([hint('wolf', 'less than 0.01 mm')]);
+    await setMinimum('0.004');
+    expect(await page.inputValue('#minFloor')).toBe('0.00');
+    expect(await floors().count()).toBe(0);
+    expect(await page.locator('label.minFloor').innerText()).toContain('(0 turns it off)');
+  });
+
+  it('A7 — hidden, excluded and outward groups give no hint; Go to group only focuses the depth', async () => {
+    const { page } = harness;
+    await setUp();
+    await setRowDepth(0, '-9.7');
+    await setRowDepth(1, '-9.7');
+    await expect.poll(() => floors().count()).toBe(2);
+    const red = rows().first();
+    for (const [off, on] of [
+      [() => red.locator('.visible').uncheck(), () => red.locator('.visible').check()],
+      [() => red.locator('.include').uncheck(), () => red.locator('.include').check()],
+      [() => setRowDepth(0, '9.7'), () => setRowDepth(0, '-9.7')],
+    ]) {
+      await off();
+      await expect.poll(() => floors().allTextContents()).toEqual([hint('green')]);
+      await on();
+      await expect.poll(() => floors().count()).toBe(2);
+    }
+    await red.locator('.fold').click();
+    const state = () => page.evaluate(() => ({
+      undo: window.inlayr.undoDepth(), active: window.inlayr.activeGroupId(),
+      values: [...document.querySelectorAll<HTMLInputElement>('#groups .depthControl input,#groups .visible')].map(el => [el.value, el.checked]),
+    }));
+    const before = await state();
+    await showAll();
+    await page.locator('.sc-floor').filter({ hasText: 'red' }).getByRole('button', { name: 'Go to group' }).click();
+    await settle();
+    expect(await red.locator('.depthControl .depth:focus').inputValue()).toBe('-9.7');
+    expect(await state()).toEqual(before);
+  });
+
+  it('A8 — inches show the hint and the setting at inch precision', async () => {
+    const { page } = harness;
+    await setUp();
+    await fillDepth('-9.7');
+    await expect.poll(() => floors().count()).toBe(2);
+    await page.selectOption('#units', 'imperial');
+    await expect.poll(() => floors().allTextContents()).toEqual([hint('red', '0.012 in'), hint('green', '0.012 in')]);
+    expect(await page.inputValue('#minFloor')).toBe('0.016');
+    expect(await page.textContent('#minFloorUnit')).toBe('in');
+  });
 });
 
 it('finding 9 — transient updates are not counted in the persistent-notice tally', async () => {

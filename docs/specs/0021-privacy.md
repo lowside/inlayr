@@ -19,7 +19,7 @@ one of two build-time opt-ins is set:
 | Opt-in | When it loads | Origin |
 |---|---|---|
 | `VITE_CF_ANALYTICS_TOKEN` | On every page load, when set | `static.cloudflareinsights.com` (script), `cloudflareinsights.com` (beacon) |
-| `VITE_TURNSTILE_SITE_KEY` | On every page load, when set (`src/app/main.ts` appends `turnstile/v0/api.js` at module load); the rendered widget is what uses it | `challenges.cloudflare.com` (script + iframe) |
+| `VITE_TURNSTILE_SITE_KEY` | On every page load, when set (`src/app/feedback-form.ts` appends `turnstile/v0/api.js` when the app loads); the rendered widget is what uses it | `challenges.cloudflare.com` (script + iframe) |
 
 Both are on in production, and the live CSP allows both
 (`script-src … static.cloudflareinsights.com https://challenges.cloudflare.com`,
@@ -44,7 +44,7 @@ phone. States only what is true:
 | No accounts | No sign-in required |
 | No cookies | None set |
 | sessionStorage | One flag (`vpNoticeShown`) written when the small-screen notice is dismissed; cleared on tab close |
-| localStorage | One versioned object under one key, `inlayr.preferences`, written only on a user action — ticking "Do not show this again" in the welcome dialog and closing it, setting or editing the default outline in Settings (spec 0026), pressing Save as default or Clear default in a group card's underprint block (spec 0025), or changing units, depth settings or model colour; reading it back never writes, so a visitor who changes nothing ends with an empty `localStorage` |
+| localStorage | One versioned object under one key, `inlayr.preferences`, written only on a user action — ticking "Do not show this again" in the welcome dialog and closing it, setting or editing the default outline in Settings (spec 0026), pressing Save as default or Clear default in a group card's underprint block (spec 0025), or changing units, depth settings, model colour or the thin-floor minimum (spec 0037); reading it back never writes, so a visitor who changes nothing ends with an empty `localStorage` |
 | IndexedDB | One database, `inlayr-recovery`, holding one draft per unsaved job (at most three). A write starts after 800 ms without edits; navigation or a crash can interrupt it. Drafts are removed on file save, explicit discard, confirmed replacement, corruption or eviction (spec 0040). Opened only on the first write or the first look for an existing draft, so a visitor who changes nothing leaves none |
 | Analytics | Cloudflare Web Analytics (cookieless, aggregate page-views) only when operator sets a token; disabled by default |
 | Feedback | Only what the user submits + optional diagnostics (never file contents) |

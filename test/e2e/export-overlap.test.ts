@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { parse3mf } from '../../src/core/threemf';
 import { boxStl, twoGroupsSvg } from './fixtures';
-import { editNumber, startHarness, type Harness } from './harness';
+import { editNumber, groupByFill, startHarness, type Harness } from './harness';
 
 let harness: Harness;
 beforeEach(async () => { harness = await startHarness(); });
@@ -42,22 +42,25 @@ const overlapSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 6">
   <g id="Jade"><rect x="4" width="8" height="6" fill="#00ff00"/></g>
 </svg>`;
 
-it('warns of overlap at Generate, ranked below a cut-through and never folded away', async () => {
+it('warns of overlap at Generate, ranked above thin floor and never folded away', async () => {
   await generate(overlapSvg);
   const { page } = harness;
   const overlap = page.locator('.sc-overlap');
   const warning = 'Face 1: Jade prints over Face 1: Ruby where they overlap. Check the shared area in your slicer.';
   await expect.poll(() => overlap.innerText()).toBe(warning);
-  const kinds = (selector: string) => page.locator(selector).evaluateAll((items) => items.map((item) => (item as HTMLElement).dataset.kind));
+  const shown = () => page.locator('.sc-item:visible').evaluateAll((items) => items.map((item) => (item as HTMLElement).dataset.kind));
+
+  await editNumber(page.locator('#depth'), '-9.7');
+  expect(await overlap.innerText()).toBe(`Previous generate: ${warning}`);
+  await page.click('#generate');
+  await page.locator('.sc-floor').first().waitFor({ state: 'attached' });
+  await expect.poll(() => overlap.innerText()).toBe(warning);
+  await expect.poll(async () => (await shown()).slice(0, 2)).toEqual(['overlap', 'floor']);
 
   // Two cut-throughs would fill the folded list: overlap keeps its place, inside the visible area.
   await editNumber(page.locator('#depth'), '-11');
-  expect(await overlap.innerText()).toBe(`Previous generate: ${warning}`);
-  await expect.poll(async () => (await kinds('.sc-item:visible')).slice(0, 2)).toEqual(['wall', 'overlap']);
+  await expect.poll(async () => (await shown()).slice(0, 2)).toEqual(['wall', 'overlap']);
   expect(await overlap.evaluate((item) => item.getBoundingClientRect().bottom <= item.closest('#statusList')!.getBoundingClientRect().bottom)).toBe(true);
-  await page.click('#generate');
-  await expect.poll(() => overlap.innerText()).toBe(warning);
-  await expect.poll(async () => (await kinds('.sc-item')).slice(0, 5)).toEqual(['wall', 'wall', 'overlap', 'other', 'other']);
 });
 
 /** True when the element's first line can be read without a click or a scroll. */
@@ -70,10 +73,10 @@ const inView = (selector: string) => harness.page.locator(selector).evaluate((el
 it('shows the export succeeded beside an overlap and another risk, at desktop and phone size', async () => {
   await generate(overlapSvg);
   const { page } = harness;
-  // Both colours cut through the box: more risks than the folded list shows.
-  await editNumber(page.locator('#depth'), '-11');
+  // A thin floor under both colours: more risks than the folded list shows.
+  await editNumber(page.locator('#depth'), '-9.7');
   await page.click('#generate');
-  await page.locator('.sc-wall').first().waitFor({ state: 'attached' });
+  await page.locator('.sc-floor').first().waitFor({ state: 'attached' });
   await page.locator('.sc-overlap').filter({ hasNotText: 'Previous generate' }).waitFor();
   await Promise.all([page.waitForEvent('download'), page.click('#export3mf')]);
   await waitStatus('box-pocketed.3mf');
@@ -155,10 +158,15 @@ it('exports in drawing order after a colour split, a merge, a new group and undo
   await regenerate();
   expect(await order()).toEqual(['Base', 'disc', 'star']);
 
-  await page.click('#byColor');
-  await expect.poll(async () => (await cards()).length).toBe(2);
+  // One white group would sit under the disc and lose the star (spec 0056).
+  await groupByFill(page);
+  await expect.poll(cards).toEqual(['White', 'Color #111111', 'White']);
+  await waitStatus('Grouped 3 objects into 3 groups. White has 2, because other colours are drawn in between.');
+  const slots = await page.locator('#groups .slotSelect').evaluateAll((all) => all.map((el) => (el as HTMLSelectElement).value));
+  expect(slots[2]).toBe(slots[0]);
   await regenerate();
-  expect((await exportFile()).bodies.slice(1).map((body) => body.color)).toEqual(['#ffffff', '#111111']);
+  const { bodies } = await exportFile();
+  expect(bodies.slice(1).map((body) => body.color)).toEqual(['#ffffff', '#111111', '#ffffff']);
 }, 120_000);
 
 it('does not warn about the intentional intersection with the uncut raw model', async () => {

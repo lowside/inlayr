@@ -2,7 +2,7 @@
 
 **Status:** decided by the owner on 2026-12-25 and split in two:
 **Part 1 is a public-beta release gate**; **Part 2 is a later, separate change** with its own project
-version bump. **Part 1 is implemented** (see Implementation notes); Part 2 is not ·
+version bump. **Both parts are implemented** (see the Implementation notes of each) ·
 **Extends:** [0034](0034-multi-svg-workflow.md) · **Touches:**
 [0016](0016-wall-thickness-warnings.md) feedback list, [0033](0033-apply-artwork-to-face.md),
 [0003](0003-project-file.md), ADR-0005
@@ -84,7 +84,7 @@ notes ignore elements that are hidden in the file or sit inside a definition.
 | `unpainted` | neither fill nor stroke | white solid | Has no fill or stroke, but was imported as a solid. |
 | `definition` | child of a mask, clip path, pattern, marker or symbol outside `<defs>` | solid shape | Part of a mask, clip or pattern, but imported as a shape. |
 
-The last three are reported until Part 2 stops importing them.
+The last three appear only for projects saved before Part 2; new imports leave those shapes out.
 
 **Known gaps, not reported:** partial opacity, filters, dash patterns, markers, percentage sizes,
 nested `<svg>` positions, `<foreignObject>`, and CSS rules other than a single class or id. The app
@@ -163,7 +163,8 @@ groups, or fail to find them.
 Each artwork entry gains `parser?: number`, omitted when it equals the current
 `ARTWORK_PARSER = 2`. A project saved at version 12 or earlier migrates to `parser: 1` on every
 artwork entry, which keeps the old reading for that file forever, and `PROJECT_VERSION` becomes
-**13**. New imports use the current parser and write nothing.
+**13**. New imports use the current parser and write nothing. (From version 15,
+[0048](0048-correct-readers.md), every entry writes its `parser`.)
 
 The SVG text is still stored unchanged, so a project saved at 13 and reopened at 13 re-parses to the
 same objects.
@@ -233,9 +234,9 @@ same objects.
 - **AC14** — A version 12 project whose SVG has a straight line reopens with exactly the objects it
   was saved with, the same group membership and a `stroke-lost` note for that line, then saves at
   version 13 with `parser: 1` and reopens unchanged a second time. A project created after this
-  change saves without `parser` and reopens with the line imported. `PROJECT_VERSION` is 13 and
-  versions 1–12 still open.
-- **AC15** — Saving stores `name`, `text`, `strokeMode` and, only for a pinned file, `parser`. A
+  change saves the current `parser` (0048) and reopens with the line imported. Older versions still
+  open.
+- **AC15** — Saving stores `name`, `text`, `strokeMode` and `parser`. A
   round-trip of a freshly imported project is byte-identical.
 - **AC16 — strokes import as the area they cover.** Every row of the table above exports its true area
   within 0.5 %, as one ring when open and two when closed, and no region crosses itself. A stroke that
@@ -261,26 +262,33 @@ same objects.
 - **Page setup errors** (a `slice` root, a percentage or invalid size) are readable files, so they say
   what to change instead of "not a readable SVG".
 
-## Part 2 — later: stop importing what the file does not show
+## Part 2 — stop importing what the file does not show
 
 Decided as a separate change with its own project version bump; not a release gate.
 
-`ARTWORK_PARSER` becomes 3. New imports skip:
+This is reading 3. (New imports now use reading 4, which adds corrections to it:
+[0048](0048-correct-readers.md).) It skips:
 
 - any element hidden by `display:none`, `visibility:hidden` or zero opacity, own or inherited;
 - any element with neither fill nor stroke;
 - any mask, clip-path, pattern, marker or symbol child outside `<defs>`.
 
-The `hidden`, `unpainted` and `definition` notes then no longer appear, since those elements never
+A colour with zero alpha is no paint in any CSS notation: `transparent`, `#rgb0`, `#rrggbb00`, and an
+alpha of zero or `0%` in any colour function. A fill or stroke painted that way, or with zero `fill-opacity` or `stroke-opacity`, reads as `none`,
+so a shape with a clear fill and a visible stroke imports as its line.
+Readings 1 and 2 know only `transparent`, `rgba()` and `hsla()`.
+
+The `hidden`, `unpainted` and `definition` notes no longer appear for them, since those elements never
 reach the artwork. Projects saved with `parser` 1 or 2 keep their reading, so an old file reopens
 unchanged and its invisible solids stay in its export until the maker re-imports that SVG. The
-project version becomes **14**. The migration must write `parser: 2` on every version 13 entry that has none:
-version 13 omits the number when it is current, and "current" will then mean 3.
+project version is **14**. The migration writes `parser: 2` on every version 13 entry that has none:
+version 13 omitted the number when it was current, and "current" now means 3.
 
 ### Acceptance criteria (Part 2)
 
-- **B1** — The mixed fixture now imports one group holding only the red square, with no white
-  background body, and its export has one body named after the square.
+- **B1** — The mixed fixture now imports one group with no white background body, and its export has
+  one body besides the model, named after that group. The group holds the red square and the blue
+  line, which Part 1 imports; without the line it holds only the square.
 - **B2** — The same fixture saved with `parser: 2` and reopened imports the background body again
   and reports `unpainted`. Saving it again keeps `parser: 2` and reopens unchanged.
 - **B3** — A `<mask>`, `<clipPath>` and `<pattern>` outside `<defs>` each yield no object; the same
@@ -288,7 +296,67 @@ version 13 omits the number when it is current, and "current" will then mean 3.
 - **B4** — A hidden group that was visible when saved at `parser: 2` keeps its bodies and its
   visibility flag on reopen, and gains none.
 - **B5** — A file with only hidden content fails with the "no shapes to inlay" error, not an empty
-  import, and the file is named.
+  import, and the file is named. The reason says so: "Its layers or shapes are all hidden. Show
+  them, then export it again."
+
+Part 1's AC4 and AC5 were written for reading 2. The same file now reads "1 part differs from your
+file" and "2 shapes in 1 group", because the background is neither imported nor reported.
+
+### Implementation notes (Part 2)
+
+- **A `<use>` still draws what it points to**, including a symbol. Only shapes nobody asked to draw are
+  definitions.
+- **A zero-width line is reported as `stroke-lost`, whatever its shape.** Reading 2 imported bent and
+  closed ones as `unpainted` solids. The maker drew a line, so it is named rather than dropped quietly.
+- **Skipped shapes take no number**, so unnamed shapes that remain are still "rect 1", "rect 2".
+
+## Why three stays on 0.187
+
+Import notes match three's `SVGLoader` paths by position, and saved projects find group members by
+object number. `SVGLoader` 0.188 reads some files differently, so upgrading three alone changes the
+geometry of saved projects and new imports. Decision: the SVG loader stays on 0.187 for good, and
+[0048](0048-correct-readers.md) corrects what it gets wrong in readings 4 and 5. That spec also plans how the rest
+of three can move on. Dependabot skips minor updates of `three` and `@types/three` until then.
+
+We parsed 18 small SVGs with both versions, under jsdom, in readings 1, 2 and 3 and with strokes read
+as fills and as outlines. 76 of the 108 results differ. Each sample sits inside
+`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">`. Where the readings differ, the table
+says so; otherwise it holds for all three.
+
+| Sample | 0.187 | 0.188 |
+|---|---|---|
+| `<rect width="40" height="10" rx="20" fill="#f00"/>` | 40 × 30 | 40 × 10 |
+| `<rect width="40" height="10" rx="8" fill="#f00"/>` | radius 8 all round, corners overlap | `ry` clamped to 5 |
+| `<polygon points="10, 10 30, 10 20, 30" fill="#f00"/>` | nothing imported | triangle |
+| `<polygon points="10  10  30  10  20  30" fill="#f00"/>` | import fails with a `TypeError` | triangle |
+| `<rect width="10" height="10" transform="translate(5,5),rotate(30)"/>` | rotation ignored | rotated |
+| `<rect width="10" height="10" transform="translate (5 5)"/>` | not moved | moved by 5, 5 |
+| `<a fill="none" stroke="#f00"><rect width="10" height="10"/></a>` | filled black, no outline | red; outlined when strokes are read as outlines |
+| `<g color="#00f"><rect width="10" height="10" fill="currentColor"/></g>` | white | blue |
+| `<rect width="-5" height="10"/>` | 5 × 10 shape | nothing imported |
+| `<rect width="5" height="5" display="none"/><rect width="7" height="7"/>` | readings 1, 2: both; reading 3: the 7 × 7 | readings 1, 2: the 7 × 7; reading 3: nothing |
+| `<symbol id="q"><rect width="5" height="5"/></symbol><rect width="7" height="7"/>` | readings 1, 2: both; reading 3: the 7 × 7 | readings 1, 2: the 7 × 7; reading 3: nothing |
+| `<circle r="0"/><rect width="0" height="4" stroke="#000"/><rect width="7" height="7"/>` | the 7 × 7, with a "no area" note for 2 shapes | the 7 × 7, no note |
+| `<path d="M0 0L30 0L2 6L40 8L10 20" fill="none" stroke="#000" stroke-width="3" stroke-linejoin="miter-clip"/>` | — | reading 1: different outline; 2, 3: same |
+| `<path d="M0 0L20 0L20 1L0 1L0 9L30 9" fill="none" stroke="#000" stroke-width="4"/>` | — | reading 1: different outline; 2, 3: same |
+| The `miter-clip` path with `stroke-miterlimit="1"` instead of `stroke-linejoin` | — | same |
+| The `miter-clip` path with `stroke-linejoin="bevel"` | — | same |
+| The `miter-clip` path with `stroke-linejoin="round"` | — | same |
+| `<rect id="u" width="7" height="7"/>` | 7 × 7 | same |
+
+In reading 3 the hidden and `<symbol>` samples lose the visible shape: 0.188 already skips the first
+one, so the notes drop the wrong path.
+
+These options were weighed here. 0048 chose neither: one loader, with corrections around it.
+
+- **A.** Upgrade three and keep the 0.187 SVG reader in this repository (MIT, about 2,000 lines or
+  more). Readings 1–3 should then stay the same. We maintain the file, new imports keep the 0.187
+  mistakes above, and `THIRD_PARTY_LICENSES.md` must say we carry a modified copy.
+- **B.** A, plus a reading 4 that uses the 0.188 reader for new imports. This fixes those mistakes and
+  needs a project version bump and a migration.
+
+Code around the 0.188 reader is not enough on its own: the old rectangles, transforms and reading 1
+strokes cannot be recovered from its output.
 
 ## Test mapping
 

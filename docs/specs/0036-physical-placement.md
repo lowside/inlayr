@@ -1,7 +1,7 @@
 # 0036 — Physical placement dimensions, fit-with-margin, and centering
 
 **Status:** implemented (D1: core logic + control module; D2: main.ts wiring, e2e tests) · **Horizon:** P1.7 ·
-**Decision:** ADR-0041 (pending) ·
+**Decision:** this spec; no ADR is recorded ·
 **Owner need:** "Scale 250 %" is opaque on a physical part; a maker with calipers
 wants "25 mm wide" and a one-click fit that fills the face.
 
@@ -16,8 +16,8 @@ can position artwork without converting percentages.
 The importer uses `fitScale(objects, faceExtent)`:
 
 - `faceExtent` is the face's largest coordinate — for a 60 × 25 mm slab, this is
-  **30 mm** (the half-width, since contours are centred at the origin after
-  `selectFace`).
+  **30 mm** (the half-width, since `selectFace` puts the origin at the middle of
+  the face's width and height; spec [0053](0053-measure-from.md)).
 - `fitScale` fits the artwork's widest dimension (`max(svgWidth, svgHeight)`) to
   `faceExtent × 0.9`.
 - For the logo lockup (aspect ≈ 2.9 : 1), `svgWidth > svgHeight`, so
@@ -68,7 +68,8 @@ Mirrored placements (`scaleX < 0`) show positive dimensions.
 
 ### Scope
 
-Follows the existing scope radio (All groups / Active group):
+Follows the scope radio (All groups / Selected groups, named "Active group" before
+spec [0051](0051-selected-groups.md)):
 
 - **All groups** (`scope === 'all'`): pass `face.shared` as the placement and
   `groupsBox(exported, face.shared)` as the object array: the box of the
@@ -78,15 +79,23 @@ Follows the existing scope radio (All groups / Active group):
   2026-12-25). Editing changes `face.shared.scaleX`/`scaleY`. Fit uses
   `fitGroups`, which applies the rule below to that box and then moves the shared
   placement so the box, not its origin, is centred.
-- **Active group** (`scope === 'group'`): pass `effectivePlacement(group.placement,
-  shared)` as the placement and `group.objects` as the array for display. For
+- **Selected groups, one selected** (`scope === 'group'`): pass
+  `effectivePlacement(group.placement, shared)` as the placement and `group.objects`
+  as the array for display. For
   editing, the UI converts the target effective scale back to `group.placement`
   via `relativePlacement` after computing the new `scaleX`/`scaleY` from
   `widthToScale`/`heightToScale`.
+- **Selected groups, two or more selected**: Width and Height are those of one box
+  round the exported groups of the selection, along the active group's own axes
+  (`selectionBox` in `src/core/selection.ts`). A typed size resizes every selected
+  group, hidden ones too, about the centre of that box. X, Y and Rotation stay those
+  of the active group, and a typed value moves or turns the others by the same amount.
+  The fields cannot set Scale X and Y.
 
 The **X** and **Y** fields beside these read and take face millimetres from the
-face centre in both scopes, the same numbers the group card shows. For **Active
-group** they are the effective position; a typed value is converted back with
+middle of the face's width and height in both scopes, the same numbers the group
+card shows (spec [0053](0053-measure-from.md)). For **Selected
+groups** they are the effective position; a typed value is converted back with
 `relativePlacement`, since the stored group offset is scaled, turned and
 mirrored by the shared placement. Rotation and Scale % stay the group's own.
 
@@ -96,6 +105,10 @@ When locked, changing width adjusts height proportionally, preserving
 `|scaleY / scaleX|`. When unlocked, each axis is independent. The control starts
 locked. Locking after a stretch does not snap; it only governs the next typed
 value. Zero scaleX leaves scaleY unchanged on a width change.
+
+With several groups selected the lock is on and cannot be changed: each group has its
+own angle, so stretching them one way would distort them differently. The choice made
+for one group comes back when one is selected again.
 
 On **All groups**, a rotated group ties the placed width to both scales, so an
 unlocked edit uses `sizeGroups`, which finds the one scale that gives the typed
@@ -111,17 +124,22 @@ with:
 - `scaleX = scaleY = signX × scale` and `signY × scale` respectively, where
   `scale = fitScaleInBox(objects, faceBox, margin)` and `signX`, `signY` preserve
   the mirrors of the input placement.
-- `x = 0`, `y = 0` (centred on the face plane origin).
+- `x = 0`, `y = 0` (centred on the middle of the face, so unturned artwork stays
+  inside the face's box).
 - `rotation` unchanged.
 
 An empty or fully degenerate object list returns the placement unchanged.
 
+With several groups selected, Fit resizes the selection so its box fills 90 % of the
+face and puts the centre of the box at 0, 0.
+
 ### Centre
 
-`centerPlacement(placement)` returns `{...placement, x: 0, y: 0}`. **Active group**
+`centerPlacement(placement)` returns `{...placement, x: 0, y: 0}`. One selected group
 uses it. **All groups** uses `centerGroups(shared, exported)`, which centres what
-the exported groups cover, the same place **Fit to face** puts them: after Fit,
-Centre changes nothing and adds no undo step.
+the exported groups cover. Several selected groups move so the centre of their box is
+at 0, 0. Both are the place **Fit to face** puts them: after Fit, Centre changes
+nothing and adds no undo step.
 
 ## `src/core/dimensions.ts` exports
 

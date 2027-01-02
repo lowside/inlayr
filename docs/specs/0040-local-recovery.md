@@ -1,6 +1,6 @@
 # 0040 — Local recovery drafts
 
-**Status:** implemented (`src/app/recovery.ts`, `src/app/main.ts`,
+**Status:** implemented (`src/app/recovery.ts`, `src/app/recovery-panel.ts`, `src/app/main.ts`,
 `test/recovery.test.ts`, `test/e2e/recovery.test.ts`) · **Horizon:** Beta polish
 **Owner need:** a reload, a crash or a closed tab destroys the work (roadmap item 2,
 spec 0003). Spec 0003 AC8 warns before a reload, but a warning is not recovery: a
@@ -81,7 +81,7 @@ duplicating it — which is the honest answer, because they hold the same job.
 | A replacement is confirmed in the app | Cancel pending writes for the outgoing job and remove its draft, including one just restored. Cancelling the replacement leaves both intact. |
 | A successful Save | The file is the record: the draft for that key is deleted. |
 | Load on arrival | The app reads the store **once** and offers the newest draft, which is then the first thing on screen. The first-run welcome (spec 0024) opens only when there is no offer, so a modal never covers the offer; the dismissal flag is not written, so the welcome is due again on the next clean visit. |
-| Restore | A click. The draft is parsed by the project-open path, so the job arrives as an opened file would, and is **unsaved**: spec 0003's dirty guard warns and autosave resumes. |
+| Restore | A click. The draft is parsed by the project-open path, so the job arrives as an opened file would, and is **unsaved**: spec 0003's dirty guard warns. The stored draft stays as it is until the job changes, and autosave resumes with that change. |
 | Discard | A click. The record is deleted, and a write already armed cannot resurrect it. |
 | A failed write | Autosave stops for the session, one notice appears beside the project controls, and manual Save is untouched (spec 0022's precedent). |
 
@@ -193,8 +193,8 @@ never edits anything leaves no `inlayr-recovery` behind — the same invariant s
   draft through its `status` role. Skipping the tour writes no preference, so a
   later visit with no draft still shows the welcome.
 - **AC7** — A restored draft is unsaved work: spec 0003's dirty guard warns on
-  reload, and autosave continues. Nothing about the draft is loaded from the
-  network.
+  reload, and autosave continues from the first change. Until then the stored
+  record is not rewritten. Nothing about the draft is loaded from the network.
 - **AC8** — A corrupt or truncated record is never offered, and is deleted when the
   browser permits. When the delete fails the record stays, and the next-newest
   record is still considered, so a valid draft behind a damaged one is offered. A
@@ -244,9 +244,10 @@ AC10's no-write-on-load also sits in `test/e2e/privacy.test.ts`, beside the
 ## Seams touched
 
 `src/app/recovery.ts` (new: record type, store, retention, debounce, classification),
-`src/app/main.ts` (the offer strip beside the project controls, the `pagehide`
-flush, `invalidate()` arming the debounce, the Save path deleting its draft,
-`prepareProject()` shared by file and draft, the Privacy row),
+`src/app/recovery-panel.ts` (the offer and its buttons, the draft source, the
+`pagehide` flush),
+`src/app/main.ts` (`invalidate()` arming the debounce, the Save path deleting its
+draft, `prepareProject()` shared by file and draft, the Privacy row),
 `docs/specs/0021-privacy.md` (the IndexedDB row and AC5),
 `test/recovery.test.ts`, `test/e2e/recovery.test.ts`, `test/e2e/privacy.test.ts`.
 

@@ -32,7 +32,7 @@ Baseline on `staging`:
 | **The app assigns one colour per group.** `Group.color` is one hex, and every body the group exports at its own depth carries it | `Group`, `createGroup`, `src/core/groups.ts`; `bandsOf` gives band 0 `group.color` |
 | A group's underprint layers each carry their own hex, and its outline carries one more; each is its own body | `UnderLayer.color`, `Outline.color`, `bandsOf`, `planOutlines` |
 | Every artwork object has its own colour — its fill, or its stroke when it is stroke-only — read from the SVG | `Artwork.color`, `colorOf`, `src/core/svg-artwork.ts` |
-| Object colours are used **only to seed groups**: `By fill colour` groups by them, `One per object` gives each group its object's colour, and a new group, a move or a merge takes the most common one (`dominantColor`). They are never exported and never drawn once a group exists | `groupsByColor`, `createGroup(object.name, [object], object.color)`, `moveObjects`, `mergeGroups` |
+| Object colours are used **only to seed groups**: `By fill colour` groups by them, `One per object` gives each group its object's colour, and a new group, a move or a merge takes the most common one (`dominantColor`; by area shown since [0056](0056-colours-as-drawn.md)). They are never exported and never drawn once a group exists | `groupsByColor`, `createGroup(object.name, [object], object.color)`, `moveObjects`, `mergeGroups` |
 | So the group colour **already overrides** the artwork's fills, for preview and export alike, and the SVG text is never rewritten: the project stores the original artwork and `group.color` beside it | `serialize`, `src/core/project.ts` |
 | **A move or merge discards a chosen colour.** `moveObjects` sets the destination's colour to `dominantColor` of its new objects, and `mergeGroups` does the same for the merged group, whatever the user picked | `src/core/groups.ts` |
 | Regrouping by fill colour or by object rebuilds every group from the artwork, so it also discards chosen colours (it is a regroup, and undoable) | `#byColor`, `#byObject`, `src/app/main.ts` |
@@ -183,7 +183,7 @@ Two different pickers, kept apart because they behave differently:
 
 - The card states `Artwork: 3 colours` (chips) when a group's objects carry more
   than one colour or a colour other than the group's, and offers **Use artwork
-  colour** (the dominant one) to undo an override. This is what makes the
+  colour** (the one that shows the most area, [0056](0056-colours-as-drawn.md)) to undo an override. This is what makes the
   one-colour-per-group rule visible instead of surprising.
 - When the objects carry more than one colour, the card, folded or open, also says
   that they print in one and that **By fill colour** splits them, for the whole face.
@@ -244,7 +244,7 @@ Per-object colour inside a group is a non-goal, recorded in ADR-0030.
 - **AC10** — Move and merge keep colour: moving an object into a group leaves
   that group's colour whatever the object was filled with, merging keeps the
   first selected group's colour, and **Use artwork colour** then restores the
-  dominant colour of the merged objects.
+  colour of the merged objects that shows the most area.
 - **AC11** — Colour editing adds no fields. Saving retains the original SVG.
 - **AC12** — **By fill colour** on six colours exports six filaments, as a layered
   import does. A colour then chosen on one card is the only colour that changes in

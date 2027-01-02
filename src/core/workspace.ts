@@ -9,23 +9,29 @@
  * functions directly, and export walks every face.
  */
 
+import { WALL_PICKER } from './cylinder-pick.js';
+import { wrapInlay } from './cylinder-wrap.js';
 import { selectFace } from './faces.js';
 import type { FaceSelection } from './faces.js';
-import { clipBand, kernelReady, manifoldKernel, planOutlines, solidFromMesh } from './geometry.js';
-import type { Frame } from './geometry.js';
+import { clipBand, kernelReady, manifoldKernel, planOutlines, runsOffFace, solidFromMesh } from './geometry.js';
+import type { ClippedBand, Frame, PocketResult } from './geometry.js';
 import {
-  createGroup, defaultPlacement, directionOf, effectivePlacement, excludedObjects, exportsGroup, faceExtent, fitScale,
-  flattenGroups, centerArtwork, copyFaceLayout, groupsFromSvg, inDrawingOrder, mirrorPlacement, pasteFaceLayout, placementUnderMirror, regroupKeepingScale,
-  relativePlacement, scaleKey,
+  artworkBounds, createGroup, defaultPlacement, directionOf, effectivePlacement, excludedObjects, exportsGroup, faceExtent, fitScale,
+  flattenGroups, centerArtwork, copyFaceLayout, groupsFromSvg, inDrawingOrder, mirrorPlacement, pasteFaceLayout, placeContour,
+  placementUnderMirror, regroupKeepingScale, relativePlacement, scaleKey, toLayerUnits, wraps,
 } from './groups.js';
 import type { ExportGroup, FaceLayout, FilamentSlot, Group, Placement, Scale } from './groups.js';
 import { sourceBodies } from './mesh.js';
-import { paintColor, printSlot } from './filaments.js';
+import { markMakerSlots, paintColor, printSlot } from './filaments.js';
 import type { MeshData } from './mesh.js';
 import type { ClipScope, Project } from './project.js';
 import type { ImportNote } from './import-notes.js';
-import { ARTWORK_PARSER, parseArtwork } from './svg-artwork.js';
+import type { CylinderWall } from './cylinder-wall.js';
+import { knownWall, measureWall, onWall, shareWalls } from './round-wall.js';
+import type { WallPick } from './round-wall.js';
+import { newReading, parseArtwork } from './svg-artwork.js';
 import type { Artwork, ParseOptions, ParsedArtwork, StrokeMode } from './svg-artwork.js';
+import { runsOffWall } from './wall-risk.js';
 import { renderText, TEXT_COLOR, textName } from './text.js';
 import type { TextFont, TextParams } from './text.js';
 import type { ExportBody } from './threemf.js';
@@ -62,9 +68,11 @@ export interface FaceArtwork {
   objectCount: number;
   /** Count of stroke-only paths; drives the stroke-mode selector visibility. */
   strokeObjects: number;
-  /** Reading an older project pins; absent for the current one. */
-  parser?: number;
+  /** The SVG reading its objects came from; a project saves it. */
+  parser: number;
   ownScale: OwnScale;
+  /** Millimetres per drawing unit Add SVG gives it on this face; recomputed on every parse, never saved. */
+  fit: number;
   /** How the import differs from the drawing; recomputed on every parse, never saved. */
   notes: ImportNote[];
   /** Distinct elements `notes` covers. */
@@ -73,7 +81,7 @@ export interface FaceArtwork {
 
 /** An SVG that parsed but has nothing to inlay; its notes say why. */
 export class NoShapesError extends Error {
-  constructor(readonly notes: ImportNote[]) { super('SVG contains no supported shapes'); }
+  constructor(readonly notes: ImportNote[], readonly allHidden: boolean) { super('SVG contains no supported shapes'); }
 }
 
 export interface FaceWork {
@@ -83,8 +91,14 @@ export interface FaceWork {
   label: string;
   scope: ClipScope;
   triangles: number[];
+  /** `FACE_PICKER` its triangles were found with. */
+  picker: number;
+  /** What a wrapped group's round wall is found from. Replaced, never mutated. */
+  wall: WallPick;
   frame: Frame;
   contours: Vec2[][];
+  /** Where a project file measures positions from, in this frame; see `FaceSelection`. */
+  balance: Vec2;
   objects: Artwork[];
   groups: Group[];
   /** Placement composed over every group on this face; fitting one face never moves another. */
@@ -118,13 +132,14 @@ export function createFace(selection: FaceSelection, label: string, savedId?: st
   nextFace = Math.max(nextFace, number + 1);
   return {
     id: `face-${number}`, label, scope: 'owning-body',
-    triangles: selection.triangles, frame: selection.frame, contours: selection.contours,
+    triangles: selection.triangles, picker: selection.picker, frame: selection.frame, contours: selection.contours,
+    balance: selection.balance, wall: { triangle: selection.triangles[0], picker: WALL_PICKER },
     objects: [], groups: [], shared: defaultPlacement(),
     artworks: [], texts: [], selectedGroupIds: [],
   };
 }
 
-/** The first triangle is the pick, not a representative chosen from the flood fill. */
+/** A face connects over shared edges, so its first triangle is on the body that was clicked. */
 export function faceTarget(source: MeshData, face: FaceWork): { mesh: MeshData; contours: Vec2[][]; body?: number } {
   if (face.scope === 'whole-source') return { mesh: source, contours: face.contours };
   const { byTriangle, meshes } = sourceBodies(source);
@@ -133,6 +148,12 @@ export function faceTarget(source: MeshData, face: FaceWork): { mesh: MeshData; 
     ? face.contours
     : face.contours.filter((_, index) => byTriangle[face.triangles[index]] === body);
   return { mesh: meshes[body], contours, body };
+}
+
+/** The mesh the active face's previews and cuts work on; a job opens only if it is a solid. */
+export function jobTarget(source: MeshData, workspace: Workspace): MeshData {
+  const face = activeFace(workspace);
+  return face ? faceTarget(source, face).mesh : source;
 }
 
 /** "Face N" with the lowest N not already taken, so default labels stay short and distinct. */
@@ -155,9 +176,10 @@ export function faceAt(workspace: Workspace, triangle: number): FaceWork | undef
   return workspace.faces.find((face) => face.triangles.includes(triangle));
 }
 
-/** Appends a face for the selection and makes it active. */
-export function addFace(workspace: Workspace, selection: FaceSelection): FaceWork {
+/** Appends a face for the selection and makes it active. `clicked` is the triangle it was picked by. */
+export function addFace(workspace: Workspace, selection: FaceSelection, clicked = selection.triangles[0]): FaceWork {
   const face = createFace(selection, nextLabel(workspace.faces));
+  face.wall = { triangle: clicked, picker: WALL_PICKER };
   workspace.faces.push(face);
   workspace.activeFaceId = face.id;
   return face;
@@ -178,14 +200,7 @@ export function removeFace(workspace: Workspace, id: string): void {
  * artwork already on the face does not move.
  */
 export function importArtwork(face: FaceWork, text: string, name: string, strokeMode: StrokeMode, options: ParseOptions = {}, artworkIndex = 0): ParsedArtwork {
-  const parsed = parseArtwork(text, { ...options, strokeMode });
-  if (!parsed.objects.length) throw new NoShapesError(parsed.notes);
-  // Group first: that aligns layers parked outside the artboard, so centring
-  // measures the artwork that actually composes the image.
-  const svgGroups = groupsFromSvg(parsed.objects, parsed.groups.map((g) => g.name), parsed.offCanvasGroups, parsed.viewport);
-  const visible = svgGroups.filter(exportsGroup).flatMap((g) => g.objects);
-  const fittedRef = visible.length ? visible : parsed.objects;
-  centerArtwork(parsed.objects, fittedRef);
+  const { parsed, groups: svgGroups, shown: fittedRef } = readDrawing(text, strokeMode, options);
 
   const start = face.artworks.slice(0, artworkIndex).reduce((sum, a) => sum + a.objectCount, 0);
   const old = face.artworks[artworkIndex];
@@ -193,9 +208,9 @@ export function importArtwork(face: FaceWork, text: string, name: string, stroke
   const { notes, affected, strokeObjects } = parsed;
   const scale = fitScale(fittedRef, faceExtent(face.contours));
   const entry: FaceArtwork = {
-    name, text, strokeMode, objectCount: parsed.objects.length, strokeObjects, notes, affected, ownScale: { scaleX: 1, scaleY: 1 },
+    name, text, strokeMode, objectCount: parsed.objects.length, strokeObjects, parser: options.parser ?? newReading(),
+    notes, affected, ownScale: { scaleX: 1, scaleY: 1 }, fit: scale,
   };
-  if (options.parser !== undefined && options.parser !== ARTWORK_PARSER) entry.parser = options.parser;
   const objects = [...face.objects.slice(0, start), ...parsed.objects, ...face.objects.slice(end)];
 
   if (old && old.text === text && old.name === name && old.strokeMode !== strokeMode) {
@@ -237,7 +252,29 @@ export function importArtwork(face: FaceWork, text: string, name: string, stroke
   return parsed;
 }
 
-function withoutObjects(groups: Group[], removed: Set<Artwork>): Group[] {
+export interface ReadDrawing {
+  parsed: ParsedArtwork;
+  groups: Group[];
+  /** What the drawing shows: what it is fitted and centred by. */
+  shown: Artwork[];
+  /** Where that centre was in the file's mapped space. */
+  centre: Vec2;
+}
+
+/** An SVG read the way a face holds it: grouped, then centred on what it shows. */
+export function readDrawing(text: string, strokeMode: StrokeMode, options: ParseOptions = {}): ReadDrawing {
+  const parsed = parseArtwork(text, { ...options, strokeMode });
+  if (!parsed.objects.length) throw new NoShapesError(parsed.notes, parsed.allHidden);
+  // Group first: that aligns layers parked outside the artboard, so centring
+  // measures the artwork that actually composes the image.
+  const groups = groupsFromSvg(parsed.objects, parsed.groups.map((g) => g.name), parsed.offCanvasGroups, parsed.viewport);
+  const visible = groups.filter(exportsGroup).flatMap((g) => g.objects);
+  const shown = visible.length ? visible : parsed.objects;
+  const centre = centerArtwork(parsed.objects, shown);
+  return { parsed, groups, shown, centre };
+}
+
+export function withoutObjects(groups: Group[], removed: Set<Artwork>): Group[] {
   return groups.flatMap((group) => {
     const objects = group.objects.filter((object) => !removed.has(object));
     return objects.length ? [{ ...group, objects }] : [];
@@ -279,8 +316,8 @@ export function prepareArtworkCopy(
   const layout = copyFaceLayout(source);
   replacement.shared = mirror ? mirrorPlacement(layout.shared, mirror) : layout.shared;
   const groups: Group[] = [];
-  /** Source colour of each group that takes the target's colour instead. */
-  const inherited = new Map<Group, string>();
+  /** The source group each copy was made from. */
+  const origins = new Map<Group, Group>();
   for (const [i, group] of source.groups.entries()) {
     const members = group.objects.flatMap((object) => copies.get(object) ?? []);
     if (!members.length) continue;
@@ -289,19 +326,19 @@ export function prepareArtworkCopy(
     if (match) palette.delete(match);
     const placement = mirror ? placementUnderMirror(entry.placement) : entry.placement;
     groups.push({ ...createGroup(entry.name, members, match?.color ?? ''), ...entry, placement, slot: match?.slot, direction: directionOf(entry.depth) });
-    inherited.set(groups.at(-1)!, paintColor(workspace.slots, group));
+    origins.set(groups.at(-1)!, group);
   }
   if (!groups.length) throw new Error('The active face has no SVG groups to apply.');
   const remaining = palette.values();
   for (const group of groups) {
     if (group.color) continue;
-    const spare = remaining.next().value;
-    group.color = spare?.color ?? group.objects[0].color;
-    group.slot = spare?.slot;
-    if (!spare) inherited.delete(group);
+    // With no target group left to take a colour from, the copy keeps the source's.
+    const from = remaining.next().value ?? origins.get(group)!;
+    group.color = from.color;
+    group.slot = from.slot;
   }
   const count = groups.length;
-  const recoloured = groups.filter((group) => inherited.has(group) && inherited.get(group) !== paintColor(workspace.slots, group)).map((group) => group.name);
+  const recoloured = groups.filter((group) => paintColor(workspace.slots, origins.get(group)!) !== paintColor(workspace.slots, group)).map((group) => group.name);
   replacement.selectedGroupIds = [groups[0].id];
   // A mixed target group keeps its glyphs but not the SVG objects being replaced.
   for (const group of target.groups) {
@@ -337,7 +374,7 @@ function restateShared(face: FaceWork, groups: Group[], shared: Placement): void
 }
 
 /** Puts the shared scale back in the first SVG's units after another SVG set it. */
-function restateForFirst(face: FaceWork): void {
+export function restateForFirst(face: FaceWork): void {
   const own = face.artworks[0]?.ownScale;
   if (!own || (own.scaleX === 1 && own.scaleY === 1)) return;
   restateShared(face, face.groups, { ...face.shared, scaleX: face.shared.scaleX * own.scaleX, scaleY: face.shared.scaleY * own.scaleY });
@@ -349,15 +386,32 @@ interface Drawing {
   key: string;
   ownScale: OwnScale;
   objects: Artwork[];
+  /** Millimetres per unit when it was added: an SVG's `fit`; typed text is in millimetres. */
+  fit: number;
 }
 
 /** Every SVG on the face in list order, then every text. */
 function drawingsOf(face: FaceWork): Drawing[] {
   let end = 0;
   return [
-    ...face.artworks.map(({ text, ownScale, objectCount }) => ({ key: text, ownScale, objects: face.objects.slice(end, end += objectCount) })),
-    ...face.texts.map(({ params, ownScale, objects }) => ({ key: JSON.stringify(params), ownScale, objects })),
+    ...face.artworks.map(({ text, ownScale, objectCount, fit }) => ({ key: text, ownScale, fit, objects: face.objects.slice(end, end += objectCount) })),
+    ...face.texts.map(({ params, ownScale, objects }) => ({ key: JSON.stringify(params), ownScale, fit: 1, objects })),
   ];
+}
+
+/**
+ * Groups made only of SVG shapes from reading 4 or later, which the 3D view shades flat.
+ * Their curves have points only where needed, and light blended between uneven points
+ * looks embossed. Older readings and typed text keep the blending they always had.
+ */
+export function sharpGroups(face: FaceWork): Group[] {
+  const sharp = new Set<Artwork>();
+  let end = 0;
+  for (const { parser, objectCount } of face.artworks) {
+    const objects = face.objects.slice(end, end += objectCount);
+    if (parser >= 4) for (const object of objects) sharp.add(object);
+  }
+  return face.groups.filter(({ objects }) => objects.length > 0 && objects.every((object) => sharp.has(object)));
 }
 
 /** Stores one own scale per drawing, in `drawingsOf` order. */
@@ -403,11 +457,55 @@ function readOwnScales(face: FaceWork): void {
  * unknown after a reopen) the group keeps the scale it has.
  */
 export function resetGroupPlacement(face: FaceWork, group: Group): Placement {
-  const members = new Set(group.objects);
-  const own = drawingsOf(face).filter(({ objects }) => objects.some((object) => members.has(object))).map(({ ownScale }) => ownScale);
-  const known = own.length > 0 && own.every((scale) => !scale.guessed && scaleKey(scale) === scaleKey(own[0]));
-  const { scaleX, scaleY } = known ? own[0] : group.placement;
-  return { ...defaultPlacement(), scaleX, scaleY };
+  return resetGroupPlacements(face, [group])[0];
+}
+
+/**
+ * Reset placement for several groups, given in list order (spec 0051). Each gets
+ * what it gets alone, except that the groups of a drawing whose own scale is
+ * unknown all take the scale of the first of them, so the drawing comes back whole.
+ */
+export function resetGroupPlacements(face: FaceWork, groups: Group[]): Placement[] {
+  const drawings = drawingsOf(face);
+  const unknownScales = new Map<Drawing, Scale>();
+  return groups.map((group) => {
+    const members = new Set(group.objects);
+    const own = drawings.filter(({ objects }) => objects.some((object) => members.has(object)));
+    const unknown = own.filter(({ ownScale }) => ownScale.guessed);
+    let scale: Scale = group.placement;
+    if (unknown.length) {
+      const first = unknown.find((drawing) => unknownScales.has(drawing));
+      if (first) scale = unknownScales.get(first)!;
+      for (const drawing of unknown) if (!unknownScales.has(drawing)) unknownScales.set(drawing, scale);
+    } else if (own.length && own.every(({ ownScale }) => scaleKey(ownScale) === scaleKey(own[0].ownScale))) {
+      scale = own[0].ownScale;
+    }
+    return { ...defaultPlacement(), scaleX: scale.scaleX, scaleY: scale.scaleY };
+  });
+}
+
+/**
+ * Reset placement for All groups (spec 0034): the shared placement and every group go
+ * back to the centre, unturned and unmirrored, each drawing at the size it is added
+ * at, whatever moved or resized it since. Nothing is fitted to the face or to the
+ * groups' box. A group merged from drawings added at different sizes has no such size
+ * and keeps the one it has.
+ */
+export function resetAllPlacement(face: FaceWork): void {
+  const drawings = drawingsOf(face);
+  // The shared scale is in the first SVG's units.
+  const base = face.artworks[0]?.fit ?? 1;
+  const sizes = new Map(drawings.flatMap(({ objects, fit }) => objects.map((object) => [object, { scaleX: fit / base, scaleY: fit / base }])));
+  for (const group of face.groups) {
+    const own = sizes.get(group.objects[0])!;
+    const size = group.objects.every((object) => scaleKey(sizes.get(object)!) === scaleKey(own)) ? own : {
+      scaleX: Math.abs(group.placement.scaleX * face.shared.scaleX) / base,
+      scaleY: Math.abs(group.placement.scaleY * face.shared.scaleY) / base,
+    };
+    Object.assign(group.placement, defaultPlacement(), size);
+  }
+  setOwnScales(face, drawings.map(({ fit }) => ({ scaleX: fit / base, scaleY: fit / base })));
+  face.shared = { ...defaultPlacement(), scaleX: base, scaleY: base };
 }
 
 /**
@@ -556,6 +654,81 @@ export function addText(face: FaceWork, font: TextFont, params: TextParams): Add
 }
 
 /**
+ * The text whose letters are exactly what `group` holds; why it cannot be edited
+ * when the group holds letters but not exactly one text's; null when it holds none.
+ */
+export function textOfGroup(face: FaceWork, group: Group): FaceText | string | null {
+  const members = new Set(group.objects);
+  const texts = face.texts.filter((entry) => entry.objects.some((object) => members.has(object)));
+  if (!texts.length) return null;
+  const [text] = texts;
+  const own = new Set(text.objects);
+  if (texts.length > 1 || group.objects.some((object) => !own.has(object))) {
+    return 'Cannot edit: letters are merged with other text or artwork here. Move the rest to another group.';
+  }
+  if (text.objects.some((object) => !members.has(object))) {
+    return 'Cannot edit: some letters of this text are in another group or deleted. Move them all back here.';
+  }
+  return text;
+}
+
+/**
+ * Re-renders a group's text in place (spec 0049). The group keeps its settings,
+ * and the edge the alignment names and the first baseline stay where they were.
+ * Replaces objects and lists rather than mutating them, so a snapshot keeps the
+ * old text; a failure leaves the face untouched.
+ */
+export function editText(
+  face: FaceWork, groupId: string, fonts: (id: string) => TextFont | undefined, params: TextParams,
+): AddedText {
+  const group = face.groups.find((entry) => entry.id === groupId);
+  const text = group && textOfGroup(face, group);
+  if (typeof text === 'string') throw new Error(text);
+  if (!group || !text) throw new Error('This text is no longer on the face.');
+  const oldFont = fonts(text.params.fontId), font = fonts(params.fontId);
+  if (!oldFont || !font) throw new Error('The font for this text is not loaded, so nothing changed.');
+  const { objects, dropped, baseline } = renderText(font, params);
+  if (!objects.length) {
+    throw new Error(`Nothing to save${dropped.length ? `: ${dropped.join('; ')}` : ': the text has no visible glyphs'}`);
+  }
+
+  const anchor = (glyphs: Artwork[], y: number): Vec2 => {
+    const { min, max } = artworkBounds(glyphs);
+    return [params.align === 'left' ? min[0] : params.align === 'right' ? max[0] : (min[0] + max[0]) / 2, y];
+  };
+  const before = anchor(text.objects, renderText(oldFont, text.params).baseline);
+  const after = anchor(objects, baseline);
+  // The shift in the text's own frame, carried through rotation and scale into the group's units.
+  const [[du, dv]] = placeContour(
+    [[before[0] - after[0], before[1] - after[1]]], { ...effectivePlacement(group.placement, face.shared), x: 0, y: 0 },
+  );
+  const [dx, dy] = toLayerUnits(face.shared, 'group', du, dv);
+
+  const next: Group = {
+    ...group,
+    objects,
+    name: group.name === textName(text.params.text) ? textName(params.text) : group.name,
+    placement: { ...group.placement, x: group.placement.x + dx, y: group.placement.y + dy },
+  };
+  // Same position among the face's objects, which decides overlaps and saved indexes.
+  const start = face.objects.indexOf(text.objects[0]);
+  face.objects = [...face.objects.slice(0, start), ...objects, ...face.objects.slice(start + text.objects.length)];
+  face.texts = face.texts.map((entry) => (entry === text ? { ...entry, params, objects } : entry));
+  face.groups = face.groups.map((entry) => (entry === group ? next : entry));
+  return { group: next, dropped };
+}
+
+/** True when any letter of the group reaches past the face it exports to. */
+export function textRunsOffFace(source: MeshData, face: FaceWork, group: Group): boolean {
+  const placement = effectivePlacement(group.placement, face.shared);
+  const regions = group.objects.flatMap((object) => (object.regions ?? [object.contours])
+    .map((region) => region.map((contour) => placeContour(contour, placement))));
+  const wall = wraps(group) && knownWall(source, face.wall.triangle);
+  if (wall) return runsOffWall(manifoldKernel(), wall, face.frame, regions);
+  return runsOffFace(faceTarget(source, face).contours, regions);
+}
+
+/**
  * Copy of the authoring state for undo.
  *
  * Groups, placements and lists are copied. Artwork objects and face geometry are
@@ -597,11 +770,12 @@ export function snapshot(workspace: Workspace): Workspace {
 export function restoreWorkspace(project: Project, mesh: MeshData, options: RestoreOptions = {}): Workspace {
   const ids = new Map<string, string>();
   const faces = project.faces.map((saved) => {
-    const face = createFace(selectFace(mesh, saved.triangle), saved.label, saved.id);
+    const face = createFace(selectFace(mesh, saved.triangle, saved.picker), saved.label, saved.id);
     face.scope = saved.scope;
+    face.wall = { ...saved.wall };
     ids.set(saved.id, face.id);
     for (const artwork of saved.artworks) addArtwork(face, artwork.text, artwork.name, artwork.strokeMode, { ...options, parser: artwork.parser });
-    face.shared = { ...saved.shared };
+    face.shared = { ...saved.shared, x: saved.shared.x + face.balance[0], y: saved.shared.y + face.balance[1] };
     for (const text of saved.texts) {
       const font = options.fonts?.(text.fontId);
       if (!font) throw new Error(`${saved.label}: the font needed for text "${textName(text.text)}" is unavailable. Load the font and reopen the project.`);
@@ -626,6 +800,7 @@ export function restoreWorkspace(project: Project, mesh: MeshData, options: Rest
         // preference, only from the project (spec 0025).
         underprint: (stored.underprint ?? []).map((layer) => ({ ...layer })),
         outline: stored.outline ? { ...stored.outline } : null,
+        wrap: stored.wrap,
         slot: stored.slot,
         restoredDepth: stored.restoredDepth, restoredForm: stored.restoredForm, restoredLayerHeight: stored.restoredLayerHeight,
       };
@@ -636,7 +811,9 @@ export function restoreWorkspace(project: Project, mesh: MeshData, options: Rest
   });
   const active = project.activeFaceId === null ? undefined : ids.get(project.activeFaceId);
   const slots = project.slots.map((slot) => ({ ...slot }));
-  return { faces, activeFaceId: active ?? faces[0]?.id ?? null, slots, sourceSlot: project.sourceSlot };
+  const workspace = { faces, activeFaceId: active ?? faces[0]?.id ?? null, slots, sourceSlot: project.sourceSlot };
+  markMakerSlots(workspace);
+  return workspace;
 }
 
 export interface RestoreOptions extends ParseOptions {
@@ -676,9 +853,26 @@ export interface Generated {
    * band of every group is here, insert and layers alike: the pocket is the union
    * of every body the group exports, so the base has a cavity to sit in.
    */
-  inserts: { art: ExportGroup; mesh: MeshData; body?: number }[];
+  inserts: { art: ExportGroup; mesh: MeshData; body?: number; wrapped?: true }[];
+  /**
+   * Source bodies with the pockets of wrapped artwork cut, by body. Those pockets
+   * are cut here, together with their inserts, so that the two fit exactly.
+   */
+  wrapped: Map<number, PocketResult>;
+  /**
+   * Wrapped artwork that met other artwork on its wall, by body name: the first lost
+   * the shared material to the second. Their bodies no longer share any, so the
+   * overlap check cannot find them.
+   */
+  overlaps: [string, string][];
+  /** Wrapped artwork that lost everything that way, by body name. */
+  covered: string[];
+  /** Faces with artwork set to follow the surface that is no longer round, so it was cut straight. */
+  straightened: string[];
   /** Bands with surviving geometry but some volume outside their owning body. */
   trimmed: string[];
+  /** The same for bands that follow a round wall and reach past the wall that was found. */
+  offWall: string[];
   /** Bands that produced no geometry on their face, by body name. */
   missing: string[];
   /** Hidden or zero-depth groups, by body name, which export skips. */
@@ -687,41 +881,105 @@ export interface Generated {
   notes: string[];
 }
 
+export interface WrappedFace {
+  face: FaceWork;
+  /** What it exports that follows the surface, in drawing order. */
+  bodies: ExportGroup[];
+}
+
+/** Artwork as it lies on its wall, with the body it stands for. */
+interface PlacedOnWall { face: FaceWork; art: ExportGroup; placed: ExportGroup }
+
+/**
+ * The walls that wrapped artwork goes into, each once however many faces were
+ * picked on it, with all of its artwork in print order. The walls have to be
+ * measured. A cut per face would take the second from a part that the first
+ * already hollowed out, and lose what they share without a word.
+ */
+export function artworkOnWalls(source: MeshData, wrapped: WrappedFace[]): { wall: CylinderWall; artwork: PlacedOnWall[] }[] {
+  return shareWalls(source, [...new Set(wrapped.map(({ face }) => face.wall.triangle))]).map(({ wall, picks }) => ({
+    wall,
+    artwork: wrapped.flatMap(({ face, bodies }) => {
+      const pick = picks.find(({ triangle }) => triangle === face.wall.triangle);
+      return pick ? bodies.map((art) => ({ face, art, placed: onWall(art, face.frame, knownWall(source, pick.triangle)!.wall, pick.at) })) : [];
+    }),
+  }));
+}
+
 /**
  * Clips each face's groups against its chosen source material.
  *
  * A group is one or more bodies (spec 0025): its insert, then one per underprint
  * layer, nearest the face first, each at its own band past the group's depth.
  * The layers join `inserts` so the pocket is cut to the whole stack.
+ *
+ * Groups that follow a round wall come after the straight ones on their face, and
+ * are cut with everything else on that wall.
+ * Measure a large model's walls first (`rememberWall`): it takes seconds here.
  */
 export async function generateBodies(source: MeshData, faces: FaceWork[], slots?: readonly FilamentSlot[]): Promise<Generated> {
   await kernelReady;
   const m = manifoldKernel();
-  const result: Generated = { bodies: [], inserts: [], missing: [], trimmed: [], excluded: [], notes: [] };
+  const result: Generated = { bodies: [], inserts: [], missing: [], trimmed: [], offWall: [], excluded: [], notes: [], wrapped: new Map(), overlaps: [], covered: [], straightened: [] };
   const used = new Set<string>();
-  for (const face of faces) {
+  /** Answers the name the body got, or would have had: nothing left of it puts that on the `lost` list. */
+  const add = (face: FaceWork, art: ExportGroup, clipped: ClippedBand | null, rest: { body?: number; wrapped?: true }, lost = result.missing): string => {
+    const label = bandName(face, art);
+    if (!clipped) { lost.push(label); return label; }
+    const name = unique(label, used);
+    if (clipped.trimmed) (rest.wrapped ? result.offWall : result.trimmed).push(name);
+    const color = slots ? slots[printSlot(art) - 1].color : art.color;
+    result.bodies.push({ name, color, mesh: clipped.mesh });
+    result.inserts.push({ art, mesh: clipped.mesh, ...rest });
+    return name;
+  };
+  const plans = faces.map((face) => {
     for (const entry of excludedObjects(face.groups)) result.excluded.push({ name: bodyName(face, entry.group), ...entry });
     // Clusters and their bands are planned in the face plane, before any clip, so
     // a band and the bodies it wraps share one edge (spec 0026).
-    const { bodies: planned, notes } = planOutlines(flattenGroups(face.groups, face.shared));
+    const asked = face.groups.some((group) => wraps(group) && exportsGroup(group));
+    const round = asked ? measureWall(source, face.wall.triangle) : null;
+    if (asked && !round) result.straightened.push(face.label);
+    const { bodies, notes } = planOutlines(flattenGroups(face.groups, face.shared));
     result.notes.push(...notes.map((note) => `${face.label}: ${note}`));
-    if (!planned.length) continue;
-    const target = faceTarget(source, face);
-    const solid = solidFromMesh(m, target.mesh);
+    const bent = round ? bodies.filter((art) => wraps(art.group)) : [];
+    return { face, bodies: bent, planned: bent.length ? bodies.filter((art) => !wraps(art.group)) : bodies };
+  });
+
+  const wrapped = plans.filter(({ bodies }) => bodies.length);
+  const cuts = new Map<ExportGroup, { clipped: ClippedBand | null; body: number }>();
+  const overlapping: [PlacedOnWall, PlacedOnWall][] = [];
+  const { meshes, byTriangle } = wrapped.length ? sourceBodies(source) : { meshes: [], byTriangle: [] };
+  for (const { wall, artwork } of wrapped.length ? artworkOnWalls(source, wrapped) : []) {
+    const body = byTriangle[artwork[0].face.wall.triangle], before = result.wrapped.get(body);
+    const solid = solidFromMesh(m, meshes[body]), pocketed = before && solidFromMesh(m, before.mesh);
     try {
-      for (const art of planned) {
-        const clipped = clipBand(m, solid, face.frame, target.contours, art, target.body !== undefined);
-        const label = bandName(face, art);
-        if (!clipped) { result.missing.push(label); continue; }
-        const name = unique(label, used);
-        if (clipped.trimmed) result.trimmed.push(name);
-        const color = slots ? slots[printSlot(art) - 1].color : art.color;
-        result.bodies.push({ name, color, mesh: clipped.mesh });
-        result.inserts.push({ art, mesh: clipped.mesh, body: target.body });
-      }
+      const cut = wrapInlay(m, solid, wall, artwork.map(({ placed }) => placed), pocketed);
+      cut.inserts.forEach((clipped, i) => cuts.set(artwork[i].art, { clipped, body }));
+      result.wrapped.set(body, cut.body);
+      overlapping.push(...cut.overlaps.map(([under, over]): [PlacedOnWall, PlacedOnWall] => [artwork[under], artwork[over]]));
     } finally {
       solid.delete();
+      pocketed?.delete();
     }
   }
+
+  const names = new Map<ExportGroup, string>();
+  for (const { face, bodies, planned } of plans) {
+    if (planned.length) {
+      const target = faceTarget(source, face);
+      const solid = solidFromMesh(m, target.mesh);
+      try {
+        for (const art of planned) add(face, art, clipBand(m, solid, face.frame, target.contours, art, target.body !== undefined), { body: target.body });
+      } finally {
+        solid.delete();
+      }
+    }
+    for (const art of bodies) {
+      const { clipped, body } = cuts.get(art)!, covered = overlapping.some(([under]) => under.art === art);
+      names.set(art, add(face, art, clipped, { body, wrapped: true }, covered ? result.covered : result.missing));
+    }
+  }
+  result.overlaps = overlapping.map(([under, over]) => [names.get(under.art)!, names.get(over.art)!]);
   return result;
 }
