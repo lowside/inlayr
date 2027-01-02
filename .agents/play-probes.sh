@@ -65,5 +65,13 @@ check 'project version 17'            "grep -q 'PROJECT_VERSION = 17' src/core/p
 check 'import notes disclosure'       "grep -q \"className = 'artwork-notes'\" src/app/import-notes.ts"
 check 'signedCountText exported'       "grep -q 'export function signedCountText' src/core/depth-form.ts"
 check 'scope radio above placement grid' "sed -n '/id=\"transform\"/,/\\/section/p' src/app/template.ts | grep -n 'name=\"scope\"\|class=\"grid\"' | head -2 | head -1 | grep -q 'name=\"scope\"'"
+check 'play seeds script'                "test -f scripts/play-seeds.mjs"
+check 'play seeds write a round part'     "node --experimental-strip-types scripts/play-seeds.mjs .tmp/play-seeds-probe >/dev/null && test -s .tmp/play-seeds-probe/round-wall.stl && rm -rf .tmp/play-seeds-probe"
+check 'profile scenarios match the script' "grep -q 'round-wall' .agents/play-profile.md && grep -q 'round-wall.stl' scripts/play-seeds.mjs"
+check 'followSurface toggle id'          "grep -q 'id=\"wrap\"' src/app/template.ts && grep -q '#wrap' .agents/play-profile.md"
+check 'explore scenario exists'          "grep -q 'explore-<n>' .agents/play-profile.md"
+check 'no-anomaly route exists'          "grep -q 'not-a-real-use' .agents/play-profile.md"
+check 'placement scale ids exist'       "grep -q 'id=\"scaleX\"' src/app/template.ts && grep -q 'id=\"scaleY\"' src/app/template.ts"
+check 'size readout id exists'           "grep -q 'id=\"presetWidth\"' src/app/template.ts"
 check 'depthSwatch in group rows'      "grep -q 'depthSwatch' src/app/group-rows.ts"
 exit $fail

@@ -23,5 +23,8 @@ dev: ## Vite dev server on :5173
 deploy: ## Deploy to Cloudflare Workers
 	npm run deploy
 
+play-seeds: ## Write the play-review seed files to .tmp/play-seeds
+	node --experimental-strip-types scripts/play-seeds.mjs .tmp/play-seeds
+
 clean: ## Remove build output (never node_modules)
 	rm -rf dist .vite
