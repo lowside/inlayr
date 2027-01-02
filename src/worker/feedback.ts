@@ -74,7 +74,7 @@ const CATEGORY_LABELS: Record<FeedbackBody['category'], string> = {
   question: 'question',
 };
 
-/** Action rendered into the widget by the client (src/app/main.ts). */
+/** Action rendered into the widget by the client (src/app/feedback-form.ts). */
 export const DEFAULT_TURNSTILE_ACTION = 'feedback';
 
 function truncate(s: string | undefined, max: number): string {

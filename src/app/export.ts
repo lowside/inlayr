@@ -86,7 +86,9 @@ export async function output(
       summary: `the model${pockets ? ', with no pockets cut,' : ''} plus ${artwork}.`,
     };
   }
-  const pocketed = await cutPockets(source, inward);
+  // Wrapped pockets are cut already, with their inserts. Cutting one again from its
+  // insert would leave a film of skin over the artwork.
+  const pocketed = await cutPockets(source, inward.filter((entry) => !entry.wrapped), result.wrapped);
   const sources = pocketed.map(({ mesh }, index) => ({
     name: pocketed.length === 1 ? MODEL_BODY : `${MODEL_BODY} ${index + 1}`, ...sourceMaterial, mesh,
   }));
@@ -113,11 +115,12 @@ const overlapWarnings = new WeakMap<ExportBody[], string>();
 const SLICE_MS = 16;
 
 /**
- * Names the artwork bodies that share material; empty when none do, or once
- * `wanted` turns false part-way. An advisory only: failure to check must not turn
- * a completed generate or download into an error.
+ * Names the artwork bodies that share material, and those that did before they were
+ * cut into one wall together; empty when none do, or once `wanted` turns false
+ * part-way. An advisory only: failure to check must not turn a completed generate
+ * or download into an error.
  */
-export async function overlapWarning(artwork: ExportBody[], wanted = () => true): Promise<string> {
+export async function overlapWarning({ bodies: artwork, overlaps }: Pick<Generated, 'bodies' | 'overlaps'>, wanted = () => true): Promise<string> {
   let warning = overlapWarnings.get(artwork);
   if (warning !== undefined) return warning;
   try {
@@ -135,9 +138,9 @@ export async function overlapWarning(artwork: ExportBody[], wanted = () => true)
       }
       step = search.next();
     }
-    warning = describeOverlaps(step.value);
+    warning = describeOverlaps([...overlaps, ...step.value]);
   } catch {
-    warning = 'Could not check for overlapping artwork. Check the layers in your slicer.';
+    warning = `${describeOverlaps(overlaps)} Could not check for overlapping artwork. Check the layers in your slicer.`.trimStart();
   }
   overlapWarnings.set(artwork, warning);
   return warning;
@@ -172,7 +175,7 @@ export function wireExportButtons(threeMf: HTMLElement, ctx: ExportContext): voi
       const artwork = inputs.result!.bodies;
       const same = artwork.filter((body) => colorsNear(body.color, inputs.slots[inputs.sourceSlot - 1].color));
       if (same.length) warnings.push(`The model and ${same.map((body) => body.name).join(', ')} share colour or a close match, so a slicer may put them on one filament.`);
-      const overlap = await overlapWarning(artwork);
+      const overlap = await overlapWarning(inputs.result!);
       if (state().source !== inputs.source) return;
       finish();
       ctx.onExportComplete(`${name}: ${summary}${overlap && ` ${overlap}`} ${legend} ${warnings.join(' ')}`.trimEnd());

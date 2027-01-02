@@ -12,12 +12,13 @@ import {
     MAX_UNDERPRINT_LAYERS, createGroup, defaultOutline, defaultUnderLayer, directionOf, effectivePlacement,
     dominantColor, hasOutline, inDrawingOrder, moveObjects, regroupKeepingScale, stackDepth
 } from '../core/groups';
+import { assignSlots, dropEmptied, paintColor, slotLabel, useSlot } from '../core/filaments';
+import type { Palette } from '../core/filaments';
 import { applyColor, SLOTS_FULL, slotWarnings } from '../core/group-colors';
 import type { ColorTarget } from '../core/group-colors';
 import { bindSwatch, colorChip } from './color-controls';
 import type { ColorControls } from './color-controls';
-import { paintColor, useSlot } from '../core/filaments';
-import type { Palette } from '../core/filaments';
+import { textOfGroup } from '../core/workspace';
 import type { FaceWork } from '../core/workspace';
 import type { Artwork } from '../core/svg-artwork';
 import { maxCountFor, snapToLayers, type DepthDisplay, type DepthForm } from '../core/depth-form';
@@ -33,6 +34,8 @@ export interface GroupRowContext {
   syncBulk?: () => void;
   /** Records the state before an edit; the key lets continuous edits coalesce. */
   checkpoint: (key?: string | null) => void;
+  /** Opens the text form on the text this group holds (spec 0049). */
+  editText: (groupId: string) => void;
   renderFaces: () => void;
   renderGroups: () => void;
   queuePreview: () => void;
@@ -80,6 +83,8 @@ export interface GroupRowContext {
   /** Stores a stack as the device preset: one preferences write, no undo step. */
   saveUnderprintPreset: (layers: UnderLayer[]) => void;
   slots: () => FilamentSlot[];
+  /** Redraws the slot table after an edit that leaves the cards as they are. */
+  renderSlots: () => void;
   /** Every face, so a colour edit can tell whether something else uses a slot. */
   filaments: () => Palette;
 }
@@ -176,6 +181,34 @@ export function wallWarning(faceLabel: string, group: Group, total: number, wall
   // correctly when the two numbers are equal.
   const depthPart = `${formatSummary(total, units)} ${unitSuffix(units)} deep${detail ? ` (${detail})` : ''}`;
   return `${faceLabel}: ${group.name} cuts through the part: ${depthPart}, ${formatSummary(wall, units)} ${unitSuffix(units)} of material at its thinnest.`;
+}
+
+/**
+ * The thin-floor hint (spec 0037 Part A). Field precision, so what is left never
+ * reads as a rounded zero, and "just under" where it would print as the minimum.
+ */
+export function floorHint(faceLabel: string, group: Group, left: number): string {
+  const { units, minFloor } = getPreferences();
+  // The slack keeps float noise on an exact 0.01 mm from reading as less.
+  let amount = left < 0.01 - 1e-6 ? `less than ${formatField(0.01, units)}` : formatField(left, units);
+  if (amount === formatField(minFloor, units)) amount = `just under ${amount}`;
+  return `${faceLabel}: ${group.name} leaves ${amount} ${unitSuffix(units)} of material under it.`;
+}
+
+/** Said when a round wall's facets run inside the cylinder fitted to it (spec 0047). */
+export function shallowHint(faceLabel: string, group: Group, total: number, shallower: number): string {
+  const { units } = getPreferences(), unit = unitSuffix(units);
+  return `${faceLabel}: ${group.name} comes out up to ${formatField(shallower, units)} ${unit} shallower than its ${formatSummary(total, units)} ${unit} in places. Depth is measured from the fitted circle, and the facets of this wall do not line up with its axis.`;
+}
+
+/** Said when artwork reaches past the round wall that was found, which can be less than the part has (spec 0047). */
+export function trimmingHint(faceLabel: string, group: Group): string {
+  return `${faceLabel}: ${group.name} reaches past the wall that was found, or into a hole, so that part will not be cut. Check the preview, then move or shrink it.`;
+}
+
+/** Said when the surface of a round wall carries on past it, as on a slight cone (spec 0047). */
+export function taperHint(faceLabel: string, group: Group): string {
+  return `${faceLabel}: ${group.name} is on a wall that is not evenly round, so the wall may end partway across the part. Generate bodies and check that the artwork is not cut short.`;
 }
 
 /** One-line transform readout, so a row can be understood without opening it. */
@@ -357,18 +390,25 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   const clusterTag = shape.length > 1
     ? `<p class="clusterTag">One shape with ${shape.slice(1).map(escapeHtml).join(', ')} — the outline runs around all ${shape.length}.</p>`
     : '';
-  // The active card is the one the handles and the "Active group" scope follow, so
-  // say which groups Placement edits. Without it "All groups" reads as if the
-  // highlight were wrong.
+  // The active card says which groups Placement edits. Without it "All groups"
+  // reads as if the highlight were wrong.
+  const several = face.selectedGroupIds.length;
+  const edited = context.scope === 'all' ? 'all groups' : several > 1 ? `the ${several} selected groups` : 'this group';
+  const lead = context.scope === 'group' ? context.activeGroup() : null;
   const activeTag = active && face.groups.length > 1
-    ? `<p class="activeTag"><span class="rankGlyph" aria-hidden="true"></span>Active group · Placement edits ${context.scope === 'all' ? 'all groups' : 'this group'}</p>`
+    ? `<p class="activeTag"><span class="rankGlyph" aria-hidden="true"></span>Active group · Placement edits ${edited}</p>`
     : selected && face.groups.length > 1
-      ? '<p class="activeTag also"><span class="rankGlyph" aria-hidden="true"></span>Also selected · ⇧/⌘-click to add or remove</p>'
+      ? `<p class="activeTag also"><span class="rankGlyph" aria-hidden="true"></span>Also selected · ${lead ? `moves with ${escapeHtml(lead.name)}` : '⇧/⌘-click to add or remove'}</p>`
       : '';
+  const text = textOfGroup(face, group);
+  const editText = text === null ? '' : typeof text === 'string'
+    ? `<div class="editText blocked"><button class="editTextButton" type="button" disabled>Edit text</button><span class="hint">${escapeHtml(text)}</span></div>`
+    : '<div class="editText"><button class="editTextButton" type="button">Edit text</button></div>';
   row.draggable = true;
   row.innerHTML = `
     <legend><input class="name" type="text" aria-label="Group name"><span class="count">${index + 1} · ${group.objects.length} object${group.objects.length === 1 ? '' : 's'}</span>${context.summaryOnly ? `<button class="fold" type="button" title="Show this group's depth, clearance and move controls" aria-expanded="${expandedView}"></button>` : ''}</legend>
     ${activeTag}<p class="stateLine" hidden><span class="stateBadge"></span></p><p class="transform"><span class="depthSwatch" aria-hidden="true"></span><span class="summaryText">${escapeHtml(transformSummary(group, face.shared))}</span></p>
+    ${editText}
     ${originals.size > 1 ? `<p class="hint inline-notice oneColour">Its ${originals.size} artwork colours print in one. To print each in its own, use <strong>By fill colour</strong> above, which regroups this whole face.</p>` : ''}
     <div class="row">
       <label title="The colour this group prints in">Colour <input class="color" type="color"></label>
@@ -460,7 +500,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
 
   const bindSlot = (select: HTMLSelectElement, paint: { color: string; slot?: number }) => {
     const slots = context.slots();
-    for (const [i, slot] of slots.entries()) select.add(new Option(`${i + 1} · ${slot.name} · ${slot.color}`, String(i + 1)));
+    for (const [i, slot] of slots.entries()) select.add(new Option(slotLabel(slot, i + 1), String(i + 1)));
     if (!paint.slot) return;
     select.value = String(paint.slot);
     select.style.borderLeft = `8px solid ${slots[paint.slot - 1].color}`;
@@ -559,6 +599,8 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
   visible.onchange = () => {
     checkpoint();
     group.visible = visible.checked;
+    // What prints changed, so the slot-count warning may have.
+    context.renderSlots();
     syncState();
     context.syncTransformInputs();
     context.refreshWallWarnings();
@@ -569,6 +611,7 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     if (Math.abs(value) > 100 || value === group.depth) return;
     checkpoint();
     setGroupDepth(group, value, display);
+    context.renderSlots();
     includeEntry.hidden = true;
     syncState();
     entry.sync();
@@ -715,9 +758,12 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
     event.stopPropagation();
     if (!underprintPreset.length) return;
     checkpoint();
+    const before = (group.underprint ?? []).map((layer) => layer.slot);
     group.underprint = copyLayers(underprintPreset);
     const applied = `${group.name}: default underprint applied, ${group.underprint.length} layer${group.underprint.length === 1 ? '' : 's'}, total ${mm(stackDepth(group))}.`;
-    // Rendering gives the new layers their slots.
+    // The new layers take their slots before the replaced layers' empty ones go.
+    assignSlots(context.filaments());
+    dropEmptied(context.filaments(), before);
     context.renderGroups();
     status([applied, ...slotWarnings(new Set([group]), [], context.slots())].join(' '));
     queuePreview();
@@ -825,9 +871,18 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
       return;
     }
     checkpoint(`outline:${group.id}`);
+    const before = group.outline?.slot;
     group.outline = next;
-    if (next && !next.slot && context.slots().length) context.renderGroups();
-    else syncOutline();
+    if (next && !next.slot && context.slots().length) {
+      // Only a preset replaces an outline's colour; the slot it empties goes (spec 0009).
+      assignSlots(context.filaments());
+      dropEmptied(context.filaments(), [before]);
+      context.renderGroups();
+    } else {
+      syncOutline();
+      // Turning the outline off can leave its slot unused.
+      context.renderSlots();
+    }
     context.syncBulk?.();
     summaryLine();
     queuePreview();
@@ -889,6 +944,10 @@ function buildRow(index: number, group: Group, context: GroupRowContext, expande
       return destination.id;
     });
   };
+
+  if (typeof text === 'object' && text) {
+    row.querySelector<HTMLButtonElement>('.editTextButton')!.onclick = () => context.editText(group.id);
+  }
 
   row.querySelector<HTMLButtonElement>('.delete')!.onclick = () => {
     const names = group.objects.map((object: Artwork) => object.name).join(', ');

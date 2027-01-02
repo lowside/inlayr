@@ -1,0 +1,20 @@
+/* Folded card: the legend's summary (name, count, transform) stays; the form rows
+   and the object list collapse. Scoping to the fieldset keeps the group picker's
+   own .row rule from being caught by a bare .folded match. */
+fieldset.group.folded>.row,fieldset.group.folded>.objects,fieldset.group.folded>.underprint{display:none}
+fieldset.group.folded{padding:4px 10px}
+fieldset.group.folded .transform{margin:0}
+fieldset.group .editText{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+fieldset.group .editText .hint{flex:1 1 12rem;margin:0}
+/* A folded card that cannot be edited explains itself once opened or active. */
+fieldset.group.folded:not(.active) .editText.blocked{display:none}
+fieldset.group .fold{width:1.5rem;height:1.5rem;padding:0;font-size:.85rem;line-height:1;flex:none}
+fieldset.group .fold::before{content:"▸"}
+fieldset.group.expanded .fold::before,fieldset.group:not(.folded) .fold::before{content:"▾"}
+.transform .scopeTag{font-size:.7rem;color:#8fa0b6;font-weight:400}
+.transform .scope{display:flex;gap:14px;align-items:center}
+.transform label.toggle.draft{color:#ffd479}
+.transform label.toggle input{width:auto}
+
+.transform .scope label{flex-direction:row;align-items:center;gap:5px}
+.transform .scope input{width:auto}

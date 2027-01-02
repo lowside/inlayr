@@ -82,6 +82,8 @@ export interface RenderedText {
   objects: Artwork[];
   /** Glyphs or contours left out, with the reason, for the status line. */
   dropped: string[];
+  /** Where the first line's baseline sits in the objects' coordinates. */
+  baseline: number;
 }
 
 /** Height of a capital letter in font units: OS/2 when the font states it, else the `H` itself. */
@@ -244,6 +246,8 @@ export function renderText(font: TextFont, params: TextParams): RenderedText {
     }
   }
   for (const char of missing) dropped.unshift(`"${char}": not in ${font.name}`);
+  // The first baseline is laid out at y = 0, so it moves as far as any glyph does.
+  const laidOut = objects[0]?.bounds.min[1] ?? 0;
   centerArtwork(objects);
-  return { objects, dropped };
+  return { objects, dropped, baseline: (objects[0]?.bounds.min[1] ?? 0) - laidOut };
 }

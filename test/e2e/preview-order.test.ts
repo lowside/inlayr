@@ -1,11 +1,13 @@
 /**
- * Where artwork overlaps, the placement view must show the same shape on top as the generated
- * result, whatever rebuilt the preview. Both views are read back from the canvas.
+ * The placement view must show the shapes the generated result will have. Where artwork overlaps,
+ * the same shape is on top, whatever rebuilt the preview: both views are read back from the canvas.
+ * A shape moved between groups is drawn where it now belongs without a Generate.
  */
 
+import { readFile } from 'node:fs/promises';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { boxStl } from './fixtures';
-import { openSection, startHarness, type Harness } from './harness';
+import { groupByFill, openSection, startHarness, type Harness } from './harness';
 
 let harness: Harness;
 beforeEach(async () => { harness = await startHarness(); }, 180_000);
@@ -124,11 +126,75 @@ it('keeps the order through New group, merge, undo and redo', async () => {
   expect(harness.failures).toEqual([]);
 }, 240_000);
 
+/** World x extent of each drawn preview mesh, which tells the three squares apart. */
+const drawn = () => harness.page.evaluate(() => window.inlayr.previewBounds()
+  .map(({ min, max }) => [Math.round(min[0]! * 100) / 100, Math.round(max[0]! * 100) / 100]));
+
+async function unfolded(index: number) {
+  const card = rows().nth(index);
+  if (await card.locator('.fold').getAttribute('aria-expanded') !== 'true') await card.locator('.fold').click();
+  return card;
+}
+
+const hide = async (index: number) => (await unfolded(index)).locator('.visible').uncheck();
+
+/** Moves every shape of one group card into another group, through the card's own control. */
+const moveInto = async (from: number, to: string) => (await unfolded(from)).locator('.target').selectOption({ label: to });
+
+async function exported3mf(): Promise<Buffer> {
+  const { page } = harness;
+  await page.click('#generate');
+  await page.waitForFunction(() => window.inlayr.viewMode() === 'result');
+  const download = page.waitForEvent('download');
+  await page.click('#export3mf');
+  return readFile(await (await download).path());
+}
+
+it('draws a shape moved between hidden and visible groups in the draft preview', async () => {
+  const { page } = harness;
+  const apart = (x: number, fill: string) => `<rect x="${x}" y="40" width="20" height="20" fill="${fill}"/>`;
+  await load(svg(`<g id="left">${apart(0, '#ff0000')}</g><g id="middle">${apart(40, '#00ff00')}</g>`
+    + `<g id="right">${apart(80, '#0000ff')}</g>`));
+  await expect(page.locator('#draft').isChecked()).resolves.toBe(true);
+  await expect.poll(async () => (await drawn()).length).toBe(3);
+  const [left, middle, right] = await drawn();
+
+  await hide(2);
+  await expect.poll(drawn).toEqual([left, middle]);
+  // Hidden into visible: the card that receives it keeps its id, depth and colour.
+  await moveInto(2, 'left');
+  await expect.poll(drawn).toEqual([[left![0], right![1]], middle]);
+
+  // And back out of sight, into a hidden group.
+  await hide(1);
+  await expect.poll(drawn).toEqual([[left![0], right![1]]]);
+  await moveInto(0, 'middle');
+  await expect.poll(names).toEqual(['middle']);
+  await expect.poll(drawn).toEqual([]);
+  expect(await page.evaluate(() => window.inlayr.viewMode())).toBe('placement');
+  expect(harness.failures).toEqual([]);
+}, 240_000);
+
+it('exports the same bytes after a move with the draft preview off', async () => {
+  const { page } = harness;
+  await load(stack);
+  await hide(2);
+  await moveInto(2, 'back');
+  await expect.poll(names).toEqual(['back', 'middle']);
+  const draft = await exported3mf();
+
+  await page.click('#viewResult');
+  await openSection(page, 'settingsSection');
+  await page.uncheck('#draft');
+  expect((await exported3mf()).equals(draft)).toBe(true);
+  expect(harness.failures).toEqual([]);
+}, 240_000);
+
 it('keeps the order after By fill colour, in the draft and the trimmed preview', async () => {
   const { page } = harness;
   // "mix" is drawn under "front" and splits into two new groups.
   await load(svg(`<g id="mix">${square(0, '#ff0000')}${square(20, '#00ff00')}</g><g id="front">${square(40, '#0000ff')}</g>`));
-  await page.click('#byColor');
+  await groupByFill(page);
   await expect.poll(async () => (await names()).length).toBe(3);
   await expectSameOnTop('By fill colour');
   await openSection(page, 'settingsSection');
@@ -188,3 +254,77 @@ it('keeps the order with two SVGs, typed text and a copied face', async () => {
   await expectSameOnTop('copied face', 'bottom');
   expect(harness.failures).toEqual([]);
 }, 240_000);
+
+/** Steps of 255 over one flat top: what the lamps' glint adds, and what blending over its corners does. */
+const FLAT = 4, BLENDED = 8;
+
+/** How much the brightness of the drawing varies over its top, in steps of 255. */
+async function topSpread(): Promise<number> {
+  const { page } = harness;
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press('Escape');
+  await page.evaluate(() => window.inlayr.setView('top'));
+  await page.mouse.move(400, 880);
+  await page.waitForFunction(() => !window.inlayr.cameraState().moving);
+  await page.waitForTimeout(250);
+  const png = (await page.screenshot()).toString('base64');
+  return page.evaluate(async (data) => {
+    const rect = window.inlayr.canvasRect();
+    const image = await createImageBitmap(await (await fetch(`data:image/png;base64,${data}`)).blob());
+    const context = new OffscreenCanvas(image.width, image.height).getContext('2d')!;
+    context.drawImage(image, 0, 0);
+    const scale = image.width / window.innerWidth;
+    const reds: number[] = [];
+    for (let u = -9.875; u < 10; u += 0.25) {
+      for (let v = -9.875; v < 10; v += 0.25) {
+        // Inside the drawing and off the gizmo's axes.
+        if (Math.abs(u) < 1.5 || Math.abs(v) < 1.5) continue;
+        if ([[-0.4, 0], [0.4, 0], [0, -0.4], [0, 0.4]].some(([du, dv]) => !window.inlayr.groupsAtPoint(u + du!, v + dv!).length)) continue;
+        const point = window.inlayr.faceScreenPoint(null, u, v)!;
+        reds.push(context.getImageData(Math.round((rect.x + point.x) * scale), Math.round((rect.y + point.y) * scale), 1, 1).data[0]!);
+      }
+    }
+    if (reds.length < 50) throw new Error(`Only ${reds.length} points on the drawing`);
+    return Math.max(...reds) - Math.min(...reds);
+  }, png);
+}
+
+it('shades a newly loaded drawing flat in both views, and one from a saved project as before', async () => {
+  const { page } = harness;
+  const view = async (button: string, mode: 'result' | 'placement') => {
+    await page.click(button);
+    await page.waitForFunction((wanted) => window.inlayr.viewMode() === wanted, mode);
+  };
+  const both = async () => {
+    const placement = await topSpread();
+    await view('#generate', 'result');
+    const result = await topSpread();
+    await view('#viewResult', 'placement');
+    return [placement, result];
+  };
+  // Straight edges, so both readings give the same points and only the shading can differ.
+  const drawing = svg(square(20, '#ff0000'));
+  await load(drawing);
+  for (const spread of await both()) expect(spread).toBeLessThan(FLAT);
+
+  const [saved] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => window.inlayr.save())]);
+  const project = JSON.parse(await readFile((await saved.path())!, 'utf8'));
+  expect(project.faces[0].artworks[0].parser).toBe(5);
+  project.faces[0].artworks[0].parser = 3;
+  await page.reload();
+  await page.waitForSelector('#view canvas');
+  await harness.upload('#projectFile', 'old.inlayr', JSON.stringify(project));
+  await page.waitForFunction(() => window.inlayr.faces()[0]?.groups.length === 1);
+  for (const spread of await both()) expect(spread).toBeGreaterThan(BLENDED);
+
+  await openSection(page, 'filesSection');
+  const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.getByRole('button', { name: 'Replace art.svg' }).click()]);
+  await chooser.setFiles({ name: 'art.svg', mimeType: 'image/svg+xml', buffer: Buffer.from(drawing) });
+  await waitStatus('Replaced');
+  for (const spread of await both()) expect(spread).toBeLessThan(FLAT);
+  await page.click('#undo');
+  expect(await topSpread()).toBeGreaterThan(BLENDED);
+  await page.click('#redo');
+  expect(await topSpread()).toBeLessThan(FLAT);
+  expect(harness.failures).toEqual([]);
+});

@@ -89,6 +89,32 @@ export interface Palette {
   artwork: Set<string>;
 }
 
+/** Visits every body the artwork exports, in export's order; the model's body is not one. */
+function visitBodies(faces: Workspace['faces'], visit: (paint: Paint, name: string) => void): void {
+  for (const face of faces) {
+    if (face.groups.some((group) => exportsGroup(group) && hasOutline(group.outline))) {
+      // A refused band isn't a body. Use exactly the same plan as Generate.
+      const plan = planOutlines(flattenGroups(face.groups, face.shared));
+      for (const art of plan.bodies) visit({ color: art.color, slot: printSlot(art) }, bandName(face, art));
+    } else {
+      for (const group of face.groups) {
+        if (!exportsGroup(group)) continue;
+        const name = bodyName(face, group);
+        for (const { layer } of bandsOf(group)) {
+          visit(layer ? group.underprint[layer - 1] : group, layer ? `${name} base ${layer}` : name);
+        }
+      }
+    }
+  }
+}
+
+/** The slots something prints from: the model's and those of the exported bodies. */
+export function printingSlots(workspace: Workspace): Set<number> {
+  const slots = new Set([workspace.sourceSlot]);
+  visitBodies(workspace.faces, (paint) => { slots.add(paint.slot!); });
+  return slots;
+}
+
 /** Body names double as the replacement count: one outline per shape, not per card. */
 export function paletteOf(workspace: Workspace, sourceColor: string): Palette {
   const used = new Map<string, string[]>();
@@ -97,21 +123,7 @@ export function paletteOf(workspace: Workspace, sourceColor: string): Palette {
     const names = used.get(hex);
     if (names) names.push(name); else used.set(hex, [name]);
   };
-  for (const face of workspace.faces) {
-    if (face.groups.some((group) => exportsGroup(group) && hasOutline(group.outline))) {
-      // A refused band isn't a body. Use exactly the same plan as Generate.
-      const plan = planOutlines(flattenGroups(face.groups, face.shared));
-      for (const art of plan.bodies) add(paintColor(workspace.slots, { color: art.color, slot: printSlot(art) }), bandName(face, art));
-    } else {
-      for (const group of face.groups) {
-        if (!exportsGroup(group)) continue;
-        const name = bodyName(face, group);
-        for (const { layer } of bandsOf(group)) {
-          add(paintColor(workspace.slots, layer ? group.underprint[layer - 1] : group), layer ? `${name} base ${layer}` : name);
-        }
-      }
-    }
-  }
+  visitBodies(workspace.faces, (paint, name) => add(paintColor(workspace.slots, paint), name));
   add(sourceColor, MODEL_BODY);
   const artwork = new Set<string>();
   const active = workspace.faces.find((face) => face.id === workspace.activeFaceId);

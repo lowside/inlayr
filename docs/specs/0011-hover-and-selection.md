@@ -4,6 +4,10 @@
 overlapping, it is unclear what a press on the artwork will move, and the only
 way to choose a group is its row in the list.
 
+**Amended by [0051](0051-selected-groups.md):** the Placement choice "Active group" is now named
+**Selected groups**. Where this spec says "Active group scope", read that name. With several groups
+selected, the handles, the Placement fields and a drag act on all of them as one piece.
+
 **Acceptance surface:** AC2, AC6 and AC8 are the criteria this feature is
 verified against (see the review follow-ups plan); the others are covered by the
 existing suite.
@@ -158,11 +162,14 @@ when the top is. Group outlines and handles stay visible through the part.
   `onPointerDown` already orders it, so grabbing the ring and pausing does not
   summon a menu.
 - **Press-drag in Active group scope selects, then drags** the group under the
-  pointer in one gesture. In All groups scope a press-drag moves everything, as
-  today, and leaves the selection alone.
+  pointer in one gesture. With several groups selected, a press on any of them, even
+  under an unselected group, keeps the selection and drags all of it (spec 0051). In
+  All groups scope a press-drag moves everything, as today, and leaves the selection
+  alone.
 - **⇧ waits for the outcome.** ⇧ means "add to the selection" on a click and "keep to
   one axis" on a drag, so a ⇧-press selects nothing yet. Released as a click, it
-  toggles the group. Past 4 px, it makes the group active and moves it along one axis.
+  toggles the group. Past 4 px, it is a drag along one axis, and picks what to move as
+  the drag above does.
 - **Selection is not an undo step**, as row clicks are not today. It is still
   part of the snapshot, so undoing restores the selection that went with the
   edit.
@@ -230,8 +237,9 @@ All browser ACs use `boxStl()` from `test/e2e/fixtures.ts` and a new
   under the pointer, never opens it. Pressing a handle for 350 ms never opens it
   either.
 - **AC6** — In Active group scope, pressing on B (not active) and dragging 10 mm
-  moves B by 10 mm (`previewBounds()`), leaves A and C where they were, and leaves
-  B active. In All groups scope the same gesture moves all three and leaves the
+  moves B by 10 mm (`previewBounds()`), leaves A and C where they were, and
+  leaves B active. With A and B selected, the same gesture moves both and keeps the
+  selection (spec 0051 AC1). In All groups scope it moves all three and leaves the
   selection unchanged.
 - **AC7** — Pressing on a handle of the active group starts that handle's
   operation even when the pointer is also over another group's region (handles
@@ -288,9 +296,9 @@ All browser ACs use `boxStl()` from `test/e2e/fixtures.ts` and a new
   changes and undo has no new step. It holds in All groups scope, with one group
   selected, with several, and for ⌘/Ctrl, which would rotate.
 - **AC18** — In Active group scope with A active, ⇧-click on B on the model selects both
-  and keeps A active; a second ⇧-click removes B. ⇧-drag on B instead makes B the only
-  selected group and moves it along one axis in one undo step, and it stays selected
-  if the pointer returns to where it went down.
+  and keeps A active; a second ⇧-click removes B. ⇧-drag on B while it is not selected
+  instead makes B the only selected group and moves it along one axis in one undo step,
+  and it stays selected if the pointer returns to where it went down.
 
 ## Test mapping
 

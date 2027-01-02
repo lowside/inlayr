@@ -1,4 +1,4 @@
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
@@ -12,8 +12,11 @@ import { describe, expect, it } from 'vitest';
 const root = fileURLToPath(new URL('..', import.meta.url));
 
 const read = (rel: string) => readFileSync(`${root}/${rel}`, 'utf8');
-const styleCss = read('src/app/style.css');
-const mainTs = read('src/app/main.ts');
+// style.css is only the ordered list of the surface files; read what it imports.
+const styleImports = [...read('src/app/style.css').matchAll(/^@import '\.\/styles\/([\w-]+\.css)';$/gm)]
+  .map((m) => m[1]);
+const styleCss = styleImports.map((file) => read(`src/app/styles/${file}`)).join('');
+const templateTs = read('src/app/template.ts');
 const viewportTs = read('src/app/viewport.ts');
 const viewCubeTs = read('src/app/view-cube.ts');
 const indexHtml = read('index.html');
@@ -49,6 +52,14 @@ const SINGLE = ['--cube-top', '--cube-left', '--cube-right', '--inlay-top', '--i
 // Tokens the doc gives a light and a dark value for; the app may use either.
 const DUAL = ['--inlayr-text', '--surface-bg'];
 
+describe('the style checks see every stylesheet', () => {
+  it('style.css imports each file in styles/ exactly once, and holds no rules itself', () => {
+    expect([...styleImports].sort()).toEqual(readdirSync(`${root}/src/app/styles`).sort());
+    const rest = read('src/app/style.css').replace(/\/\*[\s\S]*?\*\/|^@import .*;$/gm, '');
+    expect(rest.trim()).toBe('');
+  });
+});
+
 describe('branding tokens match docs/branding.md', () => {
   for (const token of SINGLE) {
     it(`${token} equals its documented value`, () => {
@@ -82,10 +93,10 @@ describe('the old cyan accent has no drift-back path', () => {
 });
 
 describe('header renders the logo lockup', () => {
-  it('main.ts imports and renders the lockup inside an accessible h1', () => {
-    expect(mainTs).toContain("import lockupRaw from '../assets/images/logo-lockup.svg?raw'");
-    expect(mainTs).toContain('<h1 class="app-logo" aria-label="inlayr">');
-    expect(mainTs).toContain('${lockupRaw}');
+  it('template.ts imports and renders the lockup inside an accessible h1', () => {
+    expect(templateTs).toContain("import lockupRaw from '../assets/images/logo-lockup.svg?raw'");
+    expect(templateTs).toContain('<h1 class="app-logo" aria-label="inlayr">');
+    expect(templateTs).toContain('${lockupRaw}');
   });
 
   it('the referenced lockup asset exists', () => {

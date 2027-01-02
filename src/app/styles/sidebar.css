@@ -1,0 +1,89 @@
+/* Sidebar header: logo lockup + "?" Help button on the same row. */
+.sidebar-header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.sidebar-help-btn{flex-shrink:0;min-width:44px;min-height:44px;padding:0;border-radius:50%;background:transparent;border-color:transparent;color:#9fb0c6;cursor:pointer;font-size:1.1rem;font-weight:600;display:flex;align-items:center;justify-content:center;line-height:1}
+.sidebar-help-btn:hover{color:var(--inlayr-text);border-color:var(--cube-top)}
+.sidebar-help-btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+/* Collapsible sidebar sections with live counts (item 4). */
+.sidebar-section>summary{cursor:pointer;list-style:none;font-size:.8rem;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:#c5cfdd;display:flex;align-items:center;gap:6px;user-select:none;padding:4px 8px;min-height:44px;border-radius:4px}
+.sidebar-section>summary:hover{background:var(--cube-left)}
+.sidebar-section>summary:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.sidebar-section>summary .section-hint{font-size:.72rem;font-weight:400;text-transform:none;letter-spacing:0;color:#e9eef6;margin-left:auto}
+.sidebar-section>summary .section-hint:empty{display:none}
+.sidebar-section>summary::-webkit-details-marker{display:none}
+/* AC2 (spec 0045): ▸ disclosure marker on collapsible section headings. */
+.sidebar-section>summary::before{content:"▸";display:inline-block;line-height:1;font-size:16px;color:inherit}
+.sidebar-section[open]>summary::before{content:"▾"}
+.section-count{font-size:.75rem;color:var(--cube-top);font-weight:400;text-transform:none;letter-spacing:0}
+/* When groups section is open show its children as a column with gap. */
+#groupsSection[open]{display:flex;flex-direction:column;gap:8px}
+#facesSection[open]>#faces{margin-top:4px}
+label{display:flex;flex-direction:column;gap:4px;font-size:.85rem}
+/* A checkbox sits on the line of its own words, wherever the toggle lives. */
+label.toggle{flex-direction:row;align-items:center;gap:6px}
+input,select,button{font:inherit;padding:7px;border-radius:4px;border:1px solid var(--cube-top);background:var(--cube-left);color:white}
+input[type=file]{width:100%;font-size:.8rem}
+/* hidden-picker: the file input behind a visible button. Zero size, and out of the tab
+   order and accessibility tree in the HTML; the button is the control people use. */
+input.hidden-picker{position:absolute!important;width:0!important;height:0!important;padding:0!important;border:0!important;overflow:hidden!important;opacity:0!important;pointer-events:none!important}
+/* The native "No file chosen" text is hidden (font-size 0) because it is wrong
+   after a project open; .loaded beside the button says what is actually loaded. */
+.picker{display:flex;align-items:center;gap:8px;min-width:0}
+.picker input[type=file]{width:auto;flex:none;font-size:0;padding:0;border:0;background:none}
+.picker input[type=file]::file-selector-button{font:inherit;font-size:.8rem;padding:6px 10px;margin:0;border-radius:4px;border:1px solid var(--cube-top);background:var(--cube-left);color:white;cursor:pointer}
+.picker input[type=file]:disabled::file-selector-button{opacity:.45;cursor:default}
+.loaded{font-size:.78rem;color:var(--accent);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:0}
+.loaded.reason{color:#ffd479}
+input[type=checkbox]{width:auto}
+input[type=color]{padding:2px;height:32px}
+#transform{border:1px solid var(--cube-right);border-radius:5px;padding:0 10px 10px;background:var(--cube-left)}
+#transform:not([open]){padding-bottom:0}
+.transform-content:not([hidden]),#placementControls:not([hidden]){display:grid;gap:8px}
+#placementControls.needs-selection>:not(.draft,#reset){display:none!important}
+.inline-notice,.hint.inline-notice{border:1px solid #728098;border-radius:4px;padding:4px 6px;background:#424b59;color:#e9eef6}
+#modelNote{white-space:pre-line}
+.inline-notice.notice-warning{border-color:#a07820;background:#514b36;color:#ffd479}
+.inline-notice.notice-error{border-color:#a04a3a;background:#513b3a;color:#ffb4a7}
+#transformFor{font-size:.78rem;text-transform:none;letter-spacing:0;color:var(--accent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.transform .grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.transform input{width:100%;padding:5px 6px}
+#slotsEditor{min-width:0;border:1px solid var(--cube-top);border-radius:5px;display:grid;gap:8px}
+.slotRow{display:grid;grid-template-columns:1.4rem 2.6rem minmax(0,1fr) 6.5rem;align-items:center;gap:6px;margin:5px 0}
+.slotRow input,.group select,#sourceSlot{width:100%;min-width:0}
+.slotTag,.slotNum{font-size:.8rem;color:var(--accent)}
+.slotActions{display:flex;align-items:center;gap:4px}
+.slotMergeBtn{padding:4px 6px;font-size:.8rem}
+.slotDelete{padding:4px}
+.slotMerge{grid-column:1/-1;display:grid;gap:6px;border:1px solid var(--cube-top);border-radius:4px;padding:8px}
+.slotMerge select{width:100%;min-width:0}
+.slotMergeSummary{margin:0;overflow-wrap:anywhere}
+.slotMergeSummary:empty{display:none}
+.slotMergeButtons{display:flex;gap:6px}
+#slotsWarning{color:#ffd479}
+/* Per-face artwork list (spec 0034 C2) */
+.artwork-list{display:flex;flex-direction:column;gap:4px;margin-bottom:4px}
+.artwork-entry{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:.82rem;padding:3px 0}
+.artwork-entry .artwork-name{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--text)}
+.artwork-entry .artwork-count{color:#9fb0c6;white-space:nowrap}
+.artwork-entry .artwork-stroke{flex-basis:100%;font-size:.8rem;padding:4px}
+.artwork-entry .artwork-misread{flex-basis:100%;overflow-wrap:anywhere}
+.artwork-entry .artwork-misread button{display:block;margin-top:4px}
+.artwork-entry .replace-artwork,.artwork-entry .remove-artwork,.artwork-entry .correct-artwork{font-size:.75rem;padding:2px 6px;background:var(--cube-left);border:1px solid var(--cube-right);border-radius:3px;color:var(--text);cursor:pointer;white-space:nowrap}
+.artwork-entry .remove-artwork{color:#ffd479}
+.artwork-entry .replace-artwork:hover,.artwork-entry .remove-artwork:hover,.artwork-entry .correct-artwork:hover{background:var(--cube-right)}
+.artwork-notes{flex-basis:100%;min-width:0;color:#ffd479;overflow-wrap:anywhere}
+.artwork-notes summary{cursor:pointer;padding:2px 0}
+.artwork-notes h3{font-size:.8rem;margin:8px 0 2px;color:#e9eef6}
+.artwork-notes ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+.artwork-notes p{font-size:inherit;line-height:1.35;color:inherit}
+.artwork-notes .note-names{color:#9fb0c6}
+/* The Text block is collapsed by default (spec 0012): text is one artwork source
+   among several, so its form lives under a toolbar row, not in the main flow. */
+details.text summary{cursor:pointer;font-size:.85rem;list-style:none;display:flex;align-items:center;gap:8px;padding:7px 8px;border:1px solid var(--cube-top);border-radius:4px;background:var(--cube-left)}
+details.text summary::-webkit-details-marker{display:none}
+details.text summary::before{content:"▸";color:inherit;font-size:16px}
+details.text[open] summary::before{content:"▾"}
+details.text[open] summary{border-color:var(--cube-right);background:var(--cube-left);margin-bottom:8px}
+details.text summary .loaded{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;text-transform:none;letter-spacing:0}
+details.text summary .loaded.reason{color:#ffd479}
+/* Sidebar sections: Faces and Groups are now collapsible <details> (item 4); Export has a heading. */
+section.export h2{font-size:.8rem;margin:0;text-transform:uppercase;letter-spacing:.06em;color:#9fb0c6}

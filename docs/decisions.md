@@ -67,8 +67,8 @@ which dwarfs the part and hides whether the artwork is correct.
 ## ADR-0007 — Placement is layered: per-group under a shared transform
 
 Each group has its own `placement`; a `shared` placement is composed on top
-(`effectivePlacement`). "All groups" scope edits the shared layer; "Active group"
-edits one group.
+(`effectivePlacement`). "All groups" scope edits the shared layer; "Selected groups"
+edits the groups' own layer.
 
 *Reason:* lets the whole artwork move as a unit without destroying per-group
 adjustments. *Cost of reversing:* low, but it is the basis of multi-face.
@@ -125,7 +125,10 @@ Undo restores copies of the face list (groups, placements, labels, active face),
 not inverse commands. Snapshots share artwork objects and face geometry, which
 nothing mutates after import, so a snapshot is cheap enough to take at the start
 of a drag. Continuous edits coalesce by key (one drag, one field edit, one held
-arrow key). Generated bodies are not part of it (see "Won't do").
+arrow key). Generated bodies are not part of it (see "Won't do"). Nor is the
+camera, except that undo and redo of adding or removing the active face put back
+the view from before or after that step, unless the step removed the last face,
+which does not move the view (spec 0004 AC10).
 
 *Reason:* every edit already mutates plain data, so one restore path covers all
 of them and cannot drift as edits are added.
@@ -192,7 +195,11 @@ files open with no texts.
 
 Each used filament slot exports as one `<base>` in `<basematerials>`, named
 `Filament N · …` with the slot's colour, plus a legend in the standard
-`Description` metadata. inlayr does not write BambuStudio's private
+`Description` metadata. Each object points at a standard `<m:colorgroup>` with its
+slot's one colour, because OrcaSlicer ignores base materials and put every part on
+filament 1 (issue #158). Each triangle points at its slot's `<base>`, because a
+reader without the extension, such as Blender's 3MF add-on, otherwise finds no
+material. inlayr does not write BambuStudio's private
 `Metadata/model_settings.config` by default, and never sets `Application` to a
 slicer's name to get its project metadata read.
 
@@ -206,12 +213,12 @@ developer probe (spec 0009 AC11), not an app export option.
 
 **Owner observation:** `01-objects.3mf` in Bambu Studio v2.9.2.65:
 “mapping dialog shows up, objects appear to be correct.” Keep standard
-object-level materials and a reviewable legend. AC10 remains partial: neither
+materials and a reviewable legend. AC10 remains partial: neither
 the number of colours nor automatic three-colour matching without edits was
 confirmed. On the same version `03-extruders.3mf` showed three black objects,
 all the same colour. That colour result failed; it establishes neither why
-colour was lost nor whether slot numbers were honoured (AC11). No test of
-`02-triangles.3mf` was reported. Keep private metadata out of app exports.
+colour was lost nor whether slot numbers were honoured (AC11). Keep private
+metadata out of app exports.
 
 ## ADR-0019 — A V profile is defined by distance to the edge and built from erosion slabs · proposed (spec 0010)
 
@@ -242,10 +249,11 @@ gaps between a group's objects remain grabbable, as in drawing tools, while
 hover, click and the picker answer "which group" with the tighter point-in-region
 test. The two answer different questions and are allowed to differ on that gap —
 hovering there shows one group while the drag still grabs the bounding box. In
-Active-group scope the divergence is invisible in practice, because a move-press
-on artwork makes the pressed group active before anything moves (spec 0011 AC6;
-with ⇧ held, when the press becomes a drag, AC18), so the drag always moves the
-group `groupsAt` named.
+Selected-groups scope a press on a group that is not selected makes it the only
+selected one when the press becomes a drag (spec 0011 AC6, AC18), so the drag moves
+the group `groupsAt` named. With several selected, a press where any of them lies,
+even under an unselected group, drags the whole selection (spec 0051): `groupsAt`
+still names every group there, and the selection decides which of them counts.
 
 Choosing among overlapping groups is a **click-and-hold picker at the pointer**, not
 a modal and not a modifier cycle: one press becomes drag (moved >4 px), picker
@@ -274,16 +282,17 @@ keyboard, the cube and any future widget agree.
 
 ## ADR-0022 — Artwork is grabbed by its projected bounding box
 
-A drag moves artwork when it starts inside the active group's projected bounding
-quadrilateral, otherwise the same drag orbits the camera. The grab does not raycast
-the preview meshes.
+A drag moves artwork when it starts inside the projected bounding quadrilateral of
+what the handles surround (the artwork, one group, or the box round several selected
+groups, spec 0051), otherwise the same drag orbits the camera. The grab does not
+raycast the preview meshes.
 
 *Reason:* the preview is re-clipped asynchronously, so its mesh matrices lag the
 placement and a raycast against them was unreliable (a body drag silently did
 nothing). A projected quad is cheap, needs no matrix upkeep, and is directly
-assertable in e2e. The trade is that the gaps between a group's objects are part of
-its grab area, which matches how selection bounds behave in drawing tools; the sidebar
-hint says so.
+assertable in e2e. The trade is that the gaps between a group's objects, and between
+selected groups, are part of the grab area, which matches how selection bounds behave
+in drawing tools; the sidebar hint says so.
 *Cost of reversing:* low.
 
 ## ADR-0023 — A group's depth is signed, and its sign is the direction
@@ -551,7 +560,8 @@ seeds a colour only where a group did not exist before: `groupsFromSvg`,
 `groupsByColor`, `One per object`, a new text group (`createGroup(textName(…),
 objects, TEXT_COLOR)` in `src/core/workspace.ts`). The artwork colour of a group
 stays reachable through **Use artwork colour** on the card, which takes the
-dominant colour of the group's own objects.
+dominant colour of the group's own objects: the one that shows the most area
+(spec 0056; it was the one with the most shapes).
 
 *Reason:* a colour is a decision the user made, and both commands were throwing
 it away to re-derive something the artwork already said. Keeping it needs no
@@ -698,9 +708,11 @@ display (`docs/open-questions.md` item 6) changes the formatter only.
 
 ## ADR-0037 — Selection state is ranked, and each rank has its own line pattern
 
-`selectedGroupIds` is not a set with one meaning. `[0]` is the **active** group —
-the one the handles, the Placement fields and Active-group scope edit — and the
-rest are **also selected**: the extras ⇧-click adds and "From selection" merges.
+`selectedGroupIds` is not a set with one meaning. `[0]` is the **active** group,
+whose X, Y, Rotation and Depth the Placement fields show, and the rest are **also
+selected**: the extras ⇧-click adds and "From selection" merges. In Selected-groups
+scope the handles surround all of them and move, turn and resize them together
+(spec 0051); the active group is the one the numbers are read from.
 Hover is a third, weaker state that never enters the array. The model draws all
 three at once and states the rank by **line pattern and weight** (solid / dashed /
 fine dotted), with the same three ranks restated on the group cards (filled disc /
@@ -738,7 +750,7 @@ description, canonical, og image) via `@mixmark-io/domino`, followed by the
 curated site text in `src/worker/site-text.ts` — the app's product/help copy
 (About, Quick start, Key concepts, Supported inputs, Limitations, Saving your
 work, Privacy), taken from the Welcome, Help and Privacy dialogs in
-`src/app/main.ts` and pinned to them by a sync test. Every other request gets
+`src/app/template.ts` and pinned to them by a sync test. Every other request gets
 the HTML asset response unchanged. Both variants carry `Vary: Accept`; the
 Markdown carries `text/markdown; charset=utf-8` and `no-store`. No
 Cloudflare paid Markdown for Agents / `content_converter` setting is involved
@@ -748,7 +760,7 @@ anywhere.
 single-page client whose body is an empty mount point — a DOM→Markdown
 conversion of the served body yields an empty page, and metadata alone does
 not give an agent the site's real content. The product copy exists in the app
-(`src/app/main.ts`), so the Markdown re-renders exactly that, anchored by
+(`src/app/template.ts`), so the Markdown re-renders exactly that, anchored by
 tests so the two cannot drift; copy is never invented and developer docs are
 never served. Scoping conversion to the one document route and to `text/html`
 asset responses keeps assets, the JSON API and every other path on the free
@@ -808,7 +820,7 @@ edit ownership or a persisted link.
 shared state, editing semantics and project persistence; this decision does
 not implement them.
 
-## ADR-0041 — A misread text STL is refused on load, not re-read in saved projects · accepted (spec 0017)
+## ADR-0041 — A misread text STL is refused on load, not re-read in saved projects · superseded by ADR-0043 (spec 0017)
 
 The text STL reader misreads negative exponents and damaged numbers. Projects
 and drafts embed the model bytes and name faces by triangle index, so correcting
@@ -821,3 +833,78 @@ silent change to a saved one.
 
 *Cost of reversing:* reading these files correctly needs the project to record
 which reading it was made with, so saved work keeps the old one.
+
+## ADR-0042 — Depth on a cylinder follows the curved surface · accepted (spec 0047)
+
+On a cylinder, inlay depth is measured from the wall inward, at a right angle to
+each facet, so the pocket floor is curved like the wall. Flat faces keep their
+flat floor.
+
+*Reason:* a flat floor under a round wall is deep in the middle and runs out at
+the sides, so wide artwork would need a deep cut to keep any colour at its edges.
+Following the wall gives every part of the artwork the same thickness of colour.
+
+*Cost of reversing:* a flat floor would need a separate cutting path. Projects
+store only that artwork follows its wall (ADR-0046), so saved work would be cut
+differently and would need a notice.
+
+## ADR-0043 — Models have one reading, and a saved project that was misread opens corrected · accepted (spec 0048)
+
+Text STLs and mirrored 3MF objects are read as they are written, in new files and
+in saved projects alike. A project or draft from before version 15 is compared
+with the old reading once, when it opens. If the model changed, a notice says what
+was wrong and which faces to check, and a face whose triangle can no longer be
+found is left out by name, in a job with a new name. SVGs keep their reading,
+because groups name shapes by index.
+
+There is one exception, so that no project stops opening. If the corrected model
+of a text STL cannot be used, the project keeps the model v0.2.0 made of it. The
+file then records `model.reading: "v0.2.0"`, because its faces are numbered by
+that reading. A new file is never read this way.
+
+This supersedes ADR-0041 and reverses its second half: saved work with a misread
+model does change, but never without saying so. A text STL with a damaged number
+is still refused when it is new, and still opens in a saved project.
+
+*Reason:* the old reading gave a part the wrong size or an empty pocket. Keeping
+it for saved projects keeps the fault. The old reader stays for the exception
+only, a few lines: text STLs can be odd in more ways than anyone can list, and two
+reviews each found one that had stopped a project from opening.
+
+*Cost of reversing:* a corrected version 15 file has no record of the old reading,
+so going back would need one for every file and a new format version.
+
+## ADR-0044 — A saved face keeps the rule it was picked with · accepted (spec 0004)
+
+Clicking a flat face selects all of it, wherever the click lands. Faces saved before project version 16 were
+grown from the clicked triangle and keep that rule, even when it stops at a patch of the face.
+
+*Reason:* a project stores one triangle per face, not the area. Finding an old face again with the new rule
+could move its zero point and enlarge the area its artwork is clipped to, on a print the maker has checked.
+
+*Cost of reversing:* moving old faces to the whole face would need a notice on open, because the artwork can move.
+
+## ADR-0045 — X and Y are measured from the middle of the face, and files keep the balance point · accepted (spec 0053)
+
+The zero of a face is the middle of its width and height. It was the balance point of the face's area. Fit,
+Centre and new artwork use the same middle. Project files go on storing positions from the balance point, and
+the app converts them when a project opens and when it saves, so the project version does not change.
+
+*Reason:* nobody can find a balance point by eye, and centring on it made Fit hang over the edge of an L shape.
+Storing the new numbers would need a new version and a one-time conversion of every old file, and earlier builds
+of the same version would read them in the wrong place.
+
+*Cost of reversing:* none for files. The X and Y numbers people see would change again on lopsided faces.
+
+## ADR-0046 — Following a round wall is a switch that starts off, and files keep the click · accepted (spec 0047)
+
+Artwork on a round wall is cut straight in until the maker turns on **Follow the surface**. The project stores
+the clicked triangle, the number of the rule that finds the wall, and the switch. It does not store the wall:
+opening a project measures it again, and falls back to the straight cut with a notice when it is not found.
+
+*Reason:* the straight cut is what existing projects were checked with. Measuring ends at a different moment on
+each computer, so a switch that turned itself on would change artwork already on screen. One triangle per face
+is how flat faces are saved too (ADR-0044).
+
+*Cost of reversing:* turning it on for new artwork changes no file. Storing the area instead, as spec 0052
+proposed, needs a new version. A better search needs a new rule number, with the old rule kept for saved work.

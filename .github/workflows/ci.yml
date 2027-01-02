@@ -2,7 +2,7 @@ name: Test & Build
 
 on:
   push:
-    branches: [main, staging]
+    branches: [main, staging, next]
   pull_request:
     # Include feature bases and base edits (even when the head SHA is unchanged).
     types: [opened, synchronize, reopened, edited, ready_for_review]
@@ -41,15 +41,39 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          # The merge commit's parents, for the file list below.
+          fetch-depth: 2
           persist-credentials: false
+      # A documentation-only PR still reports the required `e2e` check but runs no
+      # browser. On a PR, HEAD is the merge under test and HEAD^1 its base, so the
+      # diff is exactly what this run tests. A push, a failed or empty listing, or
+      # any other file (either name of a rename) runs the suite.
+      - id: docs
+        if: github.event_name == 'pull_request'
+        run: |
+          list="$RUNNER_TEMP/changed"
+          git rev-parse -q --verify HEAD^2 >/dev/null &&
+            git diff --name-only --no-renames -z HEAD^1 HEAD > "$list" || exit 0
+          only=
+          while IFS= read -r -d '' file; do
+            case $file in
+              *.md | docs/*.png | docs/*.jpg | docs/*.jpeg | docs/*.gif | docs/*.webp | docs/*.svg) only=true ;;
+              *) exit 0 ;;
+            esac
+          done < "$list"
+          echo "only=$only" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
+        if: steps.docs.outputs.only != 'true'
         with:
           node-version: 24
           cache: npm
       - run: npm ci
+        if: steps.docs.outputs.only != 'true'
       # The browser is the only thing the suite needs beyond npm ci.
       - run: npx playwright install --with-deps chromium
+        if: steps.docs.outputs.only != 'true'
       - run: npm run test:e2e -- --shard=${{ matrix.shard }}/4
+        if: steps.docs.outputs.only != 'true'
 
   # Rulesets and `order` require the check named `e2e`. It always reports: a
   # skipped required check would count as passing.
@@ -63,11 +87,13 @@ jobs:
         run: exit 1
 
   order:
-    # Checks follow the head SHA across retargets. Never issue the staging
-    # context for a feature base, even as a skipped (therefore passing) job.
+    # Checks follow the head SHA across retargets. Each destination has its own
+    # context: never issue the staging one for another base, even as a skipped
+    # (therefore passing) job.
     name: >-
       ${{ github.event_name == 'push' && 'no-pr' ||
           github.base_ref == 'staging' && 'stack-order' ||
+          github.base_ref == 'next' && 'next-order' ||
           github.base_ref == 'main' && 'release-order' || 'stack-fixup' }}
     needs: [test, e2e]
     if: always() && github.event_name == 'pull_request'
@@ -86,4 +112,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           STACK_EVENT: ${{ github.event_path }}
-          STACK_CONTEXT: ${{ github.base_ref == 'staging' && 'stack-order' || github.base_ref == 'main' && 'release-order' || 'stack-fixup' }}
+          STACK_CONTEXT: ${{ github.base_ref == 'staging' && 'stack-order' || github.base_ref == 'next' && 'next-order' || github.base_ref == 'main' && 'release-order' || 'stack-fixup' }}

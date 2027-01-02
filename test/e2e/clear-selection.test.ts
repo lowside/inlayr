@@ -230,6 +230,7 @@ describe('All groups remains editable with no selection', () => {
     const { page } = harness;
     await page.keyboard.press('Escape');
     const faceId = (await page.evaluate(() => window.inlayr.activeFaceId()))!;
+    const added = (await page.evaluate((id) => window.inlayr.faceShared(id), faceId))!;
     await page.locator('.widthInput').fill('10');
     await page.locator('.widthInput').press('Tab');
     expect((await page.evaluate(() => window.inlayr.placementSizeState())).dimensions.width).toBeCloseTo(10, 1);
@@ -242,7 +243,7 @@ describe('All groups remains editable with no selection', () => {
     const reset = (await page.evaluate((id) => window.inlayr.faceShared(id), faceId))!;
     expect(reset.x).toBe(0);
     expect(reset.y).toBe(0);
-    expect(reset.scaleX).toBe(1);
+    expect(reset.scaleX).toBeCloseTo(added.scaleX, 9);
     expect(await selectionIds()).toEqual([]);
   });
 });

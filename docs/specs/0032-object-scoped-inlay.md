@@ -53,13 +53,14 @@ Verified by code reading and the report's six Manifold experiments (no app run):
   that nothing encloses, or that is not closed, also stays separate.
 - Components are ordered deterministically by minimum triangle index, independent
   of Manifold's internal ordering.
-- Only the picked `triangle = face.triangles[0]` identifies the body. Its index
+- Only `triangle = face.triangles[0]` identifies the body: a face connects over shared edges, so it is on
+  the body that was clicked. Its index
   in the component table re-derives from the hash-checked model on open.
 - Imported body names and identities are not preserved in this initial scope;
   the status line uses positional labels (`Body 2 of 3`). Preserving first-class
   imported identities is a separate future roadmap enhancement.
 - Face picking stays exactly as it is: regions are still derived from the merged
-  mesh (`planar-regions.ts`, `selectFace`); scope only narrows what each region
+  mesh (`flat-faces.ts`, `selectFace`); scope only narrows what each region
   clips against. No body-selection step is added before the click.
 
 ### The clip scope
@@ -125,8 +126,8 @@ Verified by code reading and the report's six Manifold experiments (no app run):
 
 ## Policy
 
-Questions 23 and 25 are answered in `docs/open-questions.md`. Question 27
-remains open on the wording of the per-body warning; AC6 governs its count.
+Questions 23, 25 and 27 are answered in `docs/open-questions.md`; AC6 governs
+the per-body piece count.
 
 ## Non-goals
 

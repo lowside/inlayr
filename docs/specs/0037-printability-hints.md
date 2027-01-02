@@ -1,6 +1,6 @@
 # 0037 — Print hints: thin floors and narrow pieces
 
-**Status:** decided by the owner on 2026-12-25 and not implemented on staging `c07ac9d`; not a
+**Status:** decided by the owner on 2026-12-25; Part A implemented, Part B deferred; not a
 launch gate ·
 **Horizon:** third of 0037–0039; Part A ships without Part B ·
 **Extends:** [0016](0016-wall-thickness-warnings.md)
@@ -39,9 +39,11 @@ already measures.
 
 - **Text:** "Face 1: green leaves 0.30 mm of material under it." Use field precision, not the
   one-decimal summary: finding 10 shows how two rounded numbers can look equal. Below 0.01 mm, say
-  "less than 0.01 mm".
-- **Setting:** in the sidebar's Settings, "Warn when less than [0.40] mm is left under an inlay",
-  **on by default at 0.40 mm** (owner, 2026-12-25). Zero turns it off. It is a device preference in
+  "less than 0.01 mm". Where the amount would print the same as the minimum, in either unit, say
+  "just under 0.40 mm".
+- **Setting:** in the sidebar's Settings, "Warn when less than [0.40] mm is left under an inlay
+  (0 turns it off)", **on by default at 0.40 mm** (owner, 2026-12-25). Zero turns it off. A minimum
+  under 0.005 mm, which would read 0.00, is stored and read as 0. It is a device preference in
   millimetres, shown in the chosen unit, and adds no project field. The 0.4 mm number is a starting
   point, not read from a printer.
 - **Limits:** the wall is sampled as in 0016, against the loaded model. Pockets cut from opposite
@@ -69,7 +71,7 @@ bars do not.
 
 | Place | Part A | Part B |
 |---|---|---|
-| Canvas feedback | One notice per group, with **Go to group**. Listed after cut-through warnings and before other risks, and counted as a risk. | One notice for the job, with the other Generate results |
+| Canvas feedback | One notice per group, with **Go to group**. Listed after cut-through warnings and the artwork overlap warning, before other risks, and counted as a risk. | One notice for the job, with the other Generate results |
 | Updates | Live, with the wall warnings | On Generate; "Previous generate:" once stale; replaced by the next Generate |
 | Settings | Minimum floor | Minimum width |
 | More drawer | Nothing | Nothing |
@@ -77,6 +79,16 @@ bars do not.
 A group gets a cut-through warning or a thin-floor hint, never both. Neither blocks Generate or
 Export, or changes any value. The folded list shows two notices, so cut-through warnings must sort
 first even when a thin-floor hint appeared earlier.
+
+**Artwork overlap** ([0002](0002-pocket-export.md) AC7) is its own warning, raised by Generate. The
+check never delays Generate: it starts once Generate shows as done, runs in slices, and an edit drops
+its result. It matters more than a thin floor, so it ranks below cut-through and above thin floor,
+reads "Previous generate:" once stale, and is replaced by the next Generate. It folds last: it
+holds one of the folded list's two places, so only the highest other notice shows beside it and a
+second cut-through waits behind **Show all**. On a small screen the other notices give way to it, and
+it shortens to the lines that fit ([0041](0041-action-bar-status-centre.md)). When the list
+collapses to its button, the button reads "Check overlap". Latest export keeps its own overlap
+sentence.
 
 ## Acceptance criteria
 
@@ -98,6 +110,10 @@ first even when a thin-floor hint appeared earlier.
 - **A8** — In inches the hint for −9.7 mm reads "0.012 in", with the same groups listed.
 - **A9** — With no preference ever written, the setting shows 0.40 mm and a −9.7 mm insert on the
   10 mm box gives the hint without the maker changing anything. Clearing storage restores 0.40 mm.
+- **A10** — At the 0.4 minimum, −9.602 mm gives "leaves just under 0.40 mm" ("just under 0.016 in"
+  in inches) and −9.61 gives "leaves 0.39 mm".
+- **A11** — A minimum of 0.004 mm shows 0.00 and gives no hint at −9.998; 0.005 mm stays on.
+- **A12** — The Settings sentence itself says that 0 turns the hint off.
 
 ### Part B
 - **B1** — With no width set, Generate gives no width notice for any fixture.
@@ -112,8 +128,8 @@ first even when a thin-floor hint appeared earlier.
 
 ## Test mapping
 
-A1–A3 go in `test/wall.test.ts`, A6 also in `test/preferences.test.ts`, and the rest of Part A in
-`test/e2e/status.test.ts`. B2–B5 are unit tests on a pure function in `test/geometry.test.ts`; B1
+A1–A3 and A10 go in `test/wall.test.ts`, A6 and A11 also in `test/preferences.test.ts`, and the rest
+of Part A in `test/e2e/status.test.ts`. B2–B5 are unit tests on a pure function in `test/geometry.test.ts`; B1
 and B6 are e2e in `test/e2e/generate.test.ts`.
 
 ## Build order

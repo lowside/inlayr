@@ -40,6 +40,48 @@ export function boxStl(width = 20, depth = 20, height = 10, offset: [number, num
   return new Uint8Array(buffer);
 }
 
+/**
+ * An L-shaped bracket, 60 x 45 x 6 mm with arms 15 mm wide, its top on z = `offset[2]` and its outer
+ * corner at `offset`. The middle of the top is (30, 22.5) from that corner and lies off the material;
+ * the balance point is (22.5, 15).
+ */
+export function lShapeStl([x, y, z] = BOX_OFFSET): Uint8Array {
+  const outline = [[0, 0], [60, 0], [60, 15], [15, 15], [15, 45], [0, 45]];
+  const at = (i: number, height: number) => [outline[i % 6][0] + x, outline[i % 6][1] + y, height + z];
+  const triangles = [
+    ...[1, 2, 3, 4].flatMap((i) => [[at(0, 0), at(i, 0), at(i + 1, 0)], [at(0, -6), at(i + 1, -6), at(i, -6)]]),
+    ...outline.flatMap((_, i) => [[at(i, -6), at(i + 1, -6), at(i + 1, 0)], [at(i, -6), at(i + 1, 0), at(i, 0)]]),
+  ];
+  const stl = new Uint8Array(84 + triangles.length * 50), view = new DataView(stl.buffer);
+  view.setUint32(80, triangles.length, true);
+  triangles.forEach((triangle, i) => triangle.flat().forEach((value, k) => view.setFloat32(84 + i * 50 + 12 + k * 4, value, true)));
+  return stl;
+}
+
+/**
+ * A 100x100x10 box, corner at the origin, whose top is flat but split across the middle by two triangles
+ * 0.12 µm high. One corner is rounded up 0.01 µm, which turns the second one by degrees.
+ */
+export function splitTopStl(): Uint8Array {
+  const y = 50 + 2 ** -13;
+  const vertices = [
+    [0, 0, 0], [100, 0, 0], [100, 100, 0], [0, 100, 0],
+    [0, 0, 10], [100, 0, 10], [100, 100, 10], [0, 100, 10],
+    [0, 50, 10], [100, 50, 10], [0, y, 10.00001], [100, y, 10],
+  ];
+  const faces = [
+    [4, 5, 9], [4, 9, 8], [8, 9, 11], [8, 11, 10], [10, 11, 6], [10, 6, 7], // top: front half, slivers, back half
+    [0, 2, 1], [0, 3, 2], [0, 1, 5], [0, 5, 4], [2, 3, 7], [2, 7, 6],
+    [1, 2, 6], [1, 6, 11], [1, 11, 9], [1, 9, 5],
+    [0, 7, 3], [0, 10, 7], [0, 8, 10], [0, 4, 8],
+  ];
+  const stl = new Uint8Array(84 + faces.length * 50), view = new DataView(stl.buffer);
+  view.setUint32(80, faces.length, true);
+  faces.forEach((face, i) => face.forEach((vertex, corner) => vertices[vertex].forEach((value, axis) =>
+    view.setFloat32(84 + i * 50 + 12 + (corner * 3 + axis) * 4, value, true))));
+  return stl;
+}
+
 /** A 40x30x10 box with a sealed 36x26x6 cavity (2 mm walls), and optionally a loose 10x10x2 solid in it. */
 export function hollowBoxStl(core = false, [x, y, z] = BOX_OFFSET): Uint8Array {
   const cavity = boxStl(36, 26, 6, [x, y, z - 2]);
@@ -83,8 +125,8 @@ export const oneGroupSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-10
 </svg>`;
 
 /**
- * Imports as three shapes in one group with two differences (spec 0039): the
- * picture is left out and the unpainted background comes in as a solid.
+ * Imports as two shapes in one group with one difference (spec 0039): the picture
+ * is left out. The unpainted background was a solid until reading 3 (Part 2).
  */
 export const mixedSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><g id="art">
   <rect id="background" width="100" height="100" fill="none"/>
@@ -139,4 +181,31 @@ export function slicer3mf(parts: SlicerPart[]): Uint8Array {
   files['_rels/.rels'] = strToU8('<?xml version="1.0" encoding="UTF-8"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
     '<Relationship Target="/3D/3dmodel.model" Id="rel-1" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>');
   return zipSync(files);
+}
+
+/**
+ * A 20 mm block whose top curves gently at the middle and steeply at the rim, in strips of uneven
+ * width: flat faces with many triangles, and regions that differ with the triangle they start from.
+ */
+export function domeStl(): Uint8Array {
+  const xs = [0];
+  for (let i = 1; xs[i - 1]! < 20; i++) xs.push(Math.min(20, xs[i - 1]! + (i % 7 === 0 ? 1.5 : 0.04 * (1 + i % 5))));
+  const z = (x: number) => 10 - 6 * ((x - 10) / 10) ** 4;
+  const quads: number[][][] = [];
+  // Corners run counter-clockwise seen from outside.
+  quads.push([[0, 0, 0], [0, 0, z(0)], [0, 20, z(0)], [0, 20, 0]]);
+  quads.push([[20, 0, 0], [20, 20, 0], [20, 20, z(20)], [20, 0, z(20)]]);
+  xs.slice(1).forEach((b, i) => {
+    const a = xs[i]!;
+    quads.push([[a, 0, z(a)], [b, 0, z(b)], [b, 20, z(b)], [a, 20, z(a)]]);
+    quads.push([[a, 0, 0], [a, 20, 0], [b, 20, 0], [b, 0, 0]]);
+    quads.push([[a, 0, 0], [b, 0, 0], [b, 0, z(b)], [a, 0, z(a)]]);
+    quads.push([[a, 20, 0], [a, 20, z(a)], [b, 20, z(b)], [b, 20, 0]]);
+  });
+  const triangles = quads.flatMap(([a, b, c, d]) => [[a!, b!, c!], [a!, c!, d!]]);
+  const stl = new Uint8Array(84 + triangles.length * 50), view = new DataView(stl.buffer);
+  view.setUint32(80, triangles.length, true);
+  triangles.forEach((triangle, i) => triangle.forEach((vertex, corner) => vertex.forEach((value, axis) =>
+    view.setFloat32(84 + i * 50 + 12 + (corner * 3 + axis) * 4, value, true))));
+  return stl;
 }

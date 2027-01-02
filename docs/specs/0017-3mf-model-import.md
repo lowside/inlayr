@@ -71,13 +71,13 @@ refused ("No model triangles found"). Per-body colours are **not** preserved on
 import: the source becomes one neutral mesh, because the app treats the model as
 the material to cut pockets into, not as a coloured print.
 
-**Text STL on load.** The text reader that saved projects were made with
-misreads negative exponents and damaged numbers. A model the user loads (picker
-or drop) is refused, keeping the current job, when its text declares a vertex
-that is incomplete or damaged, or that this reader would read differently from
-what is written. The message names the line and suggests a binary STL. A project
-or recovery draft that already embeds such a model opens with the old reading,
-unchanged (ADR-0041). Binary STL is unaffected.
+**Text STL.** Numbers are read as they are written, negative exponents included,
+and the names after `solid` and `endsolid` are skipped. A model the user loads
+(picker or drop) is refused, keeping the current job, when its text declares a
+vertex that is incomplete or damaged. The message names the line and suggests a
+binary STL. A project or recovery draft that already embeds a damaged number
+opens with a notice, and one that an earlier version misread opens corrected
+([0048](0048-correct-readers.md), ADR-0043). Binary STL is unaffected.
 
 ## Acceptance criteria
 
@@ -108,23 +108,25 @@ unchanged (ADR-0041). Binary STL is unaffected.
   and volume, in both slicers' layouts, and the same object id in two files
   stays two objects. A missing file, missing object or cross-file cycle is
   refused by name (`test/geometry.test.ts`, `test/e2e/load-controls.test.ts`).
-- **AC8** — In the slicer reading, mirrored build items and components have
-  positive volume, a double mirror is unchanged, and a pocket in a mirrored box
-  removes the expected volume (`test/geometry.test.ts`).
+- **AC8** — Mirrored build items and components have positive volume, a double
+  mirror and an object already written the other way round are unchanged, and a
+  pocket in a mirrored box removes the expected volume (`test/geometry.test.ts`,
+  `test/saved-models.test.ts`).
 - **AC9** — In the slicer reading, modifier and support parts are left out and
   named in the load message, roles follow component order when parts share a
   mesh, and a negative part is refused (`test/geometry.test.ts`,
   `test/e2e/load-controls.test.ts`).
-- **AC10** — A file the plain reading loads is unchanged: a mirrored build item,
-  modifier or negative parts in `model_settings.config`, and a dangling build
-  item give the same triangles in the same order (`test/geometry.test.ts`).
+- **AC10** — A file the plain reading loads keeps its triangles in the same
+  order, with modifier or negative parts in `model_settings.config` and with a
+  dangling build item. Only the winding of a mirrored object changes (0048)
+  (`test/geometry.test.ts`).
 
 ## Non-goals
 
 Preserving imported per-body colour or material assignments; 3MF extensions
 other than the production `p:path` reference (per-triangle colours are not
-preserved); applying a slicer's negative parts; correcting mirrored objects or honouring
-part roles in files the plain reading loads; writing multi-object structure on
+preserved); applying a slicer's negative parts; honouring part roles in files
+the plain reading loads; writing multi-object structure on
 import (the import is one source mesh).
 
 ## Seams touched

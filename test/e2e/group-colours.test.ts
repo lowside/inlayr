@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { readFile } from 'node:fs/promises';
-import { openSection, startHarness, type Harness } from './harness';
+import { groupByFill, openSection, startHarness, type Harness } from './harness';
 import { boxStl, twoGroupsSvg } from './fixtures';
 import { parse3mf } from '../../src/core/threemf';
 
@@ -62,7 +62,7 @@ describe('group colour editing', () => {
     expect(await rows.count()).toBe(1);
     expect(await rows.first().locator('.oneColour').isVisible()).toBe(true);
     expect(await rows.first().locator('.oneColour').innerText()).toContain('Its 6 artwork colours print in one.');
-    await page.click('#byColor');
+    await groupByFill(page);
     expect(await page.locator('.oneColour').count()).toBe(0);
     await expect.poll(preview).toEqual([...six].sort());
     expect(new Set(await values('.slotSelect')).size).toBe(6);
@@ -155,7 +155,8 @@ describe('group colour editing', () => {
         await page.click('#undo');
         expect(await values('.outlineColor')).toEqual(['#008000', '#ffffff']);
       } else {
-        expect(await generate()).toContain('left has outline colour #008000 but right has #ffffff');
+        await generate();
+        expect(await harness.text('.sc-outline')).toContain('left has outline colour #008000 but right has #ffffff');
       }
     }
   });
@@ -191,7 +192,8 @@ describe('group colour editing', () => {
   });
 
   it('keeps the first selected palette choice through merge and recovers the dominant artwork colour', async () => {
-    const rows = await setup(adjacent.replace('</g>', '<rect x="-5" y="-1" width="2" height="2" fill="#ff0000"/></g>'));
+    // Beside the red square, so red shows more area than blue.
+    const rows = await setup(adjacent.replace('</g>', '<rect x="-5" y="4" width="2" height="2" fill="#ff0000"/></g>'));
     const { page } = harness;
     await rows.last().locator('legend .count').click();
     await rows.last().locator('.slotSelect').selectOption('1');

@@ -1,0 +1,37 @@
+/* ---- Mobile layout (≤599 px wide): vertical stack, pane above (42 vh), 3D view below ---- */
+/* At phone widths the two-column desktop grid gives only ~117 px to the 3D view.
+   Stacking makes the view the dominant element while keeping the sidebar reachable
+   by scrolling. The sidebar toggle is hidden because the stacked layout already
+   exposes the view without it.
+   The threshold is 599 px, not 600: 600 px is still the two-column layout, so the
+   narrow-viewport sidebar spec (test/e2e/group-cards.test.ts, which sets exactly
+   600x800) keeps a visible #sidebarToggle and can still collapse and restore the
+   sidebar. Only sub-600 px widths are treated as phones. */
+@media(max-width:599px){
+  #app{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  #view,.artworkPick{grid-column:1;grid-row:2}
+  #pane{max-height:42vh;height:auto}
+  aside{flex:1;min-height:0;overflow:hidden}
+  #sidebarContent{overflow:auto;min-height:0}
+  #sidebarToggle{display:none}
+  /* The small-screen banner takes its own row rather than lying over the logo. */
+  body:has(#viewport-notice){display:flex;flex-direction:column;height:100vh}
+  #viewport-notice{position:static}
+  body:has(#viewport-notice) #app{flex:1;min-height:0;height:auto}
+  /* Drawer height bounded inside 42 vh pane: leave room for the action bar (≈89 px). */
+  #moreDrawer{max-height:calc(42vh - 94px)}
+  /* Phone tap targets: at least 44 px high to match the design spec (finding 16, 0041 E). */
+  #generate,#export3mf,#moreBtn{min-height:44px}
+  /* Phone-width compact footer links: appear at the bottom of the scrollable sidebar. */
+  .compact-footer-links{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 0 2px}
+  .compact-footer-links button,.compact-footer-links a{all:unset;cursor:pointer;font-size:.75rem;color:#9fb0c6;padding:2px 4px;border-radius:3px}
+  .compact-footer-links button:hover,.compact-footer-links a:hover{color:var(--accent)}
+  .compact-footer-links a{text-decoration:none}
+}
+
+/* Honeypot input: hidden from view and assistive tech, still submitted. */
+.honeypot{display:none}
+
+/* An inline action that reads as a link inside prose. */
+.link-button{all:unset;cursor:pointer;color:var(--accent);text-decoration:underline;font:inherit}
+.link-button:hover{color:#d4ff33}

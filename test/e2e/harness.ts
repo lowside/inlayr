@@ -20,6 +20,12 @@ export async function openSection(page: Page, id: 'filesSection' | 'facesSection
   if (!(await section.evaluate((element) => (element as HTMLDetailsElement).open))) await section.locator(':scope > summary').click();
 }
 
+/** Presses By fill colour and waits until the groups are made: the work starts a frame after the click. */
+export async function groupByFill(page: Page): Promise<void> {
+  await page.click('#byColor');
+  await page.locator('#byColor:not([aria-busy])').waitFor();
+}
+
 /** Real input prefixes, followed by a keyboard commit or cancellation. */
 export async function editNumber(field: Locator, value: string, key: 'Enter' | 'Tab' | 'Escape' = 'Enter'): Promise<void> {
   await field.selectText();

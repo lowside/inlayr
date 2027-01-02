@@ -23,6 +23,7 @@ import createManifold from 'manifold-3d';
 import { clipArtwork, cutPockets, edgeCounts, outlineClusters, outlineErases, planOutlines } from '../src/core/geometry';
 import { createGroup, defaultPlacement, flattenGroups } from '../src/core/groups';
 import { applyColor, extendOutlines } from '../src/core/group-colors';
+import { mergeSlot } from '../src/core/filaments';
 import { write3mf } from '../src/core/threemf';
 import { generateBodies } from '../src/core/workspace';
 import type { FaceWork } from '../src/core/workspace';
@@ -537,7 +538,7 @@ describe('AC16 — cluster disagreement', () => {
 describe('AC1 — the 3MF is byte-identical with no outline', () => {
   /** One face holding the given groups, as generate sees it. */
   const faceWith = (groups: Group[]): FaceWork => ({
-    id: 'face-1', label: 'Face 1', scope: 'whole-source', triangles: [], frame, contours: face, objects: [], groups,
+    id: 'face-1', label: 'Face 1', scope: 'whole-source', triangles: [], picker: 2, frame, contours: face, balance: [0, 0], objects: [], groups,
     shared: defaultPlacement(), artworks: [], texts: [],
   } as unknown as FaceWork);
 
@@ -616,4 +617,29 @@ describe('outlineErases — the card refuses a width that would erase the shape'
     expect(outlineErases(flatOf([groups[0]!]), groups[0]!.id, outline('inner', 0.3))).toBe(false);
     expect(outlineErases(flatOf(groups), groups[0]!.id, outline('inner', 0.3))).toBe(true);
   });
+});
+
+it('builds one band once a shape\'s differing outline slots are merged (spec 0038)', async () => {
+  const a = makeGroup('A', [rect(-6, -3, 0, 3)], { ...outline('outer'), color: '#ff0000', slot: 2 });
+  const b = makeGroup('B', [rect(0, -3, 6, 3)], { ...outline('outer'), color: '#0000ff', slot: 3 });
+  a.slot = b.slot = 1;
+  expect((await generate([a, b])).notes[0]).toContain('A has outline colour #ff0000 but B has #0000ff');
+  mergeSlot({ slots: ['#888888', '#ff0000', '#0000ff'].map((color, i) => ({ name: `Filament ${i + 1}`, color })), sourceSlot: 1, faces: [{ groups: [a, b] }] }, 3, 2);
+  const { names, notes } = await generate([a, b]);
+  expect(notes).toEqual([]);
+  expect(names).toEqual(['A', 'A outline', 'B']);
+});
+
+it('keeps one shared band when its outline slot is merged away (spec 0038 AC7)', async () => {
+  const a = makeGroup('A', [rect(-6, -3, 0, 3)], { ...outline('outer'), slot: 4 });
+  const b = makeGroup('B', [rect(0, -3, 6, 3)], { ...outline('outer'), slot: 4 });
+  a.slot = 2;
+  b.slot = 3;
+  const before = await generate([a, b]);
+  mergeSlot({ slots: Array.from({ length: 4 }, (_, i) => ({ name: `Filament ${i + 1}`, color: '#ffffff' })), sourceSlot: 1, faces: [{ groups: [a, b] }] }, 4, 2);
+  expect([a.outline!.slot, b.outline!.slot]).toEqual([2, 2]);
+  const after = await generate([a, b]);
+  expect(after).toEqual(before);
+  expect(after.names).toEqual(['A', 'A outline', 'B']);
+  expect(after.notes).toEqual([]);
 });

@@ -58,15 +58,16 @@ export function checkOrder(api, event, context) {
   }
   if (context === 'stack-fixup') {
     if (current.isCrossRepository || head.ref !== `stack-fix/${base.ref}`)
-      throw Error('Review only: merge the parent into staging first, then retarget this PR to staging');
+      throw Error('Review only: land the parent in staging or next first, then retarget this PR there');
     return 'Parent maintenance PR';
   }
-  if (context !== 'stack-order' || base.ref !== 'staging') throw Error('Unexpected staging check');
+  const integration = { 'stack-order': 'staging', 'next-order': 'next' }[context];
+  if (base.ref !== integration) throw Error('Unexpected order check for this base');
 
   // An edit can arrive before its timeline item is visible. Include both.
   const bases = new Set();
   function remember(branch) {
-    if (branch !== 'staging' && branch !== 'main') bases.add(branch);
+    if (branch !== 'staging' && branch !== 'next' && branch !== 'main') bases.add(branch);
   }
   function history(pr) {
     for (const change of complete(pr.timelineItems)) remember(change.previousRefName);
@@ -78,14 +79,15 @@ export function checkOrder(api, event, context) {
     const matches = api.parents(branch).filter(pr => !pr.isCrossRepository && pr.headRefName === branch);
     if (matches.length !== 1) throw Error('Missing or ambiguous parent PR; use unique stack branch names');
     const [parent] = matches;
-    if (parent.state !== 'MERGED' || parent.baseRefName !== 'staging' || !parent.mergeCommit?.oid)
-      throw Error(`Parent #${parent.number} has not merged into staging`);
-    // Test the actual merge result, not the original head (squash/rebase).
+    if (parent.state !== 'MERGED' || !['staging', 'next'].includes(parent.baseRefName) || !parent.mergeCommit?.oid)
+      throw Error(`Parent #${parent.number} has not merged into staging or next`);
+    // Test the actual merge result, not the original head (squash/rebase). This
+    // also proves a parent merged into the other integration branch arrived here.
     if (!api.includes(base.sha, parent.mergeCommit.oid))
-      throw Error(`Tested base predates parent #${parent.number}; start fresh CI against staging`);
+      throw Error(`Tested base predates parent #${parent.number}; start fresh CI once ${base.ref} has it`);
     history(parent);
   }
-  return `Verified ${bases.size} parent(s) on staging`;
+  return `Verified ${bases.size} parent(s) on ${base.ref}`;
 }
 
 if (process.env.STACK_EVENT) {

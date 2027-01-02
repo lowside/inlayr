@@ -17,10 +17,10 @@ import { LineSegments2 } from 'three/addons/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/addons/lines/LineSegmentsGeometry.js';
 import { LineMaterial } from 'three/addons/lines/LineMaterial.js';
 import type { FaceSelection } from '../core/faces.js';
+import { flatFace } from '../core/flat-faces.js';
 import type { Group, Placement } from '../core/groups.js';
 import { effectivePlacement, placeContour } from '../core/groups.js';
 import type { MeshData } from '../core/mesh.js';
-import { PlanarRegions } from './planar-regions.js';
 import { ViewCube, type CubeArrow, type CubeDirection, type CubeHit } from './view-cube.js';
 import type { Obstacle } from './status-centre';
 import { DEFAULT_SOURCE_COLOR } from '../core/preferences';
@@ -36,6 +36,8 @@ export interface PreviewShape {
    */
   owner?: string;
   color: string;
+  /** Lights each triangle by its own direction instead of blending across its corners. */
+  flatShading: boolean;
   /** Clipped part: drawn opaque. */
   mesh: MeshData;
   /** The part outside the face: drawn translucent so drags show what is lost. */
@@ -70,6 +72,8 @@ export interface DragDelta {
   handle: HandleKind | null;
 }
 
+export interface ViewPose { position: THREE.Vector3; target: THREE.Vector3; up: THREE.Vector3 }
+
 export interface ViewportCallbacks {
   onObstacles(boxes: readonly Obstacle[]): void;
   /** `claimed` is true when the press started on artwork or a handle but never moved. */
@@ -84,6 +88,12 @@ export interface ViewportCallbacks {
    * whole 15° steps rather than 15° from wherever it started.
    */
   placement?(): { rotation: number; scaleX: number; scaleY: number } | null;
+  /**
+   * The size of several groups resized together, for the readout; null for one
+   * placement, whose percentage is shown instead. Several groups cannot stretch
+   * one way, so Alt on an edge then resizes evenly (spec 0051).
+   */
+  selectionSize?(): { width: number; height: number } | null;
   /**
    * Ids of the groups under a face-plane point, topmost first (spec 0011).
    *
@@ -107,12 +117,13 @@ export interface ViewportCallbacks {
   /** A click (not a drag) landed on artwork; `additive` carries the modifier keys. */
   onSelectGroup?(id: string, additive: boolean): void;
   /**
-   * A move-kind press landed on artwork with no handle. In Active-group scope the
-   * app makes the pressed group active before the drag is built, so the drag moves
-   * what was pressed (spec 0011 AC6). The app decides by scope; All-groups does
-   * nothing, and no undo step is recorded.
+   * A move-kind press landed on artwork with no handle; `ids` are the groups under
+   * it, topmost first. In Selected-groups scope the app makes the topmost active
+   * before the drag is built, so the drag moves what was pressed (spec 0011 AC6),
+   * unless the press is on several groups already selected (spec 0051). All-groups
+   * does nothing, and no undo step is recorded.
    */
-  onPressGroup?(id: string): void;
+  onPressGroup?(ids: string[]): void;
   /**
    * A click (not a drag) landed on the active face plane but not on any artwork,
    * or on empty 3D space while a face is active. Used to clear the group selection
@@ -404,13 +415,21 @@ export class Viewport {
   private readonly cube = new ViewCube();
 
   private model: THREE.Mesh | null = null;
-  private regions: PlanarRegions | null = null;
+  /** The mesh `model` draws. */
+  private source: MeshData | null = null;
   private face: FaceSelection | null = null;
   private faceTriangles = new Set<number>();
   private highlight: THREE.Mesh | null = null;
   /** The planar face under the pointer that a click would add or activate. */
   private readonly hoverFace: THREE.Mesh;
-  private hoverRegion: number[] | null = null;
+  private hoverRegion: readonly number[] | null = null;
+  /**
+   * The face the keyboard list is on (spec 0055): the hover tint where it shows,
+   * and a weaker one where the model hides it, so an inner floor does not look
+   * like the face in front of it. The two meshes share one geometry.
+   */
+  private readonly listedFaces: readonly THREE.Mesh[];
+  private listed: readonly number[] | null = null;
   private readonly previewGroup = new THREE.Group();
   private readonly gizmo = new THREE.Group();
   private readonly shapeMeshes = new Map<string, { mesh: THREE.Mesh; materials: THREE.MeshStandardMaterial[]; owner: string }>();
@@ -455,7 +474,7 @@ export class Viewport {
      */
     started: boolean;
     /** The group a ⇧-press makes active if it becomes a drag; as a click it toggles instead. */
-    pressed: string | null;
+    pressed: string[];
     /** Pointer position (face mm) where the drag began, for Shift's dominant-axis move. */
     startU: number;
     startV: number;
@@ -528,6 +547,15 @@ export class Viewport {
     }));
     this.hoverFace.visible = false;
     this.hoverFace.renderOrder = 1;
+    this.listedFaces = [{ opacity: 0.22, depthFunc: THREE.LessEqualDepth }, { opacity: 0.08, depthFunc: THREE.GreaterDepth }].map((tint) => {
+      const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshBasicMaterial({
+        color: 0xffffff, transparent: true, depthWrite: false, side: THREE.DoubleSide,
+        polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, ...tint,
+      }));
+      mesh.visible = false;
+      mesh.renderOrder = 1;
+      return mesh;
+    });
 
     this.handleGroup.matrixAutoUpdate = false;
     this.handleGroup.visible = false;
@@ -564,7 +592,7 @@ export class Viewport {
     // squares stay on top of every overlay.
     this.hoverOutline.addTo(this.scene);
     this.activeOutline.addTo(this.scene);
-    this.scene.add(this.previewGroup, this.gizmo, this.handleGroup, this.hoverFace);
+    this.scene.add(this.previewGroup, this.gizmo, this.handleGroup, this.hoverFace, ...this.listedFaces);
 
     const resize = new ResizeObserver(() => this.resize());
     resize.observe(host);
@@ -792,6 +820,7 @@ export class Viewport {
 
   /** Loads a new model, replacing any previous one, and frames the camera. */
   setModel(mesh: MeshData): void {
+    this.source = mesh;
     if (this.model) {
       this.scene.remove(this.model);
       this.model.geometry.dispose();
@@ -799,7 +828,6 @@ export class Viewport {
     }
     this.model = new THREE.Mesh(geometryOf(mesh), new THREE.MeshStandardMaterial({ color: getPreferences().sourceColor || SURFACE, side: THREE.DoubleSide }));
     this.scene.add(this.model);
-    this.regions = new PlanarRegions(mesh);
     this.setHoverRegion(null);
     this.hoverGroups = null;
     this.hoverOutlineId = null;
@@ -888,6 +916,24 @@ export class Viewport {
     const dot = new THREE.Mesh(new THREE.SphereGeometry(length * 0.04, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffffff }));
     dot.position.copy(at);
     this.gizmo.add(dot);
+  }
+
+  /** Where the camera is now, to come back to with `setViewPose`. */
+  viewPose(): ViewPose {
+    return { position: this.camera.position.clone(), target: this.controls.target.clone(), up: this.camera.up.clone() };
+  }
+
+  setViewPose({ position, target, up }: ViewPose): void {
+    this.flight = null;
+    // Spend any orbit inertia, which would otherwise move the camera off the pose.
+    this.controls.enableDamping = false;
+    this.controls.update();
+    this.controls.enableDamping = true;
+    this.camera.up.copy(up);
+    this.camera.position.copy(position);
+    this.controls.target.copy(target);
+    this.controls.update();
+    this.dirty = true;
   }
 
   /** Places the camera looking straight at the face, up along its v axis. */
@@ -1047,6 +1093,12 @@ export class Viewport {
     return this.activeOutline.object.visible;
   }
 
+  /** Line segments in the drawn active-group outline; 0 when it is hidden. */
+  activeOutlineSegments(): number {
+    const { object } = this.activeOutline;
+    return object.visible ? object.geometry.getAttribute('instanceStart').count : 0;
+  }
+
   /** Ids currently drawn with the dashed "also selected" outline, in selection order. */
   selectionOutlineIds(): string[] {
     return [...this.selectionOutlines].filter(([, outline]) => outline.object.visible).map(([id]) => id);
@@ -1059,10 +1111,16 @@ export class Viewport {
     return this.hoverGroups.find((group) => group.id === id) ?? null;
   }
 
+  /** Numbers each `Group.objects` array seen, so an outline is rebuilt when a group's shapes are swapped. */
+  private readonly shapeSets = new WeakMap<Group['objects'], number>();
+  private shapeSetCount = 0;
+
   /** Signature of everything a group's outline is built from, for the cache in `GroupOutline.show`. */
   private outlineSignature(group: Group): string {
+    let shapes = this.shapeSets.get(group.objects);
+    if (shapes === undefined) this.shapeSets.set(group.objects, shapes = ++this.shapeSetCount);
     const placement = effectivePlacement(group.placement, this.hoverShared ?? group.placement);
-    return `${group.id}:${group.objects.length}:${[placement.x, placement.y, placement.rotation, placement.scaleX, placement.scaleY].join(',')}`;
+    return `${group.id}:${shapes}:${[placement.x, placement.y, placement.rotation, placement.scaleX, placement.scaleY].join(',')}`;
   }
 
   /**
@@ -1204,6 +1262,12 @@ export class Viewport {
       entry.mesh.renderOrder = 2 + index / shapes.length;
       entry.materials[0].color.set(shape.color);
       entry.materials[1].color.set(shape.color);
+      // Replacing a drawing keeps the group and so this material, and three builds
+      // the shading into its program.
+      if (entry.materials[0].flatShading !== shape.flatShading) {
+        entry.materials[0].flatShading = shape.flatShading;
+        entry.materials[0].needsUpdate = true;
+      }
       // A previous draft frame may have left a placement matrix on this mesh;
       // freshly clipped geometry is already in world space.
       entry.mesh.matrixAutoUpdate = true;
@@ -1430,7 +1494,8 @@ export class Viewport {
   previewBounds(): { id: string; min: number[]; max: number[]; color: string }[] {
     return this.previewGroup.children.map((child) => {
       child.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(child);
+      // Precise: by default a turned mesh gets the box round its turned box, which is too large.
+      const box = new THREE.Box3().setFromObject(child, true);
       const color = `#${this.shapeMeshes.get(child.name)!.materials[0].color.getHexString()}`;
       return { id: child.name, min: box.min.toArray(), max: box.max.toArray(), color };
     });
@@ -1613,22 +1678,23 @@ export class Viewport {
     }
     const target = event.button === 0 ? this.hitHandle(at.x, at.y, point) : null;
     const handle = target?.kind ?? null;
-    // In Active-group scope a move-press on artwork makes the pressed group
-    // active before the drag starts, so the drag moves what was pressed, not
-    // whatever was active before (spec 0011 AC6). All-groups scope moves
-    // everything, so the selection stays as it was. Handles win: a corner press
-    // keeps editing the active group, and only a plain left press selects: a
-    // rotate gesture keeps the active group. It runs before the grab test, so
-    // the new active group's own bounding box is what the drag is built from.
+    // In Selected-groups scope a move-press on artwork selects the pressed group
+    // before the drag starts, so the drag moves what was pressed, not whatever was
+    // active before (spec 0011 AC6). A press that reaches one of several selected
+    // groups keeps them all (spec 0051). All-groups scope moves everything, so the
+    // selection stays as it was. Handles win: a corner press keeps the selection,
+    // and only a plain left press selects: a rotate gesture keeps it too. It runs
+    // before the grab test, so the box of the new selection is what the drag is
+    // built from.
     // A ⇧-press may be a click that adds to or removes from the selection, so it
     // selects only once it turns into a drag.
     const plainMove = handle === null && event.button === 0 && !event.ctrlKey && !event.metaKey;
-    const pressed = plainMove ? this.groupsUnderPoint(point.u, point.v)[0] ?? null : null;
-    if (pressed && !event.shiftKey) this.callbacks.onPressGroup?.(pressed);
+    const pressed = plainMove ? this.groupsUnderPoint(point.u, point.v) : [];
+    if (pressed.length && !event.shiftKey) this.callbacks.onPressGroup?.(pressed);
     // A drag only edits artwork when it starts on a handle, or on the artwork
     // itself. Anywhere else the pointer belongs to the camera, so orbiting works
     // on a trackpad and a stray drag cannot fling the artwork off the part.
-    const onArtwork = handle !== null || pressed !== null || this.pointIsOnArtwork(event.clientX, event.clientY);
+    const onArtwork = handle !== null || pressed.length > 0 || this.pointIsOnArtwork(event.clientX, event.clientY);
     const kind: 'move' | 'rotate' | 'scale' | null = handle
       ?? (onArtwork ? (event.button === 2 || event.ctrlKey || event.metaKey ? 'rotate' : event.button === 0 ? 'move' : null) : null);
     if (!kind) {
@@ -1670,12 +1736,13 @@ export class Viewport {
     event.stopImmediatePropagation();
     this.renderer.domElement.setPointerCapture(event.pointerId);
     const center: [number, number] = this.handles ? [...this.handles.center] : [0, 0];
+    const stretches = event.altKey && !this.callbacks.selectionSize?.();
     const cursor = target?.kind === 'move' ? 'grabbing' : target?.cursor ?? (kind === 'rotate' ? ROTATE_CURSOR : 'grabbing');
     this.drag = {
       kind,
       handle,
       started: handle !== null,
-      pressed: event.shiftKey ? pressed : null,
+      pressed: event.shiftKey ? pressed : [],
       startU: point.u,
       startV: point.v,
       sentU: 0,
@@ -1689,8 +1756,8 @@ export class Viewport {
       startDistance: Math.hypot(point.u - center[0], point.v - center[1]),
       // Alt on an edge handle stretches the axis it moves in (spec 0008): a
       // horizontal edge travels in y, a vertical one in x.
-      stretchAxis: event.altKey && /^edge[02]$/.test(target?.id ?? '') ? 'y'
-        : event.altKey && /^edge[13]$/.test(target?.id ?? '') ? 'x' : null,
+      stretchAxis: stretches && /^edge[02]$/.test(target?.id ?? '') ? 'y'
+        : stretches && /^edge[13]$/.test(target?.id ?? '') ? 'x' : null,
       startAxisDistance: 1,
       scaleFactor: 1,
       center,
@@ -1740,7 +1807,7 @@ export class Viewport {
       if (!left) return;
       // The first move sent is measured from the press, so the artwork catches up.
       drag.started = true;
-      if (drag.pressed) this.callbacks.onPressGroup?.(drag.pressed);
+      if (drag.pressed.length) this.callbacks.onPressGroup?.(drag.pressed);
     }
     const point = this.planePoint(event);
     if (!point) return;
@@ -1802,11 +1869,15 @@ export class Viewport {
     const drag = this.drag;
     if (!drag) return;
     const placement = this.callbacks.placement?.() ?? null;
+    const size = this.callbacks.selectionSize?.();
+    const units = getPreferences().units;
     let text: string;
     if (drag.kind === 'rotate') {
       text = placement ? `${placement.rotation.toFixed(1)}°` : `${drag.sentDegrees >= 0 ? '+' : ''}${drag.sentDegrees.toFixed(1)}°`;
     } else if (drag.kind === 'scale') {
-      if (drag.stretchAxis) {
+      if (size) {
+        text = `${formatSummary(size.width, units)} × ${formatSummary(size.height, units)} ${unitSuffix(units)}`;
+      } else if (drag.stretchAxis) {
         const value = placement ? placement[drag.stretchAxis === 'x' ? 'scaleX' : 'scaleY'] * 100 : drag.scaleFactor * 100;
         text = `${drag.stretchAxis === 'x' ? 'X' : 'Y'} ${(value).toFixed(1)}%`;
       } else if (placement) {
@@ -1816,7 +1887,6 @@ export class Viewport {
         text = `×${drag.scaleFactor.toFixed(3)}`;
       }
     } else {
-      const units = getPreferences().units;
       text = `Δx ${formatSummary(drag.sentU, units)} ${unitSuffix(units)} · Δy ${formatSummary(drag.sentV, units)} ${unitSuffix(units)}`;
     }
     const host = this.host.getBoundingClientRect();
@@ -1918,10 +1988,10 @@ export class Viewport {
     if (this.cube.setHover(cubeHit)) this.dirty = true;
     let cursor = '';
     let handle: string | null = null;
-    let region: number[] | null = null;
+    let region: readonly number[] | null = null;
     if (cubeHit) {
       cursor = cubeHit.kind === 'ring' ? 'grab' : 'pointer';
-    } else if (at && this.model) {
+    } else if (at && this.model && !this.listed) {
       const clientX = rect.left + at.x, clientY = rect.top + at.y;
       const point = this.face ? this.planePoint({ clientX, clientY } as PointerEvent) : null;
       const target = point ? this.hitHandle(at.x, at.y, point) : null;
@@ -1935,7 +2005,7 @@ export class Viewport {
         const hit = this.raycaster.intersectObject(this.model, false)[0];
         // The active face is already highlighted; a click there adds nothing.
         if (hit?.faceIndex != null && !this.faceTriangles.has(hit.faceIndex)) {
-          region = this.regions?.region(hit.faceIndex) ?? null;
+          region = this.source && flatFace(this.source, hit.faceIndex);
           if (region) cursor = 'pointer';
         }
       }
@@ -1960,25 +2030,50 @@ export class Viewport {
   }
 
   /** Shows the hover highlight over one planar region of the model, or hides it. */
-  private setHoverRegion(region: number[] | null): void {
+  private setHoverRegion(region: readonly number[] | null): void {
     if (region === this.hoverRegion) return;
     this.hoverRegion = region;
     this.hoverFace.visible = region !== null && this.model !== null;
     if (region && this.model) {
-      const source = this.model.geometry;
-      const index = source.getIndex()!;
-      const triangles = new Uint32Array(region.length * 3);
-      region.forEach((triangle, i) => {
-        triangles[i * 3] = index.getX(triangle * 3);
-        triangles[i * 3 + 1] = index.getX(triangle * 3 + 1);
-        triangles[i * 3 + 2] = index.getX(triangle * 3 + 2);
-      });
       this.hoverFace.geometry.dispose();
-      this.hoverFace.geometry = new THREE.BufferGeometry();
-      this.hoverFace.geometry.setAttribute('position', source.getAttribute('position'));
-      this.hoverFace.geometry.setIndex(new THREE.BufferAttribute(triangles, 1));
+      this.hoverFace.geometry = this.regionGeometry(region);
     }
     this.dirty = true;
+  }
+
+  /** Some of the model's triangles, on its own vertices. */
+  private regionGeometry(region: readonly number[]): THREE.BufferGeometry {
+    const source = this.model!.geometry;
+    const index = source.getIndex()!;
+    const triangles = new Uint32Array(region.length * 3);
+    region.forEach((triangle, i) => {
+      triangles[i * 3] = index.getX(triangle * 3);
+      triangles[i * 3 + 1] = index.getX(triangle * 3 + 1);
+      triangles[i * 3 + 2] = index.getX(triangle * 3 + 2);
+    });
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', source.getAttribute('position'));
+    geometry.setIndex(new THREE.BufferAttribute(triangles, 1));
+    return geometry;
+  }
+
+  /** Tints the face the keyboard list is on, or none; pointer hover waits meanwhile. */
+  setListedFace(region: readonly number[] | null): void {
+    this.listed = region;
+    this.setHoverRegion(null);
+    if (region && this.model) {
+      this.listedFaces[0]!.geometry.dispose();
+      const geometry = this.regionGeometry(region);
+      for (const mesh of this.listedFaces) mesh.geometry = geometry;
+    }
+    for (const mesh of this.listedFaces) mesh.visible = region !== null && this.model !== null;
+    this.hoverPending = true;
+    this.dirty = true;
+  }
+
+  /** The triangles the keyboard list has tinted. */
+  listedRegion(): readonly number[] | null {
+    return this.listed;
   }
 
   private onWheel = (event: WheelEvent): void => {

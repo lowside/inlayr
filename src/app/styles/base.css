@@ -1,0 +1,28 @@
+/* Brand tokens (docs/branding.md). The app stays dark, so the dark values of
+   --inlayr-text / --surface-bg are used; the lockup wordmark reads --inlayr-text. */
+:root{
+  font-family:system-ui,sans-serif;color:#e9eef6;background:var(--surface-bg);
+  --cube-top:#545B66;--cube-left:#3E444D;--cube-right:#2E323A;
+  --inlay-top:#B8F200;--inlay-side:#99CC00;
+  --inlayr-text:#F6F6F5;--surface-bg:#111215;
+  /* Derived: the brand lime dimmed for borders/tints on dark surfaces. */
+  --accent:#B8F200;--accent-soft:#B8F2003b;
+}
+*{box-sizing:border-box}
+body{margin:0}
+#app{display:grid;grid-template-columns:min(360px,70vw) minmax(0,1fr);grid-template-rows:minmax(0,1fr);height:100vh;position:relative}
+#app.sidebar-collapsed{grid-template-columns:0 minmax(0,1fr)}
+/* #pane is the sidebar column: holds the scrollable aside and the pinned action bar. */
+#pane{display:flex;flex-direction:column;overflow:hidden}
+/* aside fills the pane, scrolling #sidebarContent above the footer. */
+aside{flex:1;min-height:0;background:var(--cube-right);display:flex;flex-direction:column;overflow:hidden}
+/* Header lockup: the bundled SVG wordmark follows --inlayr-text (dark here). */
+h1.app-logo{margin:0;line-height:0}
+h1.app-logo svg{width:150px;height:auto;display:block}
+h1.app-logo .inlayr-wordmark{fill:var(--inlayr-text)}
+#sidebarContent{flex:1;min-height:0;overflow:auto;padding:20px;display:flex;flex-direction:column;gap:12px}
+/* This column scrolls, so its rows never shrink. A row with overflow:hidden has no
+   automatic minimum height and would otherwise collapse to 0 once content overflows. */
+#sidebarContent>*{flex-shrink:0}
+h1{font-size:1.3rem;margin:0}
+p{font-size:.9rem;line-height:1.4;color:#c5cfdd;margin:0}

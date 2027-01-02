@@ -35,7 +35,9 @@ unchanged (the user was likely already looking at the right place).
 **Automatic return on edit.** `invalidate()` already runs on every authoring
 change (drag, field edit, undo, face deletion, re-group, etc.). It gains one
 extra call: `exitResultView()`. This restores the viewport to placement mode
-so the user can keep editing without any extra step.
+so the user can keep editing without any extra step. The generated bodies took
+the place of the preview meshes, so `enterResultView()` also empties the preview
+caches: the first edit rebuilds the preview, and later ones move it as before.
 
 **Manual toggle.** One canvas button alternates between **Generated result · Edit
 placement** (shortened on narrow canvases) and **View result**. Click, Enter and
@@ -93,6 +95,9 @@ view) using the toggle. The toggle is cheap enough to press freely.
 - **AC6** — A generate that produces no bodies (all zero-depth) leaves
   `viewMode()` as `'placement'` and hides the view button.
 - **AC7** — All existing generate and depth e2e specs pass unchanged.
+- **AC8** — The first edit after a Generate redraws the artwork where it now
+  belongs, for every group it changes, with Draft preview on or off. This covers X, Y,
+  Rotation, Scale X, Scale Y, Width, Height, depth and **Reset placement** (#196).
 
 ## Non-goals
 

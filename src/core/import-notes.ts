@@ -7,8 +7,12 @@
  */
 
 import { Color } from 'three';
+import { replacedTag } from './svg-corrections.js';
 
-/** In the order they are listed: left out, changed, not visible in the file. */
+/**
+ * In the order they are listed: left out, changed, not visible in the file.
+ * The last three come only from readings 1 and 2; reading 3 does not import those shapes.
+ */
 export const NOTE_CODES = [
   'text', 'image', 'broken-link', 'stroke-lost', 'no-area', 'stroke-dropped',
   'stroke-filled', 'paint', 'clip', 'realigned',
@@ -30,6 +34,7 @@ export interface PathStyle {
   strokeWidth?: number;
   fillOpacity?: number;
   strokeOpacity?: number;
+  fillRule?: string;
 }
 
 interface Context {
@@ -39,9 +44,11 @@ interface Context {
   clipped: boolean;
   /** Inside a mask, clip path, pattern, marker or symbol nobody asked to draw. */
   definition: boolean;
+  /** The CSS `color` that `currentColor` stands for. */
+  color: string;
 }
 
-interface Shape { node: Element; hidden: boolean; clipped: boolean; definition: boolean }
+interface Shape { node: Element; hidden: boolean; clipped: boolean; definition: boolean; color: string }
 
 const SHAPES = new Set(['path', 'rect', 'circle', 'ellipse', 'polygon', 'polyline', 'line']);
 const DEFINITIONS = new Set(['mask', 'clipPath', 'pattern', 'marker', 'symbol']);
@@ -53,14 +60,30 @@ function describeElement(node: Element): string {
   for (let p = node.parentElement; p && p.localName !== 'svg'; p = p.parentElement) {
     if (p.id) return `#${p.id}`;
   }
-  return node.localName;
+  return replacedTag(node) ?? node.localName;
 }
 
-/** Whether a fill or stroke puts anything on the page. */
-function paints(paint: string | undefined, opacity: number | undefined): boolean {
-  return paint !== undefined && paint !== 'none' && opacity !== 0
-    && !/^(transparent|(rgb|hsl)a\(.*,\s*0(\.0*)?\s*\))$/i.test(paint.trim());
+/**
+ * A CSS colour whose alpha is zero, in any notation. Only the outermost alpha
+ * counts: a clear colour inside `color-mix()` does not make the mix clear.
+ */
+function clear(color: string): boolean {
+  if (color === 'transparent' || /^#([\da-f]{3}0|[\da-f]{6}00)$/.test(color)) return true;
+  const alpha = (/^(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(.*\/\s*([^\s/(),]+)\s*\)$/s.exec(color)
+    ?? /^(?:rgba?|hsla?)\((?:[^,()]*,){3}\s*([^\s/(),]+)\s*\)$/.exec(color))?.[1];
+  // A negative alpha is clamped to zero, and `none` renders as zero.
+  return alpha !== undefined && (alpha === 'none' || Number(alpha.replace(/%$/, '')) <= 0);
 }
+
+/** Whether a fill or stroke puts anything on the page. Readings 1 and 2 know fewer clear colours. */
+export function paints(paint: string | undefined, opacity: number | undefined, parser: number): boolean {
+  if (paint === undefined || paint === 'none' || opacity === 0) return false;
+  return parser >= 3 ? !clear(paint.trim().toLowerCase())
+    : !/^(transparent|(rgb|hsl)a\(.*,\s*0(\.0*)?\s*\))$/i.test(paint.trim());
+}
+
+const strokeShows = (style: PathStyle, parser: number): boolean =>
+  style.strokeWidth !== 0 && paints(style.stroke, style.strokeOpacity, parser);
 
 /** three leaves a colour white when it cannot read the value, so ask again from black. */
 const unreadable = (paint: string, color: string): boolean =>
@@ -72,7 +95,10 @@ export class ImportNotes {
   /** Single class and id rules, the only ones the loader applies. */
   private readonly rules = new Map<string, CSSStyleDeclaration[]>();
 
-  constructor(root: Element) {
+  private readonly parser: number;
+
+  constructor(root: Element, parser: number) {
+    this.parser = parser;
     for (const node of root.querySelectorAll('style')) {
       for (const rule of (node as unknown as HTMLStyleElement).sheet?.cssRules ?? []) {
         if (rule.type !== 1) continue;
@@ -83,11 +109,22 @@ export class ImportNotes {
         }
       }
     }
-    this.visit(root, { gone: false, visibility: 'visible', clipped: false, definition: false });
+    this.visit(root, { gone: false, visibility: 'visible', clipped: false, definition: false, color: '#000000' });
+  }
+
+  /** `paint` with `currentColor` replaced by what it stands for on the loader's `index`th path. */
+  resolved(index: number, paint: string | undefined): string | undefined {
+    return paint?.trim().toLowerCase() === 'currentcolor' ? this.shapes[index].color : paint;
   }
 
   get affected(): number {
     return new Set([...this.found.values()].flatMap((nodes) => [...nodes])).size;
+  }
+
+  /** Definitions are not drawn in the first place, so they do not count either way. */
+  get allHidden(): boolean {
+    const drawn = this.shapes.filter((shape) => !shape.definition);
+    return drawn.length > 0 && drawn.every((shape) => shape.hidden);
   }
 
   list(): ImportNote[] {
@@ -102,6 +139,18 @@ export class ImportNotes {
     if (nodes) nodes.add(node); else this.found.set(code, new Set([node]));
   }
 
+  /**
+   * True when the file does not show the loader's `index`th path. Reading 3 leaves
+   * those out without a note, except a zero-width line: someone drew that one.
+   */
+  unseen(index: number, style: PathStyle): boolean {
+    const { node, hidden, definition } = this.shapes[index];
+    if (hidden || definition) return true;
+    if (paints(style.fill, style.fillOpacity, this.parser) || strokeShows(style, this.parser)) return false;
+    if (paints(style.stroke, style.strokeOpacity, this.parser)) this.add('stroke-lost', node);
+    return true;
+  }
+
   /** The loader's `index`th path gave no contour. */
   dropped(index: number, stroked: boolean): void {
     const { node, hidden, definition } = this.shapes[index];
@@ -112,12 +161,12 @@ export class ImportNotes {
   imported(index: number, style: PathStyle, outlined: boolean, color: string): void {
     const { node, hidden, clipped, definition } = this.shapes[index];
     const { fill = 'none', stroke = 'none' } = style;
-    const strokeShows = style.strokeWidth !== 0 && paints(stroke, style.strokeOpacity);
-    if (!strokeShows && !paints(fill, style.fillOpacity)) {
+    const stroked = strokeShows(style, this.parser);
+    if (!stroked && !paints(fill, style.fillOpacity, this.parser)) {
       this.add('unpainted', node);
     } else {
       const fromStroke = outlined || fill === 'none';
-      if (!outlined && strokeShows) {
+      if (!outlined && stroked) {
         if (fill === 'none') this.add('stroke-filled', node);
         else if (!hidden && !definition) this.add('stroke-dropped', node);
       }
@@ -142,25 +191,27 @@ export class ImportNotes {
   }
 
   private visit(node: Element, around: Context, used = false): void {
-    const tag = node.nodeName;
+    const tag = replacedTag(node) ?? node.nodeName;
     if (tag === 'defs') {
       // The loader skips definitions but looks through nested <defs>.
       for (const child of node.children) if (child.nodeName === 'defs') this.visit(child, around);
       return;
     }
     const applies = (name: string) => !['', 'none'].includes(this.property(node, name));
+    const color = this.property(node, 'color');
     const context: Context = {
       gone: around.gone || this.property(node, 'display') === 'none' || parseFloat(this.property(node, 'opacity')) === 0,
       visibility: this.property(node, 'visibility') || around.visibility,
       clipped: around.clipped || applies('clip-path') || applies('mask') || applies('mask-image'),
       definition: around.definition || (DEFINITIONS.has(tag) && !(used && tag === 'symbol')),
+      color: /^(inherit|unset|currentcolor)?$/i.test(color.trim()) ? around.color : color,
     };
     const hidden = context.gone || context.visibility === 'hidden' || context.visibility === 'collapse';
     const shown = !hidden && !context.definition;
     if (SHAPES.has(tag)) {
       // The loader makes no path of an empty one.
       if (tag !== 'path' || !['', 'none'].includes(node.getAttribute('d') ?? '')) {
-        this.shapes.push({ node, hidden, clipped: context.clipped, definition: context.definition });
+        this.shapes.push({ node, hidden, clipped: context.clipped, definition: context.definition, color: context.color });
       }
     } else if (tag === 'text' || tag === 'image') {
       if (shown) this.add(tag, node);

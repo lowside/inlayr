@@ -23,9 +23,11 @@ centroid, plus the overall
 than a bounding-box estimate so a tapered part reports the thin side, not the
 thickest one.
 
-**Judgement.** `groupRisk(source, frame, contours, depth, direction)` returns
+**Judgement.** `groupRisk(source, frame, contours, depth, direction, minFloor)` returns
 `{ wall }` when an **inward** group's absolute depth reaches or exceeds the
-measured wall (`depth >= wall`), and `null` for outward groups at any depth —
+measured wall (`depth >= wall`), `{ wall, floor }` when less than `minFloor` is
+left under it ([0037](0037-printability-hints.md) Part A), and `null` otherwise and
+for outward groups at any depth —
 outward artwork cannot punch through. Mesh coordinates are 32-bit floats, so a
 10.1 mm part can measure 10.1000001 mm. The comparison therefore treats a
 difference within 1 µm, the raycast's own epsilon, as equal.
@@ -39,7 +41,7 @@ undo. Each group resolves independently. **Go to group** reveals the sidebar,
 opens the owning face, section and folded card, and focuses the visible distance
 or layer-count field without editing values, scope, selection or history.
 
-Errors come first, then wall warnings, other geometry risks, Latest export,
+Errors come first, then wall warnings, thin-floor hints, other geometry risks, Latest export,
 progress or a temporary update, and finally the subdued stale notice. Trim and
 watertightness reports say **Previous generate** when stale and are replaced on
 successful generation. Progress lasts until completion; updates last six seconds

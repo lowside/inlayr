@@ -88,8 +88,9 @@ describe('AC10 — Phone layout: pane 42 vh, canvas ≈58 vh', () => {
       const expectedPaneH = h * 0.42;
       expect(paneBox!.height, `pane height ≈42 vh at ${w}×${h}`).toBeGreaterThan(expectedPaneH * 0.95);
       expect(paneBox!.height, `pane height ≤43 vh at ${w}×${h}`).toBeLessThan(h * 0.43);
-      // Canvas ≈58 vh, ≥300 px wide.
-      expect(viewBox!.height, `canvas height ≈58 vh at ${w}×${h}`).toBeGreaterThan(h * 0.55);
+      // Canvas ≈58 vh, less the small-screen banner's own row, ≥300 px wide.
+      const banner = (await harness.page.locator('#viewport-notice').boundingBox())!.height;
+      expect(viewBox!.height, `canvas height ≈58 vh at ${w}×${h}`).toBeGreaterThan(h * 0.55 - banner);
       expect(viewBox!.width, `canvas ≥300 px wide at ${w}×${h}`).toBeGreaterThanOrEqual(300);
     });
   }

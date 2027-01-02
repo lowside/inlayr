@@ -43,7 +43,8 @@ If `window.innerWidth < 1000` **or** `matchMedia('(pointer: coarse)').matches`
 and `sessionStorage.getItem('vpNoticeShown')` is not set, a dismissible top bar
 (`#viewport-notice`) appears with the message
 "inlayr works best on a desktop-sized screen." Clicking ✕ sets the session key
-so it does not reappear within the tab session.
+so it does not reappear within the tab session. At ≤599 px wide the bar takes its
+own row above the app, so it never covers the logo or controls.
 
 ## Acceptance criteria
 
