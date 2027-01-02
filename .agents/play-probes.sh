@@ -71,5 +71,7 @@ check 'profile scenarios match the script' "grep -q 'round-wall' .agents/play-pr
 check 'followSurface toggle id'          "grep -q 'id=\"wrap\"' src/app/template.ts && grep -q '#wrap' .agents/play-profile.md"
 check 'explore scenario exists'          "grep -q 'explore-<n>' .agents/play-profile.md"
 check 'no-anomaly route exists'          "grep -q 'not-a-real-use' .agents/play-profile.md"
+check 'placement scale ids exist'       "grep -q 'id=\"scaleX\"' src/app/template.ts && grep -q 'id=\"scaleY\"' src/app/template.ts"
+check 'size readout id exists'           "grep -q 'id=\"presetWidth\"' src/app/template.ts"
 check 'depthSwatch in group rows'      "grep -q 'depthSwatch' src/app/group-rows.ts"
 exit $fail

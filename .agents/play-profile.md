@@ -17,9 +17,11 @@ work. Build the commit you were given and serve it locally.
 
 Seeds land in `.tmp/play-seeds/`: `box.stl` (20x20x10, offset by (40, 25, 7)),
 `two-groups.svg` (groups `red` and `green`), `one-group.svg` (group `wolf`).
-They are generated from `test/e2e/fixtures.ts`, so the same file is byte-identical
-every time. `box.stl` has **no round wall**; there is no round-wall seed yet, so a
-walk that needs one must say so and stop rather than improvise.
+`box.stl`, `two-groups.svg` and `one-group.svg` come from `test/e2e/fixtures.ts`, so
+the same file is byte-identical every time. `round-wall.stl` is a 24-sided prism,
+30 mm across and 30 mm tall, written by the same script: its side is a round wall
+and is the seed the `round-wall` scenario needs. `box.stl` has no round wall, so a
+walk that needs one uses `round-wall.stl`.
 
 Seeding only sets files on `#model` and `#svg`. Everything else must be done
 through visible controls as a person would, or the walk proves nothing about
@@ -108,11 +110,11 @@ Deliberate behaviour. Out of scope for a play review.
 | 3D canvas host | `#view` | `grep -q 'id="view"' src/app/template.ts` |
 | face list | `#faces` | `grep -q 'id="faces"' src/app/template.ts` |
 | group list | `#groups` | `grep -q 'id="groups"' src/app/template.ts` |
-| placement X / Y / rotation / scale / depth | `#x` `#y` `#rotation` `#scale` `#depth` | `grep -q 'id="x"' src/app/template.ts` |
+| placement X / Y / rotation / scale X / scale Y / depth | `#x` `#y` `#rotation` `#scaleX` `#scaleY` `#placementDepth` | `grep -q 'id="scaleX"' src/app/template.ts && grep -q 'id="scaleY"' src/app/template.ts` |
 | undo / redo | `#undo` `#redo` | `grep -q 'id="undo"' src/app/template.ts` |
 | draft toggle | `#draft` | `grep -q 'id="draft"' src/app/template.ts` |
 | **Follow the surface** toggle (shown only when the active face is a round wall) | `#wrap` | `grep -q 'id="wrap"' src/app/template.ts` |
-| size fields in Placement | `#width` `#height` (the profile earlier called them `#scale`; check the actual id) | `grep -qE 'id="(width|height)"' src/app/template.ts` |
+| size readout in Placement (Width/Height mm, when a preset or group has a size) | `#presetWidth` | `grep -q 'id="presetWidth"' src/app/template.ts` |
 | group actions | `#byColor` `#merge` `#byObject` | `grep -q 'id="byColor"' src/app/template.ts` |
 | text controls | `#textValue` `#textFont` `#textSize` `#textSpacing` `#textAlign` `#addText` | `grep -q 'id="addText"' src/app/template.ts` |
 | export | `#generate` `#export3mf` | `grep -q 'id="export3mf"' src/app/template.ts` |
@@ -166,13 +168,18 @@ these in order and records the answer:
    a contrived goal, route `not-a-real-use` and say what the walker was doing.
 2. **Does the charter already promise it?** Find the principle. If one does, it is a
    bug or a docs gap, not a feature.
-3. **Is it in the non-goals?** Mesh editing, accounts, cloud sync, upload,
-   undo of generated bodies, private slicer metadata. Route `not-a-real-use`.
+3. **Is it one of the charter's non-goals?** Mesh editing, accounts, cloud sync,
+   uploading models or artwork, undo of generated bodies, private slicer metadata in
+   normal exports. If it IS a non-goal, route `not-a-real-use` and say which non-goal;
+   if it is not, continue to the next question.
 4. **Is the app right and the words missing?** Then `docs`, with the sentence the
    screen should have said.
 5. **Would the fix add a step to the simple job?** Principle 1 outranks
    convenience. Route to the idea panel, not to `ready`.
 6. **Only then** bug or roadmap.
 
-An anomaly the planner cannot answer becomes a question in the owner's digest,
-not a silent rejection and not an issue filed on a guess.
+Every question above leads to one of the six destinations in the table at the top of
+this section. If none fits — the planner cannot say who would want it, and cannot find
+a charter principle either way — it becomes a question in the owner's digest, not a
+silent rejection and not an issue filed on a guess. That question is the only outcome
+outside the table.

@@ -25,10 +25,10 @@ function prismStl(sides = 24, radius = 15, height = 30) {
   const bottom = ring(0), top = ring(height);
   for (let i = 0; i < sides; i++) {
     const j = (i + 1) % sides;
-    tri.push([bottom[i], bottom[j], top[j]]);
-    tri.push([bottom[i], top[j], top[i]]);
-    tri.push([[0, 0, 0], bottom[j], bottom[i]]);
-    tri.push([[0, height, 0], top[i], top[j]]);
+    tri.push([bottom[i], top[j], bottom[j]]);
+    tri.push([bottom[i], top[i], top[j]]);
+    tri.push([[0, 0, 0], bottom[i], bottom[j]]);
+    tri.push([[0, height, 0], top[j], top[i]]);
   }
   const buf = Buffer.alloc(84 + tri.length * 50);
   buf.writeUInt32LE(tri.length, 80);
