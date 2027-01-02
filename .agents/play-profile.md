@@ -21,7 +21,10 @@ Seeds land in `.tmp/play-seeds/`: `box.stl` (20x20x10, offset by (40, 25, 7)),
 the same file is byte-identical every time. `round-wall.stl` is a 24-sided prism,
 30 mm across and 30 mm tall, written by the same script: its side is a round wall
 and is the seed the `round-wall` scenario needs. `box.stl` has no round wall, so a
-walk that needs one uses `round-wall.stl`.
+walk that needs one uses `round-wall.stl`. Verified in the app: clicking its side
+reads "Added Face 1 on a round wall, 94 x 30 mm". The winding matters — a prism
+written inside out is rejected and Follow the surface never appears — so if you
+change that script, check the signed volume is positive.
 
 Seeding only sets files on `#model` and `#svg`. Everything else must be done
 through visible controls as a person would, or the walk proves nothing about
