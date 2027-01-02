@@ -68,5 +68,8 @@ check 'scope radio above placement grid' "sed -n '/id=\"transform\"/,/\\/section
 check 'play seeds script'                "test -f scripts/play-seeds.mjs"
 check 'play seeds write a round part'     "node --experimental-strip-types scripts/play-seeds.mjs .tmp/play-seeds-probe >/dev/null && test -s .tmp/play-seeds-probe/round-wall.stl && rm -rf .tmp/play-seeds-probe"
 check 'profile scenarios match the script' "grep -q 'round-wall' .agents/play-profile.md && grep -q 'round-wall.stl' scripts/play-seeds.mjs"
+check 'followSurface toggle id'          "grep -q 'id=\"wrap\"' src/app/template.ts && grep -q '#wrap' .agents/play-profile.md"
+check 'explore scenario exists'          "grep -q 'explore-<n>' .agents/play-profile.md"
+check 'no-anomaly route exists'          "grep -q 'not-a-real-use' .agents/play-profile.md"
 check 'depthSwatch in group rows'      "grep -q 'depthSwatch' src/app/group-rows.ts"
 exit $fail

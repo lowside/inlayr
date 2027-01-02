@@ -27,12 +27,45 @@ whether a user can load a file.
 
 ## Scenarios
 
-| Id | Persona | Phase | Viewport | Step limit | What it is testing |
-|---|---|---|---|---|---|
-| `first-run` | A maker who has never seen inlayr, with a knife-scale STL and a two-colour SVG | empty app | 1280x900 | 18 | Can a new user get from nothing to a generated 3MF without being told the order of operations? |
-| `edit-and-export` | The same maker, returning to a saved project | project opened | 1280x900 | 14 | Can they change one group's depth and re-export without breaking anything or re-reading the UI? |
-| `phone-main-job` | The same maker, on a phone | empty app | 390x844 | 14 | Can the main job (model, artwork, generate, export) be completed at the narrow viewport, and is the current action visible? |
-| `round-wall` | The same maker with a part that has a round wall | model loaded | 1280x900 | 12 | Is **Follow the surface** discoverable, and does turning it on produce a result they can tell apart from the straight cut? |
+One row per walk. `phase` is where the walk begins. Step limit is a bound on the
+walk, not a target; stopping at the limit is a finding, not a failure.
+
+| Id | Kind | Persona | Phase | Viewport | Step limit | What it is testing |
+|---|---|---|---|---|---|---|
+| `first-run` | scripted | A maker who has never seen inlayr, with a knife-scale STL and a two-colour SVG | empty app | 1280x900 | 18 | Can a new user get from nothing to a generated 3MF without being told the order of operations? |
+| `first-run-phone` | scripted | The same maker, on a phone | empty app | 390x844 | 18 | Same question at the narrow viewport, where heuristic 8 applies. |
+| `edit-and-export` | scripted | The same maker, returning to a saved project | project opened | 1280x900 | 14 | Can they change one group's depth and re-export without breaking anything or re-reading the UI? |
+| `round-wall` | scripted | The same maker with a part that has a round wall | model loaded | 1280x900 | 12 | Is **Follow the surface** discoverable, and does turning it on produce a result they can tell apart from the straight cut? |
+| `warning-truth` | scripted | The same maker, making the mistakes the warnings exist for | model loaded | 1280x900 | 12 | Do the overlap warning and the trim report name the right thing, in words a maker understands? Charter principle 5 says a false warning is a defect. |
+| `explore-<n>` | free | A maker with a real job in mind, described in the brief, who has NOT read the profile's scenarios | given in brief | given in brief | 20 | **What did nobody think to test?** The walker pursues its own plausible goal and reports where the app surprised it. |
+
+`explore-<n>` is the scenario that finds the unexpected. A walker given it must:
+- write down its goal in its own words **before** touching the app, and say who would want that outcome;
+- pursue it the way a person would, without reading the source or the other scenarios;
+- when the app does something it did not expect, stop and record it as an
+  **anomaly**: what it was trying to do, what the app did, what it expected instead;
+- record whether it found any control that would have got it there.
+
+An anomaly is not automatically a bug. It goes to the planner with a required
+judgement (see below); the planner may route it to bug, roadmap, docs, or
+`not-a-real-use` with the reason. A walker that never meets an anomaly says so —
+that is a valid result and worth knowing.
+
+## Recorded measurements
+
+Some charter promises are counts, not impressions, and the loop has skipped them.
+A walker reports these; it does not judge them.
+
+| Measurement | How | Charter promise |
+|---|---|---|
+| steps for the simple job | count every click or keypress from empty app to an exported 3MF for one drawing on one face, including dismissals; report the number and the list | principle 1: "the click count for this job ... may not rise" |
+| decisions for the simple job | count the choices where the user had to pick between options; report the number | principle 1: "no more steps or decisions than before" |
+| waits over a second | report each wait, what the app showed during it, and whether it could be cancelled | principle 10: "anything longer shows progress and can be cancelled" |
+| warnings seen | quote each warning that appeared and the step that caused it | principle 5: "a warning must be true and worth acting on" |
+
+The walker reports the raw number. Comparing it with the previous batch is the
+planner's job; the number is kept in the wave output so the next wave has a
+baseline.
 
 ## Doctrine
 
@@ -76,7 +109,10 @@ Deliberate behaviour. Out of scope for a play review.
 | face list | `#faces` | `grep -q 'id="faces"' src/app/template.ts` |
 | group list | `#groups` | `grep -q 'id="groups"' src/app/template.ts` |
 | placement X / Y / rotation / scale / depth | `#x` `#y` `#rotation` `#scale` `#depth` | `grep -q 'id="x"' src/app/template.ts` |
+| undo / redo | `#undo` `#redo` | `grep -q 'id="undo"' src/app/template.ts` |
 | draft toggle | `#draft` | `grep -q 'id="draft"' src/app/template.ts` |
+| **Follow the surface** toggle (shown only when the active face is a round wall) | `#wrap` | `grep -q 'id="wrap"' src/app/template.ts` |
+| size fields in Placement | `#width` `#height` (the profile earlier called them `#scale`; check the actual id) | `grep -qE 'id="(width|height)"' src/app/template.ts` |
 | group actions | `#byColor` `#merge` `#byObject` | `grep -q 'id="byColor"' src/app/template.ts` |
 | text controls | `#textValue` `#textFont` `#textSize` `#textSpacing` `#textAlign` `#addText` | `grep -q 'id="addText"' src/app/template.ts` |
 | export | `#generate` `#export3mf` | `grep -q 'id="export3mf"' src/app/template.ts` |
@@ -112,9 +148,31 @@ A walker may also call `window.inlayr` in the page for coordinates and state:
 
 ## Where findings go
 
-| Destination | Artifact |
-|---|---|
-| bug | `test/e2e/` (a failing spec first, then a fix) |
-| roadmap | `docs/roadmap.md`, next free number |
-| doctrine | `docs/decisions.md` (ADR) plus the file that stated it |
-| rejected | nothing, reason recorded in the wave output |
+| Destination | Artifact | Test it must pass |
+|---|---|---|
+| bug | `test/e2e/` (a failing spec first, then a fix) | the app did not do what it claims, reproducibly |
+| roadmap | `docs/roadmap.md`, next free number | real friction a real person would hit, and a design exists |
+| docs | `README.md`, `#help`, or the spec that describes it | the app is right and the words are missing, wrong or hidden |
+| doctrine | `docs/decisions.md` (ADR) plus the file that stated it | the stated rule is wrong, not its implementation |
+| not-a-real-use | nothing, reason recorded in the wave output | the walker was doing something a maker would not, or wanted an outcome outside the charter's non-goals |
+| rejected | nothing, reason recorded | taste, or already on the do-not-report list |
+
+### Judging an anomaly from an `explore` walk
+
+An anomaly is a surprise, not a verdict. Before routing it, the planner answers
+these in order and records the answer:
+
+1. **Would a real person do this?** Name who and why, in one sentence. If it needs
+   a contrived goal, route `not-a-real-use` and say what the walker was doing.
+2. **Does the charter already promise it?** Find the principle. If one does, it is a
+   bug or a docs gap, not a feature.
+3. **Is it in the non-goals?** Mesh editing, accounts, cloud sync, upload,
+   undo of generated bodies, private slicer metadata. Route `not-a-real-use`.
+4. **Is the app right and the words missing?** Then `docs`, with the sentence the
+   screen should have said.
+5. **Would the fix add a step to the simple job?** Principle 1 outranks
+   convenience. Route to the idea panel, not to `ready`.
+6. **Only then** bug or roadmap.
+
+An anomaly the planner cannot answer becomes a question in the owner's digest,
+not a silent rejection and not an issue filed on a guess.
